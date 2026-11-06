@@ -4,7 +4,7 @@
 
 ### Commercial Open-Source Smart HVAC Controller for Home Assistant
 
-**100% Local Control &bull; Powered by ESPHome &bull; Zero Cloud &bull; Factory Tested by LinkerLabs**
+**100% Local Control &bull; Powered by ESPHome &bull; Zero Cloud &bull; Factory Tested by [LinkerLabs](https://github.com/LinkerLabs)**
 
 [![ESPHome](https://img.shields.io/badge/ESPHome-stable-blue?logo=esphome)](https://esphome.io)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Auto--Discovery-brightgreen?logo=home-assistant)](https://www.home-assistant.io)
@@ -12,8 +12,6 @@
 [![Hardware: LinkerLabs](https://img.shields.io/badge/Hardware-LinkerLabs%20Rev%201.0-orange)](#-get-the-hardware)
 
 </div>
-
----
 
 ## 🌟 Overview
 
@@ -27,7 +25,7 @@ Unlike vendor Wi-Fi modules that rely on sluggish cloud servers, subscription pa
 * **🏠 Seamless Home Assistant Integration**: Discovered automatically. Exposes rich climate controls, vane positions, fan modes, room temperature, and system diagnostics.
 * **📶 External U.FL Antenna**: Eliminates the Wi-Fi dropouts common with internal PCB antennas encased inside metal HVAC chassis or wall cutouts.
 * **🛡️ Production-Grade Hardware**: Features onboard bidirectional level shifting (3.3V $\leftrightarrow$ 5V) to protect your AC mainboard, plus active power rail monitoring.
-* **🔄 Two Paths to Enjoy**: Buy pre-assembled, factory-tested hardware from **LinkerLabs** or flash your own DIY hardware with our open-source toolchain.
+* **🔄 Two Paths to Enjoy**: Buy pre-assembled, factory-tested hardware from [**LinkerLabs**](https://github.com/LinkerLabs) or flash your own DIY hardware with our open-source toolchain.
 
 ---
 
@@ -48,9 +46,13 @@ OpenHVAC ships with ready-to-use firmware builds for popular HVAC protocols:
 
 ## 🛒 Get the Hardware
 
-### 1. Official Pre-Fabricated Hardware from LinkerLabs (Recommended)
+<p>
+  <img src="assets/OpenHVAC_Board.png" alt="OpenHVAC Hardware Board" width="720" />
+</p>
 
-LinkerLabs manufactures ready-to-install, commercial-grade OpenHVAC controller boards:
+### 1. Official Pre-Fabricated Hardware from [LinkerLabs](https://github.com/LinkerLabs) (Recommended)
+
+[LinkerLabs](https://github.com/LinkerLabs) manufactures ready-to-install, commercial-grade OpenHVAC controller boards:
 
 * **Pre-Flashed & Calibrated**: Shipped with firmware tailored to your brand, tested on real HVAC test fixtures.
 * **Plug & Play Harnesses**: Comes with the correct pre-terminated wiring harness for your AC internal port (CN105, S21, etc.).
