@@ -1,0 +1,51 @@
+name: Release OpenHVAC Firmware
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Pull ESPHome Container
+        run: |
+          docker pull ghcr.io/esphome/esphome:stable
+
+      - name: Build All HVAC Firmware Targets
+        run: |
+          python build.py --brand all
+
+      - name: Verify Binary Descriptors
+        run: |
+          for f in dist/*/*.factory.bin; do
+            echo "Inspecting $f..."
+            python build.py --inspect "$f"
+          done
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "OpenHVAC Firmware ${{ github.ref_name }}"
+          generate_release_notes: true
+          files: |
+            dist/**/*.bin
+            dist/release_manifest.json
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true

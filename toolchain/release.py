@@ -384,10 +384,23 @@ def execute_release(
                 log_warn(f"Failed to publish via gh CLI: {e}")
                 print(f"You can publish manually: gh release create v{new_version} dist/**/*.bin dist/release_manifest.json")
 
+    # 9. Prompt to Push to Remote Origin
+    try:
+        push_confirm = input(f"\nPush release commit and tag to origin now? (git push origin main --tags) [y/N]: ").strip().lower()
+    except KeyboardInterrupt:
+        push_confirm = "no"
+
+    if push_confirm in ("y", "yes"):
+        log_info("Pushing commit and tags to origin...")
+        try:
+            subprocess.run(["git", "push", "origin", "main", "--tags"], cwd=REPO_ROOT, check=True)
+            log_success("Pushed commit and tags to origin successfully!")
+        except Exception as e:
+            log_warn(f"Could not push to remote: {e}")
+            print(f"You can push manually: git push origin main --tags")
+
     print(f"\n{Colors.BOLD}{'=' * 65}{Colors.RESET}")
     print(f"{Colors.GREEN}{Colors.BOLD}Release v{new_version} Complete!{Colors.RESET}")
-    print(f"To push the commit and tag to your remote repository, run:")
-    print(f"    {Colors.CYAN}git push origin main --tags{Colors.RESET}")
     print(f"{Colors.BOLD}{'=' * 65}{Colors.RESET}\n")
 
     return 0
