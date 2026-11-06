@@ -5,10 +5,11 @@ OpenHVAC Firmware Build Orchestrator
 Zero-dependency, cross-platform CLI tool to compile, validate, and package
 OpenHVAC firmware directly from brands/ using official ESPHome Docker containers.
 """
-
+import os
 import argparse
 import shutil
 import sys
+import time
 from pathlib import Path
 
 # Toolchain modules
@@ -40,6 +41,15 @@ def safe_rmtree(path: Path):
             shutil.rmtree(path, onexc=on_error)
         else:
             shutil.rmtree(path, onerror=on_error)
+
+
+def format_duration(seconds: float) -> str:
+    """Formats elapsed seconds into a readable string (e.g. '1m 24s' or '14.2s')."""
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    minutes = int(seconds // 60)
+    rem_seconds = seconds % 60
+    return f"{minutes}m {rem_seconds:.1f}s"
 
 
 def main() -> int:
@@ -205,8 +215,10 @@ Examples:
 
     brand_manifests = []
     failed_brands = []
+    pipeline_start = time.monotonic()
 
     for brand in brands_to_build:
+        brand_start = time.monotonic()
         log_info(f"Composing configuration for {brand.upper()} on {board}...")
         try:
             config_file = compose_target(brand, board, firmware_version, timestamp)
@@ -215,31 +227,39 @@ Examples:
             failed_brands.append(brand)
             continue
 
-        log_info(f"Compiling {brand} via ESPHome Docker ({args.tag})...")
+        log_info(f"Running '{args.action}' on {brand} via ESPHome Docker ({args.tag})...")
         code = run_esphome_in_docker(config_file, args.action, args.tag)
+        brand_duration = time.monotonic() - brand_start
+
         if code != 0:
-            log_error(f"Build failed for brand '{brand}' with exit code {code}")
+            log_error(f"Build failed for brand '{brand}' with exit code {code} after {format_duration(brand_duration)}")
             failed_brands.append(brand)
             continue
 
         if args.action == "compile":
             try:
-                manifest = collect_brand_artifacts(brand, board, firmware_version, timestamp)
+                manifest = collect_brand_artifacts(
+                    brand, board, firmware_version, timestamp, duration_seconds=round(brand_duration, 1)
+                )
                 brand_manifests.append(manifest)
-                log_success(f"Brand '{brand}' compiled and packaged successfully into dist/{brand}/")
+                log_success(f"Brand '{brand}' compiled and packaged successfully into dist/{brand}/ in {format_duration(brand_duration)}")
             except Exception as e:
                 log_error(f"Failed to collect artifacts for {brand}: {e}")
                 failed_brands.append(brand)
+        else:
+            log_success(f"Action '{args.action}' completed for brand '{brand}' in {format_duration(brand_duration)}")
 
     # 7. Write global manifest if compiling
     if args.action == "compile" and brand_manifests:
         write_global_release_manifest(brand_manifests)
 
+    total_duration = time.monotonic() - pipeline_start
+
     if failed_brands:
-        log_error(f"\nThe following brand build(s) failed: {', '.join(failed_brands)}")
+        log_error(f"\nThe following brand build(s) failed after {format_duration(total_duration)}: {', '.join(failed_brands)}")
         return 1
 
-    log_success("All requested firmware builds completed successfully!")
+    log_success(f"All requested firmware builds completed successfully in {format_duration(total_duration)}!")
     return 0
 
 

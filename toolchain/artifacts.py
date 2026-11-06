@@ -19,7 +19,7 @@ def compute_sha256(filepath: Path) -> str:
     return sha256.hexdigest()
 
 
-def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str) -> dict:
+def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str, duration_seconds: float = None) -> dict:
     """
     Finds compiled binaries for a brand/board and copies them into dist/<brand>/
     with fully qualified self-describing names.
@@ -85,6 +85,7 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
         "board": board,
         "firmware_version": version,
         "build_timestamp": timestamp,
+        "build_duration_seconds": duration_seconds,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "embedded_descriptor": embedded_desc,
         "factory_image": {

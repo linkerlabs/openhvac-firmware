@@ -29,9 +29,6 @@ openhvac-firmware/
 │   ├── binary_inspector.py         # esp_app_desc_t binary header extractor
 │   ├── artifacts.py                # Packaging into dist/<brand>/ with checksums & manifests
 │   └── colors.py                   # Terminal ANSI styling & logging
-├── scripts/                        # Convenience cross-platform launcher scripts
-│   ├── build.ps1                   # PowerShell wrapper
-│   └── build.sh                    # Bash wrapper
 ├── build.py                        # Lightweight CLI dispatcher
 └── dist/                           # Output artifacts organized into independent brand directories
 ```
