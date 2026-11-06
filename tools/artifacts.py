@@ -140,8 +140,8 @@ def write_global_release_manifest(brand_manifests: list[dict]):
         print(f"     * Factory: {Colors.GREEN}{m['factory_image']['filename']}{Colors.RESET} ({f_size_kb:.1f} KB)")
         print(f"     * OTA    : {Colors.GREEN}{m['ota_image']['filename']}{Colors.RESET}")
         print(f"     * Manifest: dist/{m['brand']}/manifest.json")
-        if m.get("embedded_descriptor"):
-            print(f"     * Embedded Header: {Colors.GRAY}Project={m['embedded_descriptor'].get('project_name')} | Ver={m['embedded_descriptor'].get('version')}{Colors.RESET}")
+        desc = m.get("embedded_descriptor") or {}
+        print(f"     * Embedded : {Colors.GREEN}Brand={desc.get('brand')} | Firmware=v{desc.get('firmware_version')} | Board={desc.get('board_revision')}{Colors.RESET} ({Colors.GRAY}ESPHome {desc.get('esphome_core_version')}, IDF {desc.get('idf_version')}{Colors.RESET})")
 
     print(f"\n  Global Release Manifest: {Colors.CYAN}dist/release_manifest.json{Colors.RESET}")
     print(f"{Colors.BOLD}============================================================{Colors.RESET}\n")
