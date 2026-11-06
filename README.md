@@ -6,22 +6,29 @@ Modular, production-grade firmware for the OpenHVAC commercial open-source smart
 
 ## 🏛 Architecture Overview
 
-The firmware utilizes ESPHome's `packages` paradigm to achieve complete separation between the hardware layer, shared system services, and brand-specific HVAC communication protocols:
+The firmware architecture strictly decouples the hardware definition, common IoT services, and HVAC brand protocol libraries. Targets are dynamically synthesized on-the-fly during build time from the single sources of truth (`version.yaml`, `board/*.yaml`, and `brands/*.yaml`).
 
 ```text
 openhvac-firmware/
+├── version.yaml                # Single source of truth for release version and default board
 ├── board/
-│   └── rev1_0.yaml             # Single source of truth for Rev 1.0 hardware & GPIOs
+│   └── rev1_0.yaml             # Hardware pin definitions & onboard sensors (ESP32-WROOM-32UE)
 ├── services/
-│   ├── common.yaml             # WiFi, Captive Portal, HA Native API, OTA, Health diagnostics
+│   ├── common.yaml             # WiFi, Captive Portal, Native HA API, OTA, Status telemetry
 │   └── diag.yaml               # Diagnostic header module (UART0 console & debug switches)
 ├── brands/
-│   └── mitsubishi.yaml         # Mitsubishi CN105 protocol (echavet/MitsubishiCN105ESPHome)
-├── targets/
-│   └── mitsubishi-rev1_0.yaml  # Top-level deployment target linking board + services + brand
-├── dist/                       # Output directory containing release .bin, manifest.json, SHA256SUMS
-├── build.py                    # Cross-platform, zero-dependency Python build runner (calls Docker)
-└── README.md
+│   ├── mitsubishi.yaml         # Mitsubishi CN105 protocol (echavet/MitsubishiCN105ESPHome)
+│   ├── daikin.yaml             # Daikin S21 protocol (joshbenner/esphome-daikin-s21)
+│   ├── midea.yaml              # Midea UART protocol (native ESPHome midea component)
+│   └── panasonic.yaml          # Panasonic CN-CNT protocol (DomiStyle/esphome-panasonic-ac)
+├── tools/                      # Modular Python build toolchain (zero pip dependencies)
+│   ├── config.py               # Config & Git metadata resolver
+│   ├── composer.py             # Target YAML auto-composer
+│   ├── docker_runner.py        # Docker pre-flight checks and container execution
+│   ├── binary_inspector.py     # esp_app_desc_t binary header extractor
+│   └── artifacts.py            # Packaging into dist/<brand>/ with checksums & manifests
+├── build.py                    # Lightweight CLI dispatcher
+└── dist/                       # Output artifacts organized into independent brand directories
 ```
 
 ---
@@ -40,56 +47,69 @@ Target MCU: **ESP32-WROOM-32UE** (4MB Flash, External U.FL Antenna).
 
 ---
 
-## 🚀 Building via `build.py`
+## 🚀 Building the Firmware
 
-`build.py` is a zero-dependency tool that runs on any Python 3 installation (no `pip install` or `venv` required). It orchestrates the official ESPHome Docker container (`ghcr.io/esphome/esphome:stable`), caches toolchains in a dedicated Docker volume, and generates release metadata.
-
-### Prerequisites
-* [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running.
-* Python 3.8+ (any standard installation).
+Builds run inside the official ESPHome Docker container (`ghcr.io/esphome/esphome:stable`). All toolchains and frameworks are stored in a persistent Docker volume (`openhvac_cache`), so subsequent builds complete in seconds.
 
 ### Common Commands
 
 ```bash
-# Compile default target (mitsubishi-rev1_0):
-python build.py
+# Build a single brand for default hardware revision (rev1_0):
+python build.py --brand mitsubishi
 
-# Validate YAML configuration without compiling:
-python build.py -t mitsubishi-rev1_0 -a config
+# Build all brands in one batch:
+python build.py --brand all
 
-# List all available targets:
+# Validate YAML syntax without compiling:
+python build.py --brand mitsubishi -a config
+
+# List discovered hardware boards and HVAC brands:
 python build.py --list
 
-# Batch-compile all targets in targets/:
-python build.py --all
-
-# Clean build artifacts:
+# Clean build cache and dist artifacts:
 python build.py --clean
-```
 
-### Release Outputs in `dist/`
-Every successful compilation automatically produces:
-* `<target>-firmware.factory.bin` (Complete flash image for blank MCUs / factory test jigs)
-* `<target>-firmware.ota.bin` (Over-the-air firmware update payload)
-* `manifest.json` (Structured JSON release catalog with sizes and checksums)
-* `SHA256SUMS.txt` (Standard SHA-256 verification hashes)
+# Inspect the embedded cryptographic header of any .bin file:
+python build.py --inspect dist/mitsubishi/openhvac-mitsubishi-*.factory.bin
+```
 
 ---
 
-## ➕ Adding a New Brand
+## 📦 Factory-Ready Artifact Structure (`dist/`)
 
-To add a new brand (e.g. `daikin` or `midea`):
+Binaries are organized into **independent brand folders** using **fully-qualified, self-describing names** to eliminate operator error during manufacturing:
+
+```text
+dist/
+├── mitsubishi/
+│   ├── openhvac-mitsubishi-rev1_0-1.0.0-20261106-1017.factory.bin   # Full flash image for Factory Jig
+│   ├── openhvac-mitsubishi-rev1_0-1.0.0-20261106-1017.ota.bin       # OTA image for Home Assistant
+│   ├── manifest.json                                                # Target metadata & checksums
+│   └── SHA256SUMS.txt
+├── daikin/
+├── midea/
+├── panasonic/
+├── release_manifest.json       # Top-level index cataloging all built brands
+└── SHA256SUMS.txt              # Top-level checksum list
+```
+
+### 🔍 Binary Self-Identification (`esp_app_desc_t`)
+Every generated binary permanently embeds project metadata at offset `0x10020` (`factory.bin`) or `0x00020` (`ota.bin`):
+* **Project Name**: `openhvac.<brand>`
+* **Firmware Version**: `1.0.0-rev1_0`
+* **ELF SHA-256**: Unique SHA256 of the compiled binary image
+* **IDF Version**: Espressif SDK build version
+
+You can inspect any binary at any time using:
+```bash
+python build.py --inspect dist/mitsubishi/<binary_name>.factory.bin
+```
+
+---
+
+## ➕ Adding a New HVAC Brand
+
+To add a new brand:
 1. Create `brands/<brand>.yaml` referencing `${hvac_tx_pin}` and `${hvac_rx_pin}`.
-2. Create `targets/<brand>-rev1_0.yaml` referencing:
-   ```yaml
-   substitutions:
-     name: "openhvac-<brand>"
-     friendly_name: "OpenHVAC <Brand>"
-
-   packages:
-     board: !include ../board/rev1_0.yaml
-     services: !include ../services/common.yaml
-     diag: !include ../services/diag.yaml
-     brand: !include ../brands/<brand>.yaml
-   ```
-3. Run `python build.py -t <brand>-rev1_0`.
+2. Run `python build.py --brand <brand>`.
+No target files or manual configurations need to be written.

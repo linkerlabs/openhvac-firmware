@@ -1,0 +1,25 @@
+# ==============================================================================
+# OpenHVAC Brand Integration: Panasonic (CN-CNT Serial Interface)
+# Community integration via DomiStyle/esphome-panasonic-ac
+# ==============================================================================
+
+external_components:
+  - source: github://DomiStyle/esphome-panasonic-ac
+    components: [ panasonic_ac ]
+
+uart:
+  id: hvac_uart
+  tx_pin: ${hvac_tx_pin}
+  rx_pin: ${hvac_rx_pin}
+  baud_rate: 9600
+  parity: EVEN
+
+climate:
+  - platform: panasonic_ac
+    id: hvac_unit
+    type: cnt
+    name: "${friendly_name}"
+    visual:
+      min_temperature: 16 °C
+      max_temperature: 30 °C
+      temperature_step: 0.5 °C

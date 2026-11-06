@@ -1,0 +1,20 @@
+# ==============================================================================
+# OpenHVAC Brand Integration: Midea (UART SmartPort / Dongle Interface)
+# Native ESPHome Midea Climate Component
+# ==============================================================================
+
+uart:
+  id: hvac_uart
+  tx_pin: ${hvac_tx_pin}
+  rx_pin: ${hvac_rx_pin}
+  baud_rate: 9600
+
+climate:
+  - platform: midea
+    id: hvac_unit
+    name: "${friendly_name}"
+    period: 2s
+    visual:
+      min_temperature: 16 °C
+      max_temperature: 30 °C
+      temperature_step: 0.5 °C

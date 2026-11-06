@@ -1,15 +1,18 @@
-# ESPHome build output
+# ESPHome and OpenHVAC build outputs
+.build/
 .esphome/
 dist/
 build/
 
 # Editor / IDE artifacts
-.vscode/*
-!.vscode/settings.json
+.vscode/
 .idea/
 *.swp
 *.bak
 *~
+
+# Python
+tools/__pycache__/
 
 # OS artifacts
 Thumbs.db

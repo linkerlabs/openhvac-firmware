@@ -8,8 +8,8 @@ esphome:
   friendly_name: ${friendly_name}
   comment: "OpenHVAC Commercial Open-Source HVAC Controller"
   project:
-    name: "openhvac.firmware"
-    version: "${board_version}"
+    name: "openhvac.${brand}"
+    version: "${firmware_version}-${board_rev}"
 
 logger:
   level: INFO
@@ -45,6 +45,21 @@ sensor:
     entity_category: diagnostic
 
 text_sensor:
+  - platform: template
+    name: "Firmware Version"
+    lambda: 'return {"${firmware_version}"};'
+    entity_category: diagnostic
+
+  - platform: template
+    name: "Hardware Revision"
+    lambda: 'return {"${board_rev}"};'
+    entity_category: diagnostic
+
+  - platform: template
+    name: "Build Timestamp"
+    lambda: 'return {"${build_timestamp}"};'
+    entity_category: diagnostic
+
   - platform: version
     name: "ESPHome Version"
     entity_category: diagnostic

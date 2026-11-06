@@ -1,0 +1,23 @@
+# ==============================================================================
+# OpenHVAC Brand Integration: Daikin (S21 Serial Interface)
+# Community integration via joshbenner/esphome-daikin-s21
+# ==============================================================================
+
+external_components:
+  - source: github://joshbenner/esphome-daikin-s21@main
+    components: [ daikin_s21 ]
+
+uart:
+  id: hvac_uart
+  tx_pin: ${hvac_tx_pin}
+  rx_pin: ${hvac_rx_pin}
+  baud_rate: 2400
+
+climate:
+  - platform: daikin_s21
+    id: hvac_unit
+    name: "${friendly_name}"
+    visual:
+      min_temperature: 16 °C
+      max_temperature: 31 °C
+      temperature_step: 0.5 °C

@@ -1,0 +1,140 @@
+"""Artifacts collection, checksumming, and manifest generator."""
+
+import hashlib
+import json
+import shutil
+from datetime import datetime, timezone
+from pathlib import Path
+from .colors import Colors, log_info, log_success, log_warn
+from .config import REPO_ROOT, DIST_DIR, BUILD_DIR
+from .binary_inspector import inspect_binary
+
+
+def compute_sha256(filepath: Path) -> str:
+    """Computes SHA-256 hash of a file."""
+    sha256 = hashlib.sha256()
+    with open(filepath, "rb") as f:
+        while chunk := f.read(65536):
+            sha256.update(chunk)
+    return sha256.hexdigest()
+
+
+def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str) -> dict:
+    """
+    Finds compiled binaries for a brand/board and copies them into dist/<brand>/
+    with fully qualified self-describing names.
+    """
+    brand_dist = DIST_DIR / brand
+    brand_dist.mkdir(parents=True, exist_ok=True)
+
+    # Search paths where ESPHome might have placed build outputs
+    app_name = f"openhvac-{brand}"
+    search_dirs = [
+        BUILD_DIR / "configs" / ".esphome" / "build" / app_name / "build",
+        REPO_ROOT / ".esphome" / "build" / app_name / "build",
+        REPO_ROOT / "targets" / ".esphome" / "build" / app_name / "build",
+    ]
+
+    factory_src = None
+    ota_src = None
+
+    for sdir in search_dirs:
+        if not sdir.exists():
+            continue
+        # Check for factory.bin
+        for cand in [sdir / "firmware.factory.bin", sdir / f"{app_name}.factory.bin"]:
+            if cand.exists():
+                factory_src = cand
+                break
+        # Check for ota.bin
+        for cand in [sdir / "firmware.ota.bin", sdir / f"{app_name}.bin"]:
+            if cand.exists():
+                ota_src = cand
+                break
+        if factory_src and ota_src:
+            break
+
+    if not factory_src or not ota_src:
+        raise FileNotFoundError(f"Could not locate compiled binaries for {brand} (looked in {search_dirs})")
+
+    # Fully qualified filenames (never generic firmware.factory.bin)
+    factory_name = f"openhvac-{brand}-{board}-{version}-{timestamp}.factory.bin"
+    ota_name = f"openhvac-{brand}-{board}-{version}-{timestamp}.ota.bin"
+
+    factory_dest = brand_dist / factory_name
+    ota_dest = brand_dist / ota_name
+
+    shutil.copy2(factory_src, factory_dest)
+    shutil.copy2(ota_src, ota_dest)
+
+    factory_sha = compute_sha256(factory_dest)
+    ota_sha = compute_sha256(ota_dest)
+
+    # Inspect embedded binary header to verify baked metadata
+    embedded_desc = inspect_binary(factory_dest) or {}
+
+    manifest_data = {
+        "brand": brand,
+        "board": board,
+        "firmware_version": version,
+        "build_timestamp": timestamp,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "embedded_descriptor": embedded_desc,
+        "factory_image": {
+            "filename": factory_name,
+            "size_bytes": factory_dest.stat().st_size,
+            "sha256": factory_sha,
+        },
+        "ota_image": {
+            "filename": ota_name,
+            "size_bytes": ota_dest.stat().st_size,
+            "sha256": ota_sha,
+        },
+    }
+
+    # Write brand-level manifest.json
+    with open(brand_dist / "manifest.json", "w", encoding="utf-8") as f:
+        json.dump(manifest_data, f, indent=2)
+
+    # Write brand-level SHA256SUMS.txt
+    with open(brand_dist / "SHA256SUMS.txt", "w", encoding="utf-8") as f:
+        f.write(f"{factory_sha}  {factory_name}\n")
+        f.write(f"{ota_sha}  {ota_name}\n")
+
+    return manifest_data
+
+
+def write_global_release_manifest(brand_manifests: list[dict]):
+    """Writes a combined release_manifest.json in dist/ listing all brands."""
+    if not brand_manifests:
+        return
+
+    DIST_DIR.mkdir(parents=True, exist_ok=True)
+    global_manifest = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "brands": {m["brand"]: m for m in brand_manifests},
+    }
+
+    with open(DIST_DIR / "release_manifest.json", "w", encoding="utf-8") as f:
+        json.dump(global_manifest, f, indent=2)
+
+    # Global SHA256SUMS
+    with open(DIST_DIR / "SHA256SUMS.txt", "w", encoding="utf-8") as f:
+        for m in brand_manifests:
+            f.write(f"{m['factory_image']['sha256']}  {m['brand']}/{m['factory_image']['filename']}\n")
+            f.write(f"{m['ota_image']['sha256']}  {m['brand']}/{m['ota_image']['filename']}\n")
+
+    print(f"\n{Colors.BOLD}============================================================{Colors.RESET}")
+    print(f"{Colors.BOLD}Artifacts Exported to dist/{Colors.RESET}")
+    print(f"{Colors.BOLD}============================================================{Colors.RESET}")
+    for m in brand_manifests:
+        f_size_kb = m["factory_image"]["size_bytes"] / 1024
+        print(f"\n  📁 {Colors.CYAN}dist/{m['brand']}/{Colors.RESET}")
+        print(f"     * Factory: {Colors.GREEN}{m['factory_image']['filename']}{Colors.RESET} ({f_size_kb:.1f} KB)")
+        print(f"     * OTA    : {Colors.GREEN}{m['ota_image']['filename']}{Colors.RESET}")
+        print(f"     * Manifest: dist/{m['brand']}/manifest.json")
+        if m.get("embedded_descriptor"):
+            print(f"     * Embedded Header: {Colors.GRAY}Project={m['embedded_descriptor'].get('project_name')} | Ver={m['embedded_descriptor'].get('version')}{Colors.RESET}")
+
+    print(f"\n  Global Release Manifest: {Colors.CYAN}dist/release_manifest.json{Colors.RESET}")
+    print(f"{Colors.BOLD}============================================================{Colors.RESET}\n")

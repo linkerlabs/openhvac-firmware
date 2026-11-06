@@ -1,0 +1,113 @@
+"""Configuration parser and metadata resolver."""
+
+import re
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BOARD_DIR = REPO_ROOT / "board"
+SERVICES_DIR = REPO_ROOT / "services"
+BRANDS_DIR = REPO_ROOT / "brands"
+DIST_DIR = REPO_ROOT / "dist"
+BUILD_DIR = REPO_ROOT / ".build"
+VERSION_FILE = REPO_ROOT / "version.yaml"
+
+DEFAULT_DOCKER_IMAGE = "ghcr.io/esphome/esphome"
+DEFAULT_ESPHOME_TAG = "stable"
+CACHE_VOLUME_NAME = "openhvac_cache"
+
+
+def parse_simple_yaml(filepath: Path) -> dict[str, str]:
+    """Lightweight zero-dependency key-value parser for top-level YAML fields."""
+    result = {}
+    if not filepath.exists():
+        return result
+    with open(filepath, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if ":" in line:
+                key, val = line.split(":", 1)
+                key = key.strip()
+                val = val.strip().strip('"').strip("'")
+                result[key] = val
+    return result
+
+
+def get_git_tag() -> str | None:
+    """Returns exact git tag if currently checked out on one, else None."""
+    try:
+        res = subprocess.run(
+            ["git", "describe", "--tags", "--exact-match"],
+            cwd=REPO_ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    except Exception:
+        pass
+    return None
+
+
+def get_git_commit_hash() -> str:
+    """Returns short commit hash or 'unknown'."""
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=REPO_ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    except Exception:
+        pass
+    return "unknown"
+
+
+def resolve_firmware_version() -> str:
+    """Resolves release version: Git tag > version.yaml > fallback."""
+    tag = get_git_tag()
+    if tag:
+        return tag
+
+    vdata = parse_simple_yaml(VERSION_FILE)
+    if "version" in vdata:
+        return vdata["version"]
+
+    return "1.0.0"
+
+
+def resolve_default_board() -> str:
+    """Resolves default board from version.yaml or first board found."""
+    vdata = parse_simple_yaml(VERSION_FILE)
+    if "default_board" in vdata:
+        return vdata["default_board"]
+    available = get_available_boards()
+    return available[0] if available else "rev1_0"
+
+
+def get_build_timestamp() -> str:
+    """Returns compact UTC timestamp: YYYYMMDD-HHMM."""
+    return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+
+
+def get_available_boards() -> list[str]:
+    """Returns all board profiles under board/*.yaml."""
+    if not BOARD_DIR.exists():
+        return []
+    return sorted(p.stem for p in BOARD_DIR.glob("*.yaml"))
+
+
+def get_available_brands() -> list[str]:
+    """Returns all brand HVAC implementations under brands/*.yaml."""
+    if not BRANDS_DIR.exists():
+        return []
+    return sorted(p.stem for p in BRANDS_DIR.glob("*.yaml"))
