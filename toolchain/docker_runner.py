@@ -41,7 +41,7 @@ def check_docker_environment() -> None:
 
 
 def run_esphome_in_docker(config_file: Path, action: str, tag: str = DEFAULT_ESPHOME_TAG) -> int:
-    """Runs ESPHome inside official Docker container with persistent cache volume."""
+    """Runs ESPHome inside official Docker container with persistent cache and ccache acceleration."""
     config_rel = config_file.relative_to(REPO_ROOT).as_posix()
     docker_image = f"{DEFAULT_DOCKER_IMAGE}:{tag}"
 
@@ -49,6 +49,12 @@ def run_esphome_in_docker(config_file: Path, action: str, tag: str = DEFAULT_ESP
         "docker", "run", "--rm",
         "-v", f"{REPO_ROOT}:/config",
         "-v", f"{CACHE_VOLUME_NAME}:/cache",
+        "-e", "CCACHE_DIR=/cache/ccache",
+        "-e", "CCACHE_BASEDIR=/config",
+        "-e", "CCACHE_MAXSIZE=5G",
+        "-e", "CCACHE_NOHASHDIR=1",
+        "-e", "CCACHE_SLOPPINESS=pch_defines,time_macros",
+        "-e", "ESPHOME_CCACHE_ENABLE=1",
         "-w", "/config",
         docker_image,
         action,
@@ -64,3 +70,45 @@ def run_esphome_in_docker(config_file: Path, action: str, tag: str = DEFAULT_ESP
         proc.terminate()
         proc.wait()
         return 130
+
+
+def get_ccache_stats(tag: str = DEFAULT_ESPHOME_TAG) -> str:
+    """Retrieves ccache statistics from the persistent Docker volume."""
+    docker_image = f"{DEFAULT_DOCKER_IMAGE}:{tag}"
+    cmd = [
+        "docker", "run", "--rm",
+        "-v", f"{CACHE_VOLUME_NAME}:/cache",
+        "-e", "CCACHE_DIR=/cache/ccache",
+        "--entrypoint", "/bin/bash",
+        docker_image,
+        "-c", "ccache -s",
+    ]
+    try:
+        res = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=15,
+        )
+        return res.stdout.strip()
+    except Exception as e:
+        return f"Could not retrieve ccache statistics: {e}"
+
+
+def clear_ccache(tag: str = DEFAULT_ESPHOME_TAG) -> bool:
+    """Clears the compiler cache and resets statistics in the persistent volume."""
+    docker_image = f"{DEFAULT_DOCKER_IMAGE}:{tag}"
+    cmd = [
+        "docker", "run", "--rm",
+        "-v", f"{CACHE_VOLUME_NAME}:/cache",
+        "-e", "CCACHE_DIR=/cache/ccache",
+        "--entrypoint", "/bin/bash",
+        docker_image,
+        "-c", "ccache -C -z",
+    ]
+    try:
+        res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        return res.returncode == 0
+    except Exception:
+        return False

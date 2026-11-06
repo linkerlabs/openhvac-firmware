@@ -1,10 +1,10 @@
 # ==============================================================================
 # OpenHVAC Brand Integration: Daikin (S21 Serial Interface)
-# Community integration via joshbenner/esphome-daikin-s21
+# Community integration via asund/esphome-daikin-s21 (active maintained fork)
 # ==============================================================================
 
 external_components:
-  - source: github://joshbenner/esphome-daikin-s21@main
+  - source: github://asund/esphome-daikin-s21@main
     components: [ daikin_s21 ]
 
 uart:
@@ -12,6 +12,11 @@ uart:
   tx_pin: ${hvac_tx_pin}
   rx_pin: ${hvac_rx_pin}
   baud_rate: 2400
+  parity: EVEN
+  stop_bits: 2
+
+daikin_s21:
+  uart_id: hvac_uart
 
 climate:
   - platform: daikin_s21

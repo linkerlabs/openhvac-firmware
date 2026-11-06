@@ -19,7 +19,7 @@ from toolchain.config import (
     get_available_boards, get_available_brands, get_git_commit_hash
 )
 from toolchain.composer import compose_target
-from toolchain.docker_runner import check_docker_environment, run_esphome_in_docker
+from toolchain.docker_runner import check_docker_environment, run_esphome_in_docker, get_ccache_stats, clear_ccache
 from toolchain.artifacts import collect_brand_artifacts, write_global_release_manifest
 from toolchain.binary_inspector import print_binary_info
 
@@ -56,6 +56,7 @@ Examples:
   python build.py --brand mitsubishi -a config # Validate YAML without compiling
   python build.py --list                    # List discovered boards and brands
   python build.py --inspect dist/mitsubishi/openhvac-*.factory.bin
+  python build.py --ccache                  # View shared compiler cache statistics
   python build.py --clean                   # Clean build artifacts
         """
     )
@@ -87,6 +88,16 @@ Examples:
         help="Inspect embedded ESP32 binary header (esp_app_desc_t) of a .bin file",
     )
     parser.add_argument(
+        "--ccache",
+        action="store_true",
+        help="Display persistent ccache compiler cache hit/miss statistics",
+    )
+    parser.add_argument(
+        "--ccache-clear",
+        action="store_true",
+        help="Clear persistent ccache storage and reset statistics",
+    )
+    parser.add_argument(
         "--clean",
         action="store_true",
         help="Clean the dist/ and .build/ directories",
@@ -108,7 +119,25 @@ Examples:
         print_binary_info(target_path)
         return 0
 
-    # 2. Clean CLI mode
+    # 2. ccache Statistics & Management CLI mode
+    if args.ccache_clear:
+        check_docker_environment()
+        log_info("Clearing persistent ccache compiler cache...")
+        if clear_ccache(args.tag):
+            log_success("ccache cache cleared and statistics zeroed.")
+        else:
+            log_error("Failed to clear ccache.")
+        return 0
+
+    if args.ccache:
+        check_docker_environment()
+        print(f"\n{Colors.BOLD}Compiler Cache (ccache) Statistics:{Colors.RESET}")
+        stats = get_ccache_stats(args.tag)
+        print(stats)
+        print()
+        return 0
+
+    # 3. Clean CLI mode
     if args.clean or args.action == "clean":
         log_info("Cleaning build artifacts...")
         if DIST_DIR.exists():
