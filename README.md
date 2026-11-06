@@ -19,10 +19,9 @@ openhvac-firmware/
 │   └── mitsubishi.yaml         # Mitsubishi CN105 protocol (echavet/MitsubishiCN105ESPHome)
 ├── targets/
 │   └── mitsubishi-rev1_0.yaml  # Top-level deployment target linking board + services + brand
-├── scripts/
-│   ├── build.ps1               # Windows PowerShell CLI build runner via Docker
-│   └── build.sh                # Bash/Linux/CI CLI build runner via Docker
-└── dist/                       # Output directory for compiled release binaries
+├── dist/                       # Output directory containing release .bin, manifest.json, SHA256SUMS
+├── build.py                    # Cross-platform, zero-dependency Python build runner (calls Docker)
+└── README.md
 ```
 
 ---
@@ -41,34 +40,39 @@ Target MCU: **ESP32-WROOM-32UE** (4MB Flash, External U.FL Antenna).
 
 ---
 
-## 🚀 Building via Docker CLI
+## 🚀 Building via `build.py`
 
-No local Python, ESPHome, or PlatformIO toolchains are required on your host machine — builds execute inside the official ESPHome Docker container (`ghcr.io/esphome/esphome:stable`).
+`build.py` is a zero-dependency tool that runs on any Python 3 installation (no `pip install` or `venv` required). It orchestrates the official ESPHome Docker container (`ghcr.io/esphome/esphome:stable`), caches toolchains in a dedicated Docker volume, and generates release metadata.
 
 ### Prerequisites
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running.
+* [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running.
+* Python 3.8+ (any standard installation).
 
-### Windows (PowerShell)
-```powershell
-# Validate YAML configuration:
-.\scripts\build.ps1 -Target mitsubishi-rev1_0 -Action config
+### Common Commands
 
-# Compile release binary:
-.\scripts\build.ps1 -Target mitsubishi-rev1_0 -Action compile
-```
-
-### Linux / macOS / CI (Bash)
 ```bash
-chmod +x scripts/build.sh
+# Compile default target (mitsubishi-rev1_0):
+python build.py
 
-# Validate configuration:
-./scripts/build.sh mitsubishi-rev1_0 config
+# Validate YAML configuration without compiling:
+python build.py -t mitsubishi-rev1_0 -a config
 
-# Compile release binary:
-./scripts/build.sh mitsubishi-rev1_0 compile
+# List all available targets:
+python build.py --list
+
+# Batch-compile all targets in targets/:
+python build.py --all
+
+# Clean build artifacts:
+python build.py --clean
 ```
 
-Compiled `.bin` artifacts are automatically copied into the `dist/` folder ready for flashing via esptool or uploading through Home Assistant / web OTA.
+### Release Outputs in `dist/`
+Every successful compilation automatically produces:
+* `<target>-firmware.factory.bin` (Complete flash image for blank MCUs / factory test jigs)
+* `<target>-firmware.ota.bin` (Over-the-air firmware update payload)
+* `manifest.json` (Structured JSON release catalog with sizes and checksums)
+* `SHA256SUMS.txt` (Standard SHA-256 verification hashes)
 
 ---
 
@@ -88,4 +92,4 @@ To add a new brand (e.g. `daikin` or `midea`):
      diag: !include ../services/diag.yaml
      brand: !include ../brands/<brand>.yaml
    ```
-3. Run `.\scripts\build.ps1 -Target <brand>-rev1_0 -Action compile`.
+3. Run `python build.py -t <brand>-rev1_0`.

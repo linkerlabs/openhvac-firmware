@@ -1,0 +1,25 @@
+{
+    "workbench.colorCustomizations": {
+        "terminal.foreground": "#00FD61",
+        "terminal.background": "#1E1E1E",
+        "terminal.ansiRed": "#FF0000",
+        "terminal.ansiGreen": "#00FF00",
+        "terminal.ansiYellow": "#FFFF00",
+        "terminal.ansiBlue": "#0066CC",
+        "terminal.ansiMagenta": "#C000FF",
+        "terminal.ansiCyan": "#00A1FF",
+        "terminal.ansiWhite": "#CCCCCC",
+        "terminal.ansiBrightRed": "#FF9999",
+        "activityBar.background": "#580F33",
+        "titleBar.activeBackground": "#7C1648",
+        "titleBar.activeForeground": "#FEFCFD",
+        "titleBar.inactiveBackground": "#580F33",
+        "titleBar.inactiveForeground": "#FEFCFD",
+        "statusBar.background": "#580F33",
+        "statusBar.foreground": "#FEFCFD",
+        "statusBar.debuggingBackground": "#580F33",
+        "statusBar.debuggingForeground": "#FEFCFD",
+        "statusBar.noFolderBackground": "#580F33",
+        "statusBar.noFolderForeground": "#FEFCFD"
+    }
+}

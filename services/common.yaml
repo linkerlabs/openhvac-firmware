@@ -1,0 +1,66 @@
+# ==============================================================================
+# OpenHVAC Common Services
+# Standard networking, OTA, Home Assistant API, and device diagnostics
+# ==============================================================================
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  comment: "OpenHVAC Commercial Open-Source HVAC Controller"
+  project:
+    name: "openhvac.firmware"
+    version: "${board_version}"
+
+logger:
+  level: INFO
+  hardware_uart: UART0
+  baud_rate: 115200
+
+# Native Home Assistant API for real-time local control
+api:
+  reboot_timeout: 15min
+
+# Secure Over-The-Air firmware updates
+ota:
+  - platform: esphome
+
+# WiFi configuration with fallback captive portal
+wifi:
+  ap:
+    ssid: "${friendly_name} Setup"
+  power_save_mode: LIGHT
+
+captive_portal:
+
+# System and Network Health Diagnostics
+sensor:
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s
+    entity_category: diagnostic
+
+  - platform: uptime
+    name: "Uptime"
+    update_interval: 60s
+    entity_category: diagnostic
+
+text_sensor:
+  - platform: version
+    name: "ESPHome Version"
+    entity_category: diagnostic
+
+  - platform: wifi_info
+    ip_address:
+      name: "IP Address"
+      entity_category: diagnostic
+    ssid:
+      name: "Connected SSID"
+      entity_category: diagnostic
+    mac_address:
+      name: "MAC Address"
+      entity_category: diagnostic
+
+button:
+  - platform: restart
+    name: "Restart Controller"
+    entity_category: diagnostic

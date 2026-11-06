@@ -1,0 +1,21 @@
+# ESPHome build output
+.esphome/
+dist/
+build/
+
+# Editor / IDE artifacts
+.vscode/*
+!.vscode/settings.json
+.idea/
+*.swp
+*.bak
+*~
+
+# OS artifacts
+Thumbs.db
+[Dd]esktop.ini
+.DS_Store
+
+# Temporary / secrets
+secrets.yaml
+*.local.yaml

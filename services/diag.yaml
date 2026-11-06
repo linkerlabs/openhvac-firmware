@@ -1,0 +1,18 @@
+# ==============================================================================
+# OpenHVAC Diagnostic Header Module
+# Diagnostics interface for testing, production jig checks, and field debugging
+# ==============================================================================
+
+# Hardware UART0 is dedicated to the Diagnostic Header & esptool flash/monitor interface
+# (Pins diag_tx_pin / diag_rx_pin defined in board/rev1_0.yaml)
+
+switch:
+  - platform: template
+    name: "Verbose Debug Logging"
+    id: verbose_debug_switch
+    entity_category: config
+    icon: "mdi:bug"
+    turn_on_action:
+      - logger.set_level: DEBUG
+    turn_off_action:
+      - logger.set_level: INFO

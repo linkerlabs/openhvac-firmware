@@ -1,0 +1,33 @@
+# ==============================================================================
+# OpenHVAC Brand Integration: Mitsubishi Electric (CN105 Protocol)
+# Active integration via echavet/MitsubishiCN105ESPHome
+# ==============================================================================
+
+external_components:
+  - source: github://echavet/MitsubishiCN105ESPHome
+
+uart:
+  id: hvac_uart
+  tx_pin: ${hvac_tx_pin}
+  rx_pin: ${hvac_rx_pin}
+  baud_rate: 2400
+  parity: EVEN
+  stop_bits: 1
+
+climate:
+  - platform: cn105
+    id: hvac_unit
+    name: "${friendly_name}"
+    visual:
+      min_temperature: 16 °C
+      max_temperature: 31 °C
+      temperature_step: 0.5 °C
+    # Vane selections and diagnostic sensors exposed directly to Home Assistant
+    vertical_vane_select:
+      name: "Vertical Vane"
+    horizontal_vane_select:
+      name: "Horizontal Vane"
+    outside_air_temperature_sensor:
+      name: "Outdoor Temperature"
+    compressor_frequency_sensor:
+      name: "Compressor Frequency"

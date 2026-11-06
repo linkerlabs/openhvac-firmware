@@ -1,0 +1,47 @@
+# ==============================================================================
+# OpenHVAC Hardware Board Profile: Rev 1.0
+# Target MCU: ESP32-WROOM-32UE (4MB Flash, External U.FL Antenna)
+# ==============================================================================
+
+substitutions:
+  board_name: "openhvac-rev1_0"
+  board_version: "1.0.0"
+  
+  # Main HVAC Comm Bus (Hardware UART2 - Normal biased)
+  hvac_rx_pin: "GPIO16"
+  hvac_tx_pin: "GPIO17"
+  
+  # Status Indicator
+  status_led_pin: "GPIO2"
+  
+  # Power Monitoring (3V3 Buck ADC via 2x 100k divider + 0.1uF filter cap)
+  buck_adc_pin: "GPIO33"
+  
+  # Diagnostic & Flashing Header (Hardware UART0 console / factory jig)
+  diag_tx_pin: "GPIO1"
+  diag_rx_pin: "GPIO3"
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+status_led:
+  pin:
+    number: ${status_led_pin}
+    inverted: false
+
+# Hardware Sensors directly tied to the board circuit
+sensor:
+  - platform: adc
+    pin: ${buck_adc_pin}
+    name: "3V3 Rail Voltage"
+    id: buck_rail_voltage
+    attenuation: 12db
+    update_interval: 30s
+    filters:
+      # 2x 100k voltage divider halves the voltage (V_in = V_adc * 2)
+      - multiply: 2.0
+    unit_of_measurement: "V"
+    accuracy_decimals: 2
+    entity_category: diagnostic
