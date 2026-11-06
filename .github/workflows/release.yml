@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -19,27 +20,47 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check Existing Release Assets
+        id: check_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ASSET_COUNT=$(gh release view "${{ github.ref_name }}" --json assets -q '.assets | length' 2>/dev/null || echo "0")
+          echo "Existing assets found for ${{ github.ref_name }}: $ASSET_COUNT"
+          if [ "$ASSET_COUNT" -ge "8" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Release ${{ github.ref_name }} is already fully published with $ASSET_COUNT assets by local build. Skipping cloud build."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "Release ${{ github.ref_name }} requires cloud build fallback ($ASSET_COUNT assets found)."
+          fi
+
       - name: Set up Python
+        if: steps.check_release.outputs.skip != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
       - name: Pull ESPHome Container
+        if: steps.check_release.outputs.skip != 'true'
         run: |
           docker pull ghcr.io/esphome/esphome:stable
 
       - name: Build All HVAC Firmware Targets
+        if: steps.check_release.outputs.skip != 'true'
         run: |
           python build.py --brand all
 
       - name: Verify Binary Descriptors
+        if: steps.check_release.outputs.skip != 'true'
         run: |
           for f in dist/*/*.factory.bin; do
             echo "Inspecting $f..."
             python build.py --inspect "$f"
           done
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release (Cloud Fallback)
+        if: steps.check_release.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           name: "OpenHVAC Firmware ${{ github.ref_name }}"

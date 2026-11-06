@@ -8,15 +8,36 @@ from .colors import Colors, log_error, log_warn
 from .config import REPO_ROOT, DEFAULT_DOCKER_IMAGE, DEFAULT_ESPHOME_TAG, CACHE_VOLUME_NAME
 
 
-def check_docker_environment() -> None:
-    """Pre-flight check verifying Docker CLI and Docker daemon health."""
-    # 1. Check if docker CLI exists
+def check_toolchain_prerequisites(tag: str = DEFAULT_ESPHOME_TAG) -> None:
+    """
+    Comprehensive pre-flight validator verifying all host system dependencies
+    prior to executing any build, compilation, ccache, or release operations:
+      1. Python version >= 3.10
+      2. Git CLI in system PATH
+      3. Docker CLI in system PATH
+      4. Docker daemon connectivity
+      5. ESPHome Docker image availability (auto-pulls if missing)
+      6. Persistent ccache Docker volume (auto-creates if missing)
+    """
+    # 1. Python version check
+    if sys.version_info < (3, 10):
+        log_error(f"Python 3.10 or higher is required! Detected Python {sys.version.split()[0]}")
+        log_error("Please upgrade your Python environment: https://www.python.org/downloads/")
+        sys.exit(1)
+
+    # 2. Check if git CLI exists
+    if shutil.which("git") is None:
+        log_error("Git CLI is not installed or not found in system PATH!")
+        log_error("Please install Git: https://git-scm.com/downloads")
+        sys.exit(1)
+
+    # 3. Check if docker CLI exists
     if shutil.which("docker") is None:
         log_error("Docker CLI is not installed or not found in system PATH!")
         log_error("Please install Docker Desktop: https://www.docker.com/products/docker-desktop/")
         sys.exit(1)
 
-    # 2. Check if Docker daemon is running
+    # 4. Check if Docker daemon is running
     try:
         result = subprocess.run(
             ["docker", "info"],
@@ -38,6 +59,50 @@ def check_docker_environment() -> None:
     except Exception as e:
         log_error(f"Unexpected error while communicating with Docker: {e}")
         sys.exit(1)
+
+    # 5. Check Docker Image availability; auto-pull if missing
+    docker_image = f"{DEFAULT_DOCKER_IMAGE}:{tag}"
+    try:
+        img_inspect = subprocess.run(
+            ["docker", "image", "inspect", docker_image],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        if img_inspect.returncode != 0:
+            log_warn(f"ESPHome Docker image '{docker_image}' not found locally. Pulling image...")
+            pull_proc = subprocess.run(["docker", "pull", docker_image], timeout=600)
+            if pull_proc.returncode != 0:
+                log_error(f"Failed to pull Docker image: {docker_image}")
+                sys.exit(1)
+            log_success(f"Docker image '{docker_image}' pulled successfully.")
+    except Exception as e:
+        log_error(f"Failed checking Docker image '{docker_image}': {e}")
+        sys.exit(1)
+
+    # 6. Check Persistent Cache Volume; auto-create if missing
+    try:
+        vol_inspect = subprocess.run(
+            ["docker", "volume", "inspect", CACHE_VOLUME_NAME],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        if vol_inspect.returncode != 0:
+            log_info(f"Initializing Docker named volume '{CACHE_VOLUME_NAME}' for compiler cache...")
+            vol_proc = subprocess.run(["docker", "volume", "create", CACHE_VOLUME_NAME], timeout=15)
+            if vol_proc.returncode != 0:
+                log_error(f"Failed to create Docker volume: {CACHE_VOLUME_NAME}")
+                sys.exit(1)
+            log_success(f"Docker volume '{CACHE_VOLUME_NAME}' initialized successfully.")
+    except Exception as e:
+        log_error(f"Failed checking Docker volume '{CACHE_VOLUME_NAME}': {e}")
+        sys.exit(1)
+
+
+def check_docker_environment(tag: str = DEFAULT_ESPHOME_TAG) -> None:
+    """Backwards-compatible alias for check_toolchain_prerequisites."""
+    check_toolchain_prerequisites(tag)
 
 
 def sanitize_corrupted_build_artifacts(search_root: Path = None) -> int:

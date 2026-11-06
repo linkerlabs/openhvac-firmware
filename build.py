@@ -149,7 +149,7 @@ Examples:
 
     # 2. ccache Statistics & Management CLI mode
     if args.ccache_clear:
-        check_docker_environment()
+        check_docker_environment(args.tag)
         log_info("Clearing persistent ccache compiler cache...")
         if clear_ccache(args.tag):
             log_success("ccache cache cleared and statistics zeroed.")
@@ -158,7 +158,7 @@ Examples:
         return 0
 
     if args.ccache:
-        check_docker_environment()
+        check_docker_environment(args.tag)
         print(f"\n{Colors.BOLD}Compiler Cache (ccache) Statistics:{Colors.RESET}")
         stats = get_ccache_stats(args.tag)
         print(stats)
@@ -219,8 +219,8 @@ Examples:
             return 1
         brands_to_build = [clean_brand]
 
-    # 6. Pre-flight Docker Environment Check
-    check_docker_environment()
+    # 6. Pre-flight Toolchain Prerequisites Check
+    check_docker_environment(args.tag)
 
     print(f"\n{Colors.BOLD}{'=' * 65}{Colors.RESET}")
     print(f"{Colors.BOLD}OpenHVAC Firmware Build Pipeline{Colors.RESET}")

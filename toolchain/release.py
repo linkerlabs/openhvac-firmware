@@ -1,10 +1,14 @@
 """Release management and automated semantic version tagging toolchain."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -171,20 +175,191 @@ def rollback_version_yaml(old_version: str) -> None:
         log_info(f"Reverted yaml/version.yaml back to '{old_version}'.")
 
 
-def check_gh_cli_available() -> bool:
-    """Checks if GitHub CLI (gh) is installed and authenticated."""
-    if shutil.which("gh") is None:
-        return False
+def get_github_auth_token() -> str | None:
+    """
+    Resolves GitHub access token using:
+      1. GITHUB_TOKEN or GH_TOKEN environment variable.
+      2. Git Credential Manager (git credential fill).
+    """
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token and token.strip():
+        return token.strip()
+
     try:
-        res = subprocess.run(
-            ["gh", "auth", "status"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+        proc = subprocess.run(
+            ["git", "credential", "fill"],
+            input="protocol=https\nhost=github.com\n",
+            text=True,
+            capture_output=True,
+            timeout=5,
+        )
+        if proc.returncode == 0:
+            creds = dict(line.split("=", 1) for line in proc.stdout.splitlines() if "=" in line)
+            pwd = creds.get("password")
+            if pwd and (pwd.startswith("ghp_") or pwd.startswith("gho_") or pwd.startswith("github_pat_")):
+                return pwd.strip()
+    except Exception:
+        pass
+
+    return None
+
+
+def get_github_repo_slug() -> tuple[str, str] | None:
+    """
+    Extracts (owner, repo) from git remote 'origin' URL.
+    Handles:
+      https://github.com/owner/repo.git
+      git@github.com:owner/repo.git
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "remote", "get-url", "origin"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
             timeout=3,
         )
-        return res.returncode == 0
+        if proc.returncode != 0:
+            return None
+        url = proc.stdout.strip()
+        match = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?$", url)
+        if match:
+            return match.group(1), match.group(2)
     except Exception:
+        pass
+    return None
+
+
+def publish_github_release_local(
+    version: str,
+    tag_name: str,
+    changelog: list[str],
+    manifest_path: Path,
+) -> bool:
+    """
+    Directly creates the GitHub release and streams all 8 binary assets
+    using GitHub REST API and local credentials (zero external CLI dependencies).
+    """
+    slug = get_github_repo_slug()
+    if not slug:
+        log_warn("Could not determine GitHub repository owner/name from git remote origin.")
         return False
+    owner, repo = slug
+
+    token = get_github_auth_token()
+    if not token:
+        log_warn("No GitHub authentication token found in environment or Git Credential Manager.")
+        log_info("Set GITHUB_TOKEN environment variable to enable direct release uploads.")
+        return False
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "OpenHVAC-Firmware-Toolchain",
+    }
+
+    body = f"## OpenHVAC Firmware {tag_name}\n\n"
+    if changelog:
+        body += "### What's Changed\n"
+        for item in changelog[:20]:
+            body += f"* {item}\n"
+    body += "\n---\n*Automated local build & verified release via OpenHVAC Toolchain.*"
+
+    release_payload = json.dumps({
+        "tag_name": tag_name,
+        "target_commitish": "main",
+        "name": f"OpenHVAC Firmware {tag_name}",
+        "body": body,
+        "draft": False,
+        "prerelease": "-" in version,
+    }).encode("utf-8")
+
+    create_url = f"https://api.github.com/repos/{owner}/{repo}/releases"
+    log_info(f"Connecting to GitHub REST API ({owner}/{repo})...")
+
+    # 1. Check if release already exists
+    release_id = None
+    upload_url_template = None
+    html_url = None
+
+    try:
+        get_req = urllib.request.Request(f"{create_url}/tags/{tag_name}", headers=headers)
+        with urllib.request.urlopen(get_req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            release_id = data.get("id")
+            upload_url_template = data.get("upload_url")
+            html_url = data.get("html_url")
+            log_info(f"Found existing GitHub Release for tag '{tag_name}' (ID: {release_id}).")
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            log_warn(f"GitHub API query notice: HTTP {e.code}")
+
+    # 2. Create release if not exists
+    if not release_id:
+        try:
+            req = urllib.request.Request(create_url, data=release_payload, headers=headers, method="POST")
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                release_id = data.get("id")
+                upload_url_template = data.get("upload_url")
+                html_url = data.get("html_url")
+                log_success(f"Created GitHub Release '{tag_name}' (ID: {release_id})!")
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="ignore")
+            log_error(f"Failed to create GitHub release: HTTP {e.code} - {err_body}")
+            return False
+
+    if not upload_url_template:
+        log_error("Could not obtain asset upload URL from GitHub.")
+        return False
+
+    # Extract base upload URL (remove {?name,label})
+    base_upload_url = upload_url_template.split("{")[0]
+
+    # 3. Collect all binary files and manifests to upload
+    files_to_upload = list(DIST_DIR.glob("**/*.bin"))
+    if manifest_path.exists():
+        files_to_upload.append(manifest_path)
+    sha_file = DIST_DIR / "SHA256SUMS.txt"
+    if sha_file.exists():
+        files_to_upload.append(sha_file)
+
+    log_info(f"Uploading {len(files_to_upload)} release asset(s) directly to GitHub...")
+
+    uploaded_count = 0
+    for file_path in files_to_upload:
+        filename = file_path.name
+        log_info(f"  Uploading {filename} ({file_path.stat().st_size / 1024:.1f} KB)...")
+
+        upload_url = f"{base_upload_url}?name={urllib.parse.quote(filename)}"
+        upload_headers = dict(headers)
+        upload_headers["Content-Type"] = "application/octet-stream"
+
+        try:
+            with open(file_path, "rb") as f:
+                data_bytes = f.read()
+
+            up_req = urllib.request.Request(upload_url, data=data_bytes, headers=upload_headers, method="POST")
+            with urllib.request.urlopen(up_req, timeout=60) as up_resp:
+                if up_resp.status in (200, 201):
+                    uploaded_count += 1
+        except urllib.error.HTTPError as e:
+            if e.code == 422:
+                # Asset already exists on release
+                log_warn(f"    Asset '{filename}' already exists on release, skipped.")
+                uploaded_count += 1
+            else:
+                log_warn(f"    Failed to upload {filename}: HTTP {e.code}")
+        except Exception as e:
+            log_warn(f"    Failed to upload {filename}: {e}")
+
+    log_success(f"Successfully uploaded {uploaded_count}/{len(files_to_upload)} release assets to GitHub!")
+    if html_url:
+        print(f"\n{Colors.BOLD}{Colors.GREEN}GitHub Release Live URL:{Colors.RESET}")
+        print(f"  {Colors.CYAN}{html_url}{Colors.RESET}\n")
+
+    return True
 
 
 def execute_release(
@@ -359,45 +534,58 @@ def execute_release(
         rollback_version_yaml(old_ver)
         return 1
 
-    # 8. Optional GitHub CLI (gh) Release creation
-    if check_gh_cli_available():
-        try:
-            gh_confirm = input(f"\nGitHub CLI detected. Publish GitHub Release v{new_version} now? [y/N]: ").strip().lower()
-        except KeyboardInterrupt:
-            gh_confirm = "no"
-
-        if gh_confirm in ("y", "yes"):
-            log_info(f"Publishing release v{new_version} to GitHub...")
-            binary_files = [str(p) for p in DIST_DIR.glob("**/*.bin")]
-            binary_files.append(str(global_manifest_path))
-
-            gh_cmd = [
-                "gh", "release", "create", f"v{new_version}",
-                *binary_files,
-                "--title", f"OpenHVAC Firmware v{new_version}",
-                "--generate-notes",
-            ]
-            try:
-                subprocess.run(gh_cmd, cwd=REPO_ROOT, check=True)
-                log_success(f"Published release v{new_version} to GitHub with all binary assets attached!")
-            except Exception as e:
-                log_warn(f"Failed to publish via gh CLI: {e}")
-                print(f"You can publish manually: gh release create v{new_version} dist/**/*.bin dist/release_manifest.json")
-
-    # 9. Prompt to Push to Remote Origin
+    # 8. Push Release Commit on 'main' to Remote Origin (Without tags yet)
     try:
-        push_confirm = input(f"\nPush release commit and tag to origin now? (git push origin main --tags) [y/N]: ").strip().lower()
+        push_confirm = input(f"\nPush release commit to origin main now? (git push origin main) [y/N]: ").strip().lower()
     except KeyboardInterrupt:
         push_confirm = "no"
 
+    pushed_commit = False
     if push_confirm in ("y", "yes"):
-        log_info("Pushing commit and tags to origin...")
+        log_info("Pushing release commit to origin/main...")
         try:
-            subprocess.run(["git", "push", "origin", "main", "--tags"], cwd=REPO_ROOT, check=True)
-            log_success("Pushed commit and tags to origin successfully!")
+            subprocess.run(["git", "push", "origin", "main"], cwd=REPO_ROOT, check=True)
+            log_success("Pushed release commit to origin/main successfully!")
+            pushed_commit = True
         except Exception as e:
-            log_warn(f"Could not push to remote: {e}")
-            print(f"You can push manually: git push origin main --tags")
+            log_warn(f"Could not push commit to remote: {e}")
+            print(f"You can push manually: git push origin main")
+
+    # 9. Direct Local GitHub Release & Asset Upload (via GitHub REST API)
+    # Upload assets BEFORE pushing the tag to prevent cloud CI race conditions!
+    token_available = get_github_auth_token() is not None
+    assets_uploaded = False
+    if token_available and pushed_commit:
+        try:
+            upload_confirm = input(f"\nUpload local binaries & publish GitHub Release v{new_version} now? [Y/n]: ").strip().lower()
+        except KeyboardInterrupt:
+            upload_confirm = "no"
+
+        if upload_confirm in ("y", "yes", ""):
+            assets_uploaded = publish_github_release_local(
+                version=new_version,
+                tag_name=f"v{new_version}",
+                changelog=changelog,
+                manifest_path=global_manifest_path,
+            )
+
+    # 10. Push Release Tag to Origin (Triggering GitHub Actions only AFTER local assets are secured)
+    if pushed_commit:
+        tag_target = f"v{new_version}"
+        log_info(f"Pushing release tag '{tag_target}' to remote origin...")
+        try:
+            subprocess.run(["git", "push", "origin", tag_target], cwd=REPO_ROOT, check=True)
+            log_success(f"Pushed tag '{tag_target}' to origin!")
+        except Exception as e:
+            log_warn(f"Could not push tag: {e}")
+            print(f"You can push tag manually: git push origin {tag_target}")
+
+        if assets_uploaded:
+            log_success("Cloud CI will recognize pre-uploaded assets and short-circuit (0 overlap)!")
+        else:
+            log_info("Tag pushed without local assets: Cloud CI fallback will compile and publish release automatically.")
+    else:
+        print(f"\n{Colors.GRAY}Tip: Once you push your commit and tag ('git push origin main --tags'), GitHub Actions will publish the release.{Colors.RESET}")
 
     print(f"\n{Colors.BOLD}{'=' * 65}{Colors.RESET}")
     print(f"{Colors.GREEN}{Colors.BOLD}Release v{new_version} Complete!{Colors.RESET}")
