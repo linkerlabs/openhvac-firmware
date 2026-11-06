@@ -26,6 +26,34 @@ esp32:
   framework:
     type: arduino
 
+# Hardware Identity & Firmware Boot Banner
+esphome:
+  on_boot:
+    priority: 600.0
+    then:
+      - lambda: |-
+          ESP_LOGI("openhvac", "▐▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▌");
+          ESP_LOGI("openhvac", "▐                                                    ▌");
+          ESP_LOGI("openhvac", "▐    ___                   _   ___     ___    ____   ▌");
+          ESP_LOGI("openhvac", "▐   / _ \\\\ _ __   ___ _ __ | | | \\\\ \\\\   / / \\\\  / ___|  ▌");
+          ESP_LOGI("openhvac", "▐  | | | | '_ \\\\ / _ \\\\ '_ \\\\| |_| |\\\\ \\\\ / / _ \\\\| |      ▌");
+          ESP_LOGI("openhvac", "▐  | |_| | |_) |  __/ | | |  _  | \\\\ V / ___ \\\\ |___   ▌");
+          ESP_LOGI("openhvac", "▐   \\\\___/| .__/ \\\\___|_| |_|_| |_|  \\\\_/\\\\_/   \\\\_\\\\____|  ▌");
+          ESP_LOGI("openhvac", "▐        |_|                                         ▌");
+          ESP_LOGI("openhvac", "▐                                                    ▌");
+          ESP_LOGI("openhvac", "▐▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▌");
+          ESP_LOGI("openhvac", " Firmware Version : v%s (%s)", "${firmware_version}", "${brand}");
+          ESP_LOGI("openhvac", " Hardware Profile : %s (rev %s)", "${board_name}", "${board_version}");
+          ESP_LOGI("openhvac", " Build Timestamp  : %s", __DATE__ " " __TIME__);
+          ESP_LOGI("openhvac", " ESP-IDF Core     : %s", esp_get_idf_version());
+          ESP_LOGI("openhvac", " Device Base MAC  : %s", get_mac_address_pretty().c_str());
+          ESP_LOGI("openhvac", "------------------------------------------------------");
+          ESP_LOGI("openhvac", " HVAC UART Bus    : TX=%s | RX=%s", "${hvac_tx_pin}", "${hvac_rx_pin}");
+          ESP_LOGI("openhvac", " Status Indicator : LED=%s", "${status_led_pin}");
+          ESP_LOGI("openhvac", " Rail Monitor ADC : ADC=%s (3.3V Buck)", "${buck_adc_pin}");
+          ESP_LOGI("openhvac", " Factory Diag Port: TX=%s | RX=%s (115200 baud)", "${diag_tx_pin}", "${diag_rx_pin}");
+          ESP_LOGI("openhvac", "======================================================");
+
 status_led:
   pin:
     number: ${status_led_pin}

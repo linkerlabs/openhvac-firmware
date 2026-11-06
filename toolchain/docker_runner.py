@@ -40,19 +40,95 @@ def check_docker_environment() -> None:
         sys.exit(1)
 
 
+def sanitize_corrupted_build_artifacts(search_root: Path = None) -> int:
+    """
+    Scans the build directory for zero-filled, truncated, or invalid build artifacts
+    left behind by aborted or interrupted compiler runs (e.g. cancellations/SIGINT).
+    
+    Validates binary magic headers:
+      - .obj / .o: Must start with b'\x7fELF'
+      - .gch     : Must start with b'gpch'
+      - .a       : Must start with b'!<arch>\n'
+    
+    Removes invalid artifacts so Ninja and the linker never choke on corrupt files.
+    Returns the number of corrupted files removed.
+    """
+    root = search_root or (REPO_ROOT / ".build")
+    if not root.exists():
+        return 0
+
+    MAGIC_SIGNATURES = {
+        (".obj", ".o"): (4, b"\x7fELF"),
+        (".gch",): (4, b"gpch"),
+        (".a",): (8, b"!<arch>\n"),
+    }
+
+    corrupt_files = []
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        ext = path.suffix.lower()
+        for extensions, (magic_len, expected_magic) in MAGIC_SIGNATURES.items():
+            if ext in extensions:
+                try:
+                    with open(path, "rb") as f:
+                        header = f.read(magic_len)
+                        if len(header) < magic_len or header != expected_magic:
+                            corrupt_files.append(path)
+                except Exception:
+                    corrupt_files.append(path)
+                break
+
+    for p in corrupt_files:
+        try:
+            p.unlink()
+            log_warn(f"Sanitized corrupt/truncated build artifact: {p.relative_to(REPO_ROOT)}")
+        except Exception:
+            pass
+
+    # Invalidate any static archives and stale ninja dependency caches in this root if corrupted objects were purged
+    if corrupt_files:
+        for archive in root.rglob("*.a"):
+            try:
+                archive.unlink()
+                log_warn(f"Invalidated archive to force clean relink: {archive.relative_to(REPO_ROOT)}")
+            except Exception:
+                pass
+
+        # Purge .ninja_deps if present to force Ninja to rebuild its internal dependency graph
+        for ninja_deps in root.rglob(".ninja_deps"):
+            try:
+                ninja_deps.unlink()
+                log_warn(f"Reset stale Ninja dependency index: {ninja_deps.relative_to(REPO_ROOT)}")
+            except Exception:
+                pass
+
+    return len(corrupt_files)
+
+
 def run_esphome_in_docker(config_file: Path, action: str, tag: str = DEFAULT_ESPHOME_TAG) -> int:
     """Runs ESPHome inside official Docker container with persistent cache and ccache acceleration."""
+    # Scope artifact sanitization to the specific target brand to preserve other brands' caches
+    brand_prefix = config_file.stem.split("-")[0]
+    target_build_dir = REPO_ROOT / ".build" / "configs" / ".esphome" / "build" / f"openhvac-{brand_prefix}"
+    sanitize_target = target_build_dir if target_build_dir.exists() else None
+
+    # Pre-build artifact hygiene: sweep for zero-padded / truncated objects from aborted runs
+    sanitize_corrupted_build_artifacts(sanitize_target)
+
     config_rel = config_file.relative_to(REPO_ROOT).as_posix()
     docker_image = f"{DEFAULT_DOCKER_IMAGE}:{tag}"
 
     cmd = [
         "docker", "run", "--rm",
+        "--init",
         "-v", f"{REPO_ROOT}:/config",
         "-v", f"{CACHE_VOLUME_NAME}:/cache",
         "-e", "CCACHE_DIR=/cache/ccache",
         "-e", "CCACHE_BASEDIR=/config",
         "-e", "CCACHE_MAXSIZE=5G",
         "-e", "CCACHE_NOHASHDIR=1",
+        "-e", "CCACHE_COMPILERCHECK=content",
         "-e", "CCACHE_SLOPPINESS=pch_defines,time_macros",
         "-e", "ESPHOME_CCACHE_ENABLE=1",
         "-w", "/config",
@@ -64,11 +140,20 @@ def run_esphome_in_docker(config_file: Path, action: str, tag: str = DEFAULT_ESP
     try:
         proc = subprocess.Popen(cmd)
         returncode = proc.wait()
+        if returncode != 0 and sanitize_target and sanitize_target.exists():
+            # If the build failed or was interrupted, sweep immediately to avoid leaving partial artifacts
+            sanitize_corrupted_build_artifacts(sanitize_target)
         return returncode
     except KeyboardInterrupt:
         log_warn("Build cancelled by user (Ctrl+C). Terminating container...")
         proc.terminate()
-        proc.wait()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        if sanitize_target and sanitize_target.exists():
+            sanitize_corrupted_build_artifacts(sanitize_target)
         return 130
 
 
