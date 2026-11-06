@@ -17,7 +17,8 @@ from toolchain.colors import Colors, init_terminal_colors, log_info, log_success
 from toolchain.config import (
     REPO_ROOT, YAML_ROOT, DIST_DIR, BUILD_DIR, DEFAULT_ESPHOME_TAG,
     resolve_firmware_version, resolve_default_board, get_build_timestamp,
-    get_available_boards, get_available_brands, get_git_commit_hash
+    get_available_boards, get_available_brands, get_git_commit_hash,
+    format_duration
 )
 from toolchain.composer import compose_target
 from toolchain.docker_runner import check_docker_environment, run_esphome_in_docker, get_ccache_stats, clear_ccache
@@ -41,15 +42,6 @@ def safe_rmtree(path: Path):
             shutil.rmtree(path, onexc=on_error)
         else:
             shutil.rmtree(path, onerror=on_error)
-
-
-def format_duration(seconds: float) -> str:
-    """Formats elapsed seconds into a readable string (e.g. '1m 24s' or '14.2s')."""
-    if seconds < 60:
-        return f"{seconds:.1f}s"
-    minutes = int(seconds // 60)
-    rem_seconds = seconds % 60
-    return f"{minutes}m {rem_seconds:.1f}s"
 
 
 def main() -> int:
@@ -113,6 +105,21 @@ Examples:
         help="Clean the dist/ and .build/ directories",
     )
     parser.add_argument(
+        "--release",
+        metavar="BUMP",
+        help="Automated release workflow: bump version ('patch', 'minor', 'major', or 'X.Y.Z'), build, verify, and tag",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Simulate release workflow (compile, verify, and revert) without creating git commits or tags",
+    )
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="Allow running release workflow even if git working directory has unstaged/uncommitted changes",
+    )
+    parser.add_argument(
         "--tag",
         default=DEFAULT_ESPHOME_TAG,
         help=f"ESPHome docker tag (default: {DEFAULT_ESPHOME_TAG})",
@@ -120,7 +127,18 @@ Examples:
 
     args = parser.parse_args()
 
-    # 1. Binary Inspector CLI mode
+    # 1. Automated Release Mode
+    if args.release:
+        from toolchain.release import execute_release
+        return execute_release(
+            bump_type=args.release,
+            dry_run=args.dry_run,
+            allow_dirty=args.allow_dirty,
+            target_board=args.board,
+            tag=args.tag,
+        )
+
+    # 2. Binary Inspector CLI mode
     if args.inspect:
         target_path = Path(args.inspect)
         if not target_path.exists():

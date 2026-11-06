@@ -73,6 +73,20 @@ python build.py --clean
 
 # Inspect the embedded cryptographic header of any .bin file:
 python build.py --inspect dist/mitsubishi/openhvac-mitsubishi-*.factory.bin
+
+# View shared compiler cache (ccache) statistics:
+python build.py --ccache
+
+# Clear compiler cache storage:
+python build.py --ccache-clear
+
+# Automated release workflow (SemVer bump, compile gate, changelog, and tag):
+python build.py --release patch        # 1.0.0 -> 1.0.1
+python build.py --release minor        # 1.0.0 -> 1.1.0
+python build.py --release 1.2.0-rc1    # Explicit custom version
+
+# Dry-run a release without committing or tagging:
+python build.py --release patch --dry-run
 ```
 
 ---

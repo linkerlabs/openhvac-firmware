@@ -114,3 +114,13 @@ def get_available_brands() -> list[str]:
     if not BRANDS_DIR.exists():
         return []
     return sorted(p.stem for p in BRANDS_DIR.glob("*.yaml"))
+
+
+def format_duration(seconds: float) -> str:
+    """Formats elapsed seconds into a readable string (e.g. '1m 24.2s' or '14.2s')."""
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    minutes = int(seconds // 60)
+    rem_seconds = seconds % 60
+    return f"{minutes}m {rem_seconds:.1f}s"
+
