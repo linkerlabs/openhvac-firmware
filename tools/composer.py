@@ -41,7 +41,6 @@ substitutions:
   brand: "{brand}"
   board_rev: "{board}"
   firmware_version: "{version}"
-  build_timestamp: "{timestamp}"
 
 packages:
   board: !include ../../board/{board}.yaml

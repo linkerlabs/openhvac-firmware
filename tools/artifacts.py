@@ -57,6 +57,13 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
     if not factory_src or not ota_src:
         raise FileNotFoundError(f"Could not locate compiled binaries for {brand} (looked in {search_dirs})")
 
+    # Clean previous binary artifacts for this brand to keep dist/<brand>/ neat
+    for old_bin in brand_dist.glob("*.bin"):
+        try:
+            old_bin.unlink()
+        except Exception:
+            pass
+
     # Fully qualified filenames (never generic firmware.factory.bin)
     factory_name = f"openhvac-{brand}-{board}-{version}-{timestamp}.factory.bin"
     ota_name = f"openhvac-{brand}-{board}-{version}-{timestamp}.ota.bin"

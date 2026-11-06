@@ -24,6 +24,24 @@ from tools.artifacts import collect_brand_artifacts, write_global_release_manife
 from tools.binary_inspector import print_binary_info
 
 
+def safe_rmtree(path: Path):
+    """Recursively removes a directory, clearing read-only attributes on Windows."""
+    import stat
+
+    def on_error(func, target_path, exc_info):
+        try:
+            os.chmod(target_path, stat.S_IWRITE)
+            func(target_path)
+        except Exception:
+            pass
+
+    if path.exists():
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=on_error)
+        else:
+            shutil.rmtree(path, onerror=on_error)
+
+
 def main() -> int:
     init_terminal_colors()
 
@@ -94,15 +112,15 @@ Examples:
     if args.clean or args.action == "clean":
         log_info("Cleaning build artifacts...")
         if DIST_DIR.exists():
-            shutil.rmtree(DIST_DIR)
+            safe_rmtree(DIST_DIR)
             log_success("Removed dist/")
         if BUILD_DIR.exists():
-            shutil.rmtree(BUILD_DIR)
+            safe_rmtree(BUILD_DIR)
             log_success("Removed .build/")
         # Also clean legacy .esphome if present
         for esphome_dir in REPO_ROOT.glob("**/.esphome"):
             if esphome_dir.exists():
-                shutil.rmtree(esphome_dir)
+                safe_rmtree(esphome_dir)
                 log_success(f"Removed {esphome_dir.relative_to(REPO_ROOT)}")
         log_success("Clean complete.")
         return 0

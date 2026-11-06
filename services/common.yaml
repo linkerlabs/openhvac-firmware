@@ -57,7 +57,7 @@ text_sensor:
 
   - platform: template
     name: "Build Timestamp"
-    lambda: 'return {"${build_timestamp}"};'
+    lambda: 'return {__DATE__ " " __TIME__};'
     entity_category: diagnostic
 
   - platform: version
