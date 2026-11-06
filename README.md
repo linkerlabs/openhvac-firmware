@@ -10,30 +10,35 @@ The firmware architecture strictly decouples the hardware definition, common IoT
 
 ```text
 openhvac-firmware/
-├── version.yaml                # Single source of truth for release version and default board
-├── board/
-│   └── rev1_0.yaml             # Hardware pin definitions & onboard sensors (ESP32-WROOM-32UE)
-├── services/
-│   ├── common.yaml             # WiFi, Captive Portal, Native HA API, OTA, Status telemetry
-│   └── diag.yaml               # Diagnostic header module (UART0 console & debug switches)
-├── brands/
-│   ├── mitsubishi.yaml         # Mitsubishi CN105 protocol (echavet/MitsubishiCN105ESPHome)
-│   ├── daikin.yaml             # Daikin S21 protocol (joshbenner/esphome-daikin-s21)
-│   ├── midea.yaml              # Midea UART protocol (native ESPHome midea component)
-│   └── panasonic.yaml          # Panasonic CN-CNT protocol (DomiStyle/esphome-panasonic-ac)
-├── tools/                      # Modular Python build toolchain (zero pip dependencies)
-│   ├── config.py               # Config & Git metadata resolver
-│   ├── composer.py             # Target YAML auto-composer
-│   ├── docker_runner.py        # Docker pre-flight checks and container execution
-│   ├── binary_inspector.py     # esp_app_desc_t binary header extractor
-│   └── artifacts.py            # Packaging into dist/<brand>/ with checksums & manifests
-├── build.py                    # Lightweight CLI dispatcher
-└── dist/                       # Output artifacts organized into independent brand directories
+├── yaml/                           # Unified root folder for all firmware definitions
+│   ├── version.yaml                # Single source of truth for release version and default board
+│   ├── board/
+│   │   └── rev1_0.yaml             # Hardware pin definitions & onboard sensors (ESP32-WROOM-32UE)
+│   ├── services/
+│   │   ├── common.yaml             # WiFi, Captive Portal, Native HA API, OTA, Status telemetry
+│   │   └── diag.yaml               # Diagnostic header module (UART0 console & debug switches)
+│   └── brands/
+│       ├── mitsubishi.yaml         # Mitsubishi CN105 protocol (echavet/MitsubishiCN105ESPHome)
+│       ├── daikin.yaml             # Daikin S21 protocol (joshbenner/esphome-daikin-s21)
+│       ├── midea.yaml              # Midea UART protocol (native ESPHome midea component)
+│       └── panasonic.yaml          # Panasonic CN-CNT protocol (DomiStyle/esphome-panasonic-ac)
+├── toolchain/                      # Modular Python build toolchain (zero pip dependencies)
+│   ├── config.py                   # Config & Git metadata resolver
+│   ├── composer.py                 # Target YAML auto-composer
+│   ├── docker_runner.py            # Docker pre-flight checks and container execution
+│   ├── binary_inspector.py         # esp_app_desc_t binary header extractor
+│   ├── artifacts.py                # Packaging into dist/<brand>/ with checksums & manifests
+│   └── colors.py                   # Terminal ANSI styling & logging
+├── scripts/                        # Convenience cross-platform launcher scripts
+│   ├── build.ps1                   # PowerShell wrapper
+│   └── build.sh                    # Bash wrapper
+├── build.py                        # Lightweight CLI dispatcher
+└── dist/                           # Output artifacts organized into independent brand directories
 ```
 
 ---
 
-## 🔌 Hardware Profile: Rev 1.0 (`board/rev1_0.yaml`)
+## 🔌 Hardware Profile: Rev 1.0 (`yaml/board/rev1_0.yaml`)
 
 Target MCU: **ESP32-WROOM-32UE** (4MB Flash, External U.FL Antenna).
 
@@ -110,6 +115,6 @@ python build.py --inspect dist/mitsubishi/<binary_name>.factory.bin
 ## ➕ Adding a New HVAC Brand
 
 To add a new brand:
-1. Create `brands/<brand>.yaml` referencing `${hvac_tx_pin}` and `${hvac_rx_pin}`.
+1. Create `yaml/brands/<brand>.yaml` referencing `${hvac_tx_pin}` and `${hvac_rx_pin}`.
 2. Run `python build.py --brand <brand>`.
 No target files or manual configurations need to be written.

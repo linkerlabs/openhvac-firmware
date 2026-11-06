@@ -6,12 +6,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-BOARD_DIR = REPO_ROOT / "board"
-SERVICES_DIR = REPO_ROOT / "services"
-BRANDS_DIR = REPO_ROOT / "brands"
+YAML_ROOT = REPO_ROOT / "yaml"
+BOARD_DIR = YAML_ROOT / "board"
+SERVICES_DIR = YAML_ROOT / "services"
+BRANDS_DIR = YAML_ROOT / "brands"
 DIST_DIR = REPO_ROOT / "dist"
 BUILD_DIR = REPO_ROOT / ".build"
-VERSION_FILE = REPO_ROOT / "version.yaml"
+VERSION_FILE = YAML_ROOT / "version.yaml"
 
 DEFAULT_DOCKER_IMAGE = "ghcr.io/esphome/esphome"
 DEFAULT_ESPHOME_TAG = "stable"
@@ -73,12 +74,13 @@ def get_git_commit_hash() -> str:
 
 
 def resolve_firmware_version() -> str:
-    """Resolves release version: Git tag > version.yaml > fallback."""
+    """Resolves release version: Git tag > yaml/version.yaml > fallback."""
     tag = get_git_tag()
     if tag:
         return tag
 
-    vdata = parse_simple_yaml(VERSION_FILE)
+    vfile = VERSION_FILE if VERSION_FILE.exists() else (REPO_ROOT / "version.yaml")
+    vdata = parse_simple_yaml(vfile)
     if "version" in vdata:
         return vdata["version"]
 
@@ -86,8 +88,9 @@ def resolve_firmware_version() -> str:
 
 
 def resolve_default_board() -> str:
-    """Resolves default board from version.yaml or first board found."""
-    vdata = parse_simple_yaml(VERSION_FILE)
+    """Resolves default board from yaml/version.yaml or first board found."""
+    vfile = VERSION_FILE if VERSION_FILE.exists() else (REPO_ROOT / "version.yaml")
+    vdata = parse_simple_yaml(vfile)
     if "default_board" in vdata:
         return vdata["default_board"]
     available = get_available_boards()
@@ -100,14 +103,14 @@ def get_build_timestamp() -> str:
 
 
 def get_available_boards() -> list[str]:
-    """Returns all board profiles under board/*.yaml."""
+    """Returns all board profiles under yaml/board/*.yaml."""
     if not BOARD_DIR.exists():
         return []
     return sorted(p.stem for p in BOARD_DIR.glob("*.yaml"))
 
 
 def get_available_brands() -> list[str]:
-    """Returns all brand HVAC implementations under brands/*.yaml."""
+    """Returns all brand HVAC implementations under yaml/brands/*.yaml."""
     if not BRANDS_DIR.exists():
         return []
     return sorted(p.stem for p in BRANDS_DIR.glob("*.yaml"))

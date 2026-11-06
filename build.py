@@ -12,16 +12,16 @@ import sys
 from pathlib import Path
 
 # Toolchain modules
-from tools.colors import Colors, init_terminal_colors, log_info, log_success, log_error, log_warn
-from tools.config import (
-    REPO_ROOT, DIST_DIR, BUILD_DIR, DEFAULT_ESPHOME_TAG,
+from toolchain.colors import Colors, init_terminal_colors, log_info, log_success, log_error, log_warn
+from toolchain.config import (
+    REPO_ROOT, YAML_ROOT, DIST_DIR, BUILD_DIR, DEFAULT_ESPHOME_TAG,
     resolve_firmware_version, resolve_default_board, get_build_timestamp,
     get_available_boards, get_available_brands, get_git_commit_hash
 )
-from tools.composer import compose_target
-from tools.docker_runner import check_docker_environment, run_esphome_in_docker
-from tools.artifacts import collect_brand_artifacts, write_global_release_manifest
-from tools.binary_inspector import print_binary_info
+from toolchain.composer import compose_target
+from toolchain.docker_runner import check_docker_environment, run_esphome_in_docker
+from toolchain.artifacts import collect_brand_artifacts, write_global_release_manifest
+from toolchain.binary_inspector import print_binary_info
 
 
 def safe_rmtree(path: Path):
@@ -52,7 +52,7 @@ def main() -> int:
 Examples:
   python build.py                           # Build default brand (or prompt/all)
   python build.py --brand mitsubishi        # Build specific brand for Rev 1.0
-  python build.py --brand all               # Build all brands found in brands/
+  python build.py --brand all               # Build all brands found in yaml/brands/
   python build.py --brand mitsubishi -a config # Validate YAML without compiling
   python build.py --list                    # List discovered boards and brands
   python build.py --inspect dist/mitsubishi/openhvac-*.factory.bin
@@ -68,7 +68,7 @@ Examples:
     parser.add_argument(
         "--board",
         default=None,
-        help="Board revision to target (default: read from version.yaml)",
+        help="Board revision to target (default: read from yaml/version.yaml)",
     )
     parser.add_argument(
         "-a", "--action",
@@ -130,13 +130,13 @@ Examples:
     available_brands = get_available_brands()
 
     if args.list:
-        print(f"\n{Colors.BOLD}Hardware Board Profiles (in board/):{Colors.RESET}")
+        print(f"\n{Colors.BOLD}Hardware Board Profiles (in yaml/board/):{Colors.RESET}")
         for b in available_boards:
-            print(f"  - {Colors.GREEN}{b}{Colors.RESET} (board/{b}.yaml)")
+            print(f"  - {Colors.GREEN}{b}{Colors.RESET} (yaml/board/{b}.yaml)")
 
-        print(f"\n{Colors.BOLD}Brand HVAC Integrations (in brands/):{Colors.RESET}")
+        print(f"\n{Colors.BOLD}Brand HVAC Integrations (in yaml/brands/):{Colors.RESET}")
         for br in available_brands:
-            print(f"  - {Colors.GREEN}{br}{Colors.RESET} (brands/{br}.yaml)")
+            print(f"  - {Colors.GREEN}{br}{Colors.RESET} (yaml/brands/{br}.yaml)")
         print()
         return 0
 
@@ -147,7 +147,7 @@ Examples:
     commit_hash = get_git_commit_hash()
 
     if board not in available_boards:
-        log_error(f"Board profile '{board}' not found in board/!")
+        log_error(f"Board profile '{board}' not found in yaml/board/!")
         print(f"Available boards: {', '.join(available_boards)}")
         return 1
 
@@ -157,7 +157,7 @@ Examples:
     else:
         clean_brand = Path(args.brand).stem
         if clean_brand not in available_brands:
-            log_error(f"Brand '{clean_brand}' not found in brands/!")
+            log_error(f"Brand '{clean_brand}' not found in yaml/brands/!")
             print(f"Available brands: {', '.join(available_brands)}")
             return 1
         brands_to_build = [clean_brand]

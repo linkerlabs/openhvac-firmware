@@ -12,7 +12,9 @@ build/
 *~
 
 # Python
-tools/__pycache__/
+toolchain/__pycache__/
+__pycache__/
+*.py[cod]
 
 # OS artifacts
 Thumbs.db
@@ -22,3 +24,7 @@ Thumbs.db
 # Temporary / secrets
 secrets.yaml
 *.local.yaml
+
+# Local Agent instructions
+agents.md
+AGENTS.md
