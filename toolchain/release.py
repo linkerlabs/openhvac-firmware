@@ -581,11 +581,11 @@ def execute_release(
             print(f"You can push tag manually: git push origin {tag_target}")
 
         if assets_uploaded:
-            log_success("Cloud CI will recognize pre-uploaded assets and short-circuit (0 overlap)!")
+            log_success(f"Release v{new_version} is now LIVE on GitHub with all binary assets attached!")
         else:
-            log_info("Tag pushed without local assets: Cloud CI fallback will compile and publish release automatically.")
+            log_info(f"Tag v{new_version} pushed. You can manually trigger a cloud build via GitHub Actions if needed.")
     else:
-        print(f"\n{Colors.GRAY}Tip: Once you push your commit and tag ('git push origin main --tags'), GitHub Actions will publish the release.{Colors.RESET}")
+        print(f"\n{Colors.GRAY}Tip: Once you push your commit and tag ('git push origin main --tags'), your release tag will be live.{Colors.RESET}")
 
     print(f"\n{Colors.BOLD}{'=' * 65}{Colors.RESET}")
     print(f"{Colors.GREEN}{Colors.BOLD}Release v{new_version} Complete!{Colors.RESET}")

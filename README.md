@@ -1,131 +1,138 @@
-# OpenHVAC Firmware
+<div align="center">
 
-Modular, production-grade firmware for the OpenHVAC commercial open-source smart HVAC controller ecosystem, powered by [ESPHome](https://esphome.io).
+# OpenHVAC
 
----
+### Commercial Open-Source Smart HVAC Controller for Home Assistant
 
-## 🏛 Architecture Overview
+**100% Local Control &bull; Powered by ESPHome &bull; Zero Cloud &bull; Factory Tested by LinkerLabs**
 
-The firmware architecture strictly decouples the hardware definition, common IoT services, and HVAC brand protocol libraries. Targets are dynamically synthesized on-the-fly during build time from the single sources of truth (`version.yaml`, `board/*.yaml`, and `brands/*.yaml`).
+[![ESPHome](https://img.shields.io/badge/ESPHome-stable-blue?logo=esphome)](https://esphome.io)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Auto--Discovery-brightgreen?logo=home-assistant)](https://www.home-assistant.io)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Hardware: LinkerLabs](https://img.shields.io/badge/Hardware-LinkerLabs%20Rev%201.0-orange)](#-get-the-hardware)
 
-```text
-openhvac-firmware/
-├── yaml/                           # Unified root folder for all firmware definitions
-│   ├── version.yaml                # Single source of truth for release version and default board
-│   ├── board/
-│   │   └── rev1_0.yaml             # Hardware pin definitions & onboard sensors (ESP32-WROOM-32UE)
-│   ├── services/
-│   │   ├── common.yaml             # WiFi, Captive Portal, Native HA API, OTA, Status telemetry
-│   │   └── diag.yaml               # Diagnostic header module (UART0 console & debug switches)
-│   └── brands/
-│       ├── mitsubishi.yaml         # Mitsubishi CN105 protocol (echavet/MitsubishiCN105ESPHome)
-│       ├── daikin.yaml             # Daikin S21 protocol (joshbenner/esphome-daikin-s21)
-│       ├── midea.yaml              # Midea UART protocol (native ESPHome midea component)
-│       └── panasonic.yaml          # Panasonic CN-CNT protocol (DomiStyle/esphome-panasonic-ac)
-├── toolchain/                      # Modular Python build toolchain (zero pip dependencies)
-│   ├── config.py                   # Config & Git metadata resolver
-│   ├── composer.py                 # Target YAML auto-composer
-│   ├── docker_runner.py            # Docker pre-flight checks and container execution
-│   ├── binary_inspector.py         # esp_app_desc_t binary header extractor
-│   ├── artifacts.py                # Packaging into dist/<brand>/ with checksums & manifests
-│   └── colors.py                   # Terminal ANSI styling & logging
-├── build.py                        # Lightweight CLI dispatcher
-└── dist/                           # Output artifacts organized into independent brand directories
-```
+</div>
 
 ---
 
-## 🔌 Hardware Profile: Rev 1.0 (`yaml/board/rev1_0.yaml`)
+## 🌟 Overview
 
-Target MCU: **ESP32-WROOM-32UE** (4MB Flash, External U.FL Antenna).
+**OpenHVAC** turns your mini-split air conditioner or heat pump into a first-class, fully local smart climate device inside **Home Assistant**.
 
-| Function | Pin | Notes |
-| :--- | :--- | :--- |
-| **HVAC UART RX** | `GPIO16` (RX2) | Connected to HVAC TX via level shifter (normal biased) |
-| **HVAC UART TX** | `GPIO17` (TX2) | Connected to HVAC RX via level shifter (normal biased) |
-| **Status LED** | `GPIO2` | Onboard activity / state indicator |
-| **Supply Rail ADC** | `GPIO33` | 3.3V Buck monitor via 2x 100k voltage divider + 0.1µF filter cap (`multiply: 2.0`) |
-| **Diag & Flash UART** | `GPIO1` (TX0) / `GPIO3` (RX0) | Hardware UART0 console, programming, and factory jig interface |
+Unlike vendor Wi-Fi modules that rely on sluggish cloud servers, subscription paywalls, or privacy-invasive telemetry, OpenHVAC communicates directly over your HVAC unit's native internal serial bus. Responses are instantaneous, reliable, and completely functional even if your internet connection goes down.
 
----
+### Why OpenHVAC?
 
-## 🚀 Building the Firmware
-
-Builds run inside the official ESPHome Docker container (`ghcr.io/esphome/esphome:stable`). All toolchains and frameworks are stored in a persistent Docker volume (`openhvac_cache`), so subsequent builds complete in seconds.
-
-### Common Commands
-
-```bash
-# Build a single brand for default hardware revision (rev1_0):
-python build.py --brand mitsubishi
-
-# Build all brands in one batch:
-python build.py --brand all
-
-# Validate YAML syntax without compiling:
-python build.py --brand mitsubishi -a config
-
-# List discovered hardware boards and HVAC brands:
-python build.py --list
-
-# Clean build cache and dist artifacts:
-python build.py --clean
-
-# Inspect the embedded cryptographic header of any .bin file:
-python build.py --inspect dist/mitsubishi/openhvac-mitsubishi-*.factory.bin
-
-# View shared compiler cache (ccache) statistics:
-python build.py --ccache
-
-# Clear compiler cache storage:
-python build.py --ccache-clear
-
-# Automated release workflow (SemVer bump, compile gate, changelog, and tag):
-python build.py --release patch        # 1.0.0 -> 1.0.1
-python build.py --release minor        # 1.0.0 -> 1.1.0
-python build.py --release 1.2.0-rc1    # Explicit custom version
-
-# Dry-run a release without committing or tagging:
-python build.py --release patch --dry-run
-```
+* **⚡ Zero Cloud & 100% Local**: Works locally over your LAN using ESPHome’s native API. No cloud outages, no vendor subscriptions.
+* **🏠 Seamless Home Assistant Integration**: Discovered automatically. Exposes rich climate controls, vane positions, fan modes, room temperature, and system diagnostics.
+* **📶 External U.FL Antenna**: Eliminates the Wi-Fi dropouts common with internal PCB antennas encased inside metal HVAC chassis or wall cutouts.
+* **🛡️ Production-Grade Hardware**: Features onboard bidirectional level shifting (3.3V $\leftrightarrow$ 5V) to protect your AC mainboard, plus active power rail monitoring.
+* **🔄 Two Paths to Enjoy**: Buy pre-assembled, factory-tested hardware from **LinkerLabs** or flash your own DIY hardware with our open-source toolchain.
 
 ---
 
-## 📦 Factory-Ready Artifact Structure (`dist/`)
+## ❄️ Supported Brands & Protocols
 
-Binaries are organized into **independent brand folders** using **fully-qualified, self-describing names** to eliminate operator error during manufacturing:
+OpenHVAC ships with ready-to-use firmware builds for popular HVAC protocols:
 
-```text
-dist/
-├── mitsubishi/
-│   ├── openhvac-mitsubishi-rev1_0-1.0.0-20261106-1017.factory.bin   # Full flash image for Factory Jig
-│   ├── openhvac-mitsubishi-rev1_0-1.0.0-20261106-1017.ota.bin       # OTA image for Home Assistant
-│   ├── manifest.json                                                # Target metadata & checksums
-│   └── SHA256SUMS.txt
-├── daikin/
-├── midea/
-├── panasonic/
-├── release_manifest.json       # Top-level index cataloging all built brands
-└── SHA256SUMS.txt              # Top-level checksum list
-```
+| Brand | Internal Port | Protocol & Capabilities | Status |
+| :--- | :--- | :--- | :--- |
+| **Mitsubishi Electric** | `CN105` | Full climate control, horizontal & vertical vane select, outdoor temp, compressor frequency | ✅ Ready |
+| **Daikin** | `S21` | Full climate control, target temp, fan speed, operation modes | ✅ Ready |
+| **Midea** *(Carrier, Pioneer, MrCool, Senville)* | `SmartPort` / `UART` | Native ESPHome Midea protocol, full HVAC mode & temperature control | ✅ Ready |
+| **Panasonic** | `CN-CNT` | Full climate control, swing modes, target temperature | ✅ Ready |
 
-### 🔍 Binary Self-Identification (`esp_app_desc_t`)
-Every generated binary permanently embeds project metadata at offset `0x10020` (`factory.bin`) or `0x00020` (`ota.bin`):
-* **Project Name**: `openhvac.<brand>`
-* **Firmware Version**: `1.0.0-rev1_0`
-* **ELF SHA-256**: Unique SHA256 of the compiled binary image
-* **IDF Version**: Espressif SDK build version
-
-You can inspect any binary at any time using:
-```bash
-python build.py --inspect dist/mitsubishi/<binary_name>.factory.bin
-```
+*Need support for another brand (Fujitsu, Toshiba, LG)? See our [Brand Contribution Guide](docs/adding-brands.md).*
 
 ---
 
-## ➕ Adding a New HVAC Brand
+## 🛒 Get the Hardware
 
-To add a new brand:
-1. Create `yaml/brands/<brand>.yaml` referencing `${hvac_tx_pin}` and `${hvac_rx_pin}`.
-2. Run `python build.py --brand <brand>`.
-No target files or manual configurations need to be written.
+### 1. Official Pre-Fabricated Hardware from LinkerLabs (Recommended)
+
+LinkerLabs manufactures ready-to-install, commercial-grade OpenHVAC controller boards:
+
+* **Pre-Flashed & Calibrated**: Shipped with firmware tailored to your brand, tested on real HVAC test fixtures.
+* **Plug & Play Harnesses**: Comes with the correct pre-terminated wiring harness for your AC internal port (CN105, S21, etc.).
+* **External High-Gain Antenna**: Includes an external IPEX antenna to guarantee rock-solid Wi-Fi coverage through the AC indoor chassis.
+* **Onboard Power Rail Health**: Factory-calibrated voltage monitoring sensor reporting directly to Home Assistant.
+
+> 📦 **Where to Buy**: Visit [LinkerLabs](https://github.com/LinkerLabs) or contact LinkerLabs hardware distribution to order pre-assembled units.
+
+### 2. DIY & Self-Built
+
+OpenHVAC is 100% open-source! If you prefer to assemble your own module using an ESP32 development board and a level shifter, you can build and flash the firmware directly using our build toolchain.
+
+---
+
+## 🚀 Quick Start Guide
+
+### Step 1: Connect to your AC Unit
+1. Disconnect power to your indoor HVAC unit at the circuit breaker.
+2. Open the front cover to access the indoor control board.
+3. Locate the communication port (`CN105`, `S21`, `CN-CNT`, or `SmartPort`).
+4. Plug in the OpenHVAC harness and route the external antenna outside the metal shield.
+5. Restore power. The onboard status LED will blink, indicating boot.
+
+### Step 2: Configure Wi-Fi via Captive Portal
+1. On your phone or laptop, look for the Wi-Fi network named **`OpenHVAC <Brand> Setup`**.
+2. Connect to it; a captive portal page will open automatically.
+3. Select your home Wi-Fi network, enter your password, and click **Save**.
+4. OpenHVAC will reboot and connect to your local network.
+
+### Step 3: Add to Home Assistant
+1. Open your **Home Assistant** dashboard.
+2. Navigate to **Settings** $\rightarrow$ **Devices & Services**.
+3. OpenHVAC will appear automatically in the **Discovered** section!
+4. Click **Configure**, assign the unit to a room, and you're done!
+
+---
+
+## 📱 Features in Home Assistant
+
+Once added, OpenHVAC exposes rich controls and telemetry directly in your dashboard:
+
+* **Climate Entity**: Target temperature (0.5 °C steps), Operation modes (Heat, Cool, Dry, Fan Only, Auto, Off), and Fan speeds.
+* **Vane & Airflow Controls**: Vertical and horizontal swing or vane position selectors.
+* **Diagnostic Telemetry**:
+  * **3.3V Rail Voltage**: Real-time voltage monitor from the onboard buck regulator.
+  * **Wi-Fi Signal (RSSI)** and **Uptime**.
+  * **Outdoor Ambient Temperature** and **Compressor Frequency** *(on supported models)*.
+  * **Firmware Version**, **Hardware Revision**, and **ESPHome Version**.
+  * **Remote Restart** button.
+
+---
+
+## 🔄 Firmware Updates
+
+OpenHVAC supports seamless wireless updates:
+
+* **Home Assistant 1-Click Update**: Update directly from Home Assistant when new releases are published.
+* **ESPHome Dashboard**: Adopt OpenHVAC into your existing ESPHome dashboard for wireless over-the-air (OTA) updates.
+* **Web Flasher (USB / Factory Jig)**: Flash `.factory.bin` images over USB or serial jig via modern Chromium browsers using ESP Web Tools or `build.py`.
+
+---
+
+## 📚 Technical Documentation
+
+For developers, makers, and manufacturers, detailed technical guides are available in the [`docs/`](docs/) directory:
+
+* 🔌 **[Hardware Specification](docs/hardware.md)** — Pinouts, Rev 1.0 schematic notes, level shifting, ADC calibration, and RF antenna guidance.
+* 🛠️ **[Developer & Toolchain Guide](docs/development.md)** — Dynamic target composer, Docker build environment, compiler cache (`ccache`), and CLI commands.
+* ➕ **[Adding New HVAC Brands](docs/adding-brands.md)** — Step-by-step guide to integrate new HVAC protocols into the composition engine.
+* 🏭 **[Manufacturing & Binary Verification](docs/manufacturing.md)** — Factory jig flashing, artifact structure (`dist/`), and `esp_app_desc_t` header inspection.
+
+---
+
+## 🤝 Community & Support
+
+* **Issues & Discussions**: Open an issue or join discussions in this repository.
+* **ESPHome Community**: Connect with the community on the [ESPHome Discord](https://discord.gg/khAMKbt).
+* **Hardware Inquiries**: Reach out to [LinkerLabs](https://github.com/LinkerLabs) for bulk orders, custom harnesses, or commercial integration.
+
+---
+
+## 📄 License
+
+OpenHVAC is licensed under the [MIT License](LICENSE).
+Built with ❤️ for the open-source home automation community.
