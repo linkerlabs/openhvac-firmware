@@ -131,6 +131,11 @@ Examples:
         help="Generate the isolated factory NVS partition binary from yaml/board/<board>_nvs.yaml",
     )
     parser.add_argument(
+        "--ide",
+        action="store_true",
+        help="Configure host IDE (clangd/VS Code): sync toolchain headers from Docker and generate compile_flags.txt",
+    )
+    parser.add_argument(
         "--tag",
         default=DEFAULT_ESPHOME_TAG,
         help=f"ESPHome docker tag (default: {DEFAULT_ESPHOME_TAG})",
@@ -157,6 +162,11 @@ Examples:
             return 1
         print_binary_info(target_path)
         return 0
+
+    # 3. IDE Setup CLI mode
+    if args.ide:
+        from toolchain.ide_setup import setup_ide_environment
+        return setup_ide_environment(tag=args.tag)
 
     # 2. ccache Statistics & Management CLI mode
     if args.ccache_clear:
