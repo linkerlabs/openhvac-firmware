@@ -25,12 +25,19 @@ ota:
   - platform: esphome
 
 # WiFi configuration with fallback captive portal
+external_components:
+  - source:
+      type: local
+      path: ../../components
+    components: [ captive_portal ]
+
 wifi:
   ap:
     ssid: "${friendly_name} Setup"
   power_save_mode: LIGHT
 
 captive_portal:
+  compression: gzip
 
 # System and Network Health Diagnostics
 sensor:

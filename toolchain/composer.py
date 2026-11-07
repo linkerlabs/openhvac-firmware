@@ -3,8 +3,15 @@
 from pathlib import Path
 from .config import BUILD_DIR, BOARD_DIR, BRANDS_DIR, SERVICES_DIR
 from .colors import log_info
+from .pack_portal import pack_portal, HTML_SRC, HEADER_OUT
 
 CONFIGS_DIR = BUILD_DIR / "configs"
+
+
+def ensure_captive_portal_packed() -> None:
+    """Auto-packs web/index.html into captive_index.h if modified or missing."""
+    if not HEADER_OUT.exists() or (HTML_SRC.exists() and HTML_SRC.stat().st_mtime > HEADER_OUT.stat().st_mtime):
+        pack_portal()
 
 
 def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path:
@@ -21,6 +28,9 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
         raise FileNotFoundError(f"Board profile not found: {board_file}")
     if not brand_file.exists():
         raise FileNotFoundError(f"Brand integration not found: {brand_file}")
+
+    # Ensure custom captive portal assets are up to date
+    ensure_captive_portal_packed()
 
     CONFIGS_DIR.mkdir(parents=True, exist_ok=True)
     composed_file = CONFIGS_DIR / f"{brand}-{board}.yaml"

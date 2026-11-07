@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 265.345 244.502">
+  <defs>
+    <style>
+      .cls-1{font-family:Inter, sans-serif;font-size:40px;font-weight:600;fill:#ffffff;letter-spacing:-1.08px;font-kerning:none}
+      .cls-2{font-family:&apos;Source Sans 3&apos;, sans-serif;font-size:40px;fill:#b3b3b3;letter-spacing:-1.08px;font-kerning:none}
+      .cls-3{fill:#ffffff}
+      .cls-4{fill:#0ea5e9}
+    </style>
+  </defs>
+  <title>fulllogo_bg</title>
+  <g id="fulllogo_bg">
+    <g id="fulllogo_bg-2" data-name="fulllogo_bg">
+      <g>
+        <text transform="matrix(1 0 0 1 49.646 231.212)" x="0" y="0" xml:space="preserve" class="cls-1"><tspan x="0" y="0">linker</tspan></text>
+        <text transform="matrix(1 0 0 1 150.779 231.462)" x="0" y="0" xml:space="preserve" class="cls-2"><tspan x="0" y="0">labs</tspan></text>
+      </g>
+      <g id="Initial_Rects_Bkp" data-name="Initial Rects Bkp">
+        <polygon points="98.905,188.322 10.517,99.934 98.905,11.545 128.43,41.07 110.752,58.748 98.905,46.901 45.872,99.934 98.905,152.967 151.938,99.934 136.915,84.911 154.593,67.233 187.294,99.934" class="cls-3"/>
+        <polygon points="254.828,99.934 166.44,188.322 136.915,158.798 154.593,141.12 166.44,152.967 219.473,99.934 166.44,46.901 113.407,99.934 128.43,114.957 110.752,132.635 78.052,99.934 166.44,11.545" class="cls-4"/>
+      </g>
+    </g>
+  </g>
+</svg>
