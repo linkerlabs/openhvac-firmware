@@ -1,0 +1,30 @@
+# ==============================================================================
+# OpenHVAC Brand Integration: Hisense (RS-485 / AEH-W4 Module Interface)
+# Community integration via akrabi/hisense_ac_esphome
+# NOTE: Requires RS-485 transceiver (MAX3485) between OpenHVAC UART and AC unit.
+# ==============================================================================
+
+esp32:
+  framework:
+    type: esp-idf
+
+external_components:
+  - source: github://akrabi/hisense_ac_esphome@v2.1.1
+    components: [ hisense_ac ]
+
+uart:
+  id: hvac_uart
+  tx_pin: ${hvac_tx_pin}
+  rx_pin: ${hvac_rx_pin}
+  baud_rate: 9600
+
+climate:
+  - platform: hisense_ac
+    id: hvac_unit
+    name: "${friendly_name}"
+    uart_id: hvac_uart
+    temperature_unit: CELSIUS
+    visual:
+      min_temperature: 16 °C
+      max_temperature: 30 °C
+      temperature_step: 1.0 °C

@@ -28,12 +28,14 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
     brand_dist.mkdir(parents=True, exist_ok=True)
 
     # Search paths where ESPHome might have placed build outputs
-    app_name = f"openhvac-{brand}"
-    search_dirs = [
-        BUILD_DIR / "configs" / ".esphome" / "build" / app_name / "build",
-        REPO_ROOT / ".esphome" / "build" / app_name / "build",
-        REPO_ROOT / "targets" / ".esphome" / "build" / app_name / "build",
-    ]
+    app_names = list(dict.fromkeys([f"openhvac-{brand}", f"openhvac-{brand.replace('_', '-')}"]))
+    search_dirs = []
+    for aname in app_names:
+        search_dirs.extend([
+            BUILD_DIR / "configs" / ".esphome" / "build" / aname / "build",
+            REPO_ROOT / ".esphome" / "build" / aname / "build",
+            REPO_ROOT / "targets" / ".esphome" / "build" / aname / "build",
+        ])
 
     factory_src = None
     ota_src = None
@@ -42,14 +44,20 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
         if not sdir.exists():
             continue
         # Check for factory.bin
-        for cand in [sdir / "firmware.factory.bin", sdir / f"{app_name}.factory.bin"]:
-            if cand.exists():
-                factory_src = cand
+        for aname in app_names:
+            for cand in [sdir / "firmware.factory.bin", sdir / f"{aname}.factory.bin"]:
+                if cand.exists():
+                    factory_src = cand
+                    break
+            if factory_src:
                 break
         # Check for ota.bin
-        for cand in [sdir / "firmware.ota.bin", sdir / f"{app_name}.bin"]:
-            if cand.exists():
-                ota_src = cand
+        for aname in app_names:
+            for cand in [sdir / "firmware.ota.bin", sdir / f"{aname}.bin"]:
+                if cand.exists():
+                    ota_src = cand
+                    break
+            if ota_src:
                 break
         if factory_src and ota_src:
             break

@@ -10,6 +10,7 @@ YAML_ROOT = REPO_ROOT / "yaml"
 BOARD_DIR = YAML_ROOT / "board"
 SERVICES_DIR = YAML_ROOT / "services"
 BRANDS_DIR = YAML_ROOT / "brands"
+EXPERIMENTAL_DIR = YAML_ROOT / "experimental"
 DIST_DIR = REPO_ROOT / "dist"
 BUILD_DIR = REPO_ROOT / ".build"
 VERSION_FILE = YAML_ROOT / "version.yaml"
@@ -110,10 +111,31 @@ def get_available_boards() -> list[str]:
 
 
 def get_available_brands() -> list[str]:
-    """Returns all brand HVAC implementations under yaml/brands/*.yaml."""
+    """Returns all production brand HVAC implementations under yaml/brands/*.yaml."""
     if not BRANDS_DIR.exists():
         return []
     return sorted(p.stem for p in BRANDS_DIR.glob("*.yaml"))
+
+
+def get_available_experimental_brands() -> list[str]:
+    """Returns all experimental/lab brand implementations under yaml/experimental/*.yaml."""
+    if not EXPERIMENTAL_DIR.exists():
+        return []
+    return sorted(p.stem for p in EXPERIMENTAL_DIR.glob("*.yaml"))
+
+
+def resolve_brand_file(brand: str) -> tuple[Path, str]:
+    """
+    Resolves the brand YAML file and its category ('brands' or 'experimental').
+    Returns (path, category_folder_name).
+    """
+    prod_path = BRANDS_DIR / f"{brand}.yaml"
+    if prod_path.exists():
+        return prod_path, "brands"
+    exp_path = EXPERIMENTAL_DIR / f"{brand}.yaml"
+    if exp_path.exists():
+        return exp_path, "experimental"
+    raise FileNotFoundError(f"Brand integration '{brand}' not found in yaml/brands/ or yaml/experimental/")
 
 
 def format_duration(seconds: float) -> str:

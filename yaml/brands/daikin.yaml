@@ -4,7 +4,7 @@
 # ==============================================================================
 
 external_components:
-  - source: github://asund/esphome-daikin-s21@main
+  - source: github://asund/esphome-daikin-s21@2026.8.0
     components: [ daikin_s21 ]
 
 uart:
@@ -16,7 +16,7 @@ uart:
   stop_bits: 2
 
 daikin_s21:
-  uart_id: hvac_uart
+  uart: hvac_uart
 
 climate:
   - platform: daikin_s21

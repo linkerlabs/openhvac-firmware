@@ -17,8 +17,8 @@ from toolchain.colors import Colors, init_terminal_colors, log_info, log_success
 from toolchain.config import (
     REPO_ROOT, YAML_ROOT, DIST_DIR, BUILD_DIR, DEFAULT_ESPHOME_TAG,
     resolve_firmware_version, resolve_default_board, get_build_timestamp,
-    get_available_boards, get_available_brands, get_git_commit_hash,
-    format_duration
+    get_available_boards, get_available_brands, get_available_experimental_brands,
+    get_git_commit_hash, format_duration
 )
 from toolchain.composer import compose_target
 from toolchain.docker_runner import check_docker_environment, run_esphome_in_docker, get_ccache_stats, clear_ccache
@@ -185,15 +185,21 @@ Examples:
     # 3. List CLI mode
     available_boards = get_available_boards()
     available_brands = get_available_brands()
+    available_experimental = get_available_experimental_brands()
 
     if args.list:
         print(f"\n{Colors.BOLD}Hardware Board Profiles (in yaml/board/):{Colors.RESET}")
         for b in available_boards:
             print(f"  - {Colors.GREEN}{b}{Colors.RESET} (yaml/board/{b}.yaml)")
 
-        print(f"\n{Colors.BOLD}Brand HVAC Integrations (in yaml/brands/):{Colors.RESET}")
+        print(f"\n{Colors.BOLD}Brand HVAC Integrations (Production - in yaml/brands/):{Colors.RESET}")
         for br in available_brands:
             print(f"  - {Colors.GREEN}{br}{Colors.RESET} (yaml/brands/{br}.yaml)")
+
+        if available_experimental:
+            print(f"\n{Colors.BOLD}Experimental / Lab Integrations (in yaml/experimental/):{Colors.RESET}")
+            for br in available_experimental:
+                print(f"  - {Colors.YELLOW}{br}{Colors.RESET} (yaml/experimental/{br}.yaml)")
         print()
         return 0
 
@@ -213,11 +219,16 @@ Examples:
         brands_to_build = available_brands
     else:
         clean_brand = Path(args.brand).stem
-        if clean_brand not in available_brands:
-            log_error(f"Brand '{clean_brand}' not found in yaml/brands/!")
+        if clean_brand in available_brands:
+            brands_to_build = [clean_brand]
+        elif clean_brand in available_experimental:
+            brands_to_build = [clean_brand]
+        else:
+            log_error(f"Brand '{clean_brand}' not found in yaml/brands/ or yaml/experimental/!")
             print(f"Available brands: {', '.join(available_brands)}")
+            if available_experimental:
+                print(f"Experimental brands: {', '.join(available_experimental)}")
             return 1
-        brands_to_build = [clean_brand]
 
     # 6. Pre-flight Toolchain Prerequisites Check
     check_docker_environment(args.tag)

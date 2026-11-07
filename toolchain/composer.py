@@ -1,7 +1,7 @@
 """ESPHome target YAML auto-composer."""
 
 from pathlib import Path
-from .config import BUILD_DIR, BOARD_DIR, BRANDS_DIR, SERVICES_DIR
+from .config import BUILD_DIR, BOARD_DIR, resolve_brand_file
 from .colors import log_info
 from .pack_portal import pack_portal, HTML_SRC, HEADER_OUT
 
@@ -20,14 +20,10 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
     Writes to .build/configs/<brand>-<board>.yaml
     """
     board_file = BOARD_DIR / f"{board}.yaml"
-    brand_file = BRANDS_DIR / f"{brand}.yaml"
-    common_file = SERVICES_DIR / "common.yaml"
-    diag_file = SERVICES_DIR / "diag.yaml"
-
     if not board_file.exists():
         raise FileNotFoundError(f"Board profile not found: {board_file}")
-    if not brand_file.exists():
-        raise FileNotFoundError(f"Brand integration not found: {brand_file}")
+
+    brand_file, category = resolve_brand_file(brand)
 
     # Ensure custom captive portal assets are up to date
     ensure_captive_portal_packed()
@@ -35,7 +31,17 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
     CONFIGS_DIR.mkdir(parents=True, exist_ok=True)
     composed_file = CONFIGS_DIR / f"{brand}-{board}.yaml"
 
+    safe_name = brand.replace("_", "-")
     brand_title = brand.replace("_", " ").title()
+
+    # Guard against 32-character IEEE 802.11 SSID limit ("OpenHVAC <Title> Setup")
+    prefix_suffix_len = len("OpenHVAC ") + len(" Setup")
+    max_title_len = 31 - prefix_suffix_len
+    if len(brand_title) > max_title_len:
+        truncated = brand_title[:max_title_len].rsplit(" ", 1)[0]
+        short_title = truncated if truncated else brand_title[:max_title_len]
+    else:
+        short_title = brand_title
 
     # Composed YAML content
     # Note: Relative !include paths reference from .build/configs/ back to yaml/
@@ -46,8 +52,8 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
 # ==============================================================================
 
 substitutions:
-  name: "openhvac-{brand}"
-  friendly_name: "OpenHVAC {brand_title}"
+  name: "openhvac-{safe_name}"
+  friendly_name: "OpenHVAC {short_title}"
   brand: "{brand}"
   board_rev: "{board}"
   firmware_version: "{version}"
@@ -56,7 +62,7 @@ packages:
   board: !include ../../yaml/board/{board}.yaml
   services: !include ../../yaml/services/common.yaml
   diag: !include ../../yaml/services/diag.yaml
-  brand: !include ../../yaml/brands/{brand}.yaml
+  brand: !include ../../yaml/{category}/{brand}.yaml
 """
 
     with open(composed_file, "w", encoding="utf-8") as f:
