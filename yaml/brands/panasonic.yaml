@@ -3,11 +3,15 @@
 # Community integration via DomiStyle/esphome-panasonic-ac
 # ==============================================================================
 
+substitutions:
+  hvac_integration: "DomiStyle/esphome-panasonic-ac"
+  hvac_lib_version: "2.5.1"
+
 external_components:
   - source:
       type: git
       url: https://github.com/DomiStyle/esphome-panasonic-ac
-      ref: 2.5.1
+      ref: ${hvac_lib_version}
     components: [ panasonic_ac ]
 
 uart:

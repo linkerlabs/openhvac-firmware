@@ -3,11 +3,15 @@
 # Active integration via echavet/MitsubishiCN105ESPHome
 # ==============================================================================
 
+substitutions:
+  hvac_integration: "echavet/MitsubishiCN105ESPHome"
+  hvac_lib_version: "2026.11.0"
+
 external_components:
   - source:
       type: git
       url: https://github.com/echavet/MitsubishiCN105ESPHome
-      ref: 2026.11.0
+      ref: ${hvac_lib_version}
 
 uart:
   id: hvac_uart

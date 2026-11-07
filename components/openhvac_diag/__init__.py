@@ -12,11 +12,36 @@ OpenHVACDiag = openhvac_diag_ns.class_("OpenHVACDiag", cg.Component)
 CONF_UART_ID = "uart_id"
 CONF_CLIMATE_ID = "climate_id"
 
+CONF_FIRMWARE_VERSION = "firmware_version"
+CONF_BRAND = "brand"
+CONF_BOARD_NAME = "board_name"
+CONF_BOARD_VERSION = "board_version"
+CONF_HVAC_INTEGRATION = "hvac_integration"
+CONF_HVAC_LIB_VERSION = "hvac_lib_version"
+CONF_HVAC_TX_PIN = "hvac_tx_pin"
+CONF_HVAC_RX_PIN = "hvac_rx_pin"
+CONF_STATUS_LED_PIN = "status_led_pin"
+CONF_RAIL_ADC_PIN = "rail_adc_pin"
+CONF_DIAG_TX_PIN = "diag_tx_pin"
+CONF_DIAG_RX_PIN = "diag_rx_pin"
+
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(OpenHVACDiag),
         cv.Optional(CONF_UART_ID): cv.use_id(uart.UARTComponent),
         cv.Optional(CONF_CLIMATE_ID): cv.use_id(climate.Climate),
+        cv.Optional(CONF_FIRMWARE_VERSION, default="unknown"): cv.string,
+        cv.Optional(CONF_BRAND, default="unknown"): cv.string,
+        cv.Optional(CONF_BOARD_NAME, default="openhvac"): cv.string,
+        cv.Optional(CONF_BOARD_VERSION, default="1.0.0"): cv.string,
+        cv.Optional(CONF_HVAC_INTEGRATION, default="generic"): cv.string,
+        cv.Optional(CONF_HVAC_LIB_VERSION, default=""): cv.string,
+        cv.Optional(CONF_HVAC_TX_PIN, default=""): cv.string,
+        cv.Optional(CONF_HVAC_RX_PIN, default=""): cv.string,
+        cv.Optional(CONF_STATUS_LED_PIN, default=""): cv.string,
+        cv.Optional(CONF_RAIL_ADC_PIN, default=""): cv.string,
+        cv.Optional(CONF_DIAG_TX_PIN, default=""): cv.string,
+        cv.Optional(CONF_DIAG_RX_PIN, default=""): cv.string,
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -32,3 +57,18 @@ async def to_code(config):
     if CONF_CLIMATE_ID in config:
         climate_comp = await cg.get_variable(config[CONF_CLIMATE_ID])
         cg.add(var.set_climate(climate_comp))
+
+    cg.add(var.set_firmware_version(config[CONF_FIRMWARE_VERSION]))
+    cg.add(var.set_brand(config[CONF_BRAND]))
+    cg.add(var.set_board_profile(config[CONF_BOARD_NAME], config[CONF_BOARD_VERSION]))
+    cg.add(var.set_hvac_library(config[CONF_HVAC_INTEGRATION], config[CONF_HVAC_LIB_VERSION]))
+    cg.add(
+        var.set_hardware_pins(
+            config[CONF_HVAC_TX_PIN],
+            config[CONF_HVAC_RX_PIN],
+            config[CONF_STATUS_LED_PIN],
+            config[CONF_RAIL_ADC_PIN],
+            config[CONF_DIAG_TX_PIN],
+            config[CONF_DIAG_RX_PIN],
+        )
+    )

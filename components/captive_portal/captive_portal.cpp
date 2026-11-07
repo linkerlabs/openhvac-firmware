@@ -75,7 +75,27 @@ void CaptivePortal::handle_wifisave(AsyncWebServerRequest *request) {
   // Defer save to main loop thread to avoid NVS operations from HTTP thread
   this->defer([ssid, psk]() { wifi::global_wifi_component->save_wifi_sta(ssid.c_str(), psk.c_str()); });
 #endif
-  request->send(200, ESPHOME_F("text/plain"), ESPHOME_F("Saved. Connecting..."));
+
+  static const char RESP_HTML[] =
+      "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+      "<title>OpenHVAC - Connecting</title>"
+      "<style>body{margin:0;padding:24px;background:#0b0f19;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,"
+      "sans-serif;display:flex;justify-content:center;align-items:center;min-height:90vh;box-sizing:border-box}"
+      ".card{background:#151d2f;border:1px solid #232f48;border-radius:12px;padding:24px;max-width:360px;text-align:center;"
+      "box-shadow:0 8px 16px rgba(0,0,0,0.3)}"
+      "h2{font-size:1.15rem;margin:12px 0 6px;color:#f8fafc}"
+      "p{font-size:0.82rem;color:#94a3b8;line-height:1.45;margin:0 0 16px}"
+      ".inst{background:#1e293b;border:1px solid #334155;border-radius:8px;padding:12px;text-align:left;font-size:0.78rem;color:#cbd5e1}"
+      ".inst ol{margin:0;padding-left:18px}.inst li{margin-bottom:6px}.inst li:last-child{margin-bottom:0}"
+      "</style></head><body>"
+      "<div class='card'>"
+      "<svg width='44' height='44' viewBox='0 0 24 24' fill='none' stroke='#10b981' stroke-width='2.2'><path d='M5 12.55a11 11 0 0 1 14.08 0'/><path d='M1.42 9a16 16 0 0 1 21.16 0'/><path d='M8.53 16.11a6 6 0 0 1 6.95 0'/><line x1='12' y1='20' x2='12.01' y2='20'/></svg>"
+      "<h2>Credentials Saved</h2>"
+      "<p>OpenHVAC is now connecting to your Wi-Fi network.</p>"
+      "<div class='inst'><ol><li>This setup Wi-Fi will disconnect.</li><li>Reconnect your device to your home Wi-Fi.</li><li>Open Home Assistant to control your HVAC.</li></ol></div>"
+      "</div></body></html>";
+
+  request->send(200, ESPHOME_F("text/html"), RESP_HTML);
 }
 
 void CaptivePortal::setup() {

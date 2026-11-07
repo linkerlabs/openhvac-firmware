@@ -3,6 +3,10 @@
 # Native ESPHome Midea Climate Component
 # ==============================================================================
 
+substitutions:
+  hvac_integration: "esphome.midea"
+  hvac_lib_version: "native"
+
 uart:
   id: hvac_uart
   tx_pin: ${hvac_tx_pin}

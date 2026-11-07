@@ -7,6 +7,18 @@ openhvac_diag:
   id: diag_core
   uart_id: hvac_uart
   climate_id: hvac_unit
+  firmware_version: "${firmware_version}"
+  brand: "${brand}"
+  board_name: "${board_name}"
+  board_version: "${board_version}"
+  hvac_integration: "${hvac_integration}"
+  hvac_lib_version: "${hvac_lib_version}"
+  hvac_tx_pin: "${hvac_tx_pin}"
+  hvac_rx_pin: "${hvac_rx_pin}"
+  status_led_pin: "${status_led_pin}"
+  rail_adc_pin: "${buck_adc_pin}"
+  diag_tx_pin: "${diag_tx_pin}"
+  diag_rx_pin: "${diag_rx_pin}"
 
 sensor:
   - platform: template
@@ -43,6 +55,12 @@ text_sensor:
     entity_category: diagnostic
     icon: "mdi:restart-alert"
     lambda: 'return {id(diag_core)->get_reset_reason()};'
+
+  - platform: template
+    name: "OpenHVAC HVAC Library"
+    entity_category: diagnostic
+    icon: "mdi:package-variant-closed"
+    lambda: 'return {id(diag_core)->get_hvac_lib_summary()};'
 
 binary_sensor:
   - platform: template

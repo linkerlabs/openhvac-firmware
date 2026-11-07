@@ -5,6 +5,8 @@
 namespace esphome {
 namespace openhvac_diag {
 
+using namespace std;
+
 static const char *const TAG = "openhvac.diag";
 
 void OpenHVACDiag::setup() {
@@ -32,7 +34,7 @@ void OpenHVACDiag::setup() {
     case ESP_RST_INT_WDT:   this->reset_reason_str_ = "Interrupt Watchdog"; break;
     case ESP_RST_PANIC:     this->reset_reason_str_ = "Software Crash (Panic)"; break;
     case ESP_RST_SW:        this->reset_reason_str_ = "Software Reboot"; break;
-    default:                this->reset_reason_str_ = "Other (" + std::to_string(reason) + ")"; break;
+    default:                this->reset_reason_str_ = "Other (" + to_string(reason) + ")"; break;
   }
 
   // 3. Resolve hardware UART port dynamically from the ESPHome UART component
@@ -55,8 +57,38 @@ void OpenHVACDiag::setup() {
     });
   }
 
-  ESP_LOGI(TAG, "OpenHVAC Diag initialized (Reset Reason: %s, Boot: %" PRIu32 ", Brownout: %" PRIu32 ")",
-           this->reset_reason_str_.c_str(), this->get_boot_count(), this->get_brownout_count());
+  // 6. Print unified OpenHVAC Diagnostic & Identity Banner
+  this->dump_boot_banner();
+}
+
+void OpenHVACDiag::dump_boot_banner() {
+  printf("\n"
+R"(========================================================
+  ____  _____  ______ _   _   _    ___     ___    ____  
+ / __ \|  __ \|  ____| \ | | | |  | \ \   / / \  / ___| 
+| |  | | |__) | |__  |  \| | | |__| |\ \ / / _ \| |     
+| |  | |  ___/|  __| | . ` | |  __  | \ V / ___ \ |___  
+ \____/|_|    |______|_|\__| |_|  |_|  \_/_/   \_\____| 
+========================================================)"
+"\n\n");
+
+  ESP_LOGI(TAG, "Firmware Version : v%s (%s)", this->firmware_version_.c_str(), this->brand_.c_str());
+  ESP_LOGI(TAG, "HVAC Integration : %s", this->get_hvac_lib_summary().c_str());
+  ESP_LOGI(TAG, "Hardware Profile : %s (rev %s)", this->board_name_.c_str(), this->board_version_.c_str());
+  ESP_LOGI(TAG, "Build Timestamp  : %s", __DATE__ " " __TIME__);
+  ESP_LOGI(TAG, "ESP-IDF Core     : %s", esp_get_idf_version());
+  ESP_LOGI(TAG, "Device Base MAC  : %s", get_mac_address_pretty().c_str());
+  ESP_LOGI(TAG, "--------------------------------------------------------");
+  ESP_LOGI(TAG, "Reset Reason     : %s", this->reset_reason_str_.c_str());
+  ESP_LOGI(TAG, "Boot Cycle Count : %" PRIu32 " (Brownouts: %" PRIu32 ")",
+           this->get_boot_count(), this->get_brownout_count());
+  ESP_LOGI(TAG, "HVAC UART Bus    : Port %d (TX=%s | RX=%s)",
+           (int)this->uart_port_, this->hvac_tx_pin_.c_str(), this->hvac_rx_pin_.c_str());
+  ESP_LOGI(TAG, "Status Indicator : LED=%s", this->status_led_pin_.c_str());
+  ESP_LOGI(TAG, "Rail Monitor ADC : ADC=%s", this->rail_adc_pin_.c_str());
+  ESP_LOGI(TAG, "Factory Diag Port: TX=%s | RX=%s (115200 baud)",
+           this->diag_tx_pin_.c_str(), this->diag_rx_pin_.c_str());
+  ESP_LOGI(TAG, "========================================================");
 }
 
 void OpenHVACDiag::loop() {

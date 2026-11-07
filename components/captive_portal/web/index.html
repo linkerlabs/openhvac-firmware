@@ -360,6 +360,96 @@
 
     @keyframes spin { to { transform: rotate(360deg); } }
 
+    .connecting-view {
+      display: none;
+      text-align: center;
+      padding: 10px 0 4px;
+      animation: fadeIn 0.25s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .connecting-icon-pulse {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 14px;
+      box-shadow: 0 0 20px rgba(16, 185, 129, 0.25);
+    }
+    .connecting-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-bottom: 4px;
+    }
+    .connecting-ssid {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+    .ssid-badge {
+      display: inline-block;
+      background: var(--input-bg);
+      border: 1px solid var(--primary);
+      color: var(--primary);
+      padding: 1px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      vertical-align: bottom;
+    }
+    .connecting-desc {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+      margin-bottom: 16px;
+    }
+    .instructions-card {
+      background: var(--input-bg);
+      border: 1px solid var(--input-border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .inst-step {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .step-num {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #fff;
+      font-size: 0.68rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .step-text {
+      font-size: 0.76rem;
+      color: var(--text-main);
+      line-height: 1.35;
+    }
+    .step-text strong {
+      color: var(--text-main);
+    }
+
     .accordion {
       border: 1px solid var(--card-border);
       border-radius: 10px;
@@ -578,6 +668,36 @@
           Connect Controller
         </button>
       </form>
+
+      <!-- Connecting State View (displayed on form submit) -->
+      <div id="connecting-view" class="connecting-view">
+        <div class="connecting-icon-pulse">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+            <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+            <line x1="12" y1="20" x2="12.01" y2="20"></line>
+          </svg>
+        </div>
+        <div class="connecting-title">Credentials Saved</div>
+        <div class="connecting-ssid">Connecting to <span id="connecting-target-ssid" class="ssid-badge"></span></div>
+        <p class="connecting-desc">OpenHVAC is now applying network settings and joining your local Wi-Fi.</p>
+        
+        <div class="instructions-card">
+          <div class="inst-step">
+            <div class="step-num">1</div>
+            <div class="step-text"><strong>Setup Wi-Fi closes</strong> — This temporary setup hotspot will disconnect automatically.</div>
+          </div>
+          <div class="inst-step">
+            <div class="step-num">2</div>
+            <div class="step-text"><strong>Reconnect your device</strong> — Switch your phone or laptop back to your home Wi-Fi.</div>
+          </div>
+          <div class="inst-step">
+            <div class="step-num">3</div>
+            <div class="step-text"><strong>Discover controller</strong> — Your HVAC unit will automatically appear in Home Assistant.</div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Advanced Recovery Accordion -->
@@ -705,13 +825,33 @@
     }
 
     function handleFormSubmit(e) {
-      const ssid = document.getElementById("ssid").value;
-      const banner = document.getElementById("status-banner");
-      const msg = document.getElementById("status-msg");
-      banner.classList.add("show");
-      msg.textContent = `Saving credentials & connecting to "${ssid}"...`;
-      document.getElementById("btn-submit").disabled = true;
-      document.getElementById("btn-submit").style.opacity = "0.7";
+      e.preventDefault();
+      const ssidInput = document.getElementById("ssid");
+      const pskInput = document.getElementById("psk");
+      const ssid = ssidInput ? ssidInput.value.trim() : "";
+      const psk = pskInput ? pskInput.value : "";
+
+      if (!ssid) return;
+
+      const targetSsidSpan = document.getElementById("connecting-target-ssid");
+      if (targetSsidSpan) targetSsidSpan.textContent = ssid;
+
+      const secTitle = document.querySelector(".section-title");
+      if (secTitle) secTitle.style.display = "none";
+      const netContainer = document.getElementById("networks-container");
+      if (netContainer) netContainer.style.display = "none";
+      const wifiForm = document.getElementById("wifi-form");
+      if (wifiForm) wifiForm.style.display = "none";
+      const ota = document.getElementById("ota-accordion");
+      if (ota) ota.style.display = "none";
+      const statusBanner = document.getElementById("status-banner");
+      if (statusBanner) statusBanner.style.display = "none";
+
+      const connView = document.getElementById("connecting-view");
+      if (connView) connView.style.display = "block";
+
+      const url = "/wifisave?ssid=" + encodeURIComponent(ssid) + "&psk=" + encodeURIComponent(psk);
+      fetch(url).catch(() => {});
     }
 
     function loadNetworks() {

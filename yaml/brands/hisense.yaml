@@ -8,11 +8,15 @@ esp32:
   framework:
     type: esp-idf
 
+substitutions:
+  hvac_integration: "akrabi/hisense_ac_esphome"
+  hvac_lib_version: "v2.1.1"
+
 external_components:
   - source:
       type: git
       url: https://github.com/akrabi/hisense_ac_esphome
-      ref: v2.1.1
+      ref: ${hvac_lib_version}
     components: [ hisense_ac ]
 
 uart:

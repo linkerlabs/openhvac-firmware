@@ -3,11 +3,15 @@
 # Community integration via asund/esphome-daikin-s21 (active maintained fork)
 # ==============================================================================
 
+substitutions:
+  hvac_integration: "asund/esphome-daikin-s21"
+  hvac_lib_version: "2026.8.0"
+
 external_components:
   - source:
       type: git
       url: https://github.com/asund/esphome-daikin-s21
-      ref: 2026.8.0
+      ref: ${hvac_lib_version}
     components: [ daikin_s21 ]
 
 uart:
