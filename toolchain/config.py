@@ -138,6 +138,27 @@ def resolve_brand_file(brand: str) -> tuple[Path, str]:
     raise FileNotFoundError(f"Brand integration '{brand}' not found in yaml/brands/ or yaml/experimental/")
 
 
+def get_brand_driver_info(brand: str) -> dict[str, str]:
+    """
+    Extracts driver information (origin repository and pinned ref/version)
+    from a brand YAML configuration without requiring external dependencies.
+    """
+    path, _ = resolve_brand_file(brand)
+    info = {"source": "Native ESPHome Core", "ref": "Built-in"}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        url_m = re.search(r"url:\s*([^\s\n]+)", content)
+        ref_m = re.search(r"ref:\s*['\"]?([^'\"\n]+)['\"]?", content)
+        if url_m:
+            info["source"] = url_m.group(1).replace("https://github.com/", "")
+        if ref_m:
+            info["ref"] = ref_m.group(1)
+    except Exception:
+        pass
+    return info
+
+
 def format_duration(seconds: float) -> str:
     """Formats elapsed seconds into a readable string (e.g. '1m 24.2s' or '14.2s')."""
     if seconds < 60:

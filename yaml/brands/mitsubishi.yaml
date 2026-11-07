@@ -4,7 +4,10 @@
 # ==============================================================================
 
 external_components:
-  - source: github://echavet/MitsubishiCN105ESPHome@2026.11.0
+  - source:
+      type: git
+      url: https://github.com/echavet/MitsubishiCN105ESPHome
+      ref: 2026.11.0
 
 uart:
   id: hvac_uart

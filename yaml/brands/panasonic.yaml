@@ -4,7 +4,10 @@
 # ==============================================================================
 
 external_components:
-  - source: github://DomiStyle/esphome-panasonic-ac@2.5.1
+  - source:
+      type: git
+      url: https://github.com/DomiStyle/esphome-panasonic-ac
+      ref: 2.5.1
     components: [ panasonic_ac ]
 
 uart:

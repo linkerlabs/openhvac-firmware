@@ -9,7 +9,10 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://akrabi/hisense_ac_esphome@v2.1.1
+  - source:
+      type: git
+      url: https://github.com/akrabi/hisense_ac_esphome
+      ref: v2.1.1
     components: [ hisense_ac ]
 
 uart:

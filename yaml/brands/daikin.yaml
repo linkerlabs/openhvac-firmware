@@ -4,7 +4,10 @@
 # ==============================================================================
 
 external_components:
-  - source: github://asund/esphome-daikin-s21@2026.8.0
+  - source:
+      type: git
+      url: https://github.com/asund/esphome-daikin-s21
+      ref: 2026.8.0
     components: [ daikin_s21 ]
 
 uart:

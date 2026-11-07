@@ -9,7 +9,10 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://Druidblack/AC-Hisense@1.6
+  - source:
+      type: git
+      url: https://github.com/Druidblack/AC-Hisense
+      ref: "1.6"
     components: [ ac_hi ]
 
 uart:
