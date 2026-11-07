@@ -1,4 +1,8 @@
 #include "bus_monitor.h"
+#include "diag_stream.h"
+#include <cstdio>
+#include <cstring>
+#include <algorithm>
 
 #ifdef USE_ESP32
 #include <esp_attr.h>
@@ -14,7 +18,7 @@ void BusMonitor::init(uart_port_t port) {
   this->uart_port_ = port;
   this->last_bus_activity_ = millis();
 
-  // Ensure IDF driver ISR does not swallow framing, parity, or break errors
+  // Ensure IDF driver does not swallow framing, parity, or break errors
   uart_dev_t *hw = UART_LL_GET_HW(this->uart_port_);
   if (hw != nullptr) {
     hw->int_ena.val &= ~(UART_INTR_FRAM_ERR | UART_INTR_PARITY_ERR | UART_INTR_BRK_DET);
@@ -69,6 +73,79 @@ bool BusMonitor::is_polarity_inverted(uint32_t boot_time_ms) const {
   return (millis() - boot_time_ms > 10000) &&
          (this->activity_count_ == 0) &&
          (this->break_detects_ > 0 || this->framing_errors_ > 5);
+}
+
+void BusMonitor::record_frame(BusDirection dir, const uint8_t *data, size_t len) {
+  this->mark_activity();
+  if (data == nullptr || len == 0) {
+    return;
+  }
+
+  BusFrame frame{};
+  frame.timestamp_ms = millis();
+  frame.dir = dir;
+  frame.len = static_cast<uint8_t>(std::min(len, sizeof(frame.data)));
+  std::memcpy(frame.data, data, frame.len);
+
+  // 1. Add to rolling flight recorder history
+  this->history_[this->history_head_] = frame;
+  this->history_head_ = (this->history_head_ + 1) % MAX_SNIFFER_FRAMES;
+  if (this->history_count_ < MAX_SNIFFER_FRAMES) {
+    this->history_count_++;
+  }
+
+  // 2. Add to pending queue for live streaming
+  if (this->pending_count_ < MAX_SNIFFER_FRAMES) {
+    this->pending_[this->pending_write_] = frame;
+    this->pending_write_ = (this->pending_write_ + 1) % MAX_SNIFFER_FRAMES;
+    this->pending_count_++;
+  }
+}
+
+static void format_frame(const BusFrame &f, char *dest, size_t max_len) {
+  const char *arrow = (f.dir == BusDirection::TX) ? "TX ->" : "RX <-";
+  int offset = snprintf(dest, max_len, "[+%06.3fs] %s [%02uB] ",
+                        f.timestamp_ms / 1000.0f, arrow, f.len);
+  for (size_t i = 0; i < f.len && offset < (int)max_len - 4; i++) {
+    offset += snprintf(dest + offset, max_len - offset, "%02X ", f.data[i]);
+  }
+  if (offset < (int)max_len - 3) {
+    dest[offset++] = '\r';
+    dest[offset++] = '\n';
+    dest[offset] = '\0';
+  }
+}
+
+void BusMonitor::drain_to(DiagStream &stream) {
+  if (!stream.is_client_connected() || this->pending_count_ == 0) {
+    return;
+  }
+
+  char buf[160];
+  while (this->pending_count_ > 0) {
+    const BusFrame &f = this->pending_[this->pending_read_];
+    format_frame(f, buf, sizeof(buf));
+    stream.send(buf);
+
+    this->pending_read_ = (this->pending_read_ + 1) % MAX_SNIFFER_FRAMES;
+    this->pending_count_--;
+  }
+}
+
+void BusMonitor::dump_history_to(DiagStream &stream) {
+  if (!stream.is_client_connected() || this->history_count_ == 0) {
+    return;
+  }
+
+  stream.send("--- RECENT BUS FLIGHT RECORDER (Recent Frames) ---\r\n");
+  char buf[160];
+  size_t start = (this->history_head_ + MAX_SNIFFER_FRAMES - this->history_count_) % MAX_SNIFFER_FRAMES;
+  for (size_t i = 0; i < this->history_count_; i++) {
+    size_t idx = (start + i) % MAX_SNIFFER_FRAMES;
+    format_frame(this->history_[idx], buf, sizeof(buf));
+    stream.send(buf);
+  }
+  stream.send("---------------------------------------------------\r\n\r\n");
 }
 
 }  // namespace openhvac_core

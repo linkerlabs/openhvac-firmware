@@ -120,6 +120,13 @@ class OpenHVACCore : public Component {
   const char *get_diag_tx_pin() const { return this->diag_tx_pin_.c_str(); }
   const char *get_diag_rx_pin() const { return this->diag_rx_pin_.c_str(); }
 
+  // Live Bus Sniffer API & Subsystem accessors
+  void snoop_tx(const uint8_t *data, size_t len) { this->bus_monitor_.record_frame(BusDirection::TX, data, len); }
+  void snoop_rx(const uint8_t *data, size_t len) { this->bus_monitor_.record_frame(BusDirection::RX, data, len); }
+  BusMonitor &get_bus_monitor() { return this->bus_monitor_; }
+  DiagStream &get_diag_stream() { return this->diag_stream_; }
+  PowerMonitor &get_power_monitor() { return this->power_monitor_; }
+
  private:
   // Subsystems
   PowerMonitor power_monitor_;

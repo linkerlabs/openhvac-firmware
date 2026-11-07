@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstring>
 #include "esphome/core/log.h"
+#include "esphome/core/hal.h"
 
 #ifdef USE_ESP32
 #include <lwip/sockets.h>
@@ -16,11 +17,8 @@ namespace openhvac_core {
 static const char *const TAG = "openhvac.diag_tcp";
 
 DiagStream::~DiagStream() {
+  this->close_client("Destroyed");
 #ifdef USE_ESP32
-  if (this->client_fd_ >= 0) {
-    close(this->client_fd_);
-    this->client_fd_ = -1;
-  }
   if (this->server_fd_ >= 0) {
     close(this->server_fd_);
     this->server_fd_ = -1;
@@ -34,9 +32,10 @@ void DiagStream::init(uint16_t port) {
     return;
   }
 
+  this->port_ = port;
   this->server_fd_ = socket(AF_INET, SOCK_STREAM, 0);
   if (this->server_fd_ < 0) {
-    ESP_LOGW(TAG, "Failed to create diagnostic TCP socket");
+    ESP_LOGW(TAG, "Failed to create diagnostic TCP socket on port %u", port);
     return;
   }
 
@@ -57,38 +56,86 @@ void DiagStream::init(uint16_t port) {
   }
 
   if (listen(this->server_fd_, 1) < 0) {
-    ESP_LOGW(TAG, "Failed to listen on diagnostic TCP socket");
+    ESP_LOGW(TAG, "Failed to listen on diagnostic TCP socket (port %u)", port);
     close(this->server_fd_);
     this->server_fd_ = -1;
     return;
   }
 
-  ESP_LOGI(TAG, "Diagnostic TCP Server active on port %u", port);
+  ESP_LOGI(TAG, "Diagnostic TCP Server active on port %u (10s session watchdog)", port);
 #endif
 }
 
-void DiagStream::poll(const std::function<void(DiagStream &)> &banner_callback) {
+void DiagStream::poll(const std::function<void(DiagStream &)> &on_connect_callback) {
 #ifdef USE_ESP32
   if (this->server_fd_ < 0) {
     return;
   }
 
+  // 1. Accept new incoming client connection
   struct sockaddr_in client_addr{};
   socklen_t addr_len = sizeof(client_addr);
   int new_client = accept(this->server_fd_, (struct sockaddr *)&client_addr, &addr_len);
   if (new_client >= 0) {
     if (this->client_fd_ >= 0) {
-      close(this->client_fd_);
+      this->close_client("Superseded by new incoming connection");
     }
     this->client_fd_ = new_client;
     fcntl(this->client_fd_, F_SETFL, O_NONBLOCK);
-    ESP_LOGI(TAG, "Diagnostic TCP client connected from %s", inet_ntoa(client_addr.sin_addr));
+    ESP_LOGI(TAG, "Diagnostic client connected from %s on port %u", inet_ntoa(client_addr.sin_addr), this->port_);
 
-    if (banner_callback) {
-      banner_callback(*this);
+    // Initialize 10-second inactivity watchdog
+    this->kick_watchdog(10000);
+
+    // Stream initial snapshot
+    if (on_connect_callback) {
+      on_connect_callback(*this);
+    }
+    this->send("\r\n--- LIVE BUS SNIFFER ACTIVE (10s Inactivity Watchdog) ---\r\n\r\n");
+    return;
+  }
+
+  // 2. Manage active connected client (poll input & check watchdog)
+  if (this->client_fd_ >= 0) {
+    char rx_buf[32];
+    int n = recv(this->client_fd_, rx_buf, sizeof(rx_buf) - 1, MSG_DONTWAIT);
+    if (n > 0) {
+      // Keystroke / input received: refresh watchdog
+      this->kick_watchdog(10000);
+      rx_buf[n] = '\0';
+      if (rx_buf[0] == 'q' || rx_buf[0] == 'Q') {
+        this->close_client("User requested quit");
+        return;
+      }
+    } else if (n == 0) {
+      this->close_client("Client closed connection gracefully (FIN)");
+      return;
+    } else {
+      if (errno != EAGAIN && errno != EWOULDBLOCK) {
+        this->close_client("Socket error / reset");
+        return;
+      }
     }
 
-    // On-demand one-shot snapshot: flush, close socket immediately to release DRAM buffers
+    // Check 10-second watchdog
+    if (millis() > this->watchdog_deadline_ms_) {
+      this->send("\r\n[OpenHVAC: Diagnostic session timeout (10s inactivity) - Auto Disconnected]\r\n");
+      this->close_client("10s Inactivity Watchdog Expired");
+    }
+  }
+#endif
+}
+
+void DiagStream::kick_watchdog(uint32_t extension_ms) {
+  this->watchdog_deadline_ms_ = millis() + extension_ms;
+}
+
+void DiagStream::close_client(const char *reason) {
+#ifdef USE_ESP32
+  if (this->client_fd_ >= 0) {
+    if (reason != nullptr) {
+      ESP_LOGI(TAG, "Closing diagnostic client: %s", reason);
+    }
     close(this->client_fd_);
     this->client_fd_ = -1;
   }
@@ -96,20 +143,27 @@ void DiagStream::poll(const std::function<void(DiagStream &)> &banner_callback) 
 }
 
 void DiagStream::send(const char *msg) {
+  if (msg != nullptr) {
+    this->send(reinterpret_cast<const uint8_t *>(msg), strlen(msg));
+  }
+}
+
+void DiagStream::send(const uint8_t *data, size_t len) {
 #ifdef USE_ESP32
-  if (this->client_fd_ < 0 || msg == nullptr) {
+  if (this->client_fd_ < 0 || data == nullptr || len == 0) {
     return;
   }
-  size_t len = strlen(msg);
+
   size_t sent = 0;
   while (sent < len) {
-    int res = ::send(this->client_fd_, msg + sent, len - sent, 0);
+    int res = ::send(this->client_fd_, data + sent, len - sent, MSG_DONTWAIT);
     if (res < 0) {
       if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        // Socket buffer full (backpressure): drop frame to prevent blocking main loop
+        this->dropped_bytes_ += (len - sent);
         break;
       }
-      close(this->client_fd_);
-      this->client_fd_ = -1;
+      this->close_client("Send failed (broken pipe / connection reset)");
       return;
     }
     sent += res;
@@ -118,11 +172,9 @@ void DiagStream::send(const char *msg) {
 }
 
 void DiagStream::send_line(const char *key, const char *val) {
-#ifdef USE_ESP32
   char line[320];
   snprintf(line, sizeof(line), " %-17s: %s\r\n", key, val);
   this->send(line);
-#endif
 }
 
 }  // namespace openhvac_core

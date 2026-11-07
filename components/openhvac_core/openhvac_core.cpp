@@ -240,12 +240,18 @@ void OpenHVACCore::loop() {
     g_boot_diag.v_post_rf_mv = static_cast<uint16_t>(this->power_monitor_.sample_voltage() * 1000.0f);
     g_boot_diag.v_max_dip_mv = static_cast<int16_t>(g_boot_diag.v_cold_mv) - static_cast<int16_t>(g_boot_diag.v_post_rf_mv);
 
-    this->diag_stream_.init(8023);
+    this->diag_stream_.init(8888);
   }
 
   this->diag_stream_.poll([this](DiagStream &stream) {
     BootBanner::dump(*this, &stream);
+    this->bus_monitor_.dump_history_to(stream);
   });
+
+  // Stream live bus sniffer packets to active client
+  if (this->diag_stream_.is_client_connected()) {
+    this->bus_monitor_.drain_to(this->diag_stream_);
+  }
 
   this->bus_monitor_.poll();
 #endif

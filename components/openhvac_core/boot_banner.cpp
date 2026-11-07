@@ -75,7 +75,11 @@ R"(========================================================
 
   emit_kv("Firmware Version", "v%s (%s)", core.get_firmware_version(), core.get_brand());
   emit_kv("Build Tracking", "%s", core.get_build_summary().c_str());
-  emit_kv("Diagnostic Link", "%s", is_tcp ? "Active TCP Stream [Port 8023]" : "Local Console [UART0 @ 115200]");
+  if (is_tcp) {
+    emit_kv("Diagnostic Link", "Active TCP Stream [Port %u]", tcp_stream->get_port());
+  } else {
+    emit_kv("Diagnostic Link", "%s", "Local Console [UART0 @ 115200]");
+  }
   emit_kv("HVAC Integration", "%s", core.get_hvac_lib_summary().c_str());
 
   if (BoardResolver::is_bench_mode()) {

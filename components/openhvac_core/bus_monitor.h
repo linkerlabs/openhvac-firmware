@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstddef>
 #include "esphome/core/hal.h"
 
 #ifdef USE_ESP32
@@ -9,6 +10,20 @@
 
 namespace esphome {
 namespace openhvac_core {
+
+class DiagStream;
+
+enum class BusDirection : uint8_t {
+  TX = 0,
+  RX = 1
+};
+
+struct BusFrame {
+  uint32_t timestamp_ms{0};
+  BusDirection dir{BusDirection::RX};
+  uint8_t len{0};
+  uint8_t data[32]{0};  // HVAC packets are typically 5-24 bytes
+};
 
 class BusMonitor {
  public:
@@ -20,10 +35,17 @@ class BusMonitor {
 #endif
   void poll();
 
+  // Activity & Health
   void mark_activity();
   bool is_bus_silent(uint32_t timeout_ms = 20000) const;
   bool is_polarity_inverted(uint32_t boot_time_ms) const;
 
+  // Sniffer API
+  void record_frame(BusDirection dir, const uint8_t *data, size_t len);
+  void drain_to(DiagStream &stream);
+  void dump_history_to(DiagStream &stream);
+
+  // Hardware counters
   uint32_t get_framing_errors() const { return this->framing_errors_; }
   uint32_t get_parity_errors() const { return this->parity_errors_; }
   uint32_t get_fifo_overflows() const { return this->fifo_overflows_; }
@@ -43,6 +65,18 @@ class BusMonitor {
   uint32_t parity_errors_{0};
   uint32_t fifo_overflows_{0};
   uint32_t break_detects_{0};
+
+  // Fixed rolling buffer of sniffer frames (Flight Recorder)
+  static constexpr size_t MAX_SNIFFER_FRAMES = 8;
+  BusFrame history_[MAX_SNIFFER_FRAMES]{};
+  size_t history_head_{0};
+  size_t history_count_{0};
+
+  // Queue of unstreamed frames waiting for active TCP client
+  BusFrame pending_[MAX_SNIFFER_FRAMES]{};
+  size_t pending_read_{0};
+  size_t pending_write_{0};
+  size_t pending_count_{0};
 };
 
 }  // namespace openhvac_core
