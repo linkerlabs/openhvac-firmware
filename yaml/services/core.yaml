@@ -5,7 +5,6 @@
 
 openhvac_core:
   id: core_system
-  uart_id: hvac_uart
   uart_port: 1
   climate_id: hvac_unit
   firmware_version: "${firmware_version}"

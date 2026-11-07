@@ -6,6 +6,7 @@
 
 #ifdef USE_ESP32
 #include <lwip/sockets.h>
+#include <netinet/tcp.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <cerrno>
@@ -82,6 +83,8 @@ void DiagStream::poll(const std::function<void(DiagStream &)> &on_connect_callba
     }
     this->client_fd_ = new_client;
     fcntl(this->client_fd_, F_SETFL, O_NONBLOCK);
+    int nodelay = 1;
+    setsockopt(this->client_fd_, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
     ESP_LOGI(TAG, "Diagnostic client connected from %s on port %u", inet_ntoa(client_addr.sin_addr), this->port_);
 
     // Initialize 10-second inactivity watchdog

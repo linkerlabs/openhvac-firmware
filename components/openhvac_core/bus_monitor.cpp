@@ -141,6 +141,9 @@ void BusMonitor::drain_to(DiagStream &stream) {
     return;
   }
 
+  // Refresh watchdog as long as HVAC bus frames are actively streaming
+  stream.kick_watchdog(10000);
+
   char buf[160];
   while (this->pending_count_ > 0) {
     const BusFrame &f = this->pending_[this->pending_read_];
