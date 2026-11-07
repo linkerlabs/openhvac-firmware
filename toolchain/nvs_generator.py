@@ -70,17 +70,17 @@ def parse_simple_yaml_value(raw: str) -> Any:
 
 def parse_nvs_yaml(yaml_path: Path) -> Tuple[str, List[Tuple[str, str, str, str]]]:
     """
-    Parses a board NVS definition YAML file.
+    Parses openhvac_nvs block from board yaml.
     Returns:
       (namespace, [(key, type, encoding, value), ...])
     """
     if not yaml_path.exists():
-        raise FileNotFoundError(f"Board NVS configuration not found: {yaml_path}")
+        raise FileNotFoundError(f"Board configuration not found: {yaml_path}")
 
     namespace = "openhvac"
     entries: List[Tuple[str, str, str, str]] = []
 
-    in_data_block = False
+    in_nvs_block = False
 
     with open(yaml_path, "r", encoding="utf-8") as f:
         for line in f:
@@ -88,22 +88,15 @@ def parse_nvs_yaml(yaml_path: Path) -> Tuple[str, List[Tuple[str, str, str, str]
             if not stripped or stripped.startswith("#"):
                 continue
 
-            # Parse namespace
-            if stripped.startswith("namespace:"):
-                val = stripped.split(":", 1)[1].strip().split("#")[0].strip().strip('"').strip("'")
-                if val:
-                    namespace = val
+            # Track openhvac_nvs block
+            if stripped.startswith("openhvac_nvs:") or stripped.startswith("data:"):
+                in_nvs_block = True
                 continue
 
-            # Track data block
-            if stripped.startswith("data:"):
-                in_data_block = True
-                continue
-
-            if in_data_block:
-                # Detect exit from indented data block
+            if in_nvs_block:
+                # Detect exit from indented block
                 if not line.startswith(" ") and not line.startswith("\t"):
-                    in_data_block = False
+                    in_nvs_block = False
                     continue
 
                 if ":" in stripped:
@@ -158,14 +151,14 @@ def generate_nvs_binary(
     tag: str = DEFAULT_ESPHOME_TAG,
 ) -> Path:
     """
-    Parses yaml/board/<board>_nvs.yaml, writes transient CSV, and calls
+    Parses openhvac_nvs from yaml/board/<board>.yaml, writes transient CSV, and calls
     esp_idf_nvs_partition_gen inside the Docker container.
     """
-    nvs_yaml = BOARD_DIR / f"{board}_nvs.yaml"
-    if not nvs_yaml.exists():
-        raise FileNotFoundError(f"Board NVS definition missing: {nvs_yaml}")
+    board_yaml = BOARD_DIR / f"{board}.yaml"
+    if not board_yaml.exists():
+        raise FileNotFoundError(f"Board profile definition missing: {board_yaml}")
 
-    namespace, entries = parse_nvs_yaml(nvs_yaml)
+    namespace, entries = parse_nvs_yaml(board_yaml)
 
     CONFIGS_DIR.mkdir(parents=True, exist_ok=True)
     transient_csv = CONFIGS_DIR / f"{board}_nvs.csv"
@@ -199,7 +192,7 @@ def generate_nvs_binary(
         hex(partition_size),
     ]
 
-    log_info(f"Generating factory NVS binary for '{board}' from {nvs_yaml.name}...")
+    log_info(f"Generating factory NVS binary for '{board}' from {board_yaml.name}...")
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         log_error(f"Failed to generate NVS partition binary!\n{proc.stderr.strip() or proc.stdout.strip()}")

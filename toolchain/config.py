@@ -169,11 +169,14 @@ def format_duration(seconds: float) -> str:
 
 
 def get_board_metadata(board: str) -> dict[str, str]:
-    """Reads board substitutions from yaml/board/<board>.yaml."""
+    """Reads openhvac_nvs and board pin substitutions from yaml/board/<board>.yaml."""
     bfile = BOARD_DIR / f"{board}.yaml"
     result = {
         "board_name": board,
         "board_version": "1.0.0",
+        "cal_vref": "1100",
+        "cal_divider": "2.0",
+        "mfg_batch": "unknown",
         "hvac_tx_pin": "GPIO17",
         "hvac_rx_pin": "GPIO16",
         "status_led_pin": "GPIO2",
@@ -185,20 +188,24 @@ def get_board_metadata(board: str) -> dict[str, str]:
         return result
     try:
         with open(bfile, "r", encoding="utf-8") as f:
-            in_subs = False
+            in_section = None
             for line in f:
                 stripped = line.strip()
-                if stripped.startswith("substitutions:"):
-                    in_subs = True
+                if stripped.startswith("openhvac_nvs:"):
+                    in_section = "nvs"
                     continue
-                if in_subs:
-                    if stripped and not line.startswith(" ") and not line.startswith("\t"):
-                        break
-                    if ":" in stripped and not stripped.startswith("#"):
-                        k, v = stripped.split(":", 1)
-                        k = k.strip()
-                        v = v.split("#")[0].strip().strip('"').strip("'")
-                        result[k] = v
+                elif stripped.startswith("substitutions:"):
+                    in_section = "subs"
+                    continue
+                elif stripped and not line.startswith(" ") and not line.startswith("\t"):
+                    in_section = None
+                    continue
+
+                if in_section and ":" in stripped and not stripped.startswith("#"):
+                    k, v = stripped.split(":", 1)
+                    k = k.strip()
+                    v = v.split("#")[0].strip().strip('"').strip("'")
+                    result[k] = v
     except Exception:
         pass
     return result

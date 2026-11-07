@@ -3,10 +3,15 @@
 # Target MCU: ESP32-WROOM-32UE (4MB Flash, External U.FL Antenna)
 # ==============================================================================
 
-substitutions:
+openhvac_nvs:
   board_name: "openhvac-rev1_0"
   board_version: "1.0.0"
-  
+  cal_vref: 1100
+  cal_divider: 2.0
+  mfg_batch: "2026-B1"
+  schema_version: 1
+
+substitutions:
   # Main HVAC Comm Bus (Hardware UART2 - Normal biased)
   hvac_rx_pin: "GPIO16"
   hvac_tx_pin: "GPIO17"
@@ -26,7 +31,6 @@ esp32:
   framework:
     type: arduino
   partitions: ../../yaml/board/partitions.csv
-
 
 status_led:
   pin:

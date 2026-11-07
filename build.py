@@ -323,8 +323,8 @@ Examples:
 
     # 7. Generate factory NVS binary and write global manifest if compiling
     if args.action == "compile":
-        nvs_yaml = REPO_ROOT / "yaml" / "board" / f"{board}_nvs.yaml"
-        if nvs_yaml.exists():
+        board_yaml = REPO_ROOT / "yaml" / "board" / f"{board}.yaml"
+        if board_yaml.exists():
             try:
                 generate_nvs_binary(board, tag=args.tag)
             except Exception as e:

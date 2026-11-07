@@ -40,25 +40,32 @@ ota_1,         app,  ota_1,   0x200000, 0x1E0000, # 1920 KB - Secondary firmware
 
 ---
 
-## 3. Hardware Identity YAML Specification (`yaml/board/rev1_0_nvs.yaml`)
+## 3. Hardware Identity & NVS Specification (`yaml/board/rev1_0.yaml`)
 
-Each hardware board profile (`yaml/board/<board>.yaml`) is paired with an exact NVS definition file (`yaml/board/<board>_nvs.yaml`):
+Each hardware board profile (`yaml/board/<board>.yaml`) serves as the **100% Single Source of Truth**. The dedicated `openhvac_nvs:` block defines the physical identity and baseline calibration directly inside the board file, completely eliminating redundant files and macro duplication:
 
 ```yaml
 # ==============================================================================
-# OpenHVAC Hardware NVS Profile: Rev 1.0
-# Static Hardware Identity, Pinout Constants, and Baseline Calibration
+# OpenHVAC Hardware Board Profile: Rev 1.0
+# Target MCU: ESP32-WROOM-32UE (4MB Flash, External U.FL Antenna)
 # ==============================================================================
 
-namespace: openhvac
-
-data:
-  schema_version: 1             # Schema version for in-firmware migrations
+openhvac_nvs:
   board_name: "openhvac-rev1_0" # Hardware model identity
   board_version: "1.0.0"        # PCB revision
   cal_vref: 1100                # Baseline bandgap ADC Vref in mV (1100 mV nominal)
-  cal_divider_ratio: 2.0        # 2x 100k precision divider on 3V3 buck rail
+  cal_divider: 2.0              # 2x 100k precision divider on 3V3 buck rail
   mfg_batch: "2026-B1"          # Production run identifier
+  schema_version: 1             # Schema version for in-firmware migrations
+
+substitutions:
+  # Physical PCB Pinout Traces ONLY
+  hvac_rx_pin: "GPIO16"
+  hvac_tx_pin: "GPIO17"
+  status_led_pin: "GPIO2"
+  buck_adc_pin: "GPIO33"
+  diag_tx_pin: "GPIO1"
+  diag_rx_pin: "GPIO3"
 ```
 
 ---

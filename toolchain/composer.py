@@ -14,6 +14,48 @@ def ensure_captive_portal_packed() -> None:
         pack_portal()
 
 
+def extract_board_nvs(board_file: Path) -> tuple[dict[str, str], str]:
+    """
+    Parses openhvac_nvs block from board yaml.
+    Returns:
+      (nvs_dict, sanitized_yaml_content_without_openhvac_nvs)
+    """
+    nvs_data = {
+        "board_name": "openhvac",
+        "board_version": "1.0.0",
+        "cal_vref": "1100",
+        "cal_divider": "2.0",
+        "mfg_batch": "unknown",
+        "schema_version": "1",
+    }
+    sanitized_lines = []
+    in_nvs_block = False
+
+    with open(board_file, "r", encoding="utf-8") as f:
+        for line in f:
+            stripped = line.strip()
+            if stripped.startswith("openhvac_nvs:"):
+                in_nvs_block = True
+                continue
+
+            if in_nvs_block:
+                if stripped and not stripped.startswith("#") and not line.startswith(" ") and not line.startswith("\t"):
+                    in_nvs_block = False
+                    sanitized_lines.append(line)
+                    continue
+
+                if ":" in stripped and not stripped.startswith("#"):
+                    k, v = stripped.split(":", 1)
+                    k = k.strip()
+                    v = v.split("#")[0].strip().strip('"').strip("'")
+                    nvs_data[k] = v
+                continue
+
+            sanitized_lines.append(line)
+
+    return nvs_data, "".join(sanitized_lines)
+
+
 def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path:
     """
     Synthesizes Board + Services + Brand into an ESPHome target config.
@@ -29,6 +71,13 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
     ensure_captive_portal_packed()
 
     CONFIGS_DIR.mkdir(parents=True, exist_ok=True)
+    nvs_data, sanitized_board_yaml = extract_board_nvs(board_file)
+
+    # Write sanitized board YAML for ESPHome (without the custom openhvac_nvs block)
+    board_clean_file = CONFIGS_DIR / f"board_{board}.yaml"
+    with open(board_clean_file, "w", encoding="utf-8") as f:
+        f.write(sanitized_board_yaml)
+
     composed_file = CONFIGS_DIR / f"{brand}-{board}.yaml"
 
     safe_name = brand.replace("_", "-")
@@ -57,9 +106,11 @@ substitutions:
   brand: "{brand}"
   board_rev: "{board}"
   firmware_version: "{version}"
+  board_name: "{nvs_data.get('board_name', board)}"
+  board_version: "{nvs_data.get('board_version', '1.0.0')}"
 
 packages:
-  board: !include ../../yaml/board/{board}.yaml
+  board: !include board_{board}.yaml
   services: !include ../../yaml/services/common.yaml
   core: !include ../../yaml/services/core.yaml
   brand: !include ../../yaml/{category}/{brand}.yaml
