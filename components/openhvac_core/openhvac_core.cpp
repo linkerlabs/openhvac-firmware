@@ -1,14 +1,83 @@
 #include "openhvac_core.h"
-#include <cinttypes>
-#include <cstdlib>
+#include <cstdio>
 #include "esphome/core/log.h"
+#include "esphome/components/wifi/wifi_component.h"
+
+#ifdef USE_ESP32
+#include "esphome/components/uart/uart_component_esp_idf.h"
+#endif
+
+#include "boot_banner.h"
+#include "factory_nvs.h"
 
 namespace esphome {
 namespace openhvac_core {
 
-using namespace std;
-
 static const char *const TAG = "openhvac.core";
+
+void OpenHVACCore::set_uart_port(int port) {
+#ifdef USE_ESP32
+  this->bus_monitor_.init(static_cast<uart_port_t>(port));
+#endif
+}
+
+void OpenHVACCore::set_board_profile(const std::string &name, const std::string &rev) {
+  this->compiled_board_name_ = name;
+  this->compiled_board_rev_ = rev;
+  this->board_name_ = name;
+
+  int maj = 1, min = 0;
+  const char *p = rev.c_str();
+  while (*p && !isdigit((unsigned char)*p)) p++;
+  if (*p && sscanf(p, "%d.%d", &maj, &min) >= 1) {
+    this->compiled_rev_major_ = static_cast<uint8_t>(maj);
+    this->compiled_rev_minor_ = static_cast<uint8_t>(min);
+    this->board_rev_major_ = static_cast<uint8_t>(maj);
+    this->board_rev_minor_ = static_cast<uint8_t>(min);
+  }
+}
+
+void OpenHVACCore::set_hvac_library(const std::string &integration, const std::string &ver) {
+  this->hvac_integration_ = integration;
+  this->hvac_lib_version_ = ver;
+}
+
+void OpenHVACCore::set_hardware_pins(const std::string &tx, const std::string &rx,
+                                     const std::string &led, const std::string &adc,
+                                     const std::string &diag_tx, const std::string &diag_rx) {
+  this->hvac_tx_pin_ = tx;
+  this->hvac_rx_pin_ = rx;
+  this->status_led_pin_ = led;
+  this->rail_adc_pin_ = adc;
+  this->diag_tx_pin_ = diag_tx;
+  this->diag_rx_pin_ = diag_rx;
+}
+
+std::string OpenHVACCore::get_hvac_lib_summary() const {
+  if (this->hvac_lib_version_.empty() || this->hvac_lib_version_ == "native") {
+    return this->hvac_integration_ + " (native)";
+  }
+  return this->hvac_integration_ + " @" + this->hvac_lib_version_;
+}
+
+std::string OpenHVACCore::get_hardware_summary() const {
+  if (this->hw_ != nullptr) {
+    return std::string(this->board_name_) + " " + this->hw_->rev_name + " [" + this->hw_->hw_sku + "] (" + this->identity_source_ + ")";
+  }
+  return this->board_name_ + " Rev " + std::to_string(this->board_rev_major_) + "." + std::to_string(this->board_rev_minor_) + " (" + this->identity_source_ + ")";
+}
+
+std::string OpenHVACCore::get_board_rev() const {
+  return std::to_string(this->board_rev_major_) + "." + std::to_string(this->board_rev_minor_);
+}
+
+int OpenHVACCore::get_uart_port() const {
+#ifdef USE_ESP32
+  return static_cast<int>(this->bus_monitor_.get_uart_port());
+#else
+  return 1;
+#endif
+}
 
 void OpenHVACCore::init_hardware_identity() {
 #ifdef USE_ESP32
@@ -27,11 +96,12 @@ void OpenHVACCore::init_hardware_identity() {
   const auto &id = BoardResolver::get_identity();
   char bbuf[16];
   snprintf(bbuf, sizeof(bbuf), "20%02u-W%02u", id.mfg_year, id.mfg_week);
-  this->mfg_batch_ = string(bbuf);
+  this->mfg_batch_ = std::string(bbuf);
   this->schema_version_ = id.schema_ver;
 
   // 2. Read calibration & board identity via FactoryNVS abstraction
-  FactoryNVS::read_calibration(this->board_name_, this->cal_vref_mv_, this->cal_divider_, this->mfg_batch_);
+  float dummy_divider = 2.0f;
+  FactoryNVS::read_calibration(this->board_name_, this->cal_vref_mv_, dummy_divider, this->mfg_batch_);
 
   // Check for OTA firmware / major hardware profile mismatch
   if (this->board_name_ != this->compiled_board_name_ ||
@@ -46,10 +116,12 @@ void OpenHVACCore::init_hardware_identity() {
 
 void OpenHVACCore::setup() {
   this->boot_time_ = millis();
-  this->last_bus_activity_ = millis();
 
 #ifdef USE_ESP32
-  // 1. Initialize or validate RTC memory
+  // 1. Initialize boot diagnostics early
+  init_boot_diagnostics_early();
+
+  // 1a. Initialize or validate RTC memory
   if (rtc_store.magic != OPENHVAC_RTC_MAGIC) {
     rtc_store.magic = OPENHVAC_RTC_MAGIC;
     rtc_store.brownout_count = 0;
@@ -69,7 +141,7 @@ void OpenHVACCore::setup() {
     case ESP_RST_INT_WDT:   this->reset_reason_str_ = "Interrupt Watchdog"; break;
     case ESP_RST_PANIC:     this->reset_reason_str_ = "Software Crash (Panic)"; break;
     case ESP_RST_SW:        this->reset_reason_str_ = "Software Reboot"; break;
-    default:                this->reset_reason_str_ = "Other (" + to_string(reason) + ")"; break;
+    default:                this->reset_reason_str_ = "Other (" + std::to_string(reason) + ")"; break;
   }
 
   // 3. Resolve hardware identity from isolated factory partition (or fallback)
@@ -105,142 +177,78 @@ void OpenHVACCore::setup() {
     }
   }
 
-  // 3b. Configure dynamic peripherals from Rainbow Table
-  pinMode(this->hw_->adc_pin, INPUT);
+  // 3b. Configure dynamic peripherals & power monitor from Rainbow Table
+  this->power_monitor_.init(this->hw_);
   if (this->hw_->shifter_en_pin >= 0) {
     pinMode(this->hw_->shifter_en_pin, OUTPUT);
     digitalWrite(this->hw_->shifter_en_pin, HIGH);
   }
-  this->get_supply_voltage();
+  float v_cold = this->power_monitor_.sample_voltage();
+
+  // Record cold rail voltage before Wi-Fi radio activates
+  g_boot_diag.v_cold_mv = static_cast<uint16_t>(v_cold * 1000.0f);
+  g_boot_diag.pcb_major = this->board_rev_major_;
+  g_boot_diag.pcb_minor = this->board_rev_minor_;
+  g_boot_diag.hw_variant = BoardResolver::get_identity().hw_variant;
+  g_boot_diag.identity_crc = BoardResolver::get_identity().crc16;
+  if (BoardResolver::is_auto_healed()) {
+    g_boot_diag.hal_state = HalSyncState::HEALED_NVS_FROM_EFUSE;
+  } else if (BoardResolver::is_bench_mode()) {
+    g_boot_diag.hal_state = HalSyncState::FALLBACK_NVS_ONLY;
+  } else {
+    g_boot_diag.hal_state = HalSyncState::SYNCED_EFUSE_AND_NVS;
+  }
 
   // 4. Resolve hardware UART port dynamically from the ESPHome UART component
   if (this->uart_ != nullptr) {
     auto *idf_uart = static_cast<uart::IDFUARTComponent *>(this->uart_);
-    this->uart_port_ = static_cast<uart_port_t>(idf_uart->get_hw_serial_number());
-  }
-
-  // 5. Ensure IDF driver ISR does not swallow framing, parity, or break errors
-  uart_dev_t *hw = UART_LL_GET_HW(this->uart_port_);
-  if (hw != nullptr) {
-    hw->int_ena.val &= ~(UART_INTR_FRAM_ERR | UART_INTR_PARITY_ERR | UART_INTR_BRK_DET);
+    this->bus_monitor_.init(static_cast<uart_port_t>(idf_uart->get_hw_serial_number()));
   }
 #endif
 
-  // 6. Hook climate state callback for passive bus activity detection
+  // 5. Hook climate state callback for passive bus activity detection
   if (this->climate_ != nullptr) {
     this->climate_->add_on_state_callback([this](climate::Climate &) {
+      if (!g_boot_diag.ac_bus_detected) {
+        g_boot_diag.ac_bus_detected = true;
+        g_boot_diag.ac_response_ms = static_cast<uint16_t>(millis() - this->boot_time_);
+        finalize_boot_diagnostics();
+      }
       this->mark_activity();
     });
   }
 
-  // 7. Print unified OpenHVAC Diagnostic & Identity Banner
-  this->dump_boot_banner();
+  // 6. Print unified OpenHVAC Diagnostic & Identity Banner
+  this->dump_boot_banner(false);
 }
 
-void OpenHVACCore::dump_boot_banner() {
-  printf("\n"
-R"(========================================================
-  ____  _____  ______ _   _   _    ___     ___    ____  
- / __ \|  __ \|  ____| \ | | | |  | \ \   / / \  / ___| 
-| |  | | |__) | |__  |  \| | | |__| |\ \ / / _ \| |     
-| |  | |  ___/|  __| | . ` | |  __  | \ V / ___ \ |___  
- \____/|_|    |______|_|\__| |_|  |_|  \_/_/   \_\____| 
-========================================================)"
-"\n\n");
-
-  ESP_LOGI(TAG, "Firmware Version : v%s (%s)", this->firmware_version_.c_str(), this->brand_.c_str());
-  ESP_LOGI(TAG, "Build Tracking   : %s", this->get_build_summary().c_str());
-  ESP_LOGI(TAG, "HVAC Integration : %s", this->get_hvac_lib_summary().c_str());
-
-  if (BoardResolver::is_bench_mode()) {
-    printf(
-"\n"
-"**********************************************************************\n"
-"*** NOTICE: BENCH PROTOTYPE MODE                                  ***\n"
-"*** Silicon eFuse OTP is unburned. Active identity loaded from NVS.***\n"
-"*** Hardware revision is mutable for bench testing.                ***\n"
-"**********************************************************************\n\n");
-  }
-
-  if (BoardResolver::is_auto_healed()) {
-    printf(
-"\n"
-"++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\n"
-"+++ NOTICE: NVS AUTO-HEALED FROM SILICON EFUSE                     +++\n"
-"+++ Partition 'factory_cal' was reconstructed from immutable OTP.  +++\n"
-"++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\n\n");
-  }
-  if (this->hw_ != nullptr) {
-    ESP_LOGI(TAG, "Hardware Variant : %s [%s] (ADC: GPIO%u | Divider: %.2f)",
-             this->hw_->rev_name, this->hw_->hw_sku, this->hw_->adc_pin, this->hw_->divider_ratio);
-    ESP_LOGI(TAG, "Power Topology   : %s (Acceptance: %.1fV - %.1fV | Current: %.2fV)",
-             this->hw_->power_target_name, this->hw_->min_operating_v, this->hw_->max_operating_v, this->last_voltage_);
+void OpenHVACCore::dump_boot_banner(bool is_tcp) {
+  if (is_tcp) {
+    BootBanner::dump(*this, &this->diag_stream_);
   } else {
-    ESP_LOGI(TAG, "Hardware Profile : %s Rev %u.%u [%s]",
-             this->board_name_.c_str(), this->board_rev_major_, this->board_rev_minor_, this->identity_source_.c_str());
+    BootBanner::dump(*this, nullptr);
   }
-  if (this->profile_mismatch_) {
-    ESP_LOGE(TAG, "MISMATCH ALERT   : Binary compiled for %s Rev %u.x!",
-             this->compiled_board_name_.c_str(), this->compiled_rev_major_);
-  }
-  const auto &id = BoardResolver::get_identity();
-  ESP_LOGI(TAG, "Silicon Identity : %s [CRC: 0x%04X] | Batch: %s | Variant: %u | Schema: v%u",
-           this->identity_source_.c_str(), id.crc16, this->mfg_batch_.c_str(), id.hw_variant, id.schema_ver);
-  ESP_LOGI(TAG, "Factory Calib    : Vref=%u mV | Divider=%.2f",
-           this->cal_vref_mv_, this->cal_divider_);
-  ESP_LOGI(TAG, "Build Timestamp  : %s", __DATE__ " " __TIME__);
-  ESP_LOGI(TAG, "ESP-IDF Core     : %s", esp_get_idf_version());
-  ESP_LOGI(TAG, "Device Base MAC  : %s", get_mac_address_pretty().c_str());
-  ESP_LOGI(TAG, "--------------------------------------------------------");
-  ESP_LOGI(TAG, "Reset Reason     : %s", this->reset_reason_str_.c_str());
-  ESP_LOGI(TAG, "Boot Cycle Count : %" PRIu32 " (Brownouts: %" PRIu32 ")",
-           this->get_boot_count(), this->get_brownout_count());
-  ESP_LOGI(TAG, "HVAC UART Bus    : Port %d (TX=%s | RX=%s)",
-           (int)this->uart_port_, this->hvac_tx_pin_.c_str(), this->hvac_rx_pin_.c_str());
-  ESP_LOGI(TAG, "Status Indicator : LED=%s", this->status_led_pin_.c_str());
-  ESP_LOGI(TAG, "Rail Monitor ADC : ADC=%s", this->rail_adc_pin_.c_str());
-  ESP_LOGI(TAG, "Factory Diag Port: TX=%s | RX=%s (115200 baud)",
-           this->diag_tx_pin_.c_str(), this->diag_rx_pin_.c_str());
-  ESP_LOGI(TAG, "========================================================");
 }
 
 void OpenHVACCore::loop() {
 #ifdef USE_ESP32
-  uint32_t now = millis();
-  if (now - this->last_poll_ms_ < 250) {
-    return;
-  }
-  this->last_poll_ms_ = now;
+  // Check Wi-Fi state for RF voltage dip capture and diagnostic TCP server startup
+  if (!this->post_rf_sampled_ && wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
+    this->post_rf_sampled_ = true;
+    g_boot_diag.wifi_assoc_ms = static_cast<uint16_t>(millis() - this->boot_time_);
+    g_boot_diag.initial_rssi = static_cast<int8_t>(wifi::global_wifi_component->wifi_rssi());
+    g_boot_diag.v_post_rf_mv = static_cast<uint16_t>(this->power_monitor_.sample_voltage() * 1000.0f);
+    g_boot_diag.v_max_dip_mv = static_cast<int16_t>(g_boot_diag.v_cold_mv) - static_cast<int16_t>(g_boot_diag.v_post_rf_mv);
 
-  uart_dev_t *hw = UART_LL_GET_HW(this->uart_port_);
-  if (hw == nullptr) {
-    return;
+    this->diag_stream_.init(8023);
   }
 
-  uint32_t raw_flags = uart_ll_get_intraw_mask(hw);
+  this->diag_stream_.poll([this](DiagStream &stream) {
+    BootBanner::dump(*this, &stream);
+  });
 
-  if (raw_flags & UART_INTR_FRAM_ERR) {
-    this->framing_errors_++;
-    uart_ll_clr_intsts_mask(hw, UART_INTR_FRAM_ERR);
-  }
-  if (raw_flags & UART_INTR_PARITY_ERR) {
-    this->parity_errors_++;
-    uart_ll_clr_intsts_mask(hw, UART_INTR_PARITY_ERR);
-  }
-  if (raw_flags & UART_INTR_BRK_DET) {
-    this->break_detects_++;
-    uart_ll_clr_intsts_mask(hw, UART_INTR_BRK_DET);
-  }
-  if (raw_flags & UART_INTR_RXFIFO_OVF) {
-    this->fifo_overflows_++;
-    uart_ll_clr_intsts_mask(hw, UART_INTR_RXFIFO_OVF);
-  }
+  this->bus_monitor_.poll();
 #endif
-}
-
-void OpenHVACCore::mark_activity() {
-  this->last_bus_activity_ = millis();
-  this->activity_count_++;
 }
 
 uint32_t OpenHVACCore::get_boot_count() const {
@@ -257,55 +265,6 @@ uint32_t OpenHVACCore::get_brownout_count() const {
 #else
   return 0;
 #endif
-}
-
-bool OpenHVACCore::is_polarity_inverted() const {
-  return (millis() - this->boot_time_ > 10000) &&
-         (this->activity_count_ == 0) &&
-         (this->break_detects_ > 0 || this->framing_errors_ > 5);
-}
-
-float OpenHVACCore::get_supply_voltage() {
-#ifdef USE_ESP32
-  if (this->hw_ == nullptr) {
-    this->hw_ = &BoardResolver::get();
-  }
-  uint32_t mv = analogReadMilliVolts(this->hw_->adc_pin);
-  // Divider ratio is enforced by the BoardProfile in the Rainbow Table
-  this->last_voltage_ = (static_cast<float>(mv) * this->hw_->divider_ratio) / 1000.0f;
-  return this->last_voltage_;
-#else
-  return 3.3f;
-#endif
-}
-
-const char *OpenHVACCore::get_power_health_summary() const {
-  if (this->hw_ == nullptr) {
-    return "Unknown";
-  }
-  float v = this->last_voltage_;
-  if (v < 0.5f) {
-    return "Disconnected / Unpowered";
-  }
-  if (v < this->hw_->min_operating_v) {
-    return (this->hw_->power_target == PowerSenseTarget::BUCK_RAIL_3V3)
-        ? "Brownout Risk (3.3V rail below 3.0V)"
-        : "Undervoltage (HVAC line below 4.2V buck dropout)";
-  }
-  if (v > this->hw_->max_operating_v) {
-    return (this->hw_->power_target == PowerSenseTarget::BUCK_RAIL_3V3)
-        ? "Overvoltage (3.3V rail exceeds 3.6V limit)"
-        : "Overvoltage (HVAC line exceeds 24.0V ceiling)";
-  }
-  return "Healthy";
-}
-
-bool OpenHVACCore::is_power_fault() const {
-  if (this->hw_ == nullptr) {
-    return false;
-  }
-  float v = this->last_voltage_;
-  return (v > 0.5f) && (v < this->hw_->min_operating_v || v > this->hw_->max_operating_v);
 }
 
 }  // namespace openhvac_core

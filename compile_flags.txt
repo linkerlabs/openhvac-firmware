@@ -6,9 +6,9 @@
 -DESPHOME_LOG_LEVEL=ESPHOME_LOG_LEVEL_INFO
 -Icomponents/captive_portal
 -Icomponents/openhvac_core
--I.build/configs/.esphome/build/openhvac-daikin/src
--I.build/configs/.esphome/build/openhvac-daikin/managed_components/espressif__arduino-esp32/cores/esp32
--I.build/configs/.esphome/build/openhvac-daikin/managed_components/espressif__arduino-esp32/variants/esp32
+-I.build/configs/.esphome/build/openhvac-mitsubishi/src
+-I.build/configs/.esphome/build/openhvac-mitsubishi/managed_components/espressif__arduino-esp32/cores/esp32
+-I.build/configs/.esphome/build/openhvac-mitsubishi/managed_components/espressif__arduino-esp32/variants/esp32
 -I.esphome/toolchain/include/c++/14.2.0
 -I.esphome/toolchain/include/c++/14.2.0/backward
 -I.esphome/toolchain/include/c++/14.2.0/bits

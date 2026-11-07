@@ -1,0 +1,159 @@
+#include "boot_banner.h"
+#include "openhvac_core.h"
+#include "diag_stream.h"
+#include "boot_diagnostics.h"
+#include "board_profile.h"
+
+#include <cstdarg>
+#include <cstdio>
+#include <cinttypes>
+#include "esphome/core/log.h"
+#include "esphome/core/helpers.h"
+
+#ifdef USE_ESP32
+#include <esp_system.h>
+#endif
+
+namespace esphome {
+namespace openhvac_core {
+
+static const char *const TAG = "openhvac.banner";
+
+void BootBanner::dump(const OpenHVACCore &core, DiagStream *tcp_stream) {
+  const bool is_tcp = (tcp_stream != nullptr);
+
+  auto emit_raw = [tcp_stream, is_tcp](const char *str) {
+    if (is_tcp) {
+      std::string s(str);
+      size_t pos = 0;
+      while ((pos = s.find('\n', pos)) != std::string::npos) {
+        if (pos == 0 || s[pos - 1] != '\r') {
+          s.insert(pos, "\r");
+          pos += 2;
+        } else {
+          pos++;
+        }
+      }
+      tcp_stream->send(s.c_str());
+    } else {
+      printf("%s", str);
+    }
+  };
+
+  auto emit_kv = [tcp_stream, is_tcp](const char *key, const char *fmt, ...) __attribute__((format(printf, 3, 4))) {
+    char val[256];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(val, sizeof(val), fmt, args);
+    va_end(args);
+
+    if (is_tcp) {
+      tcp_stream->send_line(key, val);
+    } else {
+      ESP_LOGI(TAG, "%-17s: %s", key, val);
+    }
+  };
+
+  auto emit_sep = [tcp_stream, is_tcp](const char *sep) {
+    if (is_tcp) {
+      tcp_stream->send(sep);
+      tcp_stream->send("\r\n");
+    } else {
+      ESP_LOGI(TAG, "%s", sep);
+    }
+  };
+
+  emit_raw("\n"
+R"(========================================================
+  ____  _____  ______ _   _   _    ___     ___    ____  
+ / __ \|  __ \|  ____| \ | | | |  | \ \   / / \  / ___| 
+| |  | | |__) | |__  |  \| | | |__| |\ \ / / _ \| |     
+| |  | |  ___/|  __| | . ` | |  __  | \ V / ___ \ |___  
+ \____/|_|    |______|_|\__| |_|  |_|  \_/_/   \_\____| 
+========================================================)"
+"\n\n");
+
+  emit_kv("Firmware Version", "v%s (%s)", core.get_firmware_version(), core.get_brand());
+  emit_kv("Build Tracking", "%s", core.get_build_summary().c_str());
+  emit_kv("Diagnostic Link", "%s", is_tcp ? "Active TCP Stream [Port 8023]" : "Local Console [UART0 @ 115200]");
+  emit_kv("HVAC Integration", "%s", core.get_hvac_lib_summary().c_str());
+
+  if (BoardResolver::is_bench_mode()) {
+    emit_raw(
+"\n"
+"**********************************************************************\n"
+"*** NOTICE: BENCH PROTOTYPE MODE                                  ***\n"
+"*** Silicon eFuse OTP is unburned. Active identity loaded from NVS.***\n"
+"*** Hardware revision is mutable for bench testing.                ***\n"
+"**********************************************************************\n\n");
+  }
+
+  if (BoardResolver::is_auto_healed()) {
+    emit_raw(
+"\n"
+"++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\n"
+"+++ NOTICE: NVS AUTO-HEALED FROM SILICON EFUSE                     +++\n"
+"+++ Partition 'factory_cal' was reconstructed from immutable OTP.  +++\n"
+"++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\n\n");
+  }
+
+  const BoardProfile *hw = core.get_hardware_profile();
+  if (hw != nullptr) {
+    emit_kv("Hardware Variant", "%s [%s] (ADC: GPIO%u | Divider: %.2f)",
+            hw->rev_name, hw->hw_sku, hw->adc_pin, hw->divider_ratio);
+    emit_kv("Power Topology", "%s (Acceptance: %.1fV - %.1fV | Current: %.2fV)",
+            hw->power_target_name, hw->min_operating_v, hw->max_operating_v, core.get_last_voltage());
+  } else {
+    emit_kv("Hardware Profile", "%s Rev %u.%u [%s]",
+            core.get_board_name(), core.get_board_rev_major(), core.get_board_rev_minor(), core.get_identity_source());
+  }
+
+  if (core.is_profile_mismatch()) {
+    if (is_tcp) {
+      tcp_stream->send(" ! MISMATCH ALERT  : Binary compiled for ");
+      tcp_stream->send(core.get_compiled_board_name());
+      tcp_stream->send("!\r\n");
+    } else {
+      ESP_LOGE(TAG, "MISMATCH ALERT   : Binary compiled for %s Rev %u.x!",
+               core.get_compiled_board_name(), core.get_compiled_rev_major());
+    }
+  }
+
+  const auto &id = BoardResolver::get_identity();
+  emit_kv("Silicon Identity", "%s [CRC: 0x%04X] | Batch: %s | Variant: %u | Schema: v%u",
+          core.get_identity_source(), id.crc16, core.get_mfg_batch(), id.hw_variant, id.schema_ver);
+  emit_kv("Factory Calib", "Vref=%u mV | Divider=%.2f",
+          core.get_cal_vref(), core.get_cal_divider());
+  emit_kv("Build Timestamp", "%s", __DATE__ " " __TIME__);
+#ifdef USE_ESP32
+  emit_kv("ESP-IDF Core", "%s", esp_get_idf_version());
+#endif
+  emit_kv("Device Base MAC", "%s", get_mac_address_pretty().c_str());
+  emit_sep("--------------------------------------------------------");
+  emit_kv("Reset Reason", "%s", reset_reason_str(g_boot_diag.reset_reason_code));
+  emit_kv("Boot Cycle Count", "%u (Brownouts: %" PRIu32 " | Prev Uptime: %u sec)",
+          static_cast<unsigned int>(g_boot_diag.boot_count),
+          core.get_brownout_count(),
+          static_cast<unsigned int>(g_boot_diag.prev_uptime_sec));
+  emit_kv("Power Rail Sag", "Cold: %u mV | Post-RF: %u mV (Dip: %d mV)",
+          static_cast<unsigned int>(g_boot_diag.v_cold_mv),
+          static_cast<unsigned int>(g_boot_diag.v_post_rf_mv),
+          static_cast<int>(g_boot_diag.v_max_dip_mv));
+  emit_kv("HVAC Bus Comms", "%s (%u ms response)",
+          g_boot_diag.ac_bus_detected ? "ONLINE (Active)" : "WAITING / TIMEOUT",
+          static_cast<unsigned int>(g_boot_diag.ac_response_ms));
+  emit_kv("Network Link", "Associated in %u ms | Initial RSSI: %d dBm",
+          static_cast<unsigned int>(g_boot_diag.wifi_assoc_ms),
+          static_cast<int>(g_boot_diag.initial_rssi));
+  emit_sep("--------------------------------------------------------");
+  emit_kv("HVAC UART Bus", "Port %d (TX=%s | RX=%s)",
+          (int)core.get_uart_port(), core.get_hvac_tx_pin(), core.get_hvac_rx_pin());
+  emit_kv("Status Indicator", "LED=%s", core.get_status_led_pin());
+  emit_kv("Rail Monitor ADC", "ADC=%s", core.get_rail_adc_pin());
+  emit_kv("Factory Diag Port", "TX=%s | RX=%s (115200 baud)",
+          core.get_diag_tx_pin(), core.get_diag_rx_pin());
+  emit_sep("========================================================");
+}
+
+}  // namespace openhvac_core
+}  // namespace esphome
