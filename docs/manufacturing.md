@@ -72,27 +72,36 @@ ESP32 Embedded Binary Descriptor (openhvac-daikin-rev1_0-1.0.0-20261107-1852.fac
 
 ---
 
-## ⚡ Factory Jig Flashing Procedure
+## ⚡ Factory Jig Flashing & Silicon Strapping Procedure
 
 The test jig reads `dist/<brand>/manifest.json` under `jig_provisioning.flash_layout`:
 
 1. **Hardware Setup**:
    * Mount the OpenHVAC PCB onto the test fixture (pogo pins connecting to `3V3`, `GND`, `GPIO1/TX0`, `GPIO3/RX0`, `EN`, and `GPIO0`).
-2. **Flash Command**:
+
+2. **Silicon Strapping (eFuse BLK3)**:
+   Burn the 12-byte immutable silicon identity (Magic `0x48564143`, PCB Major, PCB Minor, HW Variant, ISO Year, ISO Week, Schema Version `1`, and CRC-16-CCITT) into `EFUSE_BLK3`:
+   ```bash
+   # Generated automatically by python build.py --nvs
+   espefuse.py --chip esp32 --port /dev/ttyUSB0 burn_block_data --offset 0 EFUSE_BLK3 434156480100001a2d016132
+   ```
+
+3. **Flash Firmware & Calibration NVS**:
    Use `esptool.py` to write both the factory firmware image to `0x0` and the factory calibration NVS image to `0xf000`:
    ```bash
    esptool.py --chip esp32 --baud 921600 write_flash \
      0x0000 openhvac-<brand>-<board>-<version>.factory.bin \
      0xf000 openhvac-<board>.factory_nvs.bin
    ```
-3. **Automated Verification**:
+
+4. **Automated Verification**:
    * Power cycle the board.
    * Read the UART0 console at 115200 baud to verify the OpenHVAC boot banner and diagnostic output:
      ```text
      [I][openhvac_core:075]: Firmware Version : v1.0.0 (daikin)
-     [I][openhvac_core:077]: Hardware Identity: openhvac Rev 1.0 (Batch: 2026-B1)
-     [I][openhvac_core:078]: Build Tracking   : main@1230942-dirty • Nov 7 2026 18:52:32
+     [I][openhvac_core:077]: Silicon Identity : eFuse OTP (CRC Valid) [CRC: 0x3261] | Batch: 2026-W45 | Variant: 0 | Schema: v1
+     [I][openhvac_core:078]: Hardware Variant : Rev 1.0 [OH-ESP32-R10] (ADC: GPIO33 | Divider: 2.00)
+     [I][openhvac_core:079]: Power Topology   : Internal 3.3V Rail (Acceptance: 3.0V - 3.6V | Current: 3.31V)
+     [I][openhvac_core:080]: Build Tracking   : main@1230942-dirty • Nov 7 2026 18:52:32
      ```
-   * Verify that the 3.3V buck rail ADC sensor reads between 3.20V and 3.40V using live calibrated divider ratio.
-   * Read the UART0 console at 115200 baud to verify the OpenHVAC boot banner and diagnostic output.
-   * Verify that the 3.3V rail voltage sensor reads between 3.20V and 3.40V.
+   * Verify that the power supply health reports healthy without any fault flags (`OpenHVAC Power Supply Fault` is OFF).

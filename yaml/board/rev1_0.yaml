@@ -8,7 +8,6 @@ openhvac_nvs:
   board_rev: "1.0"
   cal_vref: 1100
   cal_divider: 2000
-  mfg_batch: "2026-B1"
   schema_version: 1
 
 substitutions:

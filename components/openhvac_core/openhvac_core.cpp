@@ -84,12 +84,16 @@ void OpenHVACCore::init_hardware_identity() {
 
   nvs_close(handle);
 
-  this->identity_source_ = "Factory NVS";
-
-  // 7. Resolve immutable hardware variant from Rainbow Table
+  // 7. Resolve immutable hardware variant from Rainbow Table & CRC-verified Identity
   this->hw_ = &BoardResolver::get();
   this->board_rev_major_ = this->hw_->rev_major;
   this->board_rev_minor_ = this->hw_->rev_minor;
+  this->identity_source_ = BoardResolver::get_source();
+
+  const auto &id = BoardResolver::get_identity();
+  char bbuf[16];
+  snprintf(bbuf, sizeof(bbuf), "20%02u-W%02u", id.mfg_year, id.mfg_week);
+  this->mfg_batch_ = string(bbuf);
 
   // Check for OTA firmware / major hardware profile mismatch
   if (this->board_name_ != this->compiled_board_name_ ||
@@ -195,8 +199,11 @@ R"(========================================================
     ESP_LOGE(TAG, "MISMATCH ALERT   : Binary compiled for %s Rev %u.x!",
              this->compiled_board_name_.c_str(), this->compiled_rev_major_);
   }
-  ESP_LOGI(TAG, "Silicon Calib    : Vref=%u mV | Divider=%.2f | Batch=%s",
-           this->cal_vref_mv_, this->cal_divider_, this->mfg_batch_.c_str());
+  const auto &id = BoardResolver::get_identity();
+  ESP_LOGI(TAG, "Silicon Identity : %s [CRC: 0x%04X] | Batch: %s | Variant: %u | Schema: v%u",
+           this->identity_source_.c_str(), id.crc16, this->mfg_batch_.c_str(), id.hw_variant, id.schema_ver);
+  ESP_LOGI(TAG, "Factory Calib    : Vref=%u mV | Divider=%.2f",
+           this->cal_vref_mv_, this->cal_divider_);
   ESP_LOGI(TAG, "Build Timestamp  : %s", __DATE__ " " __TIME__);
   ESP_LOGI(TAG, "ESP-IDF Core     : %s", esp_get_idf_version());
   ESP_LOGI(TAG, "Device Base MAC  : %s", get_mac_address_pretty().c_str());

@@ -8,7 +8,9 @@ Zero external pip dependencies.
 """
 
 import csv
+import datetime
 import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -35,11 +37,28 @@ CANONICAL_NVS_SPEC = [
     ("board_name", "string", str),
     ("board_rev_major", "u8", int),
     ("board_rev_minor", "u8", int),
+    ("hw_variant", "u8", int),
+    ("mfg_year", "u8", int),
+    ("mfg_week", "u8", int),
+    ("identity_crc", "u16", int),
     ("cal_vref", "u16", int),
     ("cal_divider", "u16", int),
     ("mfg_batch", "string", str),
     ("schema_version", "u8", int),
 ]
+
+
+def crc16_ccitt(data: bytes, initial: int = 0xFFFF) -> int:
+    """Calculates standard CRC-16-CCITT (polynomial 0x1021)."""
+    crc = initial
+    for byte in data:
+        crc ^= (byte << 8)
+        for _ in range(8):
+            if crc & 0x8000:
+                crc = ((crc << 1) ^ 0x1021) & 0xFFFF
+            else:
+                crc = (crc << 1) & 0xFFFF
+    return crc
 
 
 def build_nvs_entries(nvs_data: Dict[str, Any]) -> List[Tuple[str, str, str, str]]:
@@ -92,12 +111,40 @@ def generate_nvs_binary(
     output_bin: Path = None,
     partition_size: int = DEFAULT_PARTITION_SIZE,
     tag: str = DEFAULT_ESPHOME_TAG,
+    hw_variant: int = 0,
+    mfg_year: int = None,
+    mfg_week: int = None,
 ) -> Path:
     """
-    Parses openhvac_nvs from yaml/board/<board>.yaml, writes transient CSV, and calls
-    esp_idf_nvs_partition_gen inside the Docker container.
+    Parses openhvac_nvs from yaml/board/<board>.yaml, calculates identity CRC-16,
+    writes transient CSV, and calls esp_idf_nvs_partition_gen inside Docker.
     """
     nvs_data, _, _ = load_board_profile(board)
+
+    # Auto-resolve ISO manufacturing date code
+    now = datetime.datetime.now()
+    year = mfg_year if mfg_year is not None else (now.year % 100)
+    week = mfg_week if mfg_week is not None else now.isocalendar()[1]
+    variant = int(nvs_data.get("hw_variant", hw_variant))
+    major = int(nvs_data.get("board_rev_major", 1))
+    minor = int(nvs_data.get("board_rev_minor", 0))
+    schema = int(nvs_data.get("schema_version", 1))
+
+    # 10-Byte Identity Payload: Magic(4) + Major(1) + Minor(1) + Variant(1) + Year(1) + Week(1) + Schema(1)
+    payload = struct.pack("<IBBBBBB", 0x48564143, major, minor, variant, year, week, schema)
+    identity_crc = crc16_ccitt(payload)
+
+    nvs_data["hw_variant"] = variant
+    nvs_data["mfg_year"] = year
+    nvs_data["mfg_week"] = week
+    nvs_data["schema_version"] = schema
+    nvs_data["identity_crc"] = identity_crc
+    nvs_data["mfg_batch"] = f"20{year:02d}-W{week:02d}"
+
+    # Full 12-Byte eFuse BLK3 Hex String
+    efuse_bytes = payload + struct.pack("<H", identity_crc)
+    efuse_hex = efuse_bytes.hex()
+
     namespace = "openhvac"
     entries = build_nvs_entries(nvs_data)
 
@@ -141,6 +188,9 @@ def generate_nvs_binary(
 
     bin_size = output_bin.stat().st_size
     log_success(f"Generated {output_bin.name} ({bin_size} bytes, namespace: '{namespace}', keys: {len(entries)})")
+    log_info(f"Silicon Identity: Major={major}, Minor={minor}, Variant={variant}, Batch=20{year:02d}-W{week:02d}, Schema=v{schema}")
+    log_info(f"Identity CRC-16 : 0x{identity_crc:04X}")
+    log_info(f"Jig eFuse Cmd   : espefuse.py burn_block_data --offset 0 EFUSE_BLK3 {efuse_hex}")
     return output_bin
 
 
