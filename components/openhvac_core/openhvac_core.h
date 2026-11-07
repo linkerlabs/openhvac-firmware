@@ -7,6 +7,7 @@
 #include "esphome/components/uart/uart_component.h"
 #ifdef USE_ESP32
 #include "esphome/components/uart/uart_component_esp_idf.h"
+#include <esp_attr.h>
 #include <esp_system.h>
 #include <driver/uart.h>
 #include <soc/uart_struct.h>
@@ -15,6 +16,7 @@
 #include <nvs.h>
 #endif
 #include "esphome/components/climate/climate.h"
+#include "board_profile.h"
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -79,6 +81,10 @@ class OpenHVACCore : public Component {
   uint8_t schema_version_{1};
   string mfg_batch_{"unknown"};
   bool profile_mismatch_{false};
+
+  // Active Hardware Rainbow Contract
+  const BoardProfile *hw_{nullptr};
+  float last_voltage_{0.0f};
 
   // HVAC Integration Library metadata
   string hvac_integration_{"generic"};
@@ -151,6 +157,9 @@ class OpenHVACCore : public Component {
   }
 
   string get_hardware_summary() const {
+    if (this->hw_ != nullptr) {
+      return string(this->board_name_) + " " + this->hw_->rev_name + " [" + this->hw_->hw_sku + "] (" + this->identity_source_ + ")";
+    }
     return this->board_name_ + " Rev " + to_string(this->board_rev_major_) + "." + to_string(this->board_rev_minor_) + " (" + this->identity_source_ + ")";
   }
 
@@ -179,8 +188,16 @@ class OpenHVACCore : public Component {
   const char *get_identity_source() const { return this->identity_source_.c_str(); }
   const char *get_mfg_batch() const { return this->mfg_batch_.c_str(); }
   uint16_t get_cal_vref() const { return this->cal_vref_mv_; }
-  float get_cal_divider() const { return this->cal_divider_; }
+  float get_cal_divider() const { return this->hw_ ? this->hw_->divider_ratio : this->cal_divider_; }
   bool is_profile_mismatch() const { return this->profile_mismatch_; }
+
+  // Power sensing & dynamic health diagnostics
+  float get_supply_voltage();
+  const char *get_power_health_summary() const;
+  bool is_power_fault() const;
+  const char *get_power_target_name() const { return this->hw_ ? this->hw_->power_target_name : "Internal 3.3V Rail"; }
+  const char *get_hw_sku() const { return this->hw_ ? this->hw_->hw_sku : "OH-ESP32-R10"; }
+  float get_last_voltage() const { return this->last_voltage_; }
 
   uint32_t get_boot_count() const;
   uint32_t get_brownout_count() const;

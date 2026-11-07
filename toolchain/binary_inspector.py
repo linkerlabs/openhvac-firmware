@@ -56,13 +56,18 @@ def inspect_binary(filepath: Path) -> dict | None:
         m_fw_legacy = re.search(rb"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)-(rev[0-9_]+|[0-9]+\.[0-9]+)", data)
         fw_ver = m_fw_legacy.group(1).decode("utf-8", "replace") if m_fw_legacy else "unknown"
 
-    # Search for board hardware revision
-    m_rev = re.search(rb"openhvac\x00([0-9]+\.[0-9]+)\x00", data)
-    if m_rev:
-        board_rev = m_rev.group(1).decode("utf-8", "replace")
+    # Search for board hardware revision (Rainbow Table SKUs or legacy)
+    skus = re.findall(rb"(OH-ESP32-R[0-9]+)", data)
+    if skus:
+        unique_skus = sorted(list(set(s.decode("utf-8") for s in skus)))
+        board_rev = f"Universal ({', '.join(unique_skus)})"
     else:
-        m_rev_legacy = re.search(rb"-(rev[0-9_]+|[0-9]+\.[0-9]+)", data)
-        board_rev = m_rev_legacy.group(1).decode("utf-8", "replace") if m_rev_legacy else "unknown"
+        m_rev = re.search(rb"openhvac\x00([0-9]+\.[0-9]+)\x00", data)
+        if m_rev:
+            board_rev = m_rev.group(1).decode("utf-8", "replace")
+        else:
+            m_rev_legacy = re.search(rb"-(rev[0-9_]+|[0-9]+\.[0-9]+)", data)
+            board_rev = m_rev_legacy.group(1).decode("utf-8", "replace") if m_rev_legacy else "unknown"
 
     # Search for Git commit & dirty tracking
     m_commit = re.search(rb"\x00([0-9a-f]{7,10}(?:-dirty)?)\x00", data)

@@ -22,6 +22,17 @@ openhvac_core:
 
 sensor:
   - platform: template
+    name: "OpenHVAC Supply Voltage"
+    id: supply_voltage
+    entity_category: diagnostic
+    device_class: voltage
+    state_class: measurement
+    unit_of_measurement: "V"
+    accuracy_decimals: 2
+    update_interval: 30s
+    lambda: 'return id(core_system)->get_supply_voltage();'
+
+  - platform: template
     name: "OpenHVAC Boot Count"
     entity_category: diagnostic
     icon: "mdi:counter"
@@ -51,6 +62,20 @@ sensor:
 
 text_sensor:
   - platform: template
+    name: "OpenHVAC Power Health"
+    entity_category: diagnostic
+    icon: "mdi:power-plug"
+    update_interval: 30s
+    lambda: 'return {id(core_system)->get_power_health_summary()};'
+
+  - platform: template
+    name: "OpenHVAC Power Topology"
+    entity_category: diagnostic
+    icon: "mdi:lightning-bolt"
+    update_interval: 60s
+    lambda: 'return {id(core_system)->get_power_target_name()};'
+
+  - platform: template
     name: "OpenHVAC Build Tracking"
     entity_category: diagnostic
     icon: "mdi:git"
@@ -75,6 +100,13 @@ text_sensor:
     lambda: 'return {id(core_system)->get_hvac_lib_summary()};'
 
 binary_sensor:
+  - platform: template
+    name: "OpenHVAC Power Supply Fault"
+    device_class: problem
+    entity_category: diagnostic
+    icon: "mdi:alert-octagon"
+    lambda: 'return id(core_system)->is_power_fault();'
+
   - platform: template
     name: "OpenHVAC Cable Disconnected"
     device_class: problem

@@ -86,14 +86,18 @@ void OpenHVACCore::init_hardware_identity() {
 
   this->identity_source_ = "Factory NVS";
 
-  // Check for OTA firmware / hardware profile mismatch
+  // 7. Resolve immutable hardware variant from Rainbow Table
+  this->hw_ = &BoardResolver::get();
+  this->board_rev_major_ = this->hw_->rev_major;
+  this->board_rev_minor_ = this->hw_->rev_minor;
+
+  // Check for OTA firmware / major hardware profile mismatch
   if (this->board_name_ != this->compiled_board_name_ ||
-      this->board_rev_major_ != this->compiled_rev_major_ ||
-      this->board_rev_minor_ != this->compiled_rev_minor_) {
+      this->board_rev_major_ != this->compiled_rev_major_) {
     this->profile_mismatch_ = true;
-    ESP_LOGE(TAG, "CRITICAL: Firmware target (%s Rev %u.%u) does NOT match physical board (%s Rev %u.%u)!",
-             this->compiled_board_name_.c_str(), this->compiled_rev_major_, this->compiled_rev_minor_,
-             this->board_name_.c_str(), this->board_rev_major_, this->board_rev_minor_);
+    ESP_LOGE(TAG, "CRITICAL: Firmware target (%s Rev %u.x) does NOT match physical board (%s Rev %u.x)!",
+             this->compiled_board_name_.c_str(), this->compiled_rev_major_,
+             this->board_name_.c_str(), this->board_rev_major_);
   }
 #endif
 }
@@ -128,6 +132,17 @@ void OpenHVACCore::setup() {
 
   // 3. Resolve hardware identity from isolated factory partition (or fallback)
   this->init_hardware_identity();
+  if (this->hw_ == nullptr) {
+    this->hw_ = &BoardResolver::get();
+  }
+
+  // 3a. Configure dynamic peripherals from Rainbow Table
+  pinMode(this->hw_->adc_pin, INPUT);
+  if (this->hw_->shifter_en_pin >= 0) {
+    pinMode(this->hw_->shifter_en_pin, OUTPUT);
+    digitalWrite(this->hw_->shifter_en_pin, HIGH);
+  }
+  this->get_supply_voltage();
 
   // 4. Resolve hardware UART port dynamically from the ESPHome UART component
   if (this->uart_ != nullptr) {
@@ -167,11 +182,18 @@ R"(========================================================
   ESP_LOGI(TAG, "Firmware Version : v%s (%s)", this->firmware_version_.c_str(), this->brand_.c_str());
   ESP_LOGI(TAG, "Build Tracking   : %s", this->get_build_summary().c_str());
   ESP_LOGI(TAG, "HVAC Integration : %s", this->get_hvac_lib_summary().c_str());
-  ESP_LOGI(TAG, "Hardware Profile : %s Rev %u.%u [%s]",
-           this->board_name_.c_str(), this->board_rev_major_, this->board_rev_minor_, this->identity_source_.c_str());
+  if (this->hw_ != nullptr) {
+    ESP_LOGI(TAG, "Hardware Variant : %s [%s] (ADC: GPIO%u | Divider: %.2f)",
+             this->hw_->rev_name, this->hw_->hw_sku, this->hw_->adc_pin, this->hw_->divider_ratio);
+    ESP_LOGI(TAG, "Power Topology   : %s (Acceptance: %.1fV - %.1fV | Current: %.2fV)",
+             this->hw_->power_target_name, this->hw_->min_operating_v, this->hw_->max_operating_v, this->last_voltage_);
+  } else {
+    ESP_LOGI(TAG, "Hardware Profile : %s Rev %u.%u [%s]",
+             this->board_name_.c_str(), this->board_rev_major_, this->board_rev_minor_, this->identity_source_.c_str());
+  }
   if (this->profile_mismatch_) {
-    ESP_LOGE(TAG, "MISMATCH ALERT   : Binary compiled for %s Rev %u.%u!",
-             this->compiled_board_name_.c_str(), this->compiled_rev_major_, this->compiled_rev_minor_);
+    ESP_LOGE(TAG, "MISMATCH ALERT   : Binary compiled for %s Rev %u.x!",
+             this->compiled_board_name_.c_str(), this->compiled_rev_major_);
   }
   ESP_LOGI(TAG, "Silicon Calib    : Vref=%u mV | Divider=%.2f | Batch=%s",
            this->cal_vref_mv_, this->cal_divider_, this->mfg_batch_.c_str());
@@ -250,6 +272,49 @@ bool OpenHVACCore::is_polarity_inverted() const {
   return (millis() - this->boot_time_ > 10000) &&
          (this->activity_count_ == 0) &&
          (this->break_detects_ > 0 || this->framing_errors_ > 5);
+}
+
+float OpenHVACCore::get_supply_voltage() {
+#ifdef USE_ESP32
+  if (this->hw_ == nullptr) {
+    this->hw_ = &BoardResolver::get();
+  }
+  uint32_t mv = analogReadMilliVolts(this->hw_->adc_pin);
+  // Divider ratio is enforced by the BoardProfile in the Rainbow Table
+  this->last_voltage_ = (static_cast<float>(mv) * this->hw_->divider_ratio) / 1000.0f;
+  return this->last_voltage_;
+#else
+  return 3.3f;
+#endif
+}
+
+const char *OpenHVACCore::get_power_health_summary() const {
+  if (this->hw_ == nullptr) {
+    return "Unknown";
+  }
+  float v = this->last_voltage_;
+  if (v < 0.5f) {
+    return "Disconnected / Unpowered";
+  }
+  if (v < this->hw_->min_operating_v) {
+    return (this->hw_->power_target == PowerSenseTarget::BUCK_RAIL_3V3)
+        ? "Brownout Risk (3.3V rail below 3.0V)"
+        : "Undervoltage (HVAC line below 4.2V buck dropout)";
+  }
+  if (v > this->hw_->max_operating_v) {
+    return (this->hw_->power_target == PowerSenseTarget::BUCK_RAIL_3V3)
+        ? "Overvoltage (3.3V rail exceeds 3.6V limit)"
+        : "Overvoltage (HVAC line exceeds 24.0V ceiling)";
+  }
+  return "Healthy";
+}
+
+bool OpenHVACCore::is_power_fault() const {
+  if (this->hw_ == nullptr) {
+    return false;
+  }
+  float v = this->last_voltage_;
+  return (v > 0.5f) && (v < this->hw_->min_operating_v || v > this->hw_->max_operating_v);
 }
 
 }  // namespace openhvac_core

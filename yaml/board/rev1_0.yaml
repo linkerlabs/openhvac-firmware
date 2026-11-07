@@ -36,18 +36,3 @@ status_led:
   pin:
     number: ${status_led_pin}
     inverted: false
-
-# Hardware Sensors directly tied to the board circuit
-sensor:
-  - platform: adc
-    pin: ${buck_adc_pin}
-    name: "3V3 Rail Voltage"
-    id: buck_rail_voltage
-    attenuation: 12db
-    update_interval: 30s
-    filters:
-      # Dynamic precision calibration from factory NVS (cal_divider ratio)
-      - lambda: 'return x * id(core_system)->get_cal_divider();'
-    unit_of_measurement: "V"
-    accuracy_decimals: 2
-    entity_category: diagnostic
