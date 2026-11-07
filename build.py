@@ -72,7 +72,7 @@ Examples:
     parser.add_argument(
         "--board",
         default=None,
-        help="Board revision to target (default: read from yaml/version.yaml)",
+        help="Board revision to target (default: auto-discovered from yaml/board/)",
     )
     parser.add_argument(
         "-a", "--action",

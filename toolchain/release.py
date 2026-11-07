@@ -142,37 +142,23 @@ def get_commits_since_last_tag() -> list[str]:
     return []
 
 
-def update_version_yaml(new_version: str) -> str:
-    """Updates version in yaml/version.yaml and returns previous version for rollback."""
+def update_version_file(new_version: str) -> str:
+    """Updates version in root ./VERSION file and returns previous version for rollback."""
     vfile = VERSION_FILE
-    if not vfile.exists():
-        raise FileNotFoundError(f"Version file not found: {vfile}")
+    old_version = "1.0.0"
+    if vfile.exists():
+        old_version = vfile.read_text(encoding="utf-8").strip()
 
-    content = vfile.read_text(encoding="utf-8")
-    old_version_match = re.search(r'version:\s*["\']?([^"\']+)["\']?', content)
-    old_version = old_version_match.group(1) if old_version_match else "unknown"
-
-    updated = re.sub(
-        r'(version:\s*["\']?)([^"\']+)(["\']?)',
-        rf'\g<1>{new_version}\g<3>',
-        content,
-    )
-    vfile.write_text(updated, encoding="utf-8")
+    vfile.write_text(f"{new_version.lstrip('v')}\n", encoding="utf-8")
     return old_version
 
 
-def rollback_version_yaml(old_version: str) -> None:
-    """Reverts yaml/version.yaml back to its previous version."""
+def rollback_version_file(old_version: str) -> None:
+    """Reverts root ./VERSION file back to its previous version."""
     vfile = VERSION_FILE
-    if vfile.exists() and old_version and old_version != "unknown":
-        content = vfile.read_text(encoding="utf-8")
-        updated = re.sub(
-            r'(version:\s*["\']?)([^"\']+)(["\']?)',
-            rf'\g<1>{old_version}\g<3>',
-            content,
-        )
-        vfile.write_text(updated, encoding="utf-8")
-        log_info(f"Reverted yaml/version.yaml back to '{old_version}'.")
+    if old_version and old_version != "unknown":
+        vfile.write_text(f"{old_version.lstrip('v')}\n", encoding="utf-8")
+        log_info(f"Reverted ./VERSION back to '{old_version}'.")
 
 
 def get_github_auth_token() -> str | None:
@@ -372,7 +358,7 @@ def execute_release(
     """
     Executes the automated release workflow:
       1. Pre-flight git hygiene & branch verification.
-      2. Version resolution & atomic update in yaml/version.yaml.
+      2. Version resolution & atomic update in root ./VERSION.
       3. Full batch build across all brands with compile gating.
       4. Binary descriptor and SHA-256 verification.
       5. Automated changelog generation.
@@ -426,9 +412,9 @@ def execute_release(
             print(f"  ... and {len(changelog) - 10} more commits.")
         print()
 
-    # 2. Update yaml/version.yaml
-    old_ver = update_version_yaml(new_version)
-    log_info(f"Updated yaml/version.yaml: v{current_version} -> v{new_version}")
+    # 2. Update root ./VERSION
+    old_ver = update_version_file(new_version)
+    log_info(f"Updated ./VERSION: v{current_version} -> v{new_version}")
 
     brand_manifests = []
     failed_brands = []
@@ -466,10 +452,10 @@ def execute_release(
         log_error(f"Release pipeline interrupted: {e}")
         failed_brands.append("interrupted")
 
-    # If any brand failed, roll back version.yaml and exit
+    # If any brand failed, roll back ./VERSION and exit
     if failed_brands:
         log_error(f"\n[ABORTED] Release compilation failed for: {', '.join(failed_brands)}")
-        rollback_version_yaml(old_ver)
+        rollback_version_file(old_ver)
         return 1
 
     total_duration = time.monotonic() - pipeline_start
@@ -490,15 +476,15 @@ def execute_release(
 
     # 5. Handle Dry Run
     if dry_run:
-        rollback_version_yaml(old_ver)
+        rollback_version_file(old_ver)
         log_success(f"[DRY RUN COMPLETE] Release v{new_version} validated successfully with 0 errors.")
-        log_info("yaml/version.yaml reverted. No Git commits or tags were created.")
+        log_info("./VERSION reverted. No Git commits or tags were created.")
         return 0
 
     # 6. Interactive Human-in-the-Loop Confirmation
     print(f"\n{Colors.BOLD}{Colors.CYAN}Ready to finalize release v{new_version}?{Colors.RESET}")
     print(f"This will:")
-    print(f"  1. Stage and commit {Colors.GREEN}yaml/version.yaml{Colors.RESET} (chore(release): v{new_version})")
+    print(f"  1. Stage and commit {Colors.GREEN}./VERSION{Colors.RESET} (chore(release): v{new_version})")
     print(f"  2. Create annotated Git tag {Colors.GREEN}v{new_version}{Colors.RESET}")
 
     try:
@@ -507,8 +493,8 @@ def execute_release(
         confirm = "no"
 
     if confirm not in ("y", "yes"):
-        rollback_version_yaml(old_ver)
-        log_warn(f"Release cancelled by user. yaml/version.yaml reverted back to v{old_ver}.")
+        rollback_version_file(old_ver)
+        log_warn(f"Release cancelled by user. ./VERSION reverted back to v{old_ver}.")
         return 0
 
     # 7. Git Commit & Tagging
@@ -531,7 +517,7 @@ def execute_release(
         log_success(f"Successfully committed and created Git tag 'v{new_version}'!")
     except subprocess.CalledProcessError as e:
         log_error(f"Git commit/tag operation failed: {e}")
-        rollback_version_yaml(old_ver)
+        rollback_version_file(old_ver)
         return 1
 
     # 8. Push Release Commit on 'main' to Remote Origin (Without tags yet)

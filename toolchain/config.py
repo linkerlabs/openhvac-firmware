@@ -14,7 +14,7 @@ BRANDS_DIR = YAML_ROOT / "brands"
 EXPERIMENTAL_DIR = YAML_ROOT / "experimental"
 DIST_DIR = REPO_ROOT / "dist"
 BUILD_DIR = REPO_ROOT / ".build"
-VERSION_FILE = YAML_ROOT / "version.yaml"
+VERSION_FILE = REPO_ROOT / "VERSION"
 
 DEFAULT_DOCKER_IMAGE = "ghcr.io/esphome/esphome"
 DEFAULT_ESPHOME_TAG = "stable"
@@ -76,26 +76,24 @@ def get_git_commit_hash() -> str:
 
 
 def resolve_firmware_version() -> str:
-    """Resolves release version: Git tag > yaml/version.yaml > fallback (canonical without 'v' prefix)."""
+    """Resolves release version: Git tag > root ./VERSION file > fallback (canonical without 'v' prefix)."""
     tag = get_git_tag()
     if tag:
         return tag.lstrip("v")
 
-    vfile = VERSION_FILE if VERSION_FILE.exists() else (REPO_ROOT / "version.yaml")
-    vdata = parse_simple_yaml(vfile)
-    if "version" in vdata:
-        return vdata["version"].lstrip("v")
+    if VERSION_FILE.exists():
+        content = VERSION_FILE.read_text(encoding="utf-8").strip()
+        if content:
+            return content.lstrip("v")
 
     return "1.0.0"
 
 
 def resolve_default_board() -> str:
-    """Resolves default board from yaml/version.yaml or first board found."""
-    vfile = VERSION_FILE if VERSION_FILE.exists() else (REPO_ROOT / "version.yaml")
-    vdata = parse_simple_yaml(vfile)
-    if "default_board" in vdata:
-        return vdata["default_board"]
+    """Auto-discovers default board target from yaml/board/*.yaml (prefers rev1_0 if present)."""
     available = get_available_boards()
+    if "rev1_0" in available:
+        return "rev1_0"
     return available[0] if available else "rev1_0"
 
 

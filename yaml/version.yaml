@@ -1,7 +1,0 @@
-# ==============================================================================
-# OpenHVAC Firmware Version Configuration
-# Single Source of Truth for release versioning and default hardware targets.
-# ==============================================================================
-
-version: "1.0.0"
-default_board: "rev1_0"
