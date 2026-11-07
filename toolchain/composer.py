@@ -61,7 +61,7 @@ substitutions:
 packages:
   board: !include ../../yaml/board/{board}.yaml
   services: !include ../../yaml/services/common.yaml
-  diag: !include ../../yaml/services/diag.yaml
+  core: !include ../../yaml/services/core.yaml
   brand: !include ../../yaml/{category}/{brand}.yaml
 """
 

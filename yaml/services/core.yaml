@@ -1,11 +1,11 @@
 # ==============================================================================
-# OpenHVAC Diagnostic Header Module
-# Diagnostics interface for testing, production jig checks, and field debugging
+# OpenHVAC Core Platform Supervisor Module
+# Hardware Identity, Power Monitoring, UART Physical Layer Watchdog & Diagnostics
 # ==============================================================================
 
-openhvac_diag:
-  id: diag_core
-  uart_id: hvac_uart
+openhvac_core:
+  id: core_system
+  uart_port: 1
   climate_id: hvac_unit
   firmware_version: "${firmware_version}"
   brand: "${brand}"
@@ -26,41 +26,47 @@ sensor:
     entity_category: diagnostic
     icon: "mdi:counter"
     state_class: total_increasing
-    lambda: 'return id(diag_core)->get_boot_count();'
+    lambda: 'return id(core_system)->get_boot_count();'
 
   - platform: template
     name: "OpenHVAC Brownout Count"
     entity_category: diagnostic
     icon: "mdi:flash-alert"
     state_class: total_increasing
-    lambda: 'return id(diag_core)->get_brownout_count();'
+    lambda: 'return id(core_system)->get_brownout_count();'
 
   - platform: template
     name: "OpenHVAC UART Framing Errors"
     entity_category: diagnostic
     icon: "mdi:alert-circle-outline"
     state_class: total_increasing
-    lambda: 'return id(diag_core)->get_framing_errors();'
+    lambda: 'return id(core_system)->get_framing_errors();'
 
   - platform: template
     name: "OpenHVAC UART Parity Errors"
     entity_category: diagnostic
     icon: "mdi:alert-circle-outline"
     state_class: total_increasing
-    lambda: 'return id(diag_core)->get_parity_errors();'
+    lambda: 'return id(core_system)->get_parity_errors();'
 
 text_sensor:
+  - platform: template
+    name: "OpenHVAC Hardware Identity"
+    entity_category: diagnostic
+    icon: "mdi:chip"
+    lambda: 'return {id(core_system)->get_hardware_summary()};'
+
   - platform: template
     name: "OpenHVAC Last Reset Reason"
     entity_category: diagnostic
     icon: "mdi:restart-alert"
-    lambda: 'return {id(diag_core)->get_reset_reason()};'
+    lambda: 'return {id(core_system)->get_reset_reason()};'
 
   - platform: template
     name: "OpenHVAC HVAC Library"
     entity_category: diagnostic
     icon: "mdi:package-variant-closed"
-    lambda: 'return {id(diag_core)->get_hvac_lib_summary()};'
+    lambda: 'return {id(core_system)->get_hvac_lib_summary()};'
 
 binary_sensor:
   - platform: template
@@ -68,14 +74,21 @@ binary_sensor:
     device_class: problem
     entity_category: diagnostic
     icon: "mdi:cable-data"
-    lambda: 'return id(diag_core)->is_bus_silent();'
+    lambda: 'return id(core_system)->is_bus_silent();'
 
   - platform: template
     name: "OpenHVAC Bus Polarity Reversed"
     device_class: problem
     entity_category: diagnostic
     icon: "mdi:swap-horizontal-bold"
-    lambda: 'return id(diag_core)->is_polarity_inverted();'
+    lambda: 'return id(core_system)->is_polarity_inverted();'
+
+  - platform: template
+    name: "OpenHVAC Hardware Profile Mismatch"
+    device_class: problem
+    entity_category: diagnostic
+    icon: "mdi:alert-octagon"
+    lambda: 'return id(core_system)->is_profile_mismatch();'
 
 switch:
   - platform: template

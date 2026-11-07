@@ -167,3 +167,40 @@ def format_duration(seconds: float) -> str:
     rem_seconds = seconds % 60
     return f"{minutes}m {rem_seconds:.1f}s"
 
+
+def get_board_metadata(board: str) -> dict[str, str]:
+    """Reads board substitutions from yaml/board/<board>.yaml."""
+    bfile = BOARD_DIR / f"{board}.yaml"
+    result = {
+        "board_name": board,
+        "board_version": "1.0.0",
+        "hvac_tx_pin": "GPIO17",
+        "hvac_rx_pin": "GPIO16",
+        "status_led_pin": "GPIO2",
+        "buck_adc_pin": "GPIO33",
+        "diag_tx_pin": "GPIO1",
+        "diag_rx_pin": "GPIO3",
+    }
+    if not bfile.exists():
+        return result
+    try:
+        with open(bfile, "r", encoding="utf-8") as f:
+            in_subs = False
+            for line in f:
+                stripped = line.strip()
+                if stripped.startswith("substitutions:"):
+                    in_subs = True
+                    continue
+                if in_subs:
+                    if stripped and not line.startswith(" ") and not line.startswith("\t"):
+                        break
+                    if ":" in stripped and not stripped.startswith("#"):
+                        k, v = stripped.split(":", 1)
+                        k = k.strip()
+                        v = v.split("#")[0].strip().strip('"').strip("'")
+                        result[k] = v
+    except Exception:
+        pass
+    return result
+
+

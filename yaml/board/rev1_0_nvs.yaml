@@ -1,0 +1,14 @@
+# ==============================================================================
+# OpenHVAC Hardware NVS Profile: Rev 1.0
+# Static Hardware Identity, Pinout Constants, and Baseline Calibration
+# ==============================================================================
+
+namespace: openhvac
+
+data:
+  schema_version: 1             # Schema version for in-firmware migrations
+  board_name: "openhvac-rev1_0" # Hardware model identity
+  board_version: "1.0.0"        # PCB revision
+  cal_vref: 1100                # Baseline bandgap ADC Vref in mV (1100 mV nominal)
+  cal_divider: 2.0              # 2x 100k precision divider on 3V3 buck rail
+  mfg_batch: "2026-B1"          # Production run identifier

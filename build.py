@@ -18,12 +18,13 @@ from toolchain.config import (
     REPO_ROOT, YAML_ROOT, DIST_DIR, BUILD_DIR, DEFAULT_ESPHOME_TAG,
     resolve_firmware_version, resolve_default_board, get_build_timestamp,
     get_available_boards, get_available_brands, get_available_experimental_brands,
-    get_brand_driver_info, get_git_commit_hash, format_duration
+    get_brand_driver_info, get_board_metadata, get_git_commit_hash, format_duration
 )
 from toolchain.composer import compose_target
 from toolchain.docker_runner import check_docker_environment, run_esphome_in_docker, get_ccache_stats, clear_ccache
 from toolchain.artifacts import collect_brand_artifacts, write_global_release_manifest
 from toolchain.binary_inspector import print_binary_info
+from toolchain.nvs_generator import generate_nvs_binary
 
 
 def safe_rmtree(path: Path):
@@ -120,6 +121,16 @@ Examples:
         help="Allow running release workflow even if git working directory has unstaged/uncommitted changes",
     )
     parser.add_argument(
+        "-y", "--yes",
+        action="store_true",
+        help="Skip interactive pre-flight confirmation prompt and proceed immediately",
+    )
+    parser.add_argument(
+        "--nvs",
+        action="store_true",
+        help="Generate the isolated factory NVS partition binary from yaml/board/<board>_nvs.yaml",
+    )
+    parser.add_argument(
         "--tag",
         default=DEFAULT_ESPHOME_TAG,
         help=f"ESPHome docker tag (default: {DEFAULT_ESPHOME_TAG})",
@@ -182,6 +193,17 @@ Examples:
         log_success("Clean complete.")
         return 0
 
+    # 4. Dedicated NVS generation mode
+    if args.nvs:
+        target_board = args.board or resolve_default_board()
+        check_docker_environment(args.tag)
+        try:
+            generate_nvs_binary(target_board, tag=args.tag)
+            return 0
+        except Exception as e:
+            log_error(f"Failed to generate factory NVS binary: {e}")
+            return 1
+
     # 3. List CLI mode
     available_boards = get_available_boards()
     available_brands = get_available_brands()
@@ -235,14 +257,33 @@ Examples:
     # 6. Pre-flight Toolchain Prerequisites Check
     check_docker_environment(args.tag)
 
+    board_meta = get_board_metadata(board)
+    board_name = board_meta.get("board_name", board)
+    board_version = board_meta.get("board_version", "1.0.0")
+
     print(f"\n{Colors.BOLD}{'=' * 65}{Colors.RESET}")
-    print(f"{Colors.BOLD}OpenHVAC Firmware Build Pipeline{Colors.RESET}")
+    print(f"{Colors.BOLD}OpenHVAC Firmware Pre-Flight Gate{Colors.RESET}")
     print(f"Firmware Version : {Colors.GREEN}{firmware_version}{Colors.RESET} (commit: {commit_hash})")
-    print(f"Board Revision   : {Colors.GREEN}{board}{Colors.RESET}")
+    print(f"Board Revision   : {Colors.GREEN}{board}{Colors.RESET} ({board_name} v{board_version})")
     print(f"Action           : {Colors.GREEN}{args.action}{Colors.RESET}")
     print(f"Target Brands    : {Colors.CYAN}{', '.join(brands_to_build)}{Colors.RESET}")
     print(f"Build Timestamp  : {Colors.GRAY}{timestamp} UTC{Colors.RESET}")
-    print(f"{Colors.BOLD}{'=' * 65}{Colors.RESET}\n")
+    print(f"{Colors.BOLD}{'=' * 65}{Colors.RESET}")
+
+    if args.action == "compile" and not args.yes:
+        if sys.stdin.isatty():
+            try:
+                confirm = input(f"Proceed with build? [{Colors.BOLD}Y/n{Colors.RESET}]: ").strip().lower()
+                if confirm not in ("", "y", "yes"):
+                    log_warn("Build cancelled by user.")
+                    return 0
+            except (KeyboardInterrupt, EOFError):
+                print()
+                log_warn("Build aborted.")
+                return 1
+        else:
+            log_info("Non-interactive terminal detected, auto-accepting pre-flight gate.")
+    print()
 
     brand_manifests = []
     failed_brands = []
@@ -280,9 +321,17 @@ Examples:
         else:
             log_success(f"Action '{args.action}' completed for brand '{brand}' in {format_duration(brand_duration)}")
 
-    # 7. Write global manifest if compiling
-    if args.action == "compile" and brand_manifests:
-        write_global_release_manifest(brand_manifests)
+    # 7. Generate factory NVS binary and write global manifest if compiling
+    if args.action == "compile":
+        nvs_yaml = REPO_ROOT / "yaml" / "board" / f"{board}_nvs.yaml"
+        if nvs_yaml.exists():
+            try:
+                generate_nvs_binary(board, tag=args.tag)
+            except Exception as e:
+                log_warn(f"Warning: Failed to generate factory NVS binary: {e}")
+
+        if brand_manifests:
+            write_global_release_manifest(brand_manifests)
 
     total_duration = time.monotonic() - pipeline_start
 

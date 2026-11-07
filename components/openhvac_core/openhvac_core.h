@@ -10,11 +10,13 @@
 #include <driver/uart.h>
 #include <soc/uart_struct.h>
 #include <hal/uart_ll.h>
+#include <nvs_flash.h>
+#include <nvs.h>
 #endif
 #include "esphome/components/climate/climate.h"
 
 namespace esphome {
-namespace openhvac_diag {
+namespace openhvac_core {
 
 using namespace std;
 
@@ -29,7 +31,7 @@ RTC_NOINIT_ATTR static struct {
 #define OPENHVAC_RTC_MAGIC 0x48564143 // "HVAC" in ASCII
 #endif
 
-class OpenHVACDiag : public Component {
+class OpenHVACCore : public Component {
  public:
   uart::UARTComponent *uart_{nullptr};
   climate::Climate *climate_{nullptr};
@@ -44,13 +46,27 @@ class OpenHVACDiag : public Component {
   uint32_t last_poll_ms_{0};
   string reset_reason_str_{"Unknown"};
 
-  // Metadata attributes
+  // Metadata attributes (Compiled defaults)
   string firmware_version_{"unknown"};
   string brand_{"unknown"};
-  string board_name_{"openhvac"};
+  string compiled_board_name_{"openhvac-rev1_0"};
+  string compiled_board_version_{"1.0.0"};
+
+  // Active Hardware Identity attributes (loaded from isolated factory partition)
+  string board_name_{"openhvac-rev1_0"};
   string board_version_{"1.0.0"};
+  string identity_source_{"Compiled Default (Fallback)"};
+  uint16_t cal_vref_mv_{1100};
+  float cal_divider_{2.0f};
+  uint8_t schema_version_{1};
+  string mfg_batch_{"unknown"};
+  bool profile_mismatch_{false};
+
+  // HVAC Integration Library metadata
   string hvac_integration_{"generic"};
   string hvac_lib_version_{""};
+
+  // Hardware Pins
   string hvac_tx_pin_{""};
   string hvac_rx_pin_{""};
   string status_led_pin_{""};
@@ -64,16 +80,23 @@ class OpenHVACDiag : public Component {
   uint32_t fifo_overflows_{0};
   uint32_t break_detects_{0};
 
-  OpenHVACDiag() = default;
+  OpenHVACCore() = default;
 
   float get_setup_priority() const override { return setup_priority::HARDWARE; }
 
   void set_uart(uart::UARTComponent *u) { this->uart_ = u; }
+  void set_uart_port(int port) {
+#ifdef USE_ESP32
+    this->uart_port_ = static_cast<uart_port_t>(port);
+#endif
+  }
   void set_climate(climate::Climate *c) { this->climate_ = c; }
 
   void set_firmware_version(const string &v) { this->firmware_version_ = v; }
   void set_brand(const string &b) { this->brand_ = b; }
   void set_board_profile(const string &name, const string &ver) {
+    this->compiled_board_name_ = name;
+    this->compiled_board_version_ = ver;
     this->board_name_ = name;
     this->board_version_ = ver;
   }
@@ -99,6 +122,11 @@ class OpenHVACDiag : public Component {
     return this->hvac_integration_ + " @" + this->hvac_lib_version_;
   }
 
+  string get_hardware_summary() const {
+    return this->board_name_ + " v" + this->board_version_ + " (" + this->identity_source_ + ")";
+  }
+
+  void init_hardware_identity();
   void dump_boot_banner();
 
   void setup() override;
@@ -107,6 +135,14 @@ class OpenHVACDiag : public Component {
   void mark_activity();
 
   const char *get_reset_reason() const { return this->reset_reason_str_.c_str(); }
+  const char *get_board_version() const { return this->board_version_.c_str(); }
+  const char *get_board_name() const { return this->board_name_.c_str(); }
+  const char *get_identity_source() const { return this->identity_source_.c_str(); }
+  const char *get_mfg_batch() const { return this->mfg_batch_.c_str(); }
+  uint16_t get_cal_vref() const { return this->cal_vref_mv_; }
+  float get_cal_divider() const { return this->cal_divider_; }
+  bool is_profile_mismatch() const { return this->profile_mismatch_; }
+
   uint32_t get_boot_count() const;
   uint32_t get_brownout_count() const;
   bool is_bus_silent() const { return (millis() - this->last_bus_activity_ > 20000); }
@@ -116,5 +152,5 @@ class OpenHVACDiag : public Component {
   uint32_t get_fifo_overflows() const { return this->fifo_overflows_; }
 };
 
-}  // namespace openhvac_diag
+}  // namespace openhvac_core
 }  // namespace esphome

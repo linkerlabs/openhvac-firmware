@@ -1,15 +1,91 @@
-#include "openhvac_diag.h"
+#include "openhvac_core.h"
 #include <cinttypes>
+#include <cstdlib>
 #include "esphome/core/log.h"
 
 namespace esphome {
-namespace openhvac_diag {
+namespace openhvac_core {
 
 using namespace std;
 
-static const char *const TAG = "openhvac.diag";
+static const char *const TAG = "openhvac.core";
 
-void OpenHVACDiag::setup() {
+void OpenHVACCore::init_hardware_identity() {
+#ifdef USE_ESP32
+  esp_err_t err = nvs_flash_init_partition("factory_cal");
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Dedicated 'factory_cal' partition not mounted (err=0x%x). Operating on compiled fallback.", err);
+    this->identity_source_ = "Compiled Default (Fallback)";
+    return;
+  }
+
+  nvs_handle_t handle;
+  err = nvs_open_from_partition("factory_cal", "openhvac", NVS_READONLY, &handle);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Factory NVS namespace 'openhvac' not provisioned. Operating on compiled fallback.");
+    this->identity_source_ = "Compiled Default (Fallback)";
+    return;
+  }
+
+  char buf[32] = {0};
+  size_t len = sizeof(buf);
+
+  // 1. Read Board Model Identity
+  if (nvs_get_str(handle, "board_name", buf, &len) == ESP_OK) {
+    this->board_name_ = string(buf);
+  }
+
+  // 2. Read PCB Hardware Revision
+  len = sizeof(buf);
+  if (nvs_get_str(handle, "board_version", buf, &len) == ESP_OK) {
+    this->board_version_ = string(buf);
+  }
+
+  // 3. Read Manufacturing Batch
+  len = sizeof(buf);
+  if (nvs_get_str(handle, "mfg_batch", buf, &len) == ESP_OK) {
+    this->mfg_batch_ = string(buf);
+  }
+
+  // 4. Read Factory Calibrated Vref (sanity check: 900mV - 1300mV)
+  uint16_t vref = 0;
+  if (nvs_get_u16(handle, "cal_vref", &vref) == ESP_OK) {
+    if (vref >= 900 && vref <= 1300) {
+      this->cal_vref_mv_ = vref;
+    }
+  }
+
+  // 5. Read Precision Voltage Divider Ratio
+  len = sizeof(buf);
+  if (nvs_get_str(handle, "cal_divider", buf, &len) == ESP_OK) {
+    float ratio = strtof(buf, nullptr);
+    if (ratio > 0.5f && ratio < 10.0f) {
+      this->cal_divider_ = ratio;
+    }
+  }
+
+  // 6. Read Schema Version
+  uint8_t schema = 0;
+  if (nvs_get_u8(handle, "schema_version", &schema) == ESP_OK) {
+    this->schema_version_ = schema;
+  }
+
+  nvs_close(handle);
+
+  this->identity_source_ = "Factory NVS";
+
+  // Check for OTA firmware / hardware profile mismatch
+  if (this->board_name_ != this->compiled_board_name_ ||
+      this->board_version_ != this->compiled_board_version_) {
+    this->profile_mismatch_ = true;
+    ESP_LOGE(TAG, "CRITICAL: Firmware target (%s v%s) does NOT match physical board (%s v%s)!",
+             this->compiled_board_name_.c_str(), this->compiled_board_version_.c_str(),
+             this->board_name_.c_str(), this->board_version_.c_str());
+  }
+#endif
+}
+
+void OpenHVACCore::setup() {
   this->boot_time_ = millis();
   this->last_bus_activity_ = millis();
 
@@ -37,31 +113,34 @@ void OpenHVACDiag::setup() {
     default:                this->reset_reason_str_ = "Other (" + to_string(reason) + ")"; break;
   }
 
-  // 3. Resolve hardware UART port dynamically from the ESPHome UART component
+  // 3. Resolve hardware identity from isolated factory partition (or fallback)
+  this->init_hardware_identity();
+
+  // 4. Resolve hardware UART port dynamically from the ESPHome UART component
   if (this->uart_ != nullptr) {
     auto *idf_uart = static_cast<uart::IDFUARTComponent *>(this->uart_);
     this->uart_port_ = static_cast<uart_port_t>(idf_uart->get_hw_serial_number());
   }
 
-  // 4. Ensure IDF driver ISR does not swallow framing, parity, or break errors
+  // 5. Ensure IDF driver ISR does not swallow framing, parity, or break errors
   uart_dev_t *hw = UART_LL_GET_HW(this->uart_port_);
   if (hw != nullptr) {
     hw->int_ena.val &= ~(UART_INTR_FRAM_ERR | UART_INTR_PARITY_ERR | UART_INTR_BRK_DET);
   }
 #endif
 
-  // 5. Hook climate state callback for passive bus activity detection
+  // 6. Hook climate state callback for passive bus activity detection
   if (this->climate_ != nullptr) {
     this->climate_->add_on_state_callback([this](climate::Climate &) {
       this->mark_activity();
     });
   }
 
-  // 6. Print unified OpenHVAC Diagnostic & Identity Banner
+  // 7. Print unified OpenHVAC Diagnostic & Identity Banner
   this->dump_boot_banner();
 }
 
-void OpenHVACDiag::dump_boot_banner() {
+void OpenHVACCore::dump_boot_banner() {
   printf("\n"
 R"(========================================================
   ____  _____  ______ _   _   _    ___     ___    ____  
@@ -74,7 +153,14 @@ R"(========================================================
 
   ESP_LOGI(TAG, "Firmware Version : v%s (%s)", this->firmware_version_.c_str(), this->brand_.c_str());
   ESP_LOGI(TAG, "HVAC Integration : %s", this->get_hvac_lib_summary().c_str());
-  ESP_LOGI(TAG, "Hardware Profile : %s (rev %s)", this->board_name_.c_str(), this->board_version_.c_str());
+  ESP_LOGI(TAG, "Hardware Profile : %s v%s [%s]",
+           this->board_name_.c_str(), this->board_version_.c_str(), this->identity_source_.c_str());
+  if (this->profile_mismatch_) {
+    ESP_LOGE(TAG, "MISMATCH ALERT   : Binary compiled for %s v%s!",
+             this->compiled_board_name_.c_str(), this->compiled_board_version_.c_str());
+  }
+  ESP_LOGI(TAG, "Silicon Calib    : Vref=%u mV | Divider=%.2f | Batch=%s",
+           this->cal_vref_mv_, this->cal_divider_, this->mfg_batch_.c_str());
   ESP_LOGI(TAG, "Build Timestamp  : %s", __DATE__ " " __TIME__);
   ESP_LOGI(TAG, "ESP-IDF Core     : %s", esp_get_idf_version());
   ESP_LOGI(TAG, "Device Base MAC  : %s", get_mac_address_pretty().c_str());
@@ -91,7 +177,7 @@ R"(========================================================
   ESP_LOGI(TAG, "========================================================");
 }
 
-void OpenHVACDiag::loop() {
+void OpenHVACCore::loop() {
 #ifdef USE_ESP32
   uint32_t now = millis();
   if (now - this->last_poll_ms_ < 250) {
@@ -125,12 +211,12 @@ void OpenHVACDiag::loop() {
 #endif
 }
 
-void OpenHVACDiag::mark_activity() {
+void OpenHVACCore::mark_activity() {
   this->last_bus_activity_ = millis();
   this->activity_count_++;
 }
 
-uint32_t OpenHVACDiag::get_boot_count() const {
+uint32_t OpenHVACCore::get_boot_count() const {
 #ifdef USE_ESP32
   return rtc_store.boot_count;
 #else
@@ -138,7 +224,7 @@ uint32_t OpenHVACDiag::get_boot_count() const {
 #endif
 }
 
-uint32_t OpenHVACDiag::get_brownout_count() const {
+uint32_t OpenHVACCore::get_brownout_count() const {
 #ifdef USE_ESP32
   return rtc_store.brownout_count;
 #else
@@ -146,11 +232,11 @@ uint32_t OpenHVACDiag::get_brownout_count() const {
 #endif
 }
 
-bool OpenHVACDiag::is_polarity_inverted() const {
+bool OpenHVACCore::is_polarity_inverted() const {
   return (millis() - this->boot_time_ > 10000) &&
          (this->activity_count_ == 0) &&
          (this->break_detects_ > 0 || this->framing_errors_ > 5);
 }
 
-}  // namespace openhvac_diag
+}  // namespace openhvac_core
 }  // namespace esphome

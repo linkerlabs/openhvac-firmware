@@ -25,6 +25,7 @@ esp32:
   board: esp32dev
   framework:
     type: arduino
+  partitions: ../../yaml/board/partitions.csv
 
 
 status_led:
