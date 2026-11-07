@@ -18,7 +18,7 @@ from toolchain.config import (
     REPO_ROOT, YAML_ROOT, DIST_DIR, BUILD_DIR, DEFAULT_ESPHOME_TAG,
     resolve_firmware_version, resolve_default_board, get_build_timestamp,
     get_available_boards, get_available_brands, get_available_experimental_brands,
-    get_brand_driver_info, get_board_metadata, get_git_commit_hash, format_duration
+    get_brand_driver_info, get_board_metadata, get_git_commit_hash, is_git_dirty, format_duration
 )
 from toolchain.composer import compose_target
 from toolchain.docker_runner import check_docker_environment, run_esphome_in_docker, get_ccache_stats, clear_ccache
@@ -241,7 +241,8 @@ Examples:
     firmware_version = resolve_firmware_version()
     board = args.board or resolve_default_board()
     timestamp = get_build_timestamp()
-    commit_hash = get_git_commit_hash()
+    dirty_suffix = "-dirty" if is_git_dirty() else ""
+    commit_hash = f"{get_git_commit_hash()}{dirty_suffix}"
 
     if board not in available_boards:
         log_error(f"Board profile '{board}' not found in yaml/board/!")
@@ -269,12 +270,12 @@ Examples:
 
     board_meta = get_board_metadata(board)
     board_name = board_meta.get("board_name", board)
-    board_version = board_meta.get("board_version", "1.0.0")
+    board_rev = board_meta.get("board_rev", "1.0")
 
     print(f"\n{Colors.BOLD}{'=' * 65}{Colors.RESET}")
     print(f"{Colors.BOLD}OpenHVAC Firmware Pre-Flight Gate{Colors.RESET}")
     print(f"Firmware Version : {Colors.GREEN}{firmware_version}{Colors.RESET} (commit: {commit_hash})")
-    print(f"Board Revision   : {Colors.GREEN}{board}{Colors.RESET} ({board_name} v{board_version})")
+    print(f"Board Revision   : {Colors.GREEN}{board}{Colors.RESET} ({board_name} Rev {board_rev})")
     print(f"Action           : {Colors.GREEN}{args.action}{Colors.RESET}")
     print(f"Target Brands    : {Colors.CYAN}{', '.join(brands_to_build)}{Colors.RESET}")
     print(f"Build Timestamp  : {Colors.GRAY}{timestamp} UTC{Colors.RESET}")

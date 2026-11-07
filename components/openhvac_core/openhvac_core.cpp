@@ -12,88 +12,26 @@ static const char *const TAG = "openhvac.core";
 
 void OpenHVACCore::init_hardware_identity() {
 #ifdef USE_ESP32
-  esp_err_t err = nvs_flash_init_partition("factory_cal");
-  if (err != ESP_OK) {
-    ESP_LOGW(TAG, "Dedicated 'factory_cal' partition not mounted (err=0x%x). Operating on compiled fallback.", err);
-    this->identity_source_ = "Compiled Default (Fallback)";
-    return;
-  }
-
-  nvs_handle_t handle;
-  err = nvs_open_from_partition("factory_cal", "openhvac", NVS_READONLY, &handle);
-  if (err != ESP_OK) {
-    ESP_LOGW(TAG, "Factory NVS namespace 'openhvac' not provisioned. Operating on compiled fallback.");
-    this->identity_source_ = "Compiled Default (Fallback)";
-    return;
-  }
-
-  char buf[32] = {0};
-  size_t len = sizeof(buf);
-
-  // 1. Read Board Model Identity
-  if (nvs_get_str(handle, "board_name", buf, &len) == ESP_OK) {
-    this->board_name_ = string(buf);
-  }
-
-  // 2. Read PCB Hardware Revision (u8 major, u8 minor)
-  if (nvs_get_u8(handle, "board_rev_major", &this->board_rev_major_) != ESP_OK) {
-    uint16_t hw_rev_raw = 0;
-    if (nvs_get_u16(handle, "hw_rev", &hw_rev_raw) == ESP_OK) {
-      this->board_rev_major_ = static_cast<uint8_t>(hw_rev_raw >> 8);
-      this->board_rev_minor_ = static_cast<uint8_t>(hw_rev_raw & 0xFF);
-    }
-  } else {
-    nvs_get_u8(handle, "board_rev_minor", &this->board_rev_minor_);
-  }
-
-  // 3. Read Manufacturing Batch
-  len = sizeof(buf);
-  if (nvs_get_str(handle, "mfg_batch", buf, &len) == ESP_OK) {
-    this->mfg_batch_ = string(buf);
-  }
-
-  // 4. Read Factory Calibrated Vref (sanity check: 900mV - 1300mV)
-  uint16_t vref = 0;
-  if (nvs_get_u16(handle, "cal_vref", &vref) == ESP_OK) {
-    if (vref >= 900 && vref <= 1300) {
-      this->cal_vref_mv_ = vref;
-    }
-  }
-
-  // 5. Read Precision Voltage Divider Ratio (u16 milliratio: 2000 = 2.000x)
-  uint16_t div_milli = 0;
-  if (nvs_get_u16(handle, "cal_divider", &div_milli) == ESP_OK) {
-    if (div_milli >= 500 && div_milli <= 10000) {
-      this->cal_divider_ = static_cast<float>(div_milli) / 1000.0f;
-    }
-  } else {
-    len = sizeof(buf);
-    if (nvs_get_str(handle, "cal_divider", buf, &len) == ESP_OK) {
-      float ratio = strtof(buf, nullptr);
-      if (ratio > 0.5f && ratio < 10.0f) {
-        this->cal_divider_ = ratio;
-      }
-    }
-  }
-
-  // 6. Read Schema Version
-  uint8_t schema = 0;
-  if (nvs_get_u8(handle, "schema_version", &schema) == ESP_OK) {
-    this->schema_version_ = schema;
-  }
-
-  nvs_close(handle);
-
-  // 7. Resolve immutable hardware variant from Rainbow Table & CRC-verified Identity
+  // 1. Resolve active hardware profile from immutable Rainbow Table & Silicon Resolver
   this->hw_ = &BoardResolver::get();
+  this->identity_source_ = BoardResolver::get_source();
+
+  // If silicon is completely unprovisioned, return immediately to let setup() stall safely
+  if (BoardResolver::is_unprovisioned()) {
+    return;
+  }
+
   this->board_rev_major_ = this->hw_->rev_major;
   this->board_rev_minor_ = this->hw_->rev_minor;
-  this->identity_source_ = BoardResolver::get_source();
 
   const auto &id = BoardResolver::get_identity();
   char bbuf[16];
   snprintf(bbuf, sizeof(bbuf), "20%02u-W%02u", id.mfg_year, id.mfg_week);
   this->mfg_batch_ = string(bbuf);
+  this->schema_version_ = id.schema_ver;
+
+  // 2. Read calibration & board identity via FactoryNVS abstraction
+  FactoryNVS::read_calibration(this->board_name_, this->cal_vref_mv_, this->cal_divider_, this->mfg_batch_);
 
   // Check for OTA firmware / major hardware profile mismatch
   if (this->board_name_ != this->compiled_board_name_ ||
@@ -140,7 +78,34 @@ void OpenHVACCore::setup() {
     this->hw_ = &BoardResolver::get();
   }
 
-  // 3a. Configure dynamic peripherals from Rainbow Table
+  // 3a. Stall gate for unprovisioned silicon (halts immediately to protect hardware)
+  if (BoardResolver::is_unprovisioned()) {
+    printf("\n"
+"======================================================================\n"
+" [CRITICAL ERROR] UNPROVISIONED SILICON DETECTED!\n"
+" Neither eFuse OTP (BLK3) nor Factory NVS (factory_cal) is initialized.\n"
+" Hardware profile is unknown. System halted to protect hardware.\n"
+"\n"
+" ACTION REQUIRED:\n"
+"   Flash the board NVS partition before booting:\n"
+"   python build.py --nvs rev1_0\n"
+"   esptool.py write_flash 0xf000 dist/openhvac-rev1_0.factory_nvs.bin\n"
+"======================================================================\n\n");
+
+    uint8_t led_pin = 2;
+    pinMode(led_pin, OUTPUT);
+    while (true) {
+      for (int i = 0; i < 25; i++) {
+        digitalWrite(led_pin, HIGH);
+        delay(100);
+        digitalWrite(led_pin, LOW);
+        delay(100);
+      }
+      printf("[HALT] System waiting for NVS provisioning at partition 0xf000...\n");
+    }
+  }
+
+  // 3b. Configure dynamic peripherals from Rainbow Table
   pinMode(this->hw_->adc_pin, INPUT);
   if (this->hw_->shifter_en_pin >= 0) {
     pinMode(this->hw_->shifter_en_pin, OUTPUT);
@@ -186,6 +151,25 @@ R"(========================================================
   ESP_LOGI(TAG, "Firmware Version : v%s (%s)", this->firmware_version_.c_str(), this->brand_.c_str());
   ESP_LOGI(TAG, "Build Tracking   : %s", this->get_build_summary().c_str());
   ESP_LOGI(TAG, "HVAC Integration : %s", this->get_hvac_lib_summary().c_str());
+
+  if (BoardResolver::is_bench_mode()) {
+    printf(
+"\n"
+"**********************************************************************\n"
+"*** NOTICE: BENCH PROTOTYPE MODE                                  ***\n"
+"*** Silicon eFuse OTP is unburned. Active identity loaded from NVS.***\n"
+"*** Hardware revision is mutable for bench testing.                ***\n"
+"**********************************************************************\n\n");
+  }
+
+  if (BoardResolver::is_auto_healed()) {
+    printf(
+"\n"
+"++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\n"
+"+++ NOTICE: NVS AUTO-HEALED FROM SILICON EFUSE                     +++\n"
+"+++ Partition 'factory_cal' was reconstructed from immutable OTP.  +++\n"
+"++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\n\n");
+  }
   if (this->hw_ != nullptr) {
     ESP_LOGI(TAG, "Hardware Variant : %s [%s] (ADC: GPIO%u | Divider: %.2f)",
              this->hw_->rev_name, this->hw_->hw_sku, this->hw_->adc_pin, this->hw_->divider_ratio);

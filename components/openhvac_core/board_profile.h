@@ -82,6 +82,15 @@ static inline uint16_t calculate_identity_crc16(const SiliconIdentity &id) {
   return crc;
 }
 
+}  // namespace openhvac_core
+}  // namespace esphome
+
+// Include the standalone Factory NVS hardware partition abstraction
+#include "factory_nvs.h"
+
+namespace esphome {
+namespace openhvac_core {
+
 class BoardResolver {
  public:
   static SiliconIdentity& get_identity() {
@@ -92,6 +101,21 @@ class BoardResolver {
   static const char*& get_source() {
     static const char *source = "Compiled Default (Fallback)";
     return source;
+  }
+
+  static bool& is_unprovisioned() {
+    static bool unprovisioned = false;
+    return unprovisioned;
+  }
+
+  static bool& is_bench_mode() {
+    static bool bench_mode = false;
+    return bench_mode;
+  }
+
+  static bool& is_auto_healed() {
+    static bool auto_healed = false;
+    return auto_healed;
   }
 
   static const BoardProfile& get() {
@@ -107,70 +131,64 @@ class BoardResolver {
     bool nvs_valid = false;
     SiliconIdentity efuse_id{};
     SiliconIdentity nvs_id{};
-    uint16_t nvs_crc = 0;
 
 #ifdef USE_ESP32
     // 1. Read Silicon OTP eFuse (12 Bytes / 96 bits from EFUSE_BLK3)
     if (esp_efuse_read_block(EFUSE_BLK3, &efuse_id, 0, sizeof(SiliconIdentity) * 8) == ESP_OK) {
       if (efuse_id.magic == OPENHVAC_EFUSE_MAGIC && efuse_id.schema_ver == 1) {
-        uint16_t expected_crc = calculate_identity_crc16(efuse_id);
-        if (expected_crc == efuse_id.crc16) {
+        if (calculate_identity_crc16(efuse_id) == efuse_id.crc16) {
           efuse_valid = true;
         }
       }
     }
 
-    // 2. Read Factory NVS partition (factory_cal @ 0xf000)
-    nvs_handle_t handle;
-    if (nvs_open_from_partition("factory_cal", "openhvac", NVS_READONLY, &handle) == ESP_OK) {
-      uint8_t maj = 1, min = 0, var = 0, yr = 26, wk = 1, schema = 1;
-      if (nvs_get_u8(handle, "board_rev_minor", &min) == ESP_OK) {
-        nvs_get_u8(handle, "board_rev_major", &maj);
-        nvs_get_u8(handle, "hw_variant", &var);
-        nvs_get_u8(handle, "mfg_year", &yr);
-        nvs_get_u8(handle, "mfg_week", &wk);
-        nvs_get_u8(handle, "schema_version", &schema);
-        if (nvs_get_u16(handle, "identity_crc", &nvs_crc) == ESP_OK) {
-          nvs_id.magic = OPENHVAC_EFUSE_MAGIC;
-          nvs_id.pcb_major = maj;
-          nvs_id.pcb_minor = min;
-          nvs_id.hw_variant = var;
-          nvs_id.mfg_year = yr;
-          nvs_id.mfg_week = wk;
-          nvs_id.schema_ver = schema;
-          nvs_id.crc16 = nvs_crc;
-          if (calculate_identity_crc16(nvs_id) == nvs_crc) {
-            nvs_valid = true;
-          }
-        }
+    // 2. Read Factory NVS partition via FactoryNVS abstraction
+    nvs_valid = FactoryNVS::read_identity(nvs_id);
+
+    // 3. Auto-Healing: If eFuse is burned & valid, but NVS is missing or corrupted, auto-heal NVS!
+    if (efuse_valid && !nvs_valid) {
+      uint8_t prof_idx = (efuse_id.pcb_minor < HARDWARE_VARIANT_COUNT) ? efuse_id.pcb_minor : 0;
+      if (FactoryNVS::auto_heal(efuse_id, HARDWARE_VARIANTS[prof_idx])) {
+        is_auto_healed() = true;
+        nvs_valid = true;
+        nvs_id = efuse_id;
       }
-      nvs_close(handle);
     }
 #endif
 
-    // 3. Authority Resolution
+    // 4. Authority Resolution
     if (efuse_valid) {
       get_identity() = efuse_id;
-      get_source() = "eFuse OTP (CRC Valid)";
+      get_source() = is_auto_healed()
+          ? "eFuse OTP (Locked) [NVS Auto-Healed]"
+          : "eFuse OTP (Locked)";
       pcb_minor = efuse_id.pcb_minor;
+      is_bench_mode() = false;
+      is_unprovisioned() = false;
     } else if (nvs_valid) {
+      // Bench Prototype Mode: eFuse is unburned, but valid NVS was flashed
       get_identity() = nvs_id;
-      get_source() = "Factory NVS (CRC Valid)";
+      get_source() = "BENCH PROTOTYPE (eFuse Unburned | Using Factory NVS)";
       pcb_minor = nvs_id.pcb_minor;
+      is_bench_mode() = true;
+      is_unprovisioned() = false;
     } else {
-      get_source() = "Compiled Default (Fallback)";
-      get_identity().magic = OPENHVAC_EFUSE_MAGIC;
-      get_identity().pcb_major = 1;
+      // Neither eFuse nor NVS is provisioned: Unprovisioned silicon
+      is_unprovisioned() = true;
+      is_bench_mode() = false;
+      get_source() = "UNPROVISIONED SILICON (Halted)";
+      get_identity().magic = 0;
+      get_identity().pcb_major = 0;
       get_identity().pcb_minor = 0;
       get_identity().hw_variant = 0;
-      get_identity().mfg_year = 26;
-      get_identity().mfg_week = 1;
-      get_identity().schema_ver = 1;
-      get_identity().crc16 = calculate_identity_crc16(get_identity());
+      get_identity().mfg_year = 0;
+      get_identity().mfg_week = 0;
+      get_identity().schema_ver = 0;
+      get_identity().crc16 = 0;
       pcb_minor = 0;
     }
 
-    // 4. Bound checked Rainbow Table lookup
+    // 5. Bound checked Rainbow Table lookup
     if (pcb_minor < HARDWARE_VARIANT_COUNT) {
       active_profile = HARDWARE_VARIANTS[pcb_minor];
     } else {
