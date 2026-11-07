@@ -1,7 +1,7 @@
 """ESPHome target YAML auto-composer."""
 
 from pathlib import Path
-from .config import BUILD_DIR, BOARD_DIR, resolve_brand_file, load_board_profile
+from .config import BUILD_DIR, BOARD_DIR, resolve_brand_file, load_board_profile, sync_build_info_header
 from .colors import log_info
 from .pack_portal import pack_portal, HTML_SRC, HEADER_OUT
 
@@ -25,8 +25,9 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
 
     brand_file, category = resolve_brand_file(brand)
 
-    # Ensure custom captive portal assets are up to date
+    # Ensure custom captive portal assets and transient build tracking header are up to date
     ensure_captive_portal_packed()
+    sync_build_info_header()
 
     CONFIGS_DIR.mkdir(parents=True, exist_ok=True)
     nvs_data, _, sanitized_board_yaml = load_board_profile(board)

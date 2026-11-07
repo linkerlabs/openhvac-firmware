@@ -75,6 +75,71 @@ def get_git_commit_hash() -> str:
     return "unknown"
 
 
+def is_git_dirty() -> bool:
+    """Returns True if the git working tree has uncommitted modifications."""
+    try:
+        res = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=REPO_ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+        )
+        return bool(res.stdout.strip())
+    except Exception:
+        return False
+
+
+def get_git_branch() -> str:
+    """Returns current git branch name or 'main'."""
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=REPO_ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    except Exception:
+        pass
+    return "main"
+
+
+def sync_build_info_header() -> Path:
+    """
+    Generates transient components/openhvac_core/build_info.h.
+    Only writes to disk if content has changed to preserve Ninja compiler cache mtime.
+    """
+    commit = get_git_commit_hash()
+    dirty_flag = is_git_dirty()
+    dirty_suffix = "-dirty" if dirty_flag else ""
+    branch = get_git_branch()
+
+    header_path = REPO_ROOT / "components" / "openhvac_core" / "build_info.h"
+    content = f"""// Auto-generated build tracking header - DO NOT EDIT MANUALLY
+#pragma once
+
+#define OPENHVAC_GIT_COMMIT "{commit}{dirty_suffix}"
+#define OPENHVAC_GIT_BRANCH "{branch}"
+#define OPENHVAC_IS_DIRTY   {1 if dirty_flag else 0}
+"""
+    if header_path.exists():
+        try:
+            existing = header_path.read_text(encoding="utf-8")
+            if existing == content:
+                return header_path
+        except Exception:
+            pass
+
+    header_path.parent.mkdir(parents=True, exist_ok=True)
+    header_path.write_text(content, encoding="utf-8")
+    return header_path
+
+
 def resolve_firmware_version() -> str:
     """Resolves release version: Git tag > root ./VERSION file > fallback (canonical without 'v' prefix)."""
     tag = get_git_tag()

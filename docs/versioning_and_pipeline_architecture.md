@@ -194,14 +194,15 @@ python build.py --inspect dist/daikin/openhvac-daikin-rev1_0-1.0.0-*.factory.bin
 Output:
 ```text
 =================================================================
-ESP32 Embedded Binary Descriptor (openhvac-daikin-rev1_0-1.0.0-20261107-1458.factory.bin)
+ESP32 Embedded Binary Descriptor (openhvac-daikin-rev1_0-1.0.0-20261107-1852.factory.bin)
 =================================================================
   Brand Target     : daikin
   Firmware Version : 1.0.0
   Board Revision   : 1.0
+  Git Tracking     : 1230942-dirty
   ESPHome Core     : 2026.10.2
   ESP-IDF Core     : v5.5.6
-  ELF SHA-256      : 5ce81e0474f01a2df29b4f3c51f42a21f67b2fc761ee5ca68e24bccd99ea918a
+  ELF SHA-256      : a6cf2db3b8a2309f485b3791af363e218763207fdad49f169886219770801f5b
   Header Offset    : 0x20020
 =================================================================
 ```

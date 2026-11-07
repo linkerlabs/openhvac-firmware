@@ -165,6 +165,7 @@ R"(========================================================
 "\n\n");
 
   ESP_LOGI(TAG, "Firmware Version : v%s (%s)", this->firmware_version_.c_str(), this->brand_.c_str());
+  ESP_LOGI(TAG, "Build Tracking   : %s", this->get_build_summary().c_str());
   ESP_LOGI(TAG, "HVAC Integration : %s", this->get_hvac_lib_summary().c_str());
   ESP_LOGI(TAG, "Hardware Profile : %s Rev %u.%u [%s]",
            this->board_name_.c_str(), this->board_rev_major_, this->board_rev_minor_, this->identity_source_.c_str());

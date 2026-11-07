@@ -51,6 +51,12 @@ sensor:
 
 text_sensor:
   - platform: template
+    name: "OpenHVAC Build Tracking"
+    entity_category: diagnostic
+    icon: "mdi:git"
+    lambda: 'return {id(core_system)->get_build_summary()};'
+
+  - platform: template
     name: "OpenHVAC Hardware Identity"
     entity_category: diagnostic
     icon: "mdi:chip"

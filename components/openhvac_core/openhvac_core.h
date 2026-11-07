@@ -2,6 +2,7 @@
 
 #include <string>
 #include "esphome/core/component.h"
+#include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/components/uart/uart_component.h"
 #ifdef USE_ESP32
@@ -14,6 +15,20 @@
 #include <nvs.h>
 #endif
 #include "esphome/components/climate/climate.h"
+
+#if __has_include("build_info.h")
+#include "build_info.h"
+#endif
+
+#ifndef OPENHVAC_GIT_COMMIT
+#define OPENHVAC_GIT_COMMIT "unknown"
+#endif
+#ifndef OPENHVAC_GIT_BRANCH
+#define OPENHVAC_GIT_BRANCH "main"
+#endif
+#ifndef OPENHVAC_IS_DIRTY
+#define OPENHVAC_IS_DIRTY 0
+#endif
 
 namespace esphome {
 namespace openhvac_core {
@@ -148,6 +163,12 @@ class OpenHVACCore : public Component {
   void mark_activity();
 
   const char *get_reset_reason() const { return this->reset_reason_str_.c_str(); }
+  const char *get_git_commit() const { return OPENHVAC_GIT_COMMIT; }
+  const char *get_git_branch() const { return OPENHVAC_GIT_BRANCH; }
+  bool is_git_dirty() const { return OPENHVAC_IS_DIRTY != 0; }
+  string get_build_summary() const {
+    return string(OPENHVAC_GIT_BRANCH) + "@" + OPENHVAC_GIT_COMMIT + " (" + __DATE__ " " + __TIME__ + ")";
+  }
   string get_board_rev() const {
     return to_string(this->board_rev_major_) + "." + to_string(this->board_rev_minor_);
   }

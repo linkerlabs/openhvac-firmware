@@ -44,13 +44,29 @@ def inspect_binary(filepath: Path) -> dict | None:
     m_brand = re.search(rb"openhvac\.([a-z0-9_]+)", data)
     brand_found = m_brand.group(1).decode("utf-8", "replace") if m_brand else "unknown"
 
-    m_fw = re.search(rb"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)-(rev[0-9_]+|[0-9]+\.[0-9]+)", data)
-    if m_fw:
-        fw_ver = m_fw.group(1).decode("utf-8", "replace")
-        board_rev = m_fw.group(2).decode("utf-8", "replace")
+    # Search for firmware version
+    m_ver = re.search(
+        rb"openhvac\.[a-z0-9_]+ version ([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)|"
+        rb"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)\x00openhvac\.[a-z0-9_]+",
+        data,
+    )
+    if m_ver:
+        fw_ver = (m_ver.group(1) or m_ver.group(2)).decode("utf-8", "replace")
     else:
-        fw_ver = "unknown"
-        board_rev = "unknown"
+        m_fw_legacy = re.search(rb"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)-(rev[0-9_]+|[0-9]+\.[0-9]+)", data)
+        fw_ver = m_fw_legacy.group(1).decode("utf-8", "replace") if m_fw_legacy else "unknown"
+
+    # Search for board hardware revision
+    m_rev = re.search(rb"openhvac\x00([0-9]+\.[0-9]+)\x00", data)
+    if m_rev:
+        board_rev = m_rev.group(1).decode("utf-8", "replace")
+    else:
+        m_rev_legacy = re.search(rb"-(rev[0-9_]+|[0-9]+\.[0-9]+)", data)
+        board_rev = m_rev_legacy.group(1).decode("utf-8", "replace") if m_rev_legacy else "unknown"
+
+    # Search for Git commit & dirty tracking
+    m_commit = re.search(rb"\x00([0-9a-f]{7,10}(?:-dirty)?)\x00", data)
+    git_commit = m_commit.group(1).decode("utf-8", "replace") if m_commit else None
 
     return {
         "file": str(filepath.name),
@@ -58,6 +74,7 @@ def inspect_binary(filepath: Path) -> dict | None:
         "brand": brand_found,
         "firmware_version": fw_ver,
         "board_revision": board_rev,
+        "git_commit": git_commit,
         "esphome_core_version": core_ver,
         "idf_version": idf_str,
         "elf_sha256": sha_str,
@@ -78,6 +95,8 @@ def print_binary_info(filepath: Path):
     print(f"  Brand Target     : {info['brand']}")
     print(f"  Firmware Version : {info['firmware_version']}")
     print(f"  Board Revision   : {info['board_revision']}")
+    if info.get("git_commit"):
+        print(f"  Git Tracking     : {info['git_commit']}")
     print(f"  ESPHome Core     : {info['esphome_core_version']}")
     print(f"  ESP-IDF Core     : {info['idf_version']}")
     print(f"  ELF SHA-256      : {info['elf_sha256']}")

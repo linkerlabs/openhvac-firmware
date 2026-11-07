@@ -7,6 +7,7 @@ build/
 # Editor / IDE artifacts
 .vscode/
 .idea/
+.clangd
 *.swp
 *.bak
 *~
@@ -24,6 +25,7 @@ Thumbs.db
 # Temporary / secrets
 secrets.yaml
 *.local.yaml
+components/openhvac_core/build_info.h
 
 # Local Agent instructions
 agents.md
