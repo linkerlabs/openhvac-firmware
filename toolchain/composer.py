@@ -1,11 +1,12 @@
 """ESPHome target YAML auto-composer."""
 
 from pathlib import Path
-from .config import BUILD_DIR, BOARD_DIR, resolve_brand_file, load_board_profile, sync_build_info_header
+from .config import (
+    BOARD_DIR, CONFIGS_DIR, resolve_brand_file, load_board_profile,
+    sync_build_info_header, get_app_name
+)
 from .colors import log_info
 from .pack_portal import pack_portal, HTML_SRC, HEADER_OUT
-
-CONFIGS_DIR = BUILD_DIR / "configs"
 
 
 def ensure_captive_portal_packed() -> None:
@@ -39,7 +40,7 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
 
     composed_file = CONFIGS_DIR / f"{brand}-{board}.yaml"
 
-    safe_name = brand.replace("_", "-")
+    app_name = get_app_name(brand)
     brand_title = brand.replace("_", " ").title()
 
     # Guard against 32-character IEEE 802.11 SSID limit ("OpenHVAC <Title> Setup")
@@ -59,7 +60,7 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
 # ==============================================================================
 
 substitutions:
-  name: "openhvac-{safe_name}"
+  name: "{app_name}"
   friendly_name: "OpenHVAC {short_title}"
   brand: "{brand}"
   board_name: "{nvs_data['board_name']}"

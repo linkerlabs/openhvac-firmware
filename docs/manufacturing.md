@@ -86,13 +86,12 @@ The test jig reads `dist/<brand>/manifest.json` under `jig_provisioning.flash_la
    espefuse.py --chip esp32 --port /dev/ttyUSB0 burn_block_data --offset 0 EFUSE_BLK3 434156480100001a2d016132
    ```
 
-3. **Flash Firmware & Calibration NVS**:
-   Use `esptool.py` to write both the factory firmware image to `0x0` and the factory calibration NVS image to `0xf000`:
+3. **Flash Monolithic Factory Firmware**:
+   Use `esptool.py` to write the complete pre-spliced factory image directly to `0x0`:
    ```bash
-   esptool.py --chip esp32 --baud 921600 write_flash \
-     0x0000 openhvac-<brand>-<board>-<version>.factory.bin \
-     0xf000 openhvac-<board>.factory_nvs.bin
+   esptool.py --chip esp32 --baud 921600 write_flash 0x0000 openhvac-<brand>-<board>-<version>.factory.bin
    ```
+   *(Note: The build toolchain automatically pre-splices the hardware NVS partition directly into `0xf000` of the factory image, enabling fast, single-pass flashing with zero address overlaps).*
 
 4. **Automated Verification**:
    * Power cycle the board.

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from .colors import Colors, log_error, log_info, log_success, log_warn
-from .config import CACHE_VOLUME_NAME, DEFAULT_ESPHOME_TAG, REPO_ROOT
+from .config import CACHE_VOLUME_NAME, DEFAULT_ESPHOME_TAG, REPO_ROOT, ESPHOME_BUILD_ROOT
 from .docker_runner import check_docker_environment
 
 
@@ -106,7 +106,7 @@ def generate_compile_flags() -> Path:
                 includes.append(f"components/{comp.name}")
 
     # 2. Build directories from ESPHome
-    build_root = REPO_ROOT / ".build" / "configs" / ".esphome" / "build"
+    build_root = ESPHOME_BUILD_ROOT
     if build_root.exists():
         for bdir in build_root.iterdir():
             if bdir.is_dir():

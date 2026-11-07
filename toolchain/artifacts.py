@@ -6,8 +6,12 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from .colors import Colors, log_info, log_success, log_warn
-from .config import REPO_ROOT, DIST_DIR, BUILD_DIR, get_partition_offset
+from .config import (
+    REPO_ROOT, DIST_DIR, BUILD_DIR, get_partition_offset,
+    get_brand_binary_dir, get_app_name
+)
 from .binary_inspector import inspect_binary
+from .memory_analyzer import analyze_memory, print_memory_tile
 from .nvs_generator import generate_nvs_binary
 
 
@@ -28,43 +32,18 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
     brand_dist = DIST_DIR / brand
     brand_dist.mkdir(parents=True, exist_ok=True)
 
-    # Search paths where ESPHome might have placed build outputs
-    app_names = list(dict.fromkeys([f"openhvac-{brand}", f"openhvac-{brand.replace('_', '-')}"]))
-    search_dirs = []
-    for aname in app_names:
-        search_dirs.extend([
-            BUILD_DIR / "configs" / ".esphome" / "build" / aname / "build",
-            REPO_ROOT / ".esphome" / "build" / aname / "build",
-            REPO_ROOT / "targets" / ".esphome" / "build" / aname / "build",
-        ])
+    binary_dir = get_brand_binary_dir(brand)
+    app_name = get_app_name(brand)
 
-    factory_src = None
-    ota_src = None
+    # Locate compiled factory and OTA binaries
+    factory_candidates = [binary_dir / "firmware.factory.bin", binary_dir / f"{app_name}.factory.bin"]
+    ota_candidates = [binary_dir / "firmware.ota.bin", binary_dir / f"{app_name}.bin"]
 
-    for sdir in search_dirs:
-        if not sdir.exists():
-            continue
-        # Check for factory.bin
-        for aname in app_names:
-            for cand in [sdir / "firmware.factory.bin", sdir / f"{aname}.factory.bin"]:
-                if cand.exists():
-                    factory_src = cand
-                    break
-            if factory_src:
-                break
-        # Check for ota.bin
-        for aname in app_names:
-            for cand in [sdir / "firmware.ota.bin", sdir / f"{aname}.bin"]:
-                if cand.exists():
-                    ota_src = cand
-                    break
-            if ota_src:
-                break
-        if factory_src and ota_src:
-            break
+    factory_src = next((c for c in factory_candidates if c.exists()), None)
+    ota_src = next((c for c in ota_candidates if c.exists()), None)
 
     if not factory_src or not ota_src:
-        raise FileNotFoundError(f"Could not locate compiled binaries for {brand} (looked in {search_dirs})")
+        raise FileNotFoundError(f"Could not locate compiled binaries for {brand} in {binary_dir}")
 
     # Clean previous binary artifacts for this brand to keep dist/<brand>/ neat
     for old_bin in brand_dist.glob("*.bin"):
@@ -93,10 +72,24 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
         except Exception:
             pass
 
+    cal_offset_str = get_partition_offset(board, "factory_cal")
+    cal_offset = int(cal_offset_str, 16) if cal_offset_str.startswith("0x") else int(cal_offset_str)
+
     if nvs_global.exists():
         shutil.copy2(nvs_global, nvs_dest)
         nvs_sha = compute_sha256(nvs_dest)
         nvs_size = nvs_dest.stat().st_size
+
+        # Pre-splice factory NVS directly into factory.bin at offset 0xf000
+        # This creates a 100% turnkey monolithic 0x0 factory image and eliminates esptool argument overlaps
+        try:
+            nvs_bytes = nvs_dest.read_bytes()
+            factory_bytes = bytearray(factory_dest.read_bytes())
+            if len(factory_bytes) > cal_offset + len(nvs_bytes):
+                factory_bytes[cal_offset : cal_offset + len(nvs_bytes)] = nvs_bytes
+                factory_dest.write_bytes(factory_bytes)
+        except Exception as e:
+            log_warn(f"Failed to pre-splice NVS into factory binary: {e}")
     else:
         nvs_sha = ""
         nvs_size = 0
@@ -107,7 +100,9 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
     # Inspect embedded binary header to verify baked metadata
     embedded_desc = inspect_binary(factory_dest) or {}
 
-    cal_offset = get_partition_offset(board, "factory_cal")
+    cal_offset = cal_offset_str
+    mem_analysis = analyze_memory(brand, board, ota_dest)
+
     manifest_data = {
         "brand": brand,
         "board": board,
@@ -116,6 +111,7 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
         "build_duration_seconds": duration_seconds,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "embedded_descriptor": embedded_desc,
+        "memory_analysis": mem_analysis,
         "jig_provisioning": {
             "flash_layout": [
                 {
@@ -124,16 +120,18 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
                     "flash_offset": "0x0",
                     "size_bytes": factory_dest.stat().st_size,
                     "sha256": factory_sha,
+                    "description": "Monolithic turnkey image (pre-spliced with hardware NVS at 0xf000)",
                 },
-                {
-                    "name": "hardware_nvs",
-                    "filename": nvs_name,
-                    "flash_offset": cal_offset,
-                    "partition_name": "factory_cal",
-                    "size_bytes": nvs_size,
-                    "sha256": nvs_sha,
-                },
-            ]
+            ],
+            "standalone_nvs_update": {
+                "name": "hardware_nvs",
+                "filename": nvs_name,
+                "flash_offset": cal_offset,
+                "partition_name": "factory_cal",
+                "size_bytes": nvs_size,
+                "sha256": nvs_sha,
+                "description": "Standalone NVS partition for bench calibration updates only",
+            },
         },
         "home_assistant_ota": {
             "filename": ota_name,
@@ -170,6 +168,8 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
         if nvs_sha:
             f.write(f"{nvs_sha}  {nvs_name}\n")
         f.write(f"{ota_sha}  {ota_name}\n")
+
+    print_memory_tile(mem_analysis)
 
     return manifest_data
 

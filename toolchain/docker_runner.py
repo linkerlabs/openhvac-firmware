@@ -5,7 +5,10 @@ import subprocess
 import sys
 from pathlib import Path
 from .colors import Colors, log_error, log_warn
-from .config import REPO_ROOT, DEFAULT_DOCKER_IMAGE, DEFAULT_ESPHOME_TAG, CACHE_VOLUME_NAME
+from .config import (
+    REPO_ROOT, DEFAULT_DOCKER_IMAGE, DEFAULT_ESPHOME_TAG, CACHE_VOLUME_NAME,
+    get_brand_build_dir
+)
 
 
 def check_toolchain_prerequisites(tag: str = DEFAULT_ESPHOME_TAG) -> None:
@@ -174,8 +177,8 @@ def sanitize_corrupted_build_artifacts(search_root: Path = None) -> int:
 def run_esphome_in_docker(config_file: Path, action: str, tag: str = DEFAULT_ESPHOME_TAG) -> int:
     """Runs ESPHome inside official Docker container with persistent cache and ccache acceleration."""
     # Scope artifact sanitization to the specific target brand to preserve other brands' caches
-    brand_prefix = config_file.stem.split("-")[0]
-    target_build_dir = REPO_ROOT / ".build" / "configs" / ".esphome" / "build" / f"openhvac-{brand_prefix}"
+    brand = config_file.stem.rsplit("-", 1)[0]
+    target_build_dir = get_brand_build_dir(brand)
     sanitize_target = target_build_dir if target_build_dir.exists() else None
 
     # Pre-build artifact hygiene: sweep for zero-padded / truncated objects from aborted runs

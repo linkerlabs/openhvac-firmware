@@ -136,6 +136,13 @@ Examples:
         help="Configure host IDE (clangd/VS Code): sync toolchain headers from Docker and generate compile_flags.txt",
     )
     parser.add_argument(
+        "--size",
+        nargs="?",
+        const="all",
+        metavar="BRAND",
+        help="Inspect linker memory statistics and flash partition map (e.g. '--size' or '--size daikin')",
+    )
+    parser.add_argument(
         "--tag",
         default=DEFAULT_ESPHOME_TAG,
         help=f"ESPHome docker tag (default: {DEFAULT_ESPHOME_TAG})",
@@ -195,11 +202,11 @@ Examples:
         if BUILD_DIR.exists():
             safe_rmtree(BUILD_DIR)
             log_success("Removed .build/")
-        # Also clean legacy .esphome if present
-        for esphome_dir in REPO_ROOT.glob("**/.esphome"):
-            if esphome_dir.exists():
-                safe_rmtree(esphome_dir)
-                log_success(f"Removed {esphome_dir.relative_to(REPO_ROOT)}")
+        # Also clean legacy build artifacts in .esphome/build if present (preserves toolchain header cache)
+        legacy_build = REPO_ROOT / ".esphome" / "build"
+        if legacy_build.exists():
+            safe_rmtree(legacy_build)
+            log_success(f"Removed {legacy_build.relative_to(REPO_ROOT)}")
         log_success("Clean complete.")
         return 0
 
@@ -218,6 +225,19 @@ Examples:
     available_boards = get_available_boards()
     available_brands = get_available_brands()
     available_experimental = get_available_experimental_brands()
+
+    # 3. Size / Memory Analyzer CLI mode
+    if args.size:
+        from toolchain.memory_analyzer import analyze_memory, print_memory_tile
+        target_board = args.board or resolve_default_board()
+        if args.size == "all":
+            brands_to_inspect = available_brands
+        else:
+            brands_to_inspect = [args.size]
+        for b in brands_to_inspect:
+            analysis = analyze_memory(b, target_board)
+            print_memory_tile(analysis)
+        return 0
 
     if args.list:
         print(f"\n{Colors.BOLD}Hardware Board Profiles (in yaml/board/):{Colors.RESET}")

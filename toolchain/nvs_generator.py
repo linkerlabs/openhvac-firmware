@@ -20,6 +20,7 @@ from .colors import Colors, log_error, log_info, log_success, log_warn
 from .config import (
     BOARD_DIR,
     BUILD_DIR,
+    CONFIGS_DIR,
     CACHE_VOLUME_NAME,
     DEFAULT_DOCKER_IMAGE,
     DEFAULT_ESPHOME_TAG,
@@ -28,7 +29,6 @@ from .config import (
     load_board_profile,
 )
 
-CONFIGS_DIR = BUILD_DIR / "configs"
 DEFAULT_PARTITION_SIZE = 0x4000  # 16 KB (4 pages of 4096 bytes)
 
 
