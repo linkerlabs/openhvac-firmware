@@ -3,8 +3,61 @@
 # Diagnostics interface for testing, production jig checks, and field debugging
 # ==============================================================================
 
-# Hardware UART0 is dedicated to the Diagnostic Header & esptool flash/monitor interface
-# (Pins diag_tx_pin / diag_rx_pin defined in board/rev1_0.yaml)
+openhvac_diag:
+  id: diag_core
+  uart_id: hvac_uart
+  climate_id: hvac_unit
+
+sensor:
+  - platform: template
+    name: "OpenHVAC Boot Count"
+    entity_category: diagnostic
+    icon: "mdi:counter"
+    state_class: total_increasing
+    lambda: 'return id(diag_core)->get_boot_count();'
+
+  - platform: template
+    name: "OpenHVAC Brownout Count"
+    entity_category: diagnostic
+    icon: "mdi:flash-alert"
+    state_class: total_increasing
+    lambda: 'return id(diag_core)->get_brownout_count();'
+
+  - platform: template
+    name: "OpenHVAC UART Framing Errors"
+    entity_category: diagnostic
+    icon: "mdi:alert-circle-outline"
+    state_class: total_increasing
+    lambda: 'return id(diag_core)->get_framing_errors();'
+
+  - platform: template
+    name: "OpenHVAC UART Parity Errors"
+    entity_category: diagnostic
+    icon: "mdi:alert-circle-outline"
+    state_class: total_increasing
+    lambda: 'return id(diag_core)->get_parity_errors();'
+
+text_sensor:
+  - platform: template
+    name: "OpenHVAC Last Reset Reason"
+    entity_category: diagnostic
+    icon: "mdi:restart-alert"
+    lambda: 'return {id(diag_core)->get_reset_reason()};'
+
+binary_sensor:
+  - platform: template
+    name: "OpenHVAC Cable Disconnected"
+    device_class: problem
+    entity_category: diagnostic
+    icon: "mdi:cable-data"
+    lambda: 'return id(diag_core)->is_bus_silent();'
+
+  - platform: template
+    name: "OpenHVAC Bus Polarity Reversed"
+    device_class: problem
+    entity_category: diagnostic
+    icon: "mdi:swap-horizontal-bold"
+    lambda: 'return id(diag_core)->is_polarity_inverted();'
 
 switch:
   - platform: template

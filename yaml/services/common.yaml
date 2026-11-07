@@ -29,7 +29,7 @@ external_components:
   - source:
       type: local
       path: ../../components
-    components: [ captive_portal ]
+    components: [ captive_portal, openhvac_diag ]
 
 wifi:
   ap:
