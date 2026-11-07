@@ -4,6 +4,7 @@ import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 YAML_ROOT = REPO_ROOT / "yaml"
@@ -168,46 +169,107 @@ def format_duration(seconds: float) -> str:
     return f"{minutes}m {rem_seconds:.1f}s"
 
 
-def get_board_metadata(board: str) -> dict[str, str]:
-    """Reads openhvac_nvs and board pin substitutions from yaml/board/<board>.yaml."""
-    bfile = BOARD_DIR / f"{board}.yaml"
-    result = {
-        "board_name": board,
-        "board_version": "1.0.0",
-        "cal_vref": "1100",
-        "cal_divider": "2.0",
-        "mfg_batch": "unknown",
-        "hvac_tx_pin": "GPIO17",
-        "hvac_rx_pin": "GPIO16",
-        "status_led_pin": "GPIO2",
-        "buck_adc_pin": "GPIO33",
-        "diag_tx_pin": "GPIO1",
-        "diag_rx_pin": "GPIO3",
-    }
-    if not bfile.exists():
-        return result
-    try:
-        with open(bfile, "r", encoding="utf-8") as f:
-            in_section = None
-            for line in f:
-                stripped = line.strip()
-                if stripped.startswith("openhvac_nvs:"):
-                    in_section = "nvs"
-                    continue
-                elif stripped.startswith("substitutions:"):
-                    in_section = "subs"
-                    continue
-                elif stripped and not line.startswith(" ") and not line.startswith("\t"):
-                    in_section = None
-                    continue
+def parse_yaml_scalar(raw: str) -> Any:
+    """Parses scalar types (int, float, bool, str) from a YAML line."""
+    raw = raw.strip()
+    if "#" in raw and not (raw.startswith('"') and raw.endswith('"')):
+        raw = raw.split("#")[0].strip()
 
-                if in_section and ":" in stripped and not stripped.startswith("#"):
-                    k, v = stripped.split(":", 1)
-                    k = k.strip()
-                    v = v.split("#")[0].strip().strip('"').strip("'")
-                    result[k] = v
-    except Exception:
-        pass
-    return result
+    if (raw.startswith('"') and raw.endswith('"')) or (raw.startswith("'") and raw.endswith("'")):
+        return raw[1:-1]
+
+    if raw.lower() in ("true", "yes", "on"):
+        return True
+    if raw.lower() in ("false", "no", "off"):
+        return False
+
+    if raw.startswith("0x") or raw.startswith("0X"):
+        try:
+            return int(raw, 16)
+        except ValueError:
+            pass
+
+    if re.match(r"^-?\d+$", raw):
+        try:
+            return int(raw)
+        except ValueError:
+            pass
+
+    if re.match(r"^-?\d+\.\d+$", raw):
+        try:
+            return float(raw)
+        except ValueError:
+            pass
+
+    return raw
+
+
+def load_board_profile(board: str) -> tuple[dict[str, Any], dict[str, str], str]:
+    """
+    Single authoritative loader for yaml/board/<board>.yaml.
+    Parses openhvac_nvs and substitutions blocks dynamically with zero hardcoded fallbacks.
+    Fails fast if mandatory identity fields are missing.
+    Returns:
+      (openhvac_nvs_dict, substitutions_dict, sanitized_yaml_without_nvs)
+    """
+    bfile = BOARD_DIR / f"{board}.yaml"
+    if not bfile.exists():
+        raise FileNotFoundError(f"Board profile not found: {bfile}")
+
+    nvs_data: dict[str, Any] = {}
+    substitutions: dict[str, str] = {}
+    sanitized_lines: list[str] = []
+
+    in_nvs = False
+    in_subs = False
+
+    with open(bfile, "r", encoding="utf-8") as f:
+        for line in f:
+            stripped = line.strip()
+
+            if stripped.startswith("openhvac_nvs:"):
+                in_nvs = True
+                in_subs = False
+                continue
+            elif stripped.startswith("substitutions:"):
+                in_subs = True
+                in_nvs = False
+                sanitized_lines.append(line)
+                continue
+            elif stripped and not line.startswith(" ") and not line.startswith("\t"):
+                in_nvs = False
+                in_subs = False
+
+            if in_nvs:
+                if ":" in stripped and not stripped.startswith("#"):
+                    k, v_str = stripped.split(":", 1)
+                    nvs_data[k.strip()] = parse_yaml_scalar(v_str)
+                continue
+
+            if in_subs:
+                if ":" in stripped and not stripped.startswith("#"):
+                    k, v_str = stripped.split(":", 1)
+                    val = v_str.split("#")[0].strip().strip('"').strip("'")
+                    substitutions[k.strip()] = val
+
+            sanitized_lines.append(line)
+
+    # Fail-Fast Validation: Ensure physical identity contracts are fulfilled
+    REQUIRED_NVS_KEYS = ["board_name", "board_version"]
+    for req in REQUIRED_NVS_KEYS:
+        if req not in nvs_data:
+            raise ValueError(
+                f"Board profile '{bfile.name}' is missing mandatory key '{req}' under openhvac_nvs:"
+            )
+
+    return nvs_data, substitutions, "".join(sanitized_lines)
+
+
+def get_board_metadata(board: str) -> dict[str, Any]:
+    """Retrieves combined board identity and pin metadata from load_board_profile."""
+    nvs_data, subs, _ = load_board_profile(board)
+    meta = {k: str(v) for k, v in nvs_data.items()}
+    meta.update(subs)
+    return meta
 
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from .colors import Colors, log_info, log_success, log_warn
 from .config import REPO_ROOT, DIST_DIR, BUILD_DIR
 from .binary_inspector import inspect_binary
+from .nvs_generator import generate_nvs_binary
 
 
 def compute_sha256(filepath: Path) -> str:
@@ -75,12 +76,30 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
     # Fully qualified filenames (never generic firmware.factory.bin)
     factory_name = f"openhvac-{brand}-{board}-{version}-{timestamp}.factory.bin"
     ota_name = f"openhvac-{brand}-{board}-{version}-{timestamp}.ota.bin"
+    nvs_name = f"openhvac-{board}.factory_nvs.bin"
 
     factory_dest = brand_dist / factory_name
     ota_dest = brand_dist / ota_name
+    nvs_dest = brand_dist / nvs_name
 
     shutil.copy2(factory_src, factory_dest)
     shutil.copy2(ota_src, ota_dest)
+
+    # Ensure hardware NVS binary is present and packaged into brand distribution
+    nvs_global = DIST_DIR / nvs_name
+    if not nvs_global.exists():
+        try:
+            generate_nvs_binary(board)
+        except Exception:
+            pass
+
+    if nvs_global.exists():
+        shutil.copy2(nvs_global, nvs_dest)
+        nvs_sha = compute_sha256(nvs_dest)
+        nvs_size = nvs_dest.stat().st_size
+    else:
+        nvs_sha = ""
+        nvs_size = 0
 
     factory_sha = compute_sha256(factory_dest)
     ota_sha = compute_sha256(ota_dest)
@@ -96,10 +115,42 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
         "build_duration_seconds": duration_seconds,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "embedded_descriptor": embedded_desc,
+        "jig_provisioning": {
+            "flash_layout": [
+                {
+                    "name": "factory_firmware",
+                    "filename": factory_name,
+                    "flash_offset": "0x0",
+                    "size_bytes": factory_dest.stat().st_size,
+                    "sha256": factory_sha,
+                },
+                {
+                    "name": "hardware_nvs",
+                    "filename": nvs_name,
+                    "flash_offset": "0xf000",
+                    "partition_name": "factory_cal",
+                    "size_bytes": nvs_size,
+                    "sha256": nvs_sha,
+                },
+            ]
+        },
+        "home_assistant_ota": {
+            "filename": ota_name,
+            "size_bytes": ota_dest.stat().st_size,
+            "sha256": ota_sha,
+        },
         "factory_image": {
             "filename": factory_name,
+            "flash_offset": "0x0",
             "size_bytes": factory_dest.stat().st_size,
             "sha256": factory_sha,
+        },
+        "nvs_image": {
+            "filename": nvs_name,
+            "flash_offset": "0xf000",
+            "partition_name": "factory_cal",
+            "size_bytes": nvs_size,
+            "sha256": nvs_sha,
         },
         "ota_image": {
             "filename": ota_name,
@@ -115,6 +166,8 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
     # Write brand-level SHA256SUMS.txt
     with open(brand_dist / "SHA256SUMS.txt", "w", encoding="utf-8") as f:
         f.write(f"{factory_sha}  {factory_name}\n")
+        if nvs_sha:
+            f.write(f"{nvs_sha}  {nvs_name}\n")
         f.write(f"{ota_sha}  {ota_name}\n")
 
     return manifest_data
@@ -138,6 +191,8 @@ def write_global_release_manifest(brand_manifests: list[dict]):
     with open(DIST_DIR / "SHA256SUMS.txt", "w", encoding="utf-8") as f:
         for m in brand_manifests:
             f.write(f"{m['factory_image']['sha256']}  {m['brand']}/{m['factory_image']['filename']}\n")
+            if m.get("nvs_image") and m["nvs_image"].get("sha256"):
+                f.write(f"{m['nvs_image']['sha256']}  {m['brand']}/{m['nvs_image']['filename']}\n")
             f.write(f"{m['ota_image']['sha256']}  {m['brand']}/{m['ota_image']['filename']}\n")
 
     print(f"\n{Colors.BOLD}============================================================{Colors.RESET}")
@@ -146,7 +201,10 @@ def write_global_release_manifest(brand_manifests: list[dict]):
     for m in brand_manifests:
         f_size_kb = m["factory_image"]["size_bytes"] / 1024
         print(f"\n  📁 {Colors.CYAN}dist/{m['brand']}/{Colors.RESET}")
-        print(f"     * Factory: {Colors.GREEN}{m['factory_image']['filename']}{Colors.RESET} ({f_size_kb:.1f} KB)")
+        print(f"     * Factory: {Colors.GREEN}{m['factory_image']['filename']}{Colors.RESET} ({f_size_kb:.1f} KB @ 0x0)")
+        if m.get("nvs_image") and m["nvs_image"].get("filename"):
+            n_size_kb = m["nvs_image"]["size_bytes"] / 1024
+            print(f"     * NVS    : {Colors.GREEN}{m['nvs_image']['filename']}{Colors.RESET} ({n_size_kb:.1f} KB @ 0xf000)")
         print(f"     * OTA    : {Colors.GREEN}{m['ota_image']['filename']}{Colors.RESET}")
         print(f"     * Manifest: dist/{m['brand']}/manifest.json")
         desc = m.get("embedded_descriptor") or {}

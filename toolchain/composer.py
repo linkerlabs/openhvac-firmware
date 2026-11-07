@@ -1,7 +1,7 @@
 """ESPHome target YAML auto-composer."""
 
 from pathlib import Path
-from .config import BUILD_DIR, BOARD_DIR, resolve_brand_file
+from .config import BUILD_DIR, BOARD_DIR, resolve_brand_file, load_board_profile
 from .colors import log_info
 from .pack_portal import pack_portal, HTML_SRC, HEADER_OUT
 
@@ -12,48 +12,6 @@ def ensure_captive_portal_packed() -> None:
     """Auto-packs web/index.html into captive_index.h if modified or missing."""
     if not HEADER_OUT.exists() or (HTML_SRC.exists() and HTML_SRC.stat().st_mtime > HEADER_OUT.stat().st_mtime):
         pack_portal()
-
-
-def extract_board_nvs(board_file: Path) -> tuple[dict[str, str], str]:
-    """
-    Parses openhvac_nvs block from board yaml.
-    Returns:
-      (nvs_dict, sanitized_yaml_content_without_openhvac_nvs)
-    """
-    nvs_data = {
-        "board_name": "openhvac",
-        "board_version": "1.0.0",
-        "cal_vref": "1100",
-        "cal_divider": "2.0",
-        "mfg_batch": "unknown",
-        "schema_version": "1",
-    }
-    sanitized_lines = []
-    in_nvs_block = False
-
-    with open(board_file, "r", encoding="utf-8") as f:
-        for line in f:
-            stripped = line.strip()
-            if stripped.startswith("openhvac_nvs:"):
-                in_nvs_block = True
-                continue
-
-            if in_nvs_block:
-                if stripped and not stripped.startswith("#") and not line.startswith(" ") and not line.startswith("\t"):
-                    in_nvs_block = False
-                    sanitized_lines.append(line)
-                    continue
-
-                if ":" in stripped and not stripped.startswith("#"):
-                    k, v = stripped.split(":", 1)
-                    k = k.strip()
-                    v = v.split("#")[0].strip().strip('"').strip("'")
-                    nvs_data[k] = v
-                continue
-
-            sanitized_lines.append(line)
-
-    return nvs_data, "".join(sanitized_lines)
 
 
 def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path:
@@ -71,7 +29,7 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
     ensure_captive_portal_packed()
 
     CONFIGS_DIR.mkdir(parents=True, exist_ok=True)
-    nvs_data, sanitized_board_yaml = extract_board_nvs(board_file)
+    nvs_data, _, sanitized_board_yaml = load_board_profile(board)
 
     # Write sanitized board YAML for ESPHome (without the custom openhvac_nvs block)
     board_clean_file = CONFIGS_DIR / f"board_{board}.yaml"
@@ -106,8 +64,8 @@ substitutions:
   brand: "{brand}"
   board_rev: "{board}"
   firmware_version: "{version}"
-  board_name: "{nvs_data.get('board_name', board)}"
-  board_version: "{nvs_data.get('board_version', '1.0.0')}"
+  board_name: "{nvs_data['board_name']}"
+  board_version: "{nvs_data['board_version']}"
 
 packages:
   board: !include board_{board}.yaml

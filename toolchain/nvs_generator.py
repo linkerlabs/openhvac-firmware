@@ -23,114 +23,44 @@ from .config import (
     DEFAULT_ESPHOME_TAG,
     DIST_DIR,
     REPO_ROOT,
+    load_board_profile,
 )
 
 CONFIGS_DIR = BUILD_DIR / "configs"
 DEFAULT_PARTITION_SIZE = 0x4000  # 16 KB (4 pages of 4096 bytes)
 
 
-def parse_simple_yaml_value(raw: str) -> Any:
-    """Parses primitive scalar types from a YAML value string."""
-    raw = raw.strip()
-    # Strip inline comments if not inside quotes
-    if "#" in raw and not (raw.startswith('"') and raw.endswith('"')):
-        raw = raw.split("#")[0].strip()
-
-    # Quoted string
-    if (raw.startswith('"') and raw.endswith('"')) or (raw.startswith("'") and raw.endswith("'")):
-        return raw[1:-1]
-
-    # Boolean
-    if raw.lower() in ("true", "yes", "on"):
-        return True
-    if raw.lower() in ("false", "no", "off"):
-        return False
-
-    # Integer (decimal or hex)
-    if raw.startswith("0x") or raw.startswith("0X"):
-        try:
-            return int(raw, 16)
-        except ValueError:
-            pass
-    if re.match(r"^-?\d+$", raw):
-        try:
-            return int(raw)
-        except ValueError:
-            pass
-
-    # Float
-    if re.match(r"^-?\d+\.\d+$", raw):
-        try:
-            return float(raw)
-        except ValueError:
-            pass
-
-    return raw
-
-
-def parse_nvs_yaml(yaml_path: Path) -> Tuple[str, List[Tuple[str, str, str, str]]]:
-    """
-    Parses openhvac_nvs block from board yaml.
-    Returns:
-      (namespace, [(key, type, encoding, value), ...])
-    """
-    if not yaml_path.exists():
-        raise FileNotFoundError(f"Board configuration not found: {yaml_path}")
-
-    namespace = "openhvac"
+def build_nvs_entries(nvs_data: Dict[str, Any]) -> List[Tuple[str, str, str, str]]:
+    """Encodes dynamic openhvac_nvs dictionary into Espressif CSV entry tuples."""
     entries: List[Tuple[str, str, str, str]] = []
+    for key, val in nvs_data.items():
+        if len(key) > 15:
+            raise ValueError(
+                f"NVS key '{key}' exceeds ESP-IDF maximum length of 15 characters (len={len(key)})"
+            )
 
-    in_nvs_block = False
+        # Infer Espressif CSV types: key, type, encoding, value
+        if isinstance(val, bool):
+            entries.append((key, "data", "u8", "1" if val else "0"))
+        elif isinstance(val, int):
+            if 0 <= val <= 255:
+                entries.append((key, "data", "u8", str(val)))
+            elif 0 <= val <= 65535:
+                entries.append((key, "data", "u16", str(val)))
+            elif 0 <= val <= 4294967295:
+                entries.append((key, "data", "u32", str(val)))
+            elif -128 <= val <= 127:
+                entries.append((key, "data", "i8", str(val)))
+            elif -32768 <= val <= 32767:
+                entries.append((key, "data", "i16", str(val)))
+            else:
+                entries.append((key, "data", "i32", str(val)))
+        elif isinstance(val, float):
+            entries.append((key, "data", "string", str(val)))
+        else:
+            entries.append((key, "data", "string", str(val)))
 
-    with open(yaml_path, "r", encoding="utf-8") as f:
-        for line in f:
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#"):
-                continue
-
-            # Track openhvac_nvs block
-            if stripped.startswith("openhvac_nvs:") or stripped.startswith("data:"):
-                in_nvs_block = True
-                continue
-
-            if in_nvs_block:
-                # Detect exit from indented block
-                if not line.startswith(" ") and not line.startswith("\t"):
-                    in_nvs_block = False
-                    continue
-
-                if ":" in stripped:
-                    k, v_str = stripped.split(":", 1)
-                    key = k.strip()
-                    if len(key) > 15:
-                        raise ValueError(
-                            f"NVS key '{key}' in {yaml_path.name} exceeds ESP-IDF maximum length of 15 characters (len={len(key)})"
-                        )
-                    val = parse_simple_yaml_value(v_str)
-
-                    # Infer Espressif CSV types: key, type, encoding, value
-                    if isinstance(val, bool):
-                        entries.append((key, "data", "u8", "1" if val else "0"))
-                    elif isinstance(val, int):
-                        if 0 <= val <= 255:
-                            entries.append((key, "data", "u8", str(val)))
-                        elif 0 <= val <= 65535:
-                            entries.append((key, "data", "u16", str(val)))
-                        elif 0 <= val <= 4294967295:
-                            entries.append((key, "data", "u32", str(val)))
-                        elif -128 <= val <= 127:
-                            entries.append((key, "data", "i8", str(val)))
-                        elif -32768 <= val <= 32767:
-                            entries.append((key, "data", "i16", str(val)))
-                        else:
-                            entries.append((key, "data", "i32", str(val)))
-                    elif isinstance(val, float):
-                        # Store floats as string representations for precision preservation
-                        entries.append((key, "data", "string", str(val)))
-                    else:
-                        entries.append((key, "data", "string", str(val)))
-
-    return namespace, entries
+    return entries
 
 
 def write_nvs_csv(namespace: str, entries: List[Tuple[str, str, str, str]], csv_path: Path) -> None:
@@ -154,11 +84,9 @@ def generate_nvs_binary(
     Parses openhvac_nvs from yaml/board/<board>.yaml, writes transient CSV, and calls
     esp_idf_nvs_partition_gen inside the Docker container.
     """
-    board_yaml = BOARD_DIR / f"{board}.yaml"
-    if not board_yaml.exists():
-        raise FileNotFoundError(f"Board profile definition missing: {board_yaml}")
-
-    namespace, entries = parse_nvs_yaml(board_yaml)
+    nvs_data, _, _ = load_board_profile(board)
+    namespace = "openhvac"
+    entries = build_nvs_entries(nvs_data)
 
     CONFIGS_DIR.mkdir(parents=True, exist_ok=True)
     transient_csv = CONFIGS_DIR / f"{board}_nvs.csv"
@@ -192,7 +120,7 @@ def generate_nvs_binary(
         hex(partition_size),
     ]
 
-    log_info(f"Generating factory NVS binary for '{board}' from {board_yaml.name}...")
+    log_info(f"Generating factory NVS binary for '{board}' (yaml/board/{board}.yaml)...")
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         log_error(f"Failed to generate NVS partition binary!\n{proc.stderr.strip() or proc.stdout.strip()}")
