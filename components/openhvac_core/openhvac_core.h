@@ -105,6 +105,8 @@ class OpenHVACCore : public Component {
 
   std::string get_hvac_lib_summary() const;
   std::string get_hardware_summary() const;
+  std::string get_ip_address() const;
+  bool is_sniffer_active() const { return this->diag_stream_.is_client_connected(); }
 
   // Banner & inspect helpers
   const char *get_firmware_version() const { return this->firmware_version_.c_str(); }

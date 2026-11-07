@@ -75,6 +75,7 @@ R"(========================================================
 
   emit_kv("Firmware Version", "v%s (%s)", core.get_firmware_version(), core.get_brand());
   emit_kv("Build Tracking", "%s", core.get_build_summary().c_str());
+  emit_kv("IP Address", "%s", core.get_ip_address().c_str());
   if (is_tcp) {
     emit_kv("Diagnostic Link", "Active TCP Stream [Port %u]", tcp_stream->get_port());
   } else {

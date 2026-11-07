@@ -94,25 +94,45 @@ void BusMonitor::record_frame(BusDirection dir, const uint8_t *data, size_t len)
     this->history_count_++;
   }
 
-  // 2. Add to pending queue for live streaming
-  if (this->pending_count_ < MAX_SNIFFER_FRAMES) {
-    this->pending_[this->pending_write_] = frame;
-    this->pending_write_ = (this->pending_write_ + 1) % MAX_SNIFFER_FRAMES;
-    this->pending_count_++;
+  // 2. Add to pending queue for live streaming (ring buffer overwrite policy)
+  if (this->pending_count_ >= MAX_SNIFFER_FRAMES) {
+    this->pending_read_ = (this->pending_read_ + 1) % MAX_SNIFFER_FRAMES;
+    this->pending_count_--;
   }
+  this->pending_[this->pending_write_] = frame;
+  this->pending_write_ = (this->pending_write_ + 1) % MAX_SNIFFER_FRAMES;
+  this->pending_count_++;
 }
 
 static void format_frame(const BusFrame &f, char *dest, size_t max_len) {
+  if (dest == nullptr || max_len < 16) {
+    return;
+  }
   const char *arrow = (f.dir == BusDirection::TX) ? "TX ->" : "RX <-";
   int offset = snprintf(dest, max_len, "[+%06.3fs] %s [%02uB] ",
                         f.timestamp_ms / 1000.0f, arrow, f.len);
-  for (size_t i = 0; i < f.len && offset < (int)max_len - 4; i++) {
-    offset += snprintf(dest + offset, max_len - offset, "%02X ", f.data[i]);
+  if (offset < 0 || (size_t)offset >= max_len) {
+    dest[max_len - 1] = '\0';
+    return;
   }
-  if (offset < (int)max_len - 3) {
+
+  for (size_t i = 0; i < f.len; i++) {
+    if ((size_t)offset + 4 >= max_len) {
+      break;
+    }
+    int written = snprintf(dest + offset, max_len - offset, "%02X ", f.data[i]);
+    if (written < 0 || (size_t)(offset + written) >= max_len) {
+      break;
+    }
+    offset += written;
+  }
+
+  if ((size_t)offset + 3 <= max_len) {
     dest[offset++] = '\r';
     dest[offset++] = '\n';
     dest[offset] = '\0';
+  } else if (max_len > 0) {
+    dest[max_len - 1] = '\0';
   }
 }
 

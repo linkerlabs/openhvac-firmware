@@ -103,15 +103,15 @@ void DiagStream::poll(const std::function<void(DiagStream &)> &on_connect_callba
       // Keystroke / input received: refresh watchdog
       this->kick_watchdog(10000);
       rx_buf[n] = '\0';
-      if (rx_buf[0] == 'q' || rx_buf[0] == 'Q') {
-        this->close_client("User requested quit");
+      if (rx_buf[0] == 'q' || rx_buf[0] == 'Q' || rx_buf[0] == 0x03 || rx_buf[0] == 0x04) {
+        this->close_client("User requested quit (q/Ctrl+C)");
         return;
       }
     } else if (n == 0) {
       this->close_client("Client closed connection gracefully (FIN)");
       return;
     } else {
-      if (errno != EAGAIN && errno != EWOULDBLOCK) {
+      if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
         this->close_client("Socket error / reset");
         return;
       }
@@ -136,6 +136,8 @@ void DiagStream::close_client(const char *reason) {
     if (reason != nullptr) {
       ESP_LOGI(TAG, "Closing diagnostic client: %s", reason);
     }
+    // Graceful TCP shutdown: send FIN to notify client (curl/nc) to exit immediately
+    shutdown(this->client_fd_, SHUT_RDWR);
     close(this->client_fd_);
     this->client_fd_ = -1;
   }
@@ -158,8 +160,8 @@ void DiagStream::send(const uint8_t *data, size_t len) {
   while (sent < len) {
     int res = ::send(this->client_fd_, data + sent, len - sent, MSG_DONTWAIT);
     if (res < 0) {
-      if (errno == EAGAIN || errno == EWOULDBLOCK) {
-        // Socket buffer full (backpressure): drop frame to prevent blocking main loop
+      if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+        // Socket buffer full (backpressure) or interrupted: drop frame to prevent blocking main loop
         this->dropped_bytes_ += (len - sent);
         break;
       }

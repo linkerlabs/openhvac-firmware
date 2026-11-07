@@ -2,9 +2,11 @@
 #include <cstdio>
 #include "esphome/core/log.h"
 #include "esphome/components/wifi/wifi_component.h"
+#include "esphome/components/network/util.h"
 
 #ifdef USE_ESP32
 #include "esphome/components/uart/uart_component_esp_idf.h"
+#include <esp_netif.h>
 #endif
 
 #include "boot_banner.h"
@@ -77,6 +79,33 @@ int OpenHVACCore::get_uart_port() const {
 #else
   return 1;
 #endif
+}
+
+std::string OpenHVACCore::get_ip_address() const {
+#ifdef USE_NETWORK
+  if (network::is_connected()) {
+    auto addrs = network::get_ip_addresses();
+    for (const auto &addr : addrs) {
+      if (addr.is_set() && addr.is_ip4()) {
+        char buf[network::IP_ADDRESS_BUFFER_SIZE];
+        addr.str_to(buf);
+        return std::string(buf);
+      }
+    }
+  }
+#endif
+#ifdef USE_ESP32
+  esp_netif_t *ap_netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+  if (ap_netif != nullptr) {
+    esp_netif_ip_info_t ip_info;
+    if (esp_netif_get_ip_info(ap_netif, &ip_info) == ESP_OK && ip_info.ip.addr != 0) {
+      char buf[32];
+      snprintf(buf, sizeof(buf), IPSTR " (AP Mode)", IP2STR(&ip_info.ip));
+      return std::string(buf);
+    }
+  }
+#endif
+  return "Offline / Connecting...";
 }
 
 void OpenHVACCore::init_hardware_identity() {
