@@ -4,10 +4,10 @@
 # ==============================================================================
 
 openhvac_nvs:
-  board_name: "openhvac-rev1_0"
-  board_version: "1.0.0"
+  board_name: "openhvac"
+  board_rev: "1.0"
   cal_vref: 1100
-  cal_divider: 2.0
+  cal_divider: 2000
   mfg_batch: "2026-B1"
   schema_version: 1
 
@@ -46,8 +46,8 @@ sensor:
     attenuation: 12db
     update_interval: 30s
     filters:
-      # 2x 100k voltage divider halves the voltage (V_in = V_adc * 2)
-      - multiply: 2.0
+      # Dynamic precision calibration from factory NVS (cal_divider ratio)
+      - lambda: 'return x * id(core_system)->get_cal_divider();'
     unit_of_measurement: "V"
     accuracy_decimals: 2
     entity_category: diagnostic

@@ -62,10 +62,10 @@ substitutions:
   name: "openhvac-{safe_name}"
   friendly_name: "OpenHVAC {short_title}"
   brand: "{brand}"
-  board_rev: "{board}"
+  board: "{board}"
+  board_rev: "{nvs_data['board_rev']}"
   firmware_version: "{version}"
   board_name: "{nvs_data['board_name']}"
-  board_version: "{nvs_data['board_version']}"
 
 packages:
   board: !include board_{board}.yaml

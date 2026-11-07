@@ -30,16 +30,37 @@ CONFIGS_DIR = BUILD_DIR / "configs"
 DEFAULT_PARTITION_SIZE = 0x4000  # 16 KB (4 pages of 4096 bytes)
 
 
+# Canonical NVS specification: (key, encoding, type_caster)
+CANONICAL_NVS_SPEC = [
+    ("board_name", "string", str),
+    ("board_rev_major", "u8", int),
+    ("board_rev_minor", "u8", int),
+    ("cal_vref", "u16", int),
+    ("cal_divider", "u16", int),
+    ("mfg_batch", "string", str),
+    ("schema_version", "u8", int),
+]
+
+
 def build_nvs_entries(nvs_data: Dict[str, Any]) -> List[Tuple[str, str, str, str]]:
-    """Encodes dynamic openhvac_nvs dictionary into Espressif CSV entry tuples."""
+    """Encodes canonical hardware NVS dictionary into Espressif CSV entry tuples."""
     entries: List[Tuple[str, str, str, str]] = []
+    
+    # Process strictly canonical physical identity fields
+    for key, enc, caster in CANONICAL_NVS_SPEC:
+        if key in nvs_data:
+            val = caster(nvs_data[key])
+            entries.append((key, "data", enc, str(val)))
+
+    # Process any optional user-defined custom hardware keys
+    spec_keys = {spec[0] for spec in CANONICAL_NVS_SPEC}
     for key, val in nvs_data.items():
+        if key in spec_keys or key in ("board_rev", "boardRev", "board_version", "hw_rev"):
+            continue
         if len(key) > 15:
             raise ValueError(
                 f"NVS key '{key}' exceeds ESP-IDF maximum length of 15 characters (len={len(key)})"
             )
-
-        # Infer Espressif CSV types: key, type, encoding, value
         if isinstance(val, bool):
             entries.append((key, "data", "u8", "1" if val else "0"))
         elif isinstance(val, int):
@@ -47,16 +68,8 @@ def build_nvs_entries(nvs_data: Dict[str, Any]) -> List[Tuple[str, str, str, str
                 entries.append((key, "data", "u8", str(val)))
             elif 0 <= val <= 65535:
                 entries.append((key, "data", "u16", str(val)))
-            elif 0 <= val <= 4294967295:
-                entries.append((key, "data", "u32", str(val)))
-            elif -128 <= val <= 127:
-                entries.append((key, "data", "i8", str(val)))
-            elif -32768 <= val <= 32767:
-                entries.append((key, "data", "i16", str(val)))
             else:
-                entries.append((key, "data", "i32", str(val)))
-        elif isinstance(val, float):
-            entries.append((key, "data", "string", str(val)))
+                entries.append((key, "data", "u32", str(val)))
         else:
             entries.append((key, "data", "string", str(val)))
 

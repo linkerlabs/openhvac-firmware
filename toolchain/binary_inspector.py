@@ -44,7 +44,7 @@ def inspect_binary(filepath: Path) -> dict | None:
     m_brand = re.search(rb"openhvac\.([a-z0-9_]+)", data)
     brand_found = m_brand.group(1).decode("utf-8", "replace") if m_brand else "unknown"
 
-    m_fw = re.search(rb"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)-(rev[0-9_]+)", data)
+    m_fw = re.search(rb"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)-(rev[0-9_]+|[0-9]+\.[0-9]+)", data)
     if m_fw:
         fw_ver = m_fw.group(1).decode("utf-8", "replace")
         board_rev = m_fw.group(2).decode("utf-8", "replace")

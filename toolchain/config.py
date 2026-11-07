@@ -76,15 +76,15 @@ def get_git_commit_hash() -> str:
 
 
 def resolve_firmware_version() -> str:
-    """Resolves release version: Git tag > yaml/version.yaml > fallback."""
+    """Resolves release version: Git tag > yaml/version.yaml > fallback (canonical without 'v' prefix)."""
     tag = get_git_tag()
     if tag:
-        return tag
+        return tag.lstrip("v")
 
     vfile = VERSION_FILE if VERSION_FILE.exists() else (REPO_ROOT / "version.yaml")
     vdata = parse_simple_yaml(vfile)
     if "version" in vdata:
-        return vdata["version"]
+        return vdata["version"].lstrip("v")
 
     return "1.0.0"
 
@@ -255,14 +255,52 @@ def load_board_profile(board: str) -> tuple[dict[str, Any], dict[str, str], str]
             sanitized_lines.append(line)
 
     # Fail-Fast Validation: Ensure physical identity contracts are fulfilled
-    REQUIRED_NVS_KEYS = ["board_name", "board_version"]
-    for req in REQUIRED_NVS_KEYS:
-        if req not in nvs_data:
-            raise ValueError(
-                f"Board profile '{bfile.name}' is missing mandatory key '{req}' under openhvac_nvs:"
-            )
+    if "board_name" not in nvs_data:
+        raise ValueError(
+            f"Board profile '{bfile.name}' is missing mandatory key 'board_name' under openhvac_nvs:"
+        )
+
+    # 1. Parse and strictly validate board_rev ("MAJOR.MINOR")
+    raw_rev = nvs_data.get("board_rev") or nvs_data.get("boardRev") or nvs_data.get("board_version")
+    if not raw_rev:
+        raise ValueError(
+            f"Board profile '{bfile.name}' is missing mandatory hardware revision key 'board_rev: \"MAJOR.MINOR\"' under openhvac_nvs:"
+        )
+
+    rev_match = re.match(r"^(\d+)\.(\d+)$", str(raw_rev).strip())
+    if not rev_match:
+        raise ValueError(
+            f"Invalid board revision format in '{bfile.name}': '{raw_rev}'. "
+            f"Hardware revisions must follow strictly 'MAJOR.MINOR' (e.g. '1.0', '1.1'). "
+            f"PCBs do not have patch versions."
+        )
+
+    board_rev_major = int(rev_match.group(1))
+    board_rev_minor = int(rev_match.group(2))
+
+    nvs_data["board_rev"] = f"{board_rev_major}.{board_rev_minor}"
+    nvs_data["board_rev_major"] = board_rev_major
+    nvs_data["board_rev_minor"] = board_rev_minor
 
     return nvs_data, substitutions, "".join(sanitized_lines)
+
+
+def get_partition_offset(board: str, partition_name: str) -> str:
+    """
+    Dynamically extracts partition offset from yaml/board/partitions.csv for a given partition name.
+    """
+    partitions_csv = BOARD_DIR / "partitions.csv"
+    if not partitions_csv.exists():
+        return "0xf000"
+    with open(partitions_csv, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) >= 4 and parts[0] == partition_name:
+                return parts[3]
+    return "0xf000"
 
 
 def get_board_metadata(board: str) -> dict[str, Any]:

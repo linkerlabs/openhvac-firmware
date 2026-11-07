@@ -15,7 +15,7 @@ CONF_CLIMATE_ID = "climate_id"
 CONF_FIRMWARE_VERSION = "firmware_version"
 CONF_BRAND = "brand"
 CONF_BOARD_NAME = "board_name"
-CONF_BOARD_VERSION = "board_version"
+CONF_BOARD_REV = "board_rev"
 CONF_HVAC_INTEGRATION = "hvac_integration"
 CONF_HVAC_LIB_VERSION = "hvac_lib_version"
 CONF_HVAC_TX_PIN = "hvac_tx_pin"
@@ -34,7 +34,8 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_FIRMWARE_VERSION, default="unknown"): cv.string,
         cv.Optional(CONF_BRAND, default="unknown"): cv.string,
         cv.Optional(CONF_BOARD_NAME, default="openhvac"): cv.string,
-        cv.Optional(CONF_BOARD_VERSION, default="1.0.0"): cv.string,
+        cv.Optional(CONF_BOARD_REV, default="1.0"): cv.string,
+        cv.Optional("board_version"): cv.string,  # Backward compatibility alias
         cv.Optional(CONF_HVAC_INTEGRATION, default="generic"): cv.string,
         cv.Optional(CONF_HVAC_LIB_VERSION, default=""): cv.string,
         cv.Optional(CONF_HVAC_TX_PIN, default=""): cv.string,
@@ -64,7 +65,8 @@ async def to_code(config):
 
     cg.add(var.set_firmware_version(config[CONF_FIRMWARE_VERSION]))
     cg.add(var.set_brand(config[CONF_BRAND]))
-    cg.add(var.set_board_profile(config[CONF_BOARD_NAME], config[CONF_BOARD_VERSION]))
+    board_rev = config.get(CONF_BOARD_REV) or config.get("board_version", "1.0")
+    cg.add(var.set_board_profile(config[CONF_BOARD_NAME], board_rev))
     cg.add(var.set_hvac_library(config[CONF_HVAC_INTEGRATION], config[CONF_HVAC_LIB_VERSION]))
     cg.add(
         var.set_hardware_pins(

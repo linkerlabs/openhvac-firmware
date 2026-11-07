@@ -10,7 +10,7 @@ openhvac_core:
   firmware_version: "${firmware_version}"
   brand: "${brand}"
   board_name: "${board_name}"
-  board_version: "${board_version}"
+  board_rev: "${board_rev}"
   hvac_integration: "${hvac_integration}"
   hvac_lib_version: "${hvac_lib_version}"
   hvac_tx_pin: "${hvac_tx_pin}"

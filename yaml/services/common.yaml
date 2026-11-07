@@ -9,7 +9,7 @@ esphome:
   comment: "OpenHVAC Commercial Open-Source HVAC Controller"
   project:
     name: "openhvac.${brand}"
-    version: "${firmware_version}-${board_rev}"
+    version: "${firmware_version}-${board}"
 
 logger:
   level: INFO

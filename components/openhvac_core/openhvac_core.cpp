@@ -35,10 +35,15 @@ void OpenHVACCore::init_hardware_identity() {
     this->board_name_ = string(buf);
   }
 
-  // 2. Read PCB Hardware Revision
-  len = sizeof(buf);
-  if (nvs_get_str(handle, "board_version", buf, &len) == ESP_OK) {
-    this->board_version_ = string(buf);
+  // 2. Read PCB Hardware Revision (u8 major, u8 minor)
+  if (nvs_get_u8(handle, "board_rev_major", &this->board_rev_major_) != ESP_OK) {
+    uint16_t hw_rev_raw = 0;
+    if (nvs_get_u16(handle, "hw_rev", &hw_rev_raw) == ESP_OK) {
+      this->board_rev_major_ = static_cast<uint8_t>(hw_rev_raw >> 8);
+      this->board_rev_minor_ = static_cast<uint8_t>(hw_rev_raw & 0xFF);
+    }
+  } else {
+    nvs_get_u8(handle, "board_rev_minor", &this->board_rev_minor_);
   }
 
   // 3. Read Manufacturing Batch
@@ -55,12 +60,19 @@ void OpenHVACCore::init_hardware_identity() {
     }
   }
 
-  // 5. Read Precision Voltage Divider Ratio
-  len = sizeof(buf);
-  if (nvs_get_str(handle, "cal_divider", buf, &len) == ESP_OK) {
-    float ratio = strtof(buf, nullptr);
-    if (ratio > 0.5f && ratio < 10.0f) {
-      this->cal_divider_ = ratio;
+  // 5. Read Precision Voltage Divider Ratio (u16 milliratio: 2000 = 2.000x)
+  uint16_t div_milli = 0;
+  if (nvs_get_u16(handle, "cal_divider", &div_milli) == ESP_OK) {
+    if (div_milli >= 500 && div_milli <= 10000) {
+      this->cal_divider_ = static_cast<float>(div_milli) / 1000.0f;
+    }
+  } else {
+    len = sizeof(buf);
+    if (nvs_get_str(handle, "cal_divider", buf, &len) == ESP_OK) {
+      float ratio = strtof(buf, nullptr);
+      if (ratio > 0.5f && ratio < 10.0f) {
+        this->cal_divider_ = ratio;
+      }
     }
   }
 
@@ -76,11 +88,12 @@ void OpenHVACCore::init_hardware_identity() {
 
   // Check for OTA firmware / hardware profile mismatch
   if (this->board_name_ != this->compiled_board_name_ ||
-      this->board_version_ != this->compiled_board_version_) {
+      this->board_rev_major_ != this->compiled_rev_major_ ||
+      this->board_rev_minor_ != this->compiled_rev_minor_) {
     this->profile_mismatch_ = true;
-    ESP_LOGE(TAG, "CRITICAL: Firmware target (%s v%s) does NOT match physical board (%s v%s)!",
-             this->compiled_board_name_.c_str(), this->compiled_board_version_.c_str(),
-             this->board_name_.c_str(), this->board_version_.c_str());
+    ESP_LOGE(TAG, "CRITICAL: Firmware target (%s Rev %u.%u) does NOT match physical board (%s Rev %u.%u)!",
+             this->compiled_board_name_.c_str(), this->compiled_rev_major_, this->compiled_rev_minor_,
+             this->board_name_.c_str(), this->board_rev_major_, this->board_rev_minor_);
   }
 #endif
 }
@@ -153,11 +166,11 @@ R"(========================================================
 
   ESP_LOGI(TAG, "Firmware Version : v%s (%s)", this->firmware_version_.c_str(), this->brand_.c_str());
   ESP_LOGI(TAG, "HVAC Integration : %s", this->get_hvac_lib_summary().c_str());
-  ESP_LOGI(TAG, "Hardware Profile : %s v%s [%s]",
-           this->board_name_.c_str(), this->board_version_.c_str(), this->identity_source_.c_str());
+  ESP_LOGI(TAG, "Hardware Profile : %s Rev %u.%u [%s]",
+           this->board_name_.c_str(), this->board_rev_major_, this->board_rev_minor_, this->identity_source_.c_str());
   if (this->profile_mismatch_) {
-    ESP_LOGE(TAG, "MISMATCH ALERT   : Binary compiled for %s v%s!",
-             this->compiled_board_name_.c_str(), this->compiled_board_version_.c_str());
+    ESP_LOGE(TAG, "MISMATCH ALERT   : Binary compiled for %s Rev %u.%u!",
+             this->compiled_board_name_.c_str(), this->compiled_rev_major_, this->compiled_rev_minor_);
   }
   ESP_LOGI(TAG, "Silicon Calib    : Vref=%u mV | Divider=%.2f | Batch=%s",
            this->cal_vref_mv_, this->cal_divider_, this->mfg_batch_.c_str());

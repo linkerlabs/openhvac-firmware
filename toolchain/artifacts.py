@@ -6,7 +6,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from .colors import Colors, log_info, log_success, log_warn
-from .config import REPO_ROOT, DIST_DIR, BUILD_DIR
+from .config import REPO_ROOT, DIST_DIR, BUILD_DIR, get_partition_offset
 from .binary_inspector import inspect_binary
 from .nvs_generator import generate_nvs_binary
 
@@ -107,6 +107,7 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
     # Inspect embedded binary header to verify baked metadata
     embedded_desc = inspect_binary(factory_dest) or {}
 
+    cal_offset = get_partition_offset(board, "factory_cal")
     manifest_data = {
         "brand": brand,
         "board": board,
@@ -127,7 +128,7 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
                 {
                     "name": "hardware_nvs",
                     "filename": nvs_name,
-                    "flash_offset": "0xf000",
+                    "flash_offset": cal_offset,
                     "partition_name": "factory_cal",
                     "size_bytes": nvs_size,
                     "sha256": nvs_sha,
@@ -147,7 +148,7 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
         },
         "nvs_image": {
             "filename": nvs_name,
-            "flash_offset": "0xf000",
+            "flash_offset": cal_offset,
             "partition_name": "factory_cal",
             "size_bytes": nvs_size,
             "sha256": nvs_sha,

@@ -49,12 +49,15 @@ class OpenHVACCore : public Component {
   // Metadata attributes (Compiled defaults)
   string firmware_version_{"unknown"};
   string brand_{"unknown"};
-  string compiled_board_name_{"openhvac-rev1_0"};
-  string compiled_board_version_{"1.0.0"};
+  string compiled_board_name_{"openhvac"};
+  string compiled_board_rev_{"1.0"};
+  uint8_t compiled_rev_major_{1};
+  uint8_t compiled_rev_minor_{0};
 
   // Active Hardware Identity attributes (loaded from isolated factory partition)
-  string board_name_{"openhvac-rev1_0"};
-  string board_version_{"1.0.0"};
+  string board_name_{"openhvac"};
+  uint8_t board_rev_major_{1};
+  uint8_t board_rev_minor_{0};
   string identity_source_{"Compiled Default (Fallback)"};
   uint16_t cal_vref_mv_{1100};
   float cal_divider_{2.0f};
@@ -94,12 +97,22 @@ class OpenHVACCore : public Component {
 
   void set_firmware_version(const string &v) { this->firmware_version_ = v; }
   void set_brand(const string &b) { this->brand_ = b; }
-  void set_board_profile(const string &name, const string &ver) {
+  void set_board_profile(const string &name, const string &rev) {
     this->compiled_board_name_ = name;
-    this->compiled_board_version_ = ver;
+    this->compiled_board_rev_ = rev;
     this->board_name_ = name;
-    this->board_version_ = ver;
+
+    int maj = 1, min = 0;
+    const char *p = rev.c_str();
+    while (*p && !isdigit((unsigned char)*p)) p++;
+    if (*p && sscanf(p, "%d.%d", &maj, &min) >= 1) {
+      this->compiled_rev_major_ = static_cast<uint8_t>(maj);
+      this->compiled_rev_minor_ = static_cast<uint8_t>(min);
+      this->board_rev_major_ = static_cast<uint8_t>(maj);
+      this->board_rev_minor_ = static_cast<uint8_t>(min);
+    }
   }
+
   void set_hvac_library(const string &integration, const string &ver) {
     this->hvac_integration_ = integration;
     this->hvac_lib_version_ = ver;
@@ -123,7 +136,7 @@ class OpenHVACCore : public Component {
   }
 
   string get_hardware_summary() const {
-    return this->board_name_ + " v" + this->board_version_ + " (" + this->identity_source_ + ")";
+    return this->board_name_ + " Rev " + to_string(this->board_rev_major_) + "." + to_string(this->board_rev_minor_) + " (" + this->identity_source_ + ")";
   }
 
   void init_hardware_identity();
@@ -135,7 +148,12 @@ class OpenHVACCore : public Component {
   void mark_activity();
 
   const char *get_reset_reason() const { return this->reset_reason_str_.c_str(); }
-  const char *get_board_version() const { return this->board_version_.c_str(); }
+  string get_board_rev() const {
+    return to_string(this->board_rev_major_) + "." + to_string(this->board_rev_minor_);
+  }
+  const char *get_board_version() const { return this->compiled_board_rev_.c_str(); }
+  uint8_t get_board_rev_major() const { return this->board_rev_major_; }
+  uint8_t get_board_rev_minor() const { return this->board_rev_minor_; }
   const char *get_board_name() const { return this->board_name_.c_str(); }
   const char *get_identity_source() const { return this->identity_source_.c_str(); }
   const char *get_mfg_batch() const { return this->mfg_batch_.c_str(); }
