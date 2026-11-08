@@ -156,6 +156,18 @@ Examples:
         help="Disable automatic keep-alive heartbeats in sniffer mode (allows 10s watchdog to auto-close)",
     )
     parser.add_argument(
+        "--compat",
+        nargs="?",
+        const="sync",
+        metavar="MODEL_OR_SYNC",
+        help="Search AC compatibility database or sync with upstream (e.g. '--compat MSZ-GL12' or '--compat sync')",
+    )
+    parser.add_argument(
+        "--verify",
+        metavar="PAYLOAD_OR_TOKEN",
+        help="Validate OpenHVAC hardware silicon eFuse payload or cold boot token",
+    )
+    parser.add_argument(
         "--tag",
         default=DEFAULT_ESPHOME_TAG,
         help=f"ESPHome docker tag (default: {DEFAULT_ESPHOME_TAG})",
@@ -187,6 +199,18 @@ Examples:
     if args.sniff:
         from toolchain.sniffer import run_bus_sniffer
         return run_bus_sniffer(target=args.sniff, keep_alive=not args.no_keepalive)
+
+    # 4. Compatibility Matrix & Upstream Sync CLI mode
+    if args.compat:
+        from toolchain.sync_compatibility import search_compatibility, check_upstream_drift
+        if args.compat.lower() in ("sync", "check"):
+            return check_upstream_drift()
+        return search_compatibility(args.compat)
+
+    # 5. Silicon & Hardware Identity Validator CLI mode
+    if args.verify:
+        from toolchain.nvs_generator import verify_hardware_identity
+        return verify_hardware_identity(args.verify)
 
     # 3. IDE Setup CLI mode
     if args.ide:

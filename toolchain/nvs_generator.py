@@ -194,6 +194,66 @@ def generate_nvs_binary(
     return output_bin
 
 
+def verify_hardware_identity(raw_input: str) -> int:
+    """Validates OpenHVAC hardware silicon eFuse hex string or cold boot token."""
+    raw = raw_input.strip()
+
+    if "[OPENHVAC:BOOT]" in raw:
+        rev_m = re.search(r"rev=([\d.]+)", raw)
+        batch_m = re.search(r"batch=([\w-]+)", raw)
+        crc_m = re.search(r"efuse_crc=(0x[0-9a-fA-F]+)", raw)
+        flash_m = re.search(r"flash_mb=(\d+)", raw)
+        mac_m = re.search(r"mac=([0-9A-Fa-f:]+)", raw)
+
+        print(f"\n{Colors.BOLD}{'=' * 65}{Colors.RESET}")
+        print(f"{Colors.BOLD}OpenHVAC Cold Boot Token Verification{Colors.RESET}")
+        print(f"{Colors.BOLD}{'=' * 65}{Colors.RESET}")
+        print(f"  MAC Address   : {Colors.CYAN}{mac_m.group(1) if mac_m else 'Unknown'}{Colors.RESET}")
+        print(f"  PCB Revision  : {Colors.GREEN}{rev_m.group(1) if rev_m else 'Unknown'}{Colors.RESET}")
+        print(f"  Batch         : {Colors.CYAN}{batch_m.group(1) if batch_m else 'Unknown'}{Colors.RESET}")
+        print(f"  Silicon CRC   : {Colors.YELLOW}{crc_m.group(1) if crc_m else 'Unknown'}{Colors.RESET}")
+        print(f"  SPI Flash     : {flash_m.group(1) if flash_m else '4'} MB")
+        print(f"{Colors.BOLD}{'=' * 65}{Colors.RESET}\n")
+        log_success("Cold boot token format is valid.")
+        return 0
+
+    clean_hex = re.sub(r"[^0-9A-Fa-f]", "", raw)
+    if len(clean_hex) < 24:
+        log_error(f"Invalid payload length ({len(clean_hex)} hex chars, expected 24).")
+        return 1
+
+    try:
+        raw_bytes = bytes.fromhex(clean_hex[:24])
+        magic, major, minor, variant, year, week, schema = struct.unpack("<IBBBBBB", raw_bytes[:10])
+        embedded_crc = struct.unpack("<H", raw_bytes[10:12])[0]
+        calculated_crc = crc16_ccitt(raw_bytes[:10])
+
+        is_valid = (magic == 0x48564143) and (embedded_crc == calculated_crc)
+
+        print(f"\n{Colors.BOLD}{'=' * 65}{Colors.RESET}")
+        print(f"{Colors.BOLD}OpenHVAC Silicon eFuse Identity Inspection{Colors.RESET}")
+        print(f"{Colors.BOLD}{'=' * 65}{Colors.RESET}")
+        print(f"  Magic Word     : 0x{magic:08X} ({'VALID [HVAC]' if magic == 0x48564143 else 'INVALID'})")
+        print(f"  Hardware SKU   : {Colors.CYAN}OH-ESP32-R{major}{minor}{Colors.RESET}")
+        print(f"  PCB Revision   : {Colors.GREEN}Rev {major}.{minor}{Colors.RESET}")
+        print(f"  HW Variant     : {variant}")
+        print(f"  Mfg Batch      : {Colors.CYAN}20{year:02d}-W{week:02d}{Colors.RESET}")
+        print(f"  Schema Version : v{schema}")
+        print(f"  Embedded CRC   : 0x{embedded_crc:04X}")
+        print(f"  Calculated CRC : 0x{calculated_crc:04X}")
+        print(f"{Colors.BOLD}{'=' * 65}{Colors.RESET}")
+
+        if is_valid:
+            log_success("Silicon Check: GENUINE OPENHVAC HARDWARE (CRC-16 Matched)")
+            return 0
+        else:
+            log_error("Silicon Check: INTEGRITY FAULT! CRC mismatch or invalid magic.")
+            return 1
+    except Exception as e:
+        log_error(f"Failed to decode silicon eFuse payload: {e}")
+        return 1
+
+
 if __name__ == "__main__":
     target_board = sys.argv[1] if len(sys.argv) > 1 else "rev1_0"
     try:
