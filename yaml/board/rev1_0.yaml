@@ -28,7 +28,7 @@ substitutions:
 esp32:
   board: esp32dev
   framework:
-    type: arduino
+    type: esp-idf
   partitions: ../../yaml/board/partitions.csv
 
 status_led:

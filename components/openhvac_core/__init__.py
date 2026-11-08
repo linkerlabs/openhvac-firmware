@@ -1,5 +1,6 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
+from esphome.core import CORE
 from esphome.components import uart, climate
 from esphome.const import CONF_ID
 
@@ -51,6 +52,10 @@ CONFIG_SCHEMA = cv.Schema(
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
+
+    if CORE.is_esp32:
+        from esphome.components.esp32 import include_builtin_idf_component
+        include_builtin_idf_component("esp_adc")
 
     if CONF_UART_ID in config:
         uart_comp = await cg.get_variable(config[CONF_UART_ID])

@@ -1,0 +1,65 @@
+"""Unit tests for OpenHVAC board profile loading and validation."""
+
+import unittest
+from toolchain.config import (
+    BOARD_DIR,
+    get_available_boards,
+    get_partition_offset,
+    load_board_profile,
+    resolve_default_board,
+)
+
+
+class TestBoardProfiles(unittest.TestCase):
+    """Test suite for hardware board profile validation and schema integrity."""
+
+    def test_default_board_resolution(self):
+        """Ensure rev1_0 resolves as the canonical default board."""
+        default_board = resolve_default_board()
+        self.assertEqual(default_board, "rev1_0")
+
+    def test_available_boards_discovery(self):
+        """Ensure BOARD_DIR contains rev1_0."""
+        boards = get_available_boards()
+        self.assertIn("rev1_0", boards)
+
+    def test_rev1_0_profile_schema(self):
+        """Validate rev1_0 single source of truth schema and silicon identity."""
+        nvs_data, raw_subs, clean_yaml = load_board_profile("rev1_0")
+
+        # NVS Silicon Identity
+        self.assertEqual(nvs_data["board_name"], "openhvac")
+        self.assertEqual(nvs_data["board_rev"], "1.0")
+        self.assertEqual(nvs_data["board_rev_major"], 1)
+        self.assertEqual(nvs_data["board_rev_minor"], 0)
+        self.assertEqual(nvs_data["schema_version"], 1)
+        self.assertEqual(nvs_data["cal_vref"], 1100)
+        self.assertEqual(nvs_data["cal_divider"], 2000)
+
+        # Hardware Pinout Substitutions
+        self.assertEqual(raw_subs["hvac_rx_pin"], "GPIO16")
+        self.assertEqual(raw_subs["hvac_tx_pin"], "GPIO17")
+        self.assertEqual(raw_subs["status_led_pin"], "GPIO2")
+        self.assertEqual(raw_subs["buck_adc_pin"], "GPIO33")
+        self.assertEqual(raw_subs["diag_tx_pin"], "GPIO1")
+        self.assertEqual(raw_subs["diag_rx_pin"], "GPIO3")
+
+        # Clean YAML must not contain the openhvac_nvs block
+        self.assertNotIn("openhvac_nvs:", clean_yaml)
+
+    def test_partition_offset_resolution(self):
+        """Validate dynamic partition offset resolution for factory_cal and ota_0."""
+        cal_offset = get_partition_offset("rev1_0", "factory_cal")
+        self.assertEqual(cal_offset, "0xf000")
+
+        ota0_offset = get_partition_offset("rev1_0", "ota_0")
+        self.assertEqual(ota0_offset, "0x20000")
+
+    def test_nonexistent_board_fail_fast(self):
+        """Verify fail-fast behavior when an invalid board is requested."""
+        with self.assertRaises(FileNotFoundError):
+            load_board_profile("nonexistent_board_xyz")
+
+
+if __name__ == "__main__":
+    unittest.main()

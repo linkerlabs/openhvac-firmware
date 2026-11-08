@@ -195,6 +195,11 @@ Examples:
         help="Validate OpenHVAC hardware silicon eFuse payload or cold boot token",
     )
     parser.add_argument(
+        "--test",
+        action="store_true",
+        help="Run the automated toolchain unit test suite (tests/)",
+    )
+    parser.add_argument(
         "--tag",
         default=DEFAULT_ESPHOME_TAG,
         help=f"ESPHome docker tag (default: {DEFAULT_ESPHOME_TAG})",
@@ -241,6 +246,15 @@ Examples:
     if args.verify:
         from toolchain.nvs_generator import verify_hardware_identity
         return verify_hardware_identity(args.verify)
+
+    # 6. Automated Unit Test Suite
+    if args.test:
+        import unittest
+        loader = unittest.TestLoader()
+        suite = loader.discover("tests")
+        runner = unittest.TextTestRunner(verbosity=2)
+        result = runner.run(suite)
+        return 0 if result.wasSuccessful() else 1
 
     # 3. IDE Setup CLI mode
     if args.ide:

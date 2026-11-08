@@ -13,6 +13,14 @@
 #include <esp_netif.h>
 #endif
 
+#if defined(USE_ESP_IDF)
+#include "driver/gpio.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#elif defined(USE_ARDUINO)
+#include <Arduino.h>
+#endif
+
 #include "boot_banner.h"
 #include "factory_nvs.h"
 
@@ -218,6 +226,18 @@ void OpenHVACCore::setup() {
 "======================================================================\n\n");
 
     uint8_t led_pin = 2;
+#if defined(USE_ESP_IDF)
+    gpio_set_direction((gpio_num_t) led_pin, GPIO_MODE_OUTPUT);
+    while (true) {
+      for (int i = 0; i < 25; i++) {
+        gpio_set_level((gpio_num_t) led_pin, 1);
+        vTaskDelay(pdMS_TO_TICKS(100));
+        gpio_set_level((gpio_num_t) led_pin, 0);
+        vTaskDelay(pdMS_TO_TICKS(100));
+      }
+      printf("[HALT] System waiting for NVS provisioning at partition 0xf000...\n");
+    }
+#elif defined(USE_ARDUINO)
     pinMode(led_pin, OUTPUT);
     while (true) {
       for (int i = 0; i < 25; i++) {
@@ -228,13 +248,19 @@ void OpenHVACCore::setup() {
       }
       printf("[HALT] System waiting for NVS provisioning at partition 0xf000...\n");
     }
+#endif
   }
 
   // 3b. Configure dynamic peripherals & power monitor from Rainbow Table
   this->power_monitor_.init(this->hw_);
   if (this->hw_->shifter_en_pin >= 0) {
+#if defined(USE_ESP_IDF)
+    gpio_set_direction((gpio_num_t) this->hw_->shifter_en_pin, GPIO_MODE_OUTPUT);
+    gpio_set_level((gpio_num_t) this->hw_->shifter_en_pin, 1);
+#elif defined(USE_ARDUINO)
     pinMode(this->hw_->shifter_en_pin, OUTPUT);
     digitalWrite(this->hw_->shifter_en_pin, HIGH);
+#endif
   }
   float v_cold = this->power_monitor_.sample_voltage();
 
