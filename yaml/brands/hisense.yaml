@@ -4,6 +4,10 @@
 # NOTE: Requires RS-485 transceiver (MAX3485) between OpenHVAC UART and AC unit.
 # ==============================================================================
 
+esp32:
+  framework:
+    type: esp-idf
+
 substitutions:
   hvac_brand_name: "Hisense"
   hvac_protocol_port: "AEH-W4 (RS-485)"

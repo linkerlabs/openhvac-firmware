@@ -1,0 +1,111 @@
+#pragma once
+
+#include <cstdint>
+
+// ==============================================================================
+// OpenHVAC Hardware Abstraction Layer (HAL)
+// Preprocessed at compile-time to decouple core business logic from framework
+// APIs (ESP-IDF native drivers vs Arduino core vs Mock testing environment).
+// ==============================================================================
+
+#if defined(USE_ESP_IDF)
+
+#include "driver/gpio.h"
+#include "esp_adc/adc_oneshot.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+inline void openhvac_gpio_set_output(int pin) {
+  if (pin >= 0) {
+    gpio_set_direction(static_cast<gpio_num_t>(pin), GPIO_MODE_OUTPUT);
+  }
+}
+
+inline void openhvac_gpio_set_input(int pin) {
+  if (pin >= 0) {
+    gpio_set_direction(static_cast<gpio_num_t>(pin), GPIO_MODE_INPUT);
+  }
+}
+
+inline void openhvac_gpio_write(int pin, bool level) {
+  if (pin >= 0) {
+    gpio_set_level(static_cast<gpio_num_t>(pin), level ? 1 : 0);
+  }
+}
+
+inline void openhvac_delay_ms(uint32_t ms) {
+  vTaskDelay(pdMS_TO_TICKS(ms));
+}
+
+inline uint32_t openhvac_adc_sample_mv(int pin) {
+  if (pin < 0) {
+    return 3300;
+  }
+  adc_unit_t unit;
+  adc_channel_t chan;
+  if (adc_oneshot_io_to_channel(pin, &unit, &chan) != ESP_OK) {
+    return 3300;
+  }
+  adc_oneshot_unit_init_cfg_t init_config = {};
+  init_config.unit_id = unit;
+  init_config.ulp_mode = ADC_ULP_MODE_DISABLE;
+  adc_oneshot_unit_handle_t adc_handle;
+  if (adc_oneshot_new_unit(&init_config, &adc_handle) != ESP_OK) {
+    return 3300;
+  }
+  adc_oneshot_chan_cfg_t chan_config = {};
+  chan_config.atten = ADC_ATTEN_DB_12;
+  chan_config.bitwidth = ADC_BITWIDTH_DEFAULT;
+  adc_oneshot_config_channel(adc_handle, chan, &chan_config);
+  int raw = 0;
+  uint32_t mv = 3300;
+  if (adc_oneshot_read(adc_handle, chan, &raw) == ESP_OK) {
+    mv = (static_cast<uint32_t>(raw) * 3300) / 4095;
+  }
+  adc_oneshot_del_unit(adc_handle);
+  return mv;
+}
+
+#elif defined(USE_ARDUINO)
+
+#include <Arduino.h>
+
+inline void openhvac_gpio_set_output(int pin) {
+  if (pin >= 0) {
+    pinMode(pin, OUTPUT);
+  }
+}
+
+inline void openhvac_gpio_set_input(int pin) {
+  if (pin >= 0) {
+    pinMode(pin, INPUT);
+  }
+}
+
+inline void openhvac_gpio_write(int pin, bool level) {
+  if (pin >= 0) {
+    digitalWrite(pin, level ? HIGH : LOW);
+  }
+}
+
+inline void openhvac_delay_ms(uint32_t ms) {
+  delay(ms);
+}
+
+inline uint32_t openhvac_adc_sample_mv(int pin) {
+  if (pin < 0) {
+    return 3300;
+  }
+  return analogReadMilliVolts(pin);
+}
+
+#else
+
+// Mock fallback for native host compilation or test runners
+inline void openhvac_gpio_set_output(int pin) {}
+inline void openhvac_gpio_set_input(int pin) {}
+inline void openhvac_gpio_write(int pin, bool level) {}
+inline void openhvac_delay_ms(uint32_t ms) {}
+inline uint32_t openhvac_adc_sample_mv(int pin) { return 3300; }
+
+#endif
