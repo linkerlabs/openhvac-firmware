@@ -128,7 +128,11 @@ class OpenHVACCore : public Component {
 
   // Live Bus Sniffer API & Subsystem accessors
   void snoop_tx(const uint8_t *data, size_t len) { this->bus_monitor_.record_frame(BusDirection::TX, data, len); }
-  void snoop_rx(const uint8_t *data, size_t len) { this->bus_monitor_.record_frame(BusDirection::RX, data, len); }
+  void snoop_rx(const uint8_t *data, size_t len) {
+    this->notify_ac_bus_detected();
+    this->bus_monitor_.record_frame(BusDirection::RX, data, len);
+  }
+  void notify_ac_bus_detected();
   BusMonitor &get_bus_monitor() { return this->bus_monitor_; }
   DiagStream &get_diag_stream() { return this->diag_stream_; }
   PowerMonitor &get_power_monitor() { return this->power_monitor_; }

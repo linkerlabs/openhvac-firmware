@@ -32,9 +32,13 @@ def colorize_frame_line(line: str) -> str:
         line = f"{Colors.RED}{line}{Colors.RESET}"
     elif "[SYS-HEALTH]" in line:
         line = line.replace("[SYS-HEALTH]", f"{Colors.CYAN}{Colors.BOLD}[SYS-HEALTH]{Colors.RESET}")
+    elif "[OPENHVAC:BOOT]" in line:
+        line = f"{Colors.YELLOW}{Colors.BOLD}{line}{Colors.RESET}"
     elif "[OPENHVAC:WIFI_ONLINE]" in line:
         line = f"{Colors.GREEN}{Colors.BOLD}{line}{Colors.RESET}"
-    elif ">>> OPENHVAC NETWORK LINK" in line:
+    elif "[OPENHVAC:HVAC_ONLINE]" in line:
+        line = f"{Colors.GREEN}{Colors.BOLD}{line}{Colors.RESET}"
+    elif ">>> OPENHVAC NETWORK LINK" in line or ">>> OPENHVAC HVAC BUS LINK" in line:
         line = f"{Colors.GREEN}{Colors.BOLD}{line}{Colors.RESET}"
     
     return line

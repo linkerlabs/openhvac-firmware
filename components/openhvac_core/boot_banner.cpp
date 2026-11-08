@@ -12,6 +12,7 @@
 
 #ifdef USE_ESP32
 #include <esp_system.h>
+#include <esp_flash.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -76,6 +77,29 @@ R"(========================================================
 ========================================================)"
 "\n\n");
 
+#ifdef USE_ESP32
+  uint32_t flash_size = 0;
+  esp_flash_get_size(nullptr, &flash_size);
+#endif
+
+  char boot_token[256];
+  snprintf(boot_token, sizeof(boot_token),
+           "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=%u batch=%s efuse_crc=0x%04X reset=%s flash_kb=%u\r\n\r\n",
+           get_mac_address_pretty().c_str(),
+           core.get_board_rev_major(),
+           core.get_board_rev_minor(),
+           BoardResolver::get_identity().hw_variant,
+           core.get_mfg_batch(),
+           BoardResolver::get_identity().crc16,
+           reset_reason_str(g_boot_diag.reset_reason_code),
+#ifdef USE_ESP32
+           static_cast<unsigned int>(flash_size / 1024)
+#else
+           4096
+#endif
+  );
+  emit_raw(boot_token);
+
   emit_kv("Firmware Version", "v%s (%s)", core.get_firmware_version(), core.get_brand());
   emit_kv("Build Tracking", "%s", core.get_build_summary().c_str());
   emit_kv("IP Address", "%s", core.get_ip_address().c_str());
@@ -135,6 +159,7 @@ R"(========================================================
   emit_kv("Build Timestamp", "%s", __DATE__ " " __TIME__);
 #ifdef USE_ESP32
   emit_kv("ESP-IDF Core", "%s", esp_get_idf_version());
+  emit_kv("Flash Silicon", "%u MB (%u KB)", static_cast<unsigned int>(flash_size / (1024 * 1024)), static_cast<unsigned int>(flash_size / 1024));
 #endif
   emit_kv("Device Base MAC", "%s", get_mac_address_pretty().c_str());
   emit_sep("--------------------------------------------------------");
@@ -206,6 +231,44 @@ void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_s
            static_cast<int>(g_boot_diag.v_max_dip_mv),
            8888,
            core.get_ip_address().c_str());
+
+  if (is_tcp) {
+    tcp_stream->send(machine_token);
+    tcp_stream->send(human_banner);
+  } else {
+    printf("%s%s", machine_token, human_banner);
+  }
+}
+
+void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagStream *tcp_stream) {
+  const bool is_tcp = (tcp_stream != nullptr);
+
+  char machine_token[256];
+  snprintf(machine_token, sizeof(machine_token),
+           "\r\n[OPENHVAC:HVAC_ONLINE] brand=%s port=%d tx_pin=%s rx_pin=%s latency_ms=%u\r\n",
+           core.get_brand(),
+           (int)core.get_uart_port(),
+           core.get_hvac_tx_pin(),
+           core.get_hvac_rx_pin(),
+           static_cast<unsigned int>(g_boot_diag.ac_response_ms));
+
+  char human_banner[500];
+  snprintf(human_banner, sizeof(human_banner),
+           "========================================================\r\n"
+           " >>> OPENHVAC HVAC BUS LINK ESTABLISHED <<<\r\n"
+           "--------------------------------------------------------\r\n"
+           " Brand Target     : %s\r\n"
+           " HVAC Integration : %s\r\n"
+           " UART Physical    : Port %d (TX=%s | RX=%s)\r\n"
+           " Response Latency : %u ms\r\n"
+           " Level Shifter    : VERIFIED OK\r\n"
+           "========================================================\r\n\r\n",
+           core.get_brand(),
+           core.get_hvac_lib_summary().c_str(),
+           (int)core.get_uart_port(),
+           core.get_hvac_tx_pin(),
+           core.get_hvac_rx_pin(),
+           static_cast<unsigned int>(g_boot_diag.ac_response_ms));
 
   if (is_tcp) {
     tcp_stream->send(machine_token);

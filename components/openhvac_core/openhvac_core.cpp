@@ -259,17 +259,22 @@ void OpenHVACCore::setup() {
   // 5. Hook climate state callback for passive bus activity detection
   if (this->climate_ != nullptr) {
     this->climate_->add_on_state_callback([this](climate::Climate &) {
-      if (!g_boot_diag.ac_bus_detected) {
-        g_boot_diag.ac_bus_detected = true;
-        g_boot_diag.ac_response_ms = static_cast<uint16_t>(millis() - this->boot_time_);
-        finalize_boot_diagnostics();
-      }
+      this->notify_ac_bus_detected();
       this->mark_activity();
     });
   }
 
   // 6. Print unified OpenHVAC Diagnostic & Identity Banner
   this->dump_boot_banner(false);
+}
+
+void OpenHVACCore::notify_ac_bus_detected() {
+  if (!g_boot_diag.ac_bus_detected) {
+    g_boot_diag.ac_bus_detected = true;
+    g_boot_diag.ac_response_ms = static_cast<uint16_t>(millis() - this->boot_time_);
+    finalize_boot_diagnostics();
+    BootBanner::dump_hvac_connected(*this, this->diag_stream_.is_client_connected() ? &this->diag_stream_ : nullptr);
+  }
 }
 
 void OpenHVACCore::dump_boot_banner(bool is_tcp) {
