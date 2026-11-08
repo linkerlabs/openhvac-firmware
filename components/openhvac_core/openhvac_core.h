@@ -106,7 +106,11 @@ class OpenHVACCore : public Component {
   std::string get_hvac_lib_summary() const;
   std::string get_hardware_summary() const;
   std::string get_ip_address() const;
+  std::string get_wifi_ssid() const;
+  int8_t get_wifi_rssi() const;
   bool is_sniffer_active() const { return this->diag_stream_.is_client_connected(); }
+  void set_verbose_debug(bool enable) { this->verbose_debug_ = enable; }
+  bool is_verbose_debug() const { return this->verbose_debug_; }
 
   // Banner & inspect helpers
   const char *get_firmware_version() const { return this->firmware_version_.c_str(); }
@@ -176,6 +180,8 @@ class OpenHVACCore : public Component {
   std::string diag_rx_pin_{""};
 
   bool post_rf_sampled_{false};
+  bool verbose_debug_{false};
+  uint32_t last_health_dump_ms_{0};
 };
 
 }  // namespace openhvac_core

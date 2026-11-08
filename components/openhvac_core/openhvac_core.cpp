@@ -1,5 +1,6 @@
 #include "openhvac_core.h"
 #include <cstdio>
+#include <array>
 #include "esphome/core/log.h"
 #include "esphome/components/wifi/wifi_component.h"
 #include "esphome/components/network/util.h"
@@ -106,6 +107,26 @@ std::string OpenHVACCore::get_ip_address() const {
   }
 #endif
   return "Offline / Connecting...";
+}
+
+std::string OpenHVACCore::get_wifi_ssid() const {
+#if defined(USE_WIFI)
+  if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
+    std::array<char, wifi::SSID_BUFFER_SIZE> buf{};
+    const char *ssid = wifi::global_wifi_component->wifi_ssid_to(buf);
+    return (ssid != nullptr && ssid[0] != '\0') ? std::string(ssid) : "Unknown";
+  }
+#endif
+  return "Disconnected";
+}
+
+int8_t OpenHVACCore::get_wifi_rssi() const {
+#if defined(USE_WIFI)
+  if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
+    return wifi::global_wifi_component->wifi_rssi();
+  }
+#endif
+  return -127;
 }
 
 void OpenHVACCore::init_hardware_identity() {
@@ -270,6 +291,9 @@ void OpenHVACCore::loop() {
     g_boot_diag.v_max_dip_mv = static_cast<int16_t>(g_boot_diag.v_cold_mv) - static_cast<int16_t>(g_boot_diag.v_post_rf_mv);
 
     this->diag_stream_.init(8888);
+
+    // Proudly announce Wi-Fi connection and output machine-parseable marker on UART0
+    BootBanner::dump_wifi_connected(*this, nullptr);
   }
 
   this->diag_stream_.poll([this](DiagStream &stream) {
@@ -280,6 +304,15 @@ void OpenHVACCore::loop() {
   // Stream live bus sniffer packets to active client
   if (this->diag_stream_.is_client_connected()) {
     this->bus_monitor_.drain_to(this->diag_stream_);
+  }
+
+  // Periodic Silicon Health Telemetry (Heap, Stack, Rails)
+  uint32_t now = millis();
+  if (this->verbose_debug_ || this->diag_stream_.is_client_connected()) {
+    if (now - this->last_health_dump_ms_ >= 10000) {
+      this->last_health_dump_ms_ = now;
+      BootBanner::dump_health_telemetry(*this, &this->diag_stream_, this->verbose_debug_);
+    }
   }
 
   this->bus_monitor_.poll();

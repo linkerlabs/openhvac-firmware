@@ -34,7 +34,8 @@ external_components:
 wifi:
   ap:
     ssid: "${friendly_name} Setup"
-  power_save_mode: LIGHT
+  power_save_mode: NONE
+  fast_connect: true
 
 captive_portal:
   compression: gzip

@@ -12,6 +12,9 @@
 
 #ifdef USE_ESP32
 #include <esp_system.h>
+#include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #endif
 
 namespace esphome {
@@ -150,6 +153,15 @@ R"(========================================================
   emit_kv("Network Link", "Associated in %u ms | Initial RSSI: %d dBm",
           static_cast<unsigned int>(g_boot_diag.wifi_assoc_ms),
           static_cast<int>(g_boot_diag.initial_rssi));
+#ifdef USE_ESP32
+  uint32_t free_heap = esp_get_free_heap_size();
+  uint32_t min_heap = esp_get_minimum_free_heap_size();
+  uint32_t max_block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  uint32_t stack_free = uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t);
+  emit_kv("System Memory", "Free: %.1f KB | Min Watermark: %.1f KB | Max Block: %.1f KB",
+          free_heap / 1024.0f, min_heap / 1024.0f, max_block / 1024.0f);
+  emit_kv("Task Stack", "Loop Task Headroom: %u bytes free", stack_free);
+#endif
   emit_sep("--------------------------------------------------------");
   emit_kv("HVAC UART Bus", "Port %d (TX=%s | RX=%s)",
           (int)core.get_uart_port(), core.get_hvac_tx_pin(), core.get_hvac_rx_pin());
@@ -158,6 +170,87 @@ R"(========================================================
   emit_kv("Factory Diag Port", "TX=%s | RX=%s (115200 baud)",
           core.get_diag_tx_pin(), core.get_diag_rx_pin());
   emit_sep("========================================================");
+}
+
+void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_stream) {
+  const bool is_tcp = (tcp_stream != nullptr);
+
+  char machine_token[256];
+  snprintf(machine_token, sizeof(machine_token),
+           "\r\n[OPENHVAC:WIFI_ONLINE] ip=%s rssi=%d ssid=\"%s\" assoc_ms=%u rail_dip_mv=%d port=%u\r\n",
+           core.get_ip_address().c_str(),
+           core.get_wifi_rssi(),
+           core.get_wifi_ssid().c_str(),
+           static_cast<unsigned int>(g_boot_diag.wifi_assoc_ms),
+           static_cast<int>(g_boot_diag.v_max_dip_mv),
+           8888);
+
+  char human_banner[600];
+  snprintf(human_banner, sizeof(human_banner),
+           "========================================================\r\n"
+           " >>> OPENHVAC NETWORK LINK ESTABLISHED <<<\r\n"
+           "--------------------------------------------------------\r\n"
+           " Assigned IPv4    : %s\r\n"
+           " Connected SSID   : %s (RSSI: %d dBm)\r\n"
+           " Assoc Latency    : %u ms\r\n"
+           " Power Rail Sag   : Cold: %u mV | Post-RF: %u mV (Dip: %d mV)\r\n"
+           " Out-of-Band Diag : Active TCP Stream [Port %u]\r\n"
+           " Connect Command  : python build.py --sniff %s\r\n"
+           "========================================================\r\n\r\n",
+           core.get_ip_address().c_str(),
+           core.get_wifi_ssid().c_str(),
+           core.get_wifi_rssi(),
+           static_cast<unsigned int>(g_boot_diag.wifi_assoc_ms),
+           static_cast<unsigned int>(g_boot_diag.v_cold_mv),
+           static_cast<unsigned int>(g_boot_diag.v_post_rf_mv),
+           static_cast<int>(g_boot_diag.v_max_dip_mv),
+           8888,
+           core.get_ip_address().c_str());
+
+  if (is_tcp) {
+    tcp_stream->send(machine_token);
+    tcp_stream->send(human_banner);
+  } else {
+    printf("%s%s", machine_token, human_banner);
+  }
+}
+
+void BootBanner::dump_health_telemetry(const OpenHVACCore &core, DiagStream *tcp_stream, bool emit_log) {
+#ifdef USE_ESP32
+  uint32_t free_heap = esp_get_free_heap_size();
+  uint32_t min_heap = esp_get_minimum_free_heap_size();
+  uint32_t max_block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  uint32_t stack_free = uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t);
+  float rail_v = core.get_last_voltage();
+  uint32_t uptime_sec = millis() / 1000;
+  int8_t rssi = core.get_wifi_rssi();
+
+  if (emit_log) {
+    ESP_LOGD("openhvac.health",
+             "[SYS-HEALTH] Heap: %u B (Min: %u B | MaxBlock: %u B) | Stack: %u B free | Rail: %.2fV | Up: %us | RSSI: %d dBm",
+             static_cast<unsigned int>(free_heap),
+             static_cast<unsigned int>(min_heap),
+             static_cast<unsigned int>(max_block),
+             static_cast<unsigned int>(stack_free),
+             rail_v,
+             static_cast<unsigned int>(uptime_sec),
+             rssi);
+  }
+
+  if (tcp_stream != nullptr && tcp_stream->is_client_connected()) {
+    char buf[220];
+    snprintf(buf, sizeof(buf),
+             "[+%06.3fs] [SYS-HEALTH] Heap: %.1fKB (Min: %.1fKB | Block: %.1fKB) | Stack: %uB free | Rail: %.2fV | RSSI: %ddBm\r\n",
+             millis() / 1000.0f,
+             free_heap / 1024.0f,
+             min_heap / 1024.0f,
+             max_block / 1024.0f,
+             static_cast<unsigned int>(stack_free),
+             rail_v,
+             rssi);
+    tcp_stream->send(buf);
+  }
+#endif
 }
 
 }  // namespace openhvac_core

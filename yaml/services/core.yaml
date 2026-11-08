@@ -136,5 +136,7 @@ switch:
     icon: "mdi:bug"
     turn_on_action:
       - logger.set_level: DEBUG
+      - lambda: 'id(core_system)->set_verbose_debug(true);'
     turn_off_action:
       - logger.set_level: INFO
+      - lambda: 'id(core_system)->set_verbose_debug(false);'
