@@ -59,6 +59,7 @@ Examples:
   python build.py --brand mitsubishi -a config # Validate YAML without compiling
   python build.py --list                    # List discovered boards and brands
   python build.py --inspect dist/mitsubishi/openhvac-*.factory.bin
+  python build.py --sniff 192.168.3.214     # Stream live diagnostics & bus sniffer
   python build.py --ccache                  # View shared compiler cache statistics
   python build.py --clean                   # Clean build artifacts
         """
@@ -143,6 +144,18 @@ Examples:
         help="Inspect linker memory statistics and flash partition map (e.g. '--size' or '--size daikin')",
     )
     parser.add_argument(
+        "--sniff",
+        nargs="?",
+        const="auto",
+        metavar="IP[:PORT]",
+        help="Connect to live OpenHVAC Diagnostic Link & HVAC bus sniffer (e.g. '--sniff 192.168.3.214')",
+    )
+    parser.add_argument(
+        "--no-keepalive",
+        action="store_true",
+        help="Disable automatic keep-alive heartbeats in sniffer mode (allows 10s watchdog to auto-close)",
+    )
+    parser.add_argument(
         "--tag",
         default=DEFAULT_ESPHOME_TAG,
         help=f"ESPHome docker tag (default: {DEFAULT_ESPHOME_TAG})",
@@ -169,6 +182,11 @@ Examples:
             return 1
         print_binary_info(target_path)
         return 0
+
+    # 3. Live Diagnostic & HVAC Bus Sniffer CLI mode
+    if args.sniff:
+        from toolchain.sniffer import run_bus_sniffer
+        return run_bus_sniffer(target=args.sniff, keep_alive=not args.no_keepalive)
 
     # 3. IDE Setup CLI mode
     if args.ide:
