@@ -1,9 +1,12 @@
 #include "openhvac_core.h"
 #include <cstdio>
 #include <array>
+#include <cmath>
 #include "esphome/core/log.h"
 #include "esphome/components/wifi/wifi_component.h"
 #include "esphome/components/network/util.h"
+#include "esphome/components/climate/climate_mode.h"
+#include "esphome/components/logger/logger.h"
 
 #ifdef USE_ESP32
 #include "esphome/components/uart/uart_component_esp_idf.h"
@@ -256,15 +259,26 @@ void OpenHVACCore::setup() {
   }
 #endif
 
-  // 5. Hook climate state callback for passive bus activity detection
+  // 5. Hook climate state callback for passive bus activity detection & decoded telemetry
   if (this->climate_ != nullptr) {
-    this->climate_->add_on_state_callback([this](climate::Climate &) {
+    this->climate_->add_on_state_callback([this](climate::Climate &c) {
       this->notify_ac_bus_detected();
       this->mark_activity();
+      this->on_climate_state_change(c);
     });
   }
 
-  // 6. Print unified OpenHVAC Diagnostic & Identity Banner
+#ifdef USE_LOG_LISTENERS
+  // 6. Register log callback to mirror HVAC driver library logs when verbose debug is ON
+  if (logger::global_logger != nullptr) {
+    logger::global_logger->add_log_callback(
+        this, [](void *self, uint8_t level, const char *tag, const char *message, size_t message_len) {
+          static_cast<OpenHVACCore *>(self)->on_log_message(level, tag, message, message_len);
+        });
+  }
+#endif
+
+  // 7. Print unified OpenHVAC Diagnostic & Identity Banner
   this->dump_boot_banner(false);
 }
 
@@ -312,11 +326,12 @@ void OpenHVACCore::loop() {
   }
 
   // Periodic Silicon Health Telemetry (Heap, Stack, Rails)
+  // Only emitted when Verbose Debug Logging is enabled in Home Assistant
   uint32_t now = millis();
-  if (this->verbose_debug_ || this->diag_stream_.is_client_connected()) {
+  if (this->verbose_debug_) {
     if (now - this->last_health_dump_ms_ >= 10000) {
       this->last_health_dump_ms_ = now;
-      BootBanner::dump_health_telemetry(*this, &this->diag_stream_, this->verbose_debug_);
+      BootBanner::dump_health_telemetry(*this, &this->diag_stream_, true);
     }
   }
 
@@ -338,6 +353,101 @@ uint32_t OpenHVACCore::get_brownout_count() const {
 #else
   return 0;
 #endif
+}
+
+void OpenHVACCore::set_verbose_debug(bool enable) {
+  if (this->verbose_debug_ == enable) {
+    return;
+  }
+  this->verbose_debug_ = enable;
+
+  char buf[128];
+  snprintf(buf, sizeof(buf),
+           "\r\n[OPENHVAC:DEBUG] state=%s logger=%s telemetry=%s\r\n",
+           enable ? "ON" : "OFF",
+           enable ? "DEBUG" : "INFO",
+           enable ? "10s" : "DISABLED");
+
+  printf("%s", buf);
+  if (this->diag_stream_.is_client_connected()) {
+    this->diag_stream_.send(buf);
+  }
+}
+
+void OpenHVACCore::on_climate_state_change(climate::Climate &c) {
+  char cur_temp[16];
+  if (!std::isnan(c.current_temperature)) {
+    snprintf(cur_temp, sizeof(cur_temp), "%.1f°C", c.current_temperature);
+  } else {
+    snprintf(cur_temp, sizeof(cur_temp), "--°C");
+  }
+
+  char target_temp[16];
+  if (!std::isnan(c.target_temperature)) {
+    snprintf(target_temp, sizeof(target_temp), "%.1f°C", c.target_temperature);
+  } else {
+    snprintf(target_temp, sizeof(target_temp), "--°C");
+  }
+
+  const char *fan_str = c.fan_mode.has_value() ?
+      LOG_STR_ARG(climate::climate_fan_mode_to_string(*c.fan_mode)) : "AUTO";
+
+  char buf[256];
+  snprintf(buf, sizeof(buf),
+           "[+%06.3fs] [HVAC-STATE] Mode: %s | Action: %s | Target: %s | Room: %s | Fan: %s | Swing: %s\r\n",
+           millis() / 1000.0f,
+           LOG_STR_ARG(climate::climate_mode_to_string(c.mode)),
+           LOG_STR_ARG(climate::climate_action_to_string(c.action)),
+           target_temp,
+           cur_temp,
+           fan_str,
+           LOG_STR_ARG(climate::climate_swing_mode_to_string(c.swing_mode)));
+
+  if (this->diag_stream_.is_client_connected()) {
+    this->diag_stream_.send(buf);
+  }
+
+  if (this->verbose_debug_) {
+    ESP_LOGD("openhvac.climate", "%s", buf + 11);
+  }
+}
+
+void OpenHVACCore::on_log_message(uint8_t level, const char *tag, const char *message, size_t message_len) {
+  if (!this->verbose_debug_ || !this->diag_stream_.is_client_connected()) {
+    return;
+  }
+  if (tag == nullptr || message == nullptr || message_len == 0) {
+    return;
+  }
+
+  static bool in_log_callback = false;
+  if (in_log_callback) {
+    return;
+  }
+
+  // Exclude our own tags to prevent recursion
+  if (strncmp(tag, "openhvac", 8) == 0) {
+    return;
+  }
+
+  // Filter for HVAC integration driver tags
+  bool is_hvac = (strstr(tag, "cn105") != nullptr ||
+                  strstr(tag, "daikin") != nullptr ||
+                  strstr(tag, "midea") != nullptr ||
+                  strstr(tag, "panasonic") != nullptr ||
+                  strstr(tag, "hisense") != nullptr ||
+                  strstr(tag, "climate") != nullptr);
+
+  if (is_hvac) {
+    in_log_callback = true;
+    char buf[280];
+    int len = snprintf(buf, sizeof(buf), "[+%06.3fs] [HVAC-LIB] (%s) %.*s\r\n",
+                       millis() / 1000.0f, tag, static_cast<int>(std::min(message_len, sizeof(buf) - 64)), message);
+    if (len > 0) {
+      this->diag_stream_.send(reinterpret_cast<const uint8_t *>(buf), static_cast<size_t>(len));
+    }
+    in_log_callback = false;
+  }
 }
 
 }  // namespace openhvac_core

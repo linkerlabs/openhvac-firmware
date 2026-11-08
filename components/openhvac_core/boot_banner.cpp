@@ -185,7 +185,7 @@ R"(========================================================
   uint32_t stack_free = uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t);
   emit_kv("System Memory", "Free: %.1f KB | Min Watermark: %.1f KB | Max Block: %.1f KB",
           free_heap / 1024.0f, min_heap / 1024.0f, max_block / 1024.0f);
-  emit_kv("Task Stack", "Loop Task Headroom: %u bytes free", stack_free);
+  emit_kv("Task Stack", "Loop Task Headroom: %u bytes free", static_cast<unsigned int>(stack_free));
 #endif
   emit_sep("--------------------------------------------------------");
   emit_kv("HVAC UART Bus", "Port %d (TX=%s | RX=%s)",

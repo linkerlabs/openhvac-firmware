@@ -109,8 +109,11 @@ class OpenHVACCore : public Component {
   std::string get_wifi_ssid() const;
   int8_t get_wifi_rssi() const;
   bool is_sniffer_active() const { return this->diag_stream_.is_client_connected(); }
-  void set_verbose_debug(bool enable) { this->verbose_debug_ = enable; }
+  void set_verbose_debug(bool enable);
   bool is_verbose_debug() const { return this->verbose_debug_; }
+
+  void on_climate_state_change(climate::Climate &c);
+  void on_log_message(uint8_t level, const char *tag, const char *message, size_t message_len);
 
   // Banner & inspect helpers
   const char *get_firmware_version() const { return this->firmware_version_.c_str(); }

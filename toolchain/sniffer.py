@@ -38,6 +38,12 @@ def colorize_frame_line(line: str) -> str:
         line = f"{Colors.GREEN}{Colors.BOLD}{line}{Colors.RESET}"
     elif "[OPENHVAC:HVAC_ONLINE]" in line:
         line = f"{Colors.GREEN}{Colors.BOLD}{line}{Colors.RESET}"
+    elif "[OPENHVAC:DEBUG]" in line:
+        line = f"{Colors.MAGENTA}{Colors.BOLD}{line}{Colors.RESET}"
+    elif "[HVAC-STATE]" in line:
+        line = line.replace("[HVAC-STATE]", f"{Colors.MAGENTA}{Colors.BOLD}[HVAC-STATE]{Colors.RESET}")
+    elif "[HVAC-LIB]" in line:
+        line = line.replace("[HVAC-LIB]", f"{Colors.BLUE}{Colors.BOLD}[HVAC-LIB]{Colors.RESET}")
     elif ">>> OPENHVAC NETWORK LINK" in line or ">>> OPENHVAC HVAC BUS LINK" in line:
         line = f"{Colors.GREEN}{Colors.BOLD}{line}{Colors.RESET}"
     
