@@ -59,7 +59,8 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
 # ==============================================================================
 
 substitutions:
-  name: "{app_name}"
+  name: "openhvac"
+  app_name: "{app_name}"
   friendly_name: "OpenHVAC"
   brand: "{brand}"
   board_name: "{nvs_data['board_name']}"

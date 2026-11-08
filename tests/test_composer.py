@@ -23,8 +23,11 @@ class TestComposer(unittest.TestCase):
             # Must have clean device friendly name "OpenHVAC"
             self.assertIn('friendly_name: "OpenHVAC"', content)
 
-            # Must have distinct network application name "openhvac-<brand>"
-            expected_app_name = f'name: "openhvac-{brand.replace("_", "-")}"'
+            # Must have static node name "openhvac" across all brands
+            self.assertIn('name: "openhvac"', content)
+
+            # Must have brand-isolated build application name
+            expected_app_name = f'app_name: "openhvac-{brand.replace("_", "-")}"'
             self.assertIn(expected_app_name, content)
 
             # Must reference core services cleanly

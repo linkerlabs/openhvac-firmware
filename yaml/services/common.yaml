@@ -5,11 +5,13 @@
 
 esphome:
   name: ${name}
+  name_add_mac_suffix: true
   friendly_name: ${friendly_name}
   comment: "OpenHVAC Commercial Open-Source HVAC Controller"
   project:
-    name: "linkerlabs.openhvac-${brand}"
+    name: "linkerlabs.openhvac"
     version: "${firmware_version}"
+  build_path: .esphome/build/${app_name}
 
 logger:
   level: INFO
