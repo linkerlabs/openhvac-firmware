@@ -374,6 +374,31 @@ void OpenHVACCore::set_verbose_debug(bool enable) {
   }
 }
 
+static void log_uart_frame_hex(const char *direction, const uint8_t *data, size_t len) {
+  if (data == nullptr || len == 0) return;
+  char hex_buf[160];
+  size_t offset = 0;
+  for (size_t i = 0; i < len && offset + 4 < sizeof(hex_buf); i++) {
+    offset += snprintf(hex_buf + offset, sizeof(hex_buf) - offset, "%02X ", data[i]);
+  }
+  ESP_LOGD("openhvac.uart", "%s [%zuB]: %s", direction, len, hex_buf);
+}
+
+void OpenHVACCore::snoop_tx(const uint8_t *data, size_t len) {
+  this->bus_monitor_.record_frame(BusDirection::TX, data, len);
+  if (this->verbose_debug_) {
+    log_uart_frame_hex("TX ->", data, len);
+  }
+}
+
+void OpenHVACCore::snoop_rx(const uint8_t *data, size_t len) {
+  this->notify_ac_bus_detected();
+  this->bus_monitor_.record_frame(BusDirection::RX, data, len);
+  if (this->verbose_debug_) {
+    log_uart_frame_hex("RX <-", data, len);
+  }
+}
+
 void OpenHVACCore::on_climate_state_change(climate::Climate &c) {
   char cur_temp[16];
   if (!std::isnan(c.current_temperature)) {

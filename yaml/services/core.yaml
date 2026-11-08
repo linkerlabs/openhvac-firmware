@@ -134,6 +134,8 @@ switch:
     id: verbose_debug_switch
     entity_category: config
     icon: "mdi:bug"
+    optimistic: true
+    lambda: 'return id(core_system)->is_verbose_debug();'
     turn_on_action:
       - logger.set_level: DEBUG
       - lambda: 'id(core_system)->set_verbose_debug(true);'

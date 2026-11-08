@@ -108,7 +108,7 @@ class OpenHVACCore : public Component {
   std::string get_ip_address() const;
   std::string get_wifi_ssid() const;
   int8_t get_wifi_rssi() const;
-  bool is_sniffer_active() const { return this->diag_stream_.is_client_connected(); }
+  bool is_sniffer_active() const { return this->verbose_debug_ || this->diag_stream_.is_client_connected(); }
   void set_verbose_debug(bool enable);
   bool is_verbose_debug() const { return this->verbose_debug_; }
 
@@ -130,11 +130,8 @@ class OpenHVACCore : public Component {
   const char *get_diag_rx_pin() const { return this->diag_rx_pin_.c_str(); }
 
   // Live Bus Sniffer API & Subsystem accessors
-  void snoop_tx(const uint8_t *data, size_t len) { this->bus_monitor_.record_frame(BusDirection::TX, data, len); }
-  void snoop_rx(const uint8_t *data, size_t len) {
-    this->notify_ac_bus_detected();
-    this->bus_monitor_.record_frame(BusDirection::RX, data, len);
-  }
+  void snoop_tx(const uint8_t *data, size_t len);
+  void snoop_rx(const uint8_t *data, size_t len);
   void notify_ac_bus_detected();
   BusMonitor &get_bus_monitor() { return this->bus_monitor_; }
   DiagStream &get_diag_stream() { return this->diag_stream_; }
