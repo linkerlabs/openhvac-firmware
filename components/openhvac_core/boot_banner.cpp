@@ -40,7 +40,7 @@ void BootBanner::dump(const OpenHVACCore &core, DiagStream *tcp_stream) {
       }
       tcp_stream->send(s.c_str());
     } else {
-      printf("%s", str);
+      fputs(str, stdout);
     }
   };
 
@@ -236,7 +236,9 @@ void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_s
     tcp_stream->send(machine_token);
     tcp_stream->send(human_banner);
   } else {
-    printf("%s%s", machine_token, human_banner);
+    fputs(machine_token, stdout);
+    fputs(human_banner, stdout);
+    fflush(stdout);
   }
 }
 
@@ -274,7 +276,9 @@ void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagStream *tcp_s
     tcp_stream->send(machine_token);
     tcp_stream->send(human_banner);
   } else {
-    printf("%s%s", machine_token, human_banner);
+    fputs(machine_token, stdout);
+    fputs(human_banner, stdout);
+    fflush(stdout);
   }
 }
 

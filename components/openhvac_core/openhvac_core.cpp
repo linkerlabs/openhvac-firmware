@@ -206,7 +206,7 @@ void OpenHVACCore::setup() {
 
   // 3a. Stall gate for unprovisioned silicon (halts immediately to protect hardware)
   if (BoardResolver::is_unprovisioned()) {
-    printf("\n"
+    fputs("\n"
 "======================================================================\n"
 " [CRITICAL ERROR] UNPROVISIONED SILICON DETECTED!\n"
 " Neither eFuse OTP (BLK3) nor Factory NVS (factory_cal) is initialized.\n"
@@ -216,7 +216,7 @@ void OpenHVACCore::setup() {
 "   Flash the board NVS partition before booting:\n"
 "   python build.py --nvs rev1_0\n"
 "   esptool.py write_flash 0xf000 dist/openhvac-rev1_0.factory_nvs.bin\n"
-"======================================================================\n\n");
+"======================================================================\n\n", stdout);
 
     uint8_t led_pin = 2;
     openhvac_gpio_set_output(led_pin);
@@ -227,7 +227,8 @@ void OpenHVACCore::setup() {
         openhvac_gpio_write(led_pin, false);
         openhvac_delay_ms(100);
       }
-      printf("[HALT] System waiting for NVS provisioning at partition 0xf000...\n");
+      fputs("[HALT] System waiting for NVS provisioning at partition 0xf000...\n", stdout);
+      fflush(stdout);
     }
   }
 
@@ -369,7 +370,8 @@ void OpenHVACCore::set_verbose_debug(bool enable) {
            enable ? "DEBUG" : "INFO",
            enable ? "10s" : "DISABLED");
 
-  printf("%s", buf);
+  fputs(buf, stdout);
+  fflush(stdout);
   if (this->diag_stream_.is_client_connected()) {
     this->diag_stream_.send(buf);
   }
