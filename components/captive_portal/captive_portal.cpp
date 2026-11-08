@@ -20,14 +20,41 @@ void CaptivePortal::handle_config(AsyncWebServerRequest *request) {
   stream->addHeader(ESPHOME_F("cache-control"), ESPHOME_F("public, max-age=0, must-revalidate"));
   char mac_s[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
   const char *mac_str = get_mac_address_pretty_into_buffer(mac_s);
+
+  bool connected = (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected());
+  std::string sta_ip = "";
+  int8_t rssi = 0;
+  if (connected) {
+    char ip_buf[network::IP_ADDRESS_BUFFER_SIZE];
+    for (const auto &addr : wifi::global_wifi_component->wifi_sta_ip_addresses()) {
+      if (addr.is_set()) {
+        addr.str_to(ip_buf);
+        sta_ip = ip_buf;
+        break;
+      }
+    }
+    rssi = wifi::global_wifi_component->wifi_rssi();
+  }
+
 #ifdef USE_ESP8266
   stream->print(ESPHOME_F("{\"mac\":\""));
   stream->print(mac_str);
   stream->print(ESPHOME_F("\",\"name\":\""));
   stream->print(App.get_name().c_str());
-  stream->print(ESPHOME_F("\",\"aps\":[{}"));
+  stream->print(ESPHOME_F("\",\"connected\":"));
+  stream->print(connected ? "true" : "false");
+  stream->print(ESPHOME_F(",\"ip\":\""));
+  stream->print(sta_ip.c_str());
+  stream->print(ESPHOME_F("\",\"ssid\":\""));
+  stream->print(this->connected_ssid_.c_str());
+  stream->print(ESPHOME_F("\",\"rssi\":"));
+  stream->print((int)rssi);
+  stream->print(ESPHOME_F(",\"aps\":[{}"));
 #else
-  stream->printf(R"({"mac":"%s","name":"%s","aps":[{})", mac_str, App.get_name().c_str());
+  stream->printf(R"({"mac":"%s","name":"%s","connected":%s,"ip":"%s","ssid":"%s","rssi":%d,"aps":[{})",
+                 mac_str, App.get_name().c_str(),
+                 connected ? "true" : "false",
+                 sta_ip.c_str(), this->connected_ssid_.c_str(), (int)rssi);
 #endif
 
   // An SSID can contain a " or \ that would break the JSON, so escape it before writing it out. An SSID is at most
@@ -60,6 +87,7 @@ void CaptivePortal::handle_config(AsyncWebServerRequest *request) {
   stream->print(ESPHOME_F("]}"));
   request->send(stream);
 }
+
 void CaptivePortal::handle_wifisave(AsyncWebServerRequest *request) {
   const auto &ssid = request->arg("ssid");
   const auto &psk = request->arg("psk");
@@ -101,11 +129,15 @@ void CaptivePortal::handle_wifisave(AsyncWebServerRequest *request) {
 void CaptivePortal::setup() {
   // Disable loop by default - will be enabled when captive portal starts
   this->disable_loop();
+  this->base_->init();
+  if (!this->initialized_) {
+    this->base_->add_handler_without_auth(this);
+    this->initialized_ = true;
+  }
+  if (wifi::global_wifi_component != nullptr) {
+    wifi::global_wifi_component->add_connect_state_listener(this);
+  }
 #ifdef USE_PROVISIONING
-  // The captive portal is a provisioning surface: once the provisioning window
-  // has closed, stop serving it. WiFi's own closed-callback shuts down the
-  // access point the portal runs on, and the gated fallback in WiFiComponent's
-  // loop() ensures neither is started again afterwards.
   if (provisioning::global_provisioning_manager != nullptr) {
     provisioning::global_provisioning_manager->add_on_closed_callback([this]() {
       if (this->active_) {
@@ -116,10 +148,12 @@ void CaptivePortal::setup() {
   }
 #endif
 }
+
 void CaptivePortal::start() {
   this->base_->init();
   if (!this->initialized_) {
     this->base_->add_handler_without_auth(this);
+    this->initialized_ = true;
   }
 
   network::IPAddress ip = wifi::global_wifi_component->wifi_soft_ap_ip();
@@ -158,9 +192,7 @@ void CaptivePortal::handleRequest(AsyncWebServerRequest *req) {
     return;
   }
 
-  // All other requests get the captive portal page
-  // This includes OS captive portal detection endpoints which will trigger
-  // the captive portal when they don't receive their expected responses
+  // All other GET requests get the portal page
 #ifndef USE_ESP8266
   auto *response = req->beginResponse(200, ESPHOME_F("text/html"), INDEX_GZ, sizeof(INDEX_GZ));
 #else
@@ -176,7 +208,6 @@ void CaptivePortal::handleRequest(AsyncWebServerRequest *req) {
 
 CaptivePortal::CaptivePortal(web_server_base::WebServerBase *base) : base_(base) { global_captive_portal = this; }
 float CaptivePortal::get_setup_priority() const {
-  // Before WiFi
   return setup_priority::WIFI + 1.0f;
 }
 void CaptivePortal::dump_config() { ESP_LOGCONFIG(TAG, "Captive Portal:"); }

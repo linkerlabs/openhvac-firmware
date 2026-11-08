@@ -23,6 +23,11 @@ api:
 # Secure Over-The-Air firmware updates
 ota:
   - platform: esphome
+  - platform: web_server
+
+# Port 80 Web Server (HTTP engine & OTA flasher)
+web_server:
+  port: 80
 
 # WiFi configuration with fallback captive portal
 external_components:

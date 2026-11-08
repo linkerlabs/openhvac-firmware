@@ -7,7 +7,7 @@ namespace openhvac_core {
 
 void PowerMonitor::init(const BoardProfile *hw) {
   this->hw_ = hw;
-  if (this->hw_ != nullptr && this->hw_->adc_pin >= 0) {
+  if (this->hw_ != nullptr && this->hw_->adc_pin != 0xFF) {
     openhvac_gpio_set_input(this->hw_->adc_pin);
   }
 }
