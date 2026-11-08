@@ -10,8 +10,20 @@ import re
 import sys
 from pathlib import Path
 
-from .colors import Colors, log_error, log_info, log_success, log_warn
-from .config import REPO_ROOT, YAML_ROOT, resolve_firmware_version, resolve_default_board, load_board_profile
+from .colors import (
+    Colors,
+    log_error,
+    log_info,
+    log_success,
+    log_warn,
+)
+from .config import (
+    REPO_ROOT,
+    YAML_ROOT,
+    load_board_profile,
+    resolve_default_board,
+    resolve_firmware_version,
+)
 
 DATA_FILE = REPO_ROOT / "data" / "compatibility.json"
 DOCS_FILE = REPO_ROOT / "docs" / "compatibility.json"

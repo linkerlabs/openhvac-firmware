@@ -1,12 +1,20 @@
 """ESPHome target YAML auto-composer."""
 
 from pathlib import Path
-from .config import (
-    BOARD_DIR, CONFIGS_DIR, resolve_brand_file, load_board_profile,
-    sync_build_info_header, get_app_name
-)
 from .colors import log_info
-from .pack_portal import pack_portal, HTML_SRC, HEADER_OUT
+from .config import (
+    BOARD_DIR,
+    CONFIGS_DIR,
+    get_app_name,
+    load_board_profile,
+    resolve_brand_file,
+    sync_build_info_header,
+)
+from .pack_portal import (
+    HEADER_OUT,
+    HTML_SRC,
+    pack_portal,
+)
 
 
 def ensure_captive_portal_packed() -> None:

@@ -4,10 +4,17 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from .colors import Colors, log_error, log_warn
+from .colors import (
+    Colors,
+    log_error,
+    log_warn,
+)
 from .config import (
-    REPO_ROOT, DEFAULT_DOCKER_IMAGE, DEFAULT_ESPHOME_TAG, CACHE_VOLUME_NAME,
-    get_brand_build_dir
+    CACHE_VOLUME_NAME,
+    DEFAULT_DOCKER_IMAGE,
+    DEFAULT_ESPHOME_TAG,
+    REPO_ROOT,
+    get_brand_build_dir,
 )
 
 

@@ -3,15 +3,31 @@
 import hashlib
 import json
 import shutil
-from datetime import datetime, timezone
-from pathlib import Path
-from .colors import Colors, log_info, log_success, log_warn
-from .config import (
-    REPO_ROOT, DIST_DIR, BUILD_DIR, get_partition_offset,
-    get_brand_binary_dir, get_app_name
+from datetime import (
+    datetime,
+    timezone,
 )
+from pathlib import Path
+
 from .binary_inspector import inspect_binary
-from .memory_analyzer import analyze_memory, print_memory_tile
+from .colors import (
+    Colors,
+    log_info,
+    log_success,
+    log_warn,
+)
+from .config import (
+    BUILD_DIR,
+    DIST_DIR,
+    REPO_ROOT,
+    get_app_name,
+    get_brand_binary_dir,
+    get_partition_offset,
+)
+from .memory_analyzer import (
+    analyze_memory,
+    print_memory_tile,
+)
 from .nvs_generator import generate_nvs_binary
 
 

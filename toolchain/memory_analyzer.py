@@ -8,10 +8,19 @@ Zero external pip dependencies.
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import (
+    Any,
+    Dict,
+    List,
+    Optional,
+)
 
 from .colors import Colors
-from .config import BOARD_DIR, get_brand_binary_dir, get_app_name
+from .config import (
+    BOARD_DIR,
+    get_app_name,
+    get_brand_binary_dir,
+)
 
 
 def parse_partition_size(val_str: str) -> int:

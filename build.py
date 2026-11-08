@@ -13,16 +13,43 @@ import time
 from pathlib import Path
 
 # Toolchain modules
-from toolchain.colors import Colors, init_terminal_colors, log_info, log_success, log_error, log_warn
+from toolchain.colors import (
+    Colors,
+    init_terminal_colors,
+    log_error,
+    log_info,
+    log_success,
+    log_warn,
+)
 from toolchain.config import (
-    REPO_ROOT, YAML_ROOT, DIST_DIR, BUILD_DIR, DEFAULT_ESPHOME_TAG,
-    resolve_firmware_version, resolve_default_board, get_build_timestamp,
-    get_available_boards, get_available_brands, get_available_experimental_brands,
-    get_brand_driver_info, get_board_metadata, get_git_commit_hash, is_git_dirty, format_duration
+    BUILD_DIR,
+    DEFAULT_ESPHOME_TAG,
+    DIST_DIR,
+    REPO_ROOT,
+    YAML_ROOT,
+    format_duration,
+    get_available_boards,
+    get_available_brands,
+    get_available_experimental_brands,
+    get_board_metadata,
+    get_brand_driver_info,
+    get_build_timestamp,
+    get_git_commit_hash,
+    is_git_dirty,
+    resolve_default_board,
+    resolve_firmware_version,
 )
 from toolchain.composer import compose_target
-from toolchain.docker_runner import check_docker_environment, run_esphome_in_docker, get_ccache_stats, clear_ccache
-from toolchain.artifacts import collect_brand_artifacts, write_global_release_manifest
+from toolchain.docker_runner import (
+    check_docker_environment,
+    clear_ccache,
+    get_ccache_stats,
+    run_esphome_in_docker,
+)
+from toolchain.artifacts import (
+    collect_brand_artifacts,
+    write_global_release_manifest,
+)
 from toolchain.binary_inspector import print_binary_info
 from toolchain.nvs_generator import generate_nvs_binary
 
@@ -202,7 +229,10 @@ Examples:
 
     # 4. Compatibility Matrix & Upstream Sync CLI mode
     if args.compat:
-        from toolchain.sync_compatibility import search_compatibility, check_upstream_drift
+        from toolchain.sync_compatibility import (
+            check_upstream_drift,
+            search_compatibility,
+        )
         if args.compat.lower() in ("sync", "check"):
             return check_upstream_drift()
         return search_compatibility(args.compat)
@@ -270,7 +300,10 @@ Examples:
 
     # 3. Size / Memory Analyzer CLI mode
     if args.size:
-        from toolchain.memory_analyzer import analyze_memory, print_memory_tile
+        from toolchain.memory_analyzer import (
+            analyze_memory,
+            print_memory_tile,
+        )
         target_board = args.board or resolve_default_board()
         if args.size == "all":
             brands_to_inspect = available_brands

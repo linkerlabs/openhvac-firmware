@@ -9,11 +9,23 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import (
+    datetime,
+    timezone,
+)
 from pathlib import Path
 
-from .artifacts import collect_brand_artifacts, write_global_release_manifest
-from .colors import Colors, log_error, log_info, log_success, log_warn
+from .artifacts import (
+    collect_brand_artifacts,
+    write_global_release_manifest,
+)
+from .colors import (
+    Colors,
+    log_error,
+    log_info,
+    log_success,
+    log_warn,
+)
 from .composer import compose_target
 from .config import (
     DEFAULT_ESPHOME_TAG,
@@ -28,7 +40,10 @@ from .config import (
     resolve_default_board,
     resolve_firmware_version,
 )
-from .docker_runner import check_docker_environment, run_esphome_in_docker
+from .docker_runner import (
+    check_docker_environment,
+    run_esphome_in_docker,
+)
 
 
 def parse_semver(version_str: str) -> tuple[int, int, int, str]:

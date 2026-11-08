@@ -12,7 +12,12 @@ import socket
 import select
 from typing import Optional
 
-from toolchain.colors import Colors, log_info, log_error, log_warn
+from toolchain.colors import (
+    Colors,
+    log_error,
+    log_info,
+    log_warn,
+)
 
 
 def colorize_frame_line(line: str) -> str:
