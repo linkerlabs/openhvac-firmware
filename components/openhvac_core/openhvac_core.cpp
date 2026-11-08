@@ -69,6 +69,11 @@ std::string OpenHVACCore::get_hvac_lib_summary() const {
 
 std::string OpenHVACCore::get_hardware_summary() const {
   if (this->hw_ != nullptr) {
+    if (BoardResolver::is_future_revision()) {
+      return this->board_name_ + " Rev " + std::to_string(this->board_rev_major_) + "." +
+             std::to_string(this->board_rev_minor_) + " [Compat: " + this->hw_->rev_name + " Profile] (" +
+             this->identity_source_ + ")";
+    }
     return std::string(this->board_name_) + " " + this->hw_->rev_name + " [" + this->hw_->hw_sku + "] (" + this->identity_source_ + ")";
   }
   return this->board_name_ + " Rev " + std::to_string(this->board_rev_major_) + "." + std::to_string(this->board_rev_minor_) + " (" + this->identity_source_ + ")";

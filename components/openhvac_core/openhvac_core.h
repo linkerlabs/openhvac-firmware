@@ -105,6 +105,7 @@ class OpenHVACCore : public Component {
   const char *get_mfg_batch() const { return this->mfg_batch_.c_str(); }
   uint16_t get_cal_vref() const { return this->cal_vref_mv_; }
   bool is_profile_mismatch() const { return this->profile_mismatch_; }
+  bool is_future_hardware() const { return BoardResolver::is_future_revision(); }
   const char *get_hw_sku() const { return this->hw_ ? this->hw_->hw_sku : "OH-ESP32-R10"; }
 
   std::string get_hvac_lib_summary() const;

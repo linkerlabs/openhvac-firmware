@@ -118,6 +118,11 @@ class BoardResolver {
     return auto_healed;
   }
 
+  static bool& is_future_revision() {
+    static bool future_revision = false;
+    return future_revision;
+  }
+
   static const BoardProfile& get() {
     static BoardProfile active_profile;
     static bool resolved = false;
@@ -147,7 +152,9 @@ class BoardResolver {
 
     // 3. Auto-Healing: If eFuse is burned & valid, but NVS is missing or corrupted, auto-heal NVS!
     if (efuse_valid && !nvs_valid) {
-      uint8_t prof_idx = (efuse_id.pcb_minor < HARDWARE_VARIANT_COUNT) ? efuse_id.pcb_minor : 0;
+      uint8_t prof_idx = (efuse_id.pcb_minor < HARDWARE_VARIANT_COUNT)
+          ? efuse_id.pcb_minor
+          : static_cast<uint8_t>(HARDWARE_VARIANT_COUNT - 1);
       if (FactoryNVS::auto_heal(efuse_id, HARDWARE_VARIANTS[prof_idx])) {
         is_auto_healed() = true;
         nvs_valid = true;
@@ -192,7 +199,10 @@ class BoardResolver {
     if (pcb_minor < HARDWARE_VARIANT_COUNT) {
       active_profile = HARDWARE_VARIANTS[pcb_minor];
     } else {
-      active_profile = HARDWARE_VARIANTS[0];
+      // Future revision: pcb_minor is newer than this firmware's compiled table.
+      // Gracefully operate in backwards-compatible mode using the latest known baseline profile.
+      active_profile = HARDWARE_VARIANTS[HARDWARE_VARIANT_COUNT - 1];
+      is_future_revision() = true;
     }
 
     resolved = true;

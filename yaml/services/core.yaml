@@ -140,6 +140,12 @@ binary_sensor:
     icon: "mdi:alert-octagon"
     lambda: 'return id(core_system)->is_profile_mismatch();'
 
+  - platform: template
+    name: "Hardware Profile Outdated"
+    entity_category: diagnostic
+    icon: "mdi:alert-circle-outline"
+    lambda: 'return id(core_system)->is_future_hardware();'
+
 switch:
   - platform: template
     name: "Verbose Debug Logging"
