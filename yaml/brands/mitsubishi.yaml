@@ -4,6 +4,8 @@
 # ==============================================================================
 
 substitutions:
+  hvac_brand_name: "Mitsubishi Electric"
+  hvac_protocol_port: "CN105"
   hvac_integration: "echavet/MitsubishiCN105ESPHome"
   hvac_lib_version: "2026.11.0"
 

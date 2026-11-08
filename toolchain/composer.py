@@ -51,15 +51,6 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
     app_name = get_app_name(brand)
     brand_title = brand.replace("_", " ").title()
 
-    # Guard against 32-character IEEE 802.11 SSID limit ("OpenHVAC <Title> Setup")
-    prefix_suffix_len = len("OpenHVAC ") + len(" Setup")
-    max_title_len = 31 - prefix_suffix_len
-    if len(brand_title) > max_title_len:
-        truncated = brand_title[:max_title_len].rsplit(" ", 1)[0]
-        short_title = truncated if truncated else brand_title[:max_title_len]
-    else:
-        short_title = brand_title
-
     # Composed YAML content
     # Note: Relative !include paths reference from .build/configs/ back to yaml/
     content = f"""# ==============================================================================
@@ -69,7 +60,7 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
 
 substitutions:
   name: "{app_name}"
-  friendly_name: "OpenHVAC {short_title}"
+  friendly_name: "OpenHVAC"
   brand: "{brand}"
   board_name: "{nvs_data['board_name']}"
   board_rev: "{nvs_data['board_rev']}"

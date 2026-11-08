@@ -9,6 +9,8 @@ esp32:
     type: esp-idf
 
 substitutions:
+  hvac_brand_name: "Hisense"
+  hvac_protocol_port: "AEH-W4 (RS-485)"
   hvac_integration: "akrabi/hisense_ac_esphome"
   hvac_lib_version: "v2.1.1"
 

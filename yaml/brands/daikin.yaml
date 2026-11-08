@@ -4,6 +4,8 @@
 # ==============================================================================
 
 substitutions:
+  hvac_brand_name: "Daikin"
+  hvac_protocol_port: "S21"
   hvac_integration: "asund/esphome-daikin-s21"
   hvac_lib_version: "2026.8.0"
 

@@ -4,6 +4,8 @@
 # ==============================================================================
 
 substitutions:
+  hvac_brand_name: "Panasonic"
+  hvac_protocol_port: "CN-CNT"
   hvac_integration: "DomiStyle/esphome-panasonic-ac"
   hvac_lib_version: "2.5.1"
 

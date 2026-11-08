@@ -5,6 +5,8 @@
 # ==============================================================================
 
 substitutions:
+  hvac_brand_name: "Hisense"
+  hvac_protocol_port: "UART (Druidblack)"
   hvac_integration: "Druidblack/AC-Hisense"
   hvac_lib_version: "1.6"
 

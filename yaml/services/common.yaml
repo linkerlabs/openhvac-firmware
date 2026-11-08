@@ -58,10 +58,6 @@ text_sensor:
     lambda: 'return {"${firmware_version}"};'
     entity_category: diagnostic
 
-  - platform: version
-    name: "ESPHome Version"
-    entity_category: diagnostic
-
   - platform: wifi_info
     ip_address:
       name: "IP Address"

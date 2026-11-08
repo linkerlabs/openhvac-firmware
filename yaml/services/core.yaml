@@ -94,6 +94,18 @@ text_sensor:
     lambda: 'return {id(core_system)->get_reset_reason()};'
 
   - platform: template
+    name: "Firmware HVAC"
+    entity_category: diagnostic
+    icon: "mdi:air-conditioner"
+    lambda: 'return {"${hvac_brand_name}"};'
+
+  - platform: template
+    name: "HVAC Protocol Port"
+    entity_category: diagnostic
+    icon: "mdi:serial-port"
+    lambda: 'return {"${hvac_protocol_port}"};'
+
+  - platform: template
     name: "HVAC Library"
     entity_category: diagnostic
     icon: "mdi:package-variant-closed"
