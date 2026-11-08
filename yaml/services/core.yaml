@@ -22,7 +22,7 @@ openhvac_core:
 
 sensor:
   - platform: template
-    name: "OpenHVAC Supply Voltage"
+    name: "Supply Voltage"
     id: supply_voltage
     entity_category: diagnostic
     device_class: voltage
@@ -33,28 +33,28 @@ sensor:
     lambda: 'return id(core_system)->get_supply_voltage();'
 
   - platform: template
-    name: "OpenHVAC Boot Count"
+    name: "Boot Count"
     entity_category: diagnostic
     icon: "mdi:counter"
     state_class: total_increasing
     lambda: 'return id(core_system)->get_boot_count();'
 
   - platform: template
-    name: "OpenHVAC Brownout Count"
+    name: "Brownout Count"
     entity_category: diagnostic
     icon: "mdi:flash-alert"
     state_class: total_increasing
     lambda: 'return id(core_system)->get_brownout_count();'
 
   - platform: template
-    name: "OpenHVAC UART Framing Errors"
+    name: "UART Framing Errors"
     entity_category: diagnostic
     icon: "mdi:alert-circle-outline"
     state_class: total_increasing
     lambda: 'return id(core_system)->get_framing_errors();'
 
   - platform: template
-    name: "OpenHVAC UART Parity Errors"
+    name: "UART Parity Errors"
     entity_category: diagnostic
     icon: "mdi:alert-circle-outline"
     state_class: total_increasing
@@ -62,67 +62,67 @@ sensor:
 
 text_sensor:
   - platform: template
-    name: "OpenHVAC Power Health"
+    name: "Power Health"
     entity_category: diagnostic
     icon: "mdi:power-plug"
     update_interval: 30s
     lambda: 'return {id(core_system)->get_power_health_summary()};'
 
   - platform: template
-    name: "OpenHVAC Power Topology"
+    name: "Power Topology"
     entity_category: diagnostic
     icon: "mdi:lightning-bolt"
     update_interval: 60s
     lambda: 'return {id(core_system)->get_power_target_name()};'
 
   - platform: template
-    name: "OpenHVAC Build Tracking"
+    name: "Build Tracking"
     entity_category: diagnostic
     icon: "mdi:git"
     lambda: 'return {id(core_system)->get_build_summary()};'
 
   - platform: template
-    name: "OpenHVAC Hardware Identity"
+    name: "Hardware Identity"
     entity_category: diagnostic
     icon: "mdi:chip"
     lambda: 'return {id(core_system)->get_hardware_summary()};'
 
   - platform: template
-    name: "OpenHVAC Last Reset Reason"
+    name: "Last Reset Reason"
     entity_category: diagnostic
     icon: "mdi:restart-alert"
     lambda: 'return {id(core_system)->get_reset_reason()};'
 
   - platform: template
-    name: "OpenHVAC HVAC Library"
+    name: "HVAC Library"
     entity_category: diagnostic
     icon: "mdi:package-variant-closed"
     lambda: 'return {id(core_system)->get_hvac_lib_summary()};'
 
 binary_sensor:
   - platform: template
-    name: "OpenHVAC Power Supply Fault"
+    name: "Power Supply Fault"
     device_class: problem
     entity_category: diagnostic
     icon: "mdi:alert-octagon"
     lambda: 'return id(core_system)->is_power_fault();'
 
   - platform: template
-    name: "OpenHVAC Cable Disconnected"
+    name: "Cable Disconnected"
     device_class: problem
     entity_category: diagnostic
     icon: "mdi:cable-data"
     lambda: 'return id(core_system)->is_bus_silent();'
 
   - platform: template
-    name: "OpenHVAC Bus Polarity Reversed"
+    name: "Bus Polarity Reversed"
     device_class: problem
     entity_category: diagnostic
     icon: "mdi:swap-horizontal-bold"
     lambda: 'return id(core_system)->is_polarity_inverted();'
 
   - platform: template
-    name: "OpenHVAC Hardware Profile Mismatch"
+    name: "Hardware Profile Mismatch"
     device_class: problem
     entity_category: diagnostic
     icon: "mdi:alert-octagon"

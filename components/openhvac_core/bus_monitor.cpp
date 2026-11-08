@@ -66,6 +66,10 @@ void BusMonitor::mark_activity() {
 }
 
 bool BusMonitor::is_bus_silent(uint32_t timeout_ms) const {
+  // Grace period for initial HVAC handshake bootstrap after cold boot (first 30s)
+  if (millis() < 30000 && this->activity_count_ == 0) {
+    return false;
+  }
   return (millis() - this->last_bus_activity_ > timeout_ms);
 }
 
@@ -76,7 +80,9 @@ bool BusMonitor::is_polarity_inverted(uint32_t boot_time_ms) const {
 }
 
 void BusMonitor::record_frame(BusDirection dir, const uint8_t *data, size_t len) {
-  this->mark_activity();
+  if (dir == BusDirection::RX) {
+    this->mark_activity();
+  }
   if (data == nullptr || len == 0) {
     return;
   }

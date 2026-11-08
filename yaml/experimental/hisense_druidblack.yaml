@@ -4,6 +4,10 @@
 # NOTE: Requires RS-485 transceiver (MAX3485) between OpenHVAC UART and AC unit.
 # ==============================================================================
 
+substitutions:
+  hvac_integration: "Druidblack/AC-Hisense"
+  hvac_lib_version: "1.6"
+
 esp32:
   framework:
     type: esp-idf
@@ -21,6 +25,23 @@ uart:
   rx_pin: ${hvac_rx_pin}
   baud_rate: 9600
   stop_bits: 1
+  debug:
+    direction: BOTH
+    dummy_receiver: false
+    after:
+      timeout: 50ms
+      bytes: 32
+    sequence:
+      - lambda: |-
+          if (direction == uart::UART_DIRECTION_RX) {
+            id(core_system)->mark_rx_activity();
+          }
+          if (!id(core_system)->is_sniffer_active()) return;
+          if (direction == uart::UART_DIRECTION_RX) {
+            id(core_system)->snoop_rx(bytes.data(), bytes.size());
+          } else {
+            id(core_system)->snoop_tx(bytes.data(), bytes.size());
+          }
 
 climate:
   - platform: ac_hi

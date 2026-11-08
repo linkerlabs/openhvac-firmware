@@ -68,6 +68,10 @@ class OpenHVACCore : public Component {
   void init_hardware_identity();
   void dump_boot_banner(bool is_tcp = false);
   void mark_activity() { this->bus_monitor_.mark_activity(); }
+  void mark_rx_activity() {
+    this->notify_ac_bus_detected();
+    this->bus_monitor_.mark_activity();
+  }
 
   // Facade getters for YAML lambdas & diagnostics
   float get_supply_voltage() { return this->power_monitor_.sample_voltage(); }

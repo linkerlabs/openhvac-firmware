@@ -8,7 +8,7 @@ esphome:
   friendly_name: ${friendly_name}
   comment: "OpenHVAC Commercial Open-Source HVAC Controller"
   project:
-    name: "openhvac.${brand}"
+    name: "linkerlabs.openhvac-${brand}"
     version: "${firmware_version}"
 
 logger:
@@ -56,16 +56,6 @@ text_sensor:
   - platform: template
     name: "Firmware Version"
     lambda: 'return {"${firmware_version}"};'
-    entity_category: diagnostic
-
-  - platform: template
-    name: "Hardware Revision"
-    lambda: 'return {"${board_rev}"};'
-    entity_category: diagnostic
-
-  - platform: template
-    name: "Build Timestamp"
-    lambda: 'return {__DATE__ " " __TIME__};'
     entity_category: diagnostic
 
   - platform: version
