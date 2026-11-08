@@ -890,11 +890,13 @@
             // Put OTA Flasher prominently ABOVE
             if (otaMainCard) otaMainCard.style.display = "block";
             if (otaBottomAccordion) otaBottomAccordion.style.display = "none";
-            if (wifiSectionTitle) wifiSectionTitle.innerText = "Reconfigure Wi-Fi";
-          }
-
-          if (data.aps && data.aps.length > 1) {
-            renderNetworks(data.aps.slice(1));
+            // Hide Wi-Fi configuration section completely in connected mode
+            const wifiConfig = document.getElementById("wifi-config-section");
+            if (wifiConfig) wifiConfig.style.display = "none";
+          } else {
+            if (data.aps && data.aps.length > 1) {
+              renderNetworks(data.aps.slice(1));
+            }
           }
           if (btn) btn.style.opacity = "1";
         })
