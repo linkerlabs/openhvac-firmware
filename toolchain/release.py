@@ -35,10 +35,14 @@ from .config import (
     format_duration,
     get_available_boards,
     get_available_brands,
+    get_available_experimental_brands,
+    get_brand_version,
     get_build_timestamp,
     get_git_commit_hash,
+    resolve_brand_file,
     resolve_default_board,
     resolve_firmware_version,
+    set_brand_version,
 )
 from .docker_runner import (
     check_docker_environment,
@@ -125,11 +129,12 @@ def get_current_git_branch() -> str:
     return "unknown"
 
 
-def get_commits_since_last_tag() -> list[str]:
+def get_commits_since_last_tag(brand: str | None = None) -> list[str]:
     """Gathers commit log messages since the previous release tag for changelog generation."""
     try:
+        match_args = ["--match", f"{brand}/v*", "--match", f"{brand}-v*"] if brand else ["--match", "v*"]
         res = subprocess.run(
-            ["git", "describe", "--tags", "--abbrev=0"],
+            ["git", "describe", "--tags", "--abbrev=0"] + match_args,
             cwd=REPO_ROOT,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -142,8 +147,12 @@ def get_commits_since_last_tag() -> list[str]:
         else:
             range_arg = "HEAD"
 
+        cmd = ["git", "log", range_arg, "--oneline", "--no-merges", "-n", "30"]
+        if brand:
+            cmd += ["--", f"yaml/brands/{brand}.yaml", "yaml/services/", "components/"]
+
         log_res = subprocess.run(
-            ["git", "log", range_arg, "--oneline", "--no-merges", "-n", "30"],
+            cmd,
             cwd=REPO_ROOT,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -236,10 +245,12 @@ def publish_github_release_local(
     tag_name: str,
     changelog: list[str],
     manifest_path: Path,
+    brand: str | None = None,
 ) -> bool:
     """
-    Directly creates the GitHub release and streams all 8 binary assets
+    Directly creates the GitHub release and streams binary assets
     using GitHub REST API and local credentials (zero external CLI dependencies).
+    Supports both fleet-wide (all brands) and brand-scoped releases (e.g. mitsubishi/v1.2.0).
     """
     slug = get_github_repo_slug()
     if not slug:
@@ -260,7 +271,10 @@ def publish_github_release_local(
         "User-Agent": "OpenHVAC-Firmware-Toolchain",
     }
 
-    body = f"## OpenHVAC Firmware {tag_name}\n\n"
+    display_title = f"OpenHVAC {brand.title()} Firmware {tag_name}" if brand else f"OpenHVAC Firmware {tag_name}"
+    body = f"## {display_title}\n\n"
+    if brand:
+        body += f"Target HVAC Brand: **{brand.upper()}**\n\n"
     if changelog:
         body += "### What's Changed\n"
         for item in changelog[:20]:
@@ -270,7 +284,7 @@ def publish_github_release_local(
     release_payload = json.dumps({
         "tag_name": tag_name,
         "target_commitish": "main",
-        "name": f"OpenHVAC Firmware {tag_name}",
+        "name": display_title,
         "body": body,
         "draft": False,
         "prerelease": "-" in version,
@@ -318,13 +332,35 @@ def publish_github_release_local(
     # Extract base upload URL (remove {?name,label})
     base_upload_url = upload_url_template.split("{")[0]
 
-    # 3. Collect all binary files and manifests to upload
-    files_to_upload = list(DIST_DIR.glob("**/*.bin"))
+    # 3. Collect binary files and manifests to upload
+    files_to_upload = []
+    if brand:
+        brand_dir = DIST_DIR / brand
+        if brand_dir.exists():
+            files_to_upload.extend(brand_dir.glob("*.bin"))
+            b_manifest = brand_dir / "manifest.json"
+            if b_manifest.exists():
+                files_to_upload.append(b_manifest)
+            b_sha = brand_dir / "SHA256SUMS.txt"
+            if b_sha.exists():
+                files_to_upload.append(b_sha)
+    else:
+        files_to_upload = list(DIST_DIR.glob("**/*.bin"))
+
     if manifest_path.exists():
         files_to_upload.append(manifest_path)
     sha_file = DIST_DIR / "SHA256SUMS.txt"
     if sha_file.exists():
         files_to_upload.append(sha_file)
+
+    # De-duplicate while preserving order
+    seen_files = set()
+    unique_files = []
+    for fp in files_to_upload:
+        if fp not in seen_files:
+            seen_files.add(fp)
+            unique_files.append(fp)
+    files_to_upload = unique_files
 
     log_info(f"Uploading {len(files_to_upload)} release asset(s) directly to GitHub...")
 
@@ -365,22 +401,23 @@ def publish_github_release_local(
 
 def execute_release(
     bump_type: str,
+    target_brand: str = "all",
     dry_run: bool = False,
     allow_dirty: bool = False,
     target_board: str = None,
     tag: str = DEFAULT_ESPHOME_TAG,
 ) -> int:
     """
-    Executes the automated release workflow:
+    Executes the automated release workflow for a specific brand or entire fleet:
       1. Pre-flight git hygiene & branch verification.
-      2. Version resolution & atomic update in root ./VERSION.
-      3. Full batch build across all brands with compile gating.
-      4. Binary descriptor and SHA-256 verification.
-      5. Automated changelog generation.
-      6. Interactive user confirmation prompt.
-      7. Git commit, annotated tag creation, and optional GitHub release.
+      2. Version resolution (brand-scoped or global) & atomic update.
+      3. Gated compilation & binary descriptor verification.
+      4. Changelog generation (scoped to brand commits or global).
+      5. Interactive user confirmation prompt.
+      6. Git commit & annotated tag creation (brand/vX.Y.Z or vX.Y.Z).
+      7. Non-destructive manifest update & optional direct GitHub release upload.
     """
-    check_docker_environment()
+    check_docker_environment(tag)
 
     # 1. Pre-flight Git Working Tree Checks
     branch = get_current_git_branch()
@@ -396,26 +433,48 @@ def execute_release(
         print(f"\n{Colors.GRAY}Tip: Use --allow-dirty to bypass this check during testing.{Colors.RESET}")
         return 1
 
-    current_version = resolve_firmware_version()
+    # Resolve whether this is a single-brand release or fleet-wide
+    available_brands = get_available_brands()
+    available_exp = get_available_experimental_brands()
+    is_single_brand = bool(target_brand and target_brand.lower() != "all")
+
+    if is_single_brand:
+        clean_brand = Path(target_brand).stem.lower()
+        if clean_brand not in available_brands and clean_brand not in available_exp:
+            log_error(f"Target release brand '{clean_brand}' not found in yaml/brands/ or yaml/experimental/!")
+            return 1
+        brands_to_release = [clean_brand]
+        current_version = resolve_firmware_version(clean_brand)
+        brand_yaml_path, _ = resolve_brand_file(clean_brand)
+    else:
+        clean_brand = None
+        brands_to_release = available_brands
+        current_version = resolve_firmware_version()
+        brand_yaml_path = None
+
     try:
         new_version = bump_version(current_version, bump_type)
     except ValueError as e:
         log_error(str(e))
         return 1
 
+    tag_name = f"{clean_brand}/v{new_version}" if is_single_brand else f"v{new_version}"
+    commit_msg = f"chore(release): {clean_brand} v{new_version}" if is_single_brand else f"chore(release): v{new_version}"
+
     board = target_board or resolve_default_board()
-    available_brands = get_available_brands()
     timestamp = get_build_timestamp()
     commit_hash = get_git_commit_hash()
-    changelog = get_commits_since_last_tag()
+    changelog = get_commits_since_last_tag(clean_brand)
 
     print(f"\n{Colors.BOLD}{'=' * 65}{Colors.RESET}")
     print(f"{Colors.BOLD}OpenHVAC Automated Release Pipeline{Colors.RESET}")
+    print(f"Release Scope    : {Colors.CYAN}{clean_brand.upper() if is_single_brand else 'ALL PRODUCTION BRANDS'}{Colors.RESET}")
     print(f"Current Version  : {Colors.GRAY}v{current_version}{Colors.RESET}")
     print(f"Release Version  : {Colors.GREEN}v{new_version}{Colors.RESET} (bump: {bump_type})")
+    print(f"Target Git Tag   : {Colors.GREEN}{tag_name}{Colors.RESET}")
     print(f"Hardware Profile : {Colors.CYAN}{board}{Colors.RESET}")
     print(f"Git Branch       : {Colors.CYAN}{branch}{Colors.RESET} (commit: {commit_hash})")
-    print(f"Target Brands    : {Colors.CYAN}{', '.join(available_brands)}{Colors.RESET}")
+    print(f"Target Brands    : {Colors.CYAN}{', '.join(brands_to_release)}{Colors.RESET}")
     print(f"Dry Run Mode     : {Colors.YELLOW if dry_run else Colors.GREEN}{dry_run}{Colors.RESET}")
     print(f"{Colors.BOLD}{'=' * 65}{Colors.RESET}\n")
 
@@ -427,18 +486,41 @@ def execute_release(
             print(f"  ... and {len(changelog) - 10} more commits.")
         print()
 
-    # 2. Update root ./VERSION
-    old_ver = update_version_file(new_version)
-    log_info(f"Updated ./VERSION: v{current_version} -> v{new_version}")
+    # 2. Update Version in Authoritative Source
+    if is_single_brand:
+        old_ver = get_brand_version(clean_brand) or current_version
+        set_brand_version(clean_brand, new_version)
+        files_to_commit = [str(brand_yaml_path)]
+        log_info(f"Updated {brand_yaml_path.name}: v{current_version} -> v{new_version}")
+
+        def rollback_fn():
+            set_brand_version(clean_brand, old_ver)
+            log_info(f"Reverted {brand_yaml_path.name} back to '{old_ver}'.")
+    else:
+        old_ver = update_version_file(new_version)
+        files_to_commit = [str(VERSION_FILE)]
+        for b in available_brands:
+            set_brand_version(b, new_version)
+            try:
+                b_path, _ = resolve_brand_file(b)
+                files_to_commit.append(str(b_path))
+            except Exception:
+                pass
+        log_info(f"Updated ./VERSION: v{current_version} -> v{new_version}")
+
+        def rollback_fn():
+            rollback_version_file(old_ver)
+            for b in available_brands:
+                set_brand_version(b, old_ver)
 
     brand_manifests = []
     failed_brands = []
     import time
     pipeline_start = time.monotonic()
 
-    # 3. Compilation Gate: Compile all brands
+    # 3. Compilation Gate: Compile targeted brands
     try:
-        for brand in available_brands:
+        for brand in brands_to_release:
             brand_start = time.monotonic()
             log_info(f"Composing configuration for {brand.upper()} on {board} (v{new_version})...")
             try:
@@ -467,22 +549,30 @@ def execute_release(
         log_error(f"Release pipeline interrupted: {e}")
         failed_brands.append("interrupted")
 
-    # If any brand failed, roll back ./VERSION and exit
+    # If compilation failed, roll back and exit
     if failed_brands:
         log_error(f"\n[ABORTED] Release compilation failed for: {', '.join(failed_brands)}")
-        rollback_version_file(old_ver)
+        rollback_fn()
         return 1
 
     total_duration = time.monotonic() - pipeline_start
 
-    # 4. Generate Global Manifest & embed Changelog
+    # 4. Generate/Merge Global Manifest & embed Changelog
     write_global_release_manifest(brand_manifests)
     global_manifest_path = DIST_DIR / "release_manifest.json"
     if global_manifest_path.exists():
         try:
             mdata = json.loads(global_manifest_path.read_text(encoding="utf-8"))
-            mdata["release_version"] = new_version
-            mdata["changelog"] = changelog
+            if is_single_brand:
+                mdata.setdefault("brand_releases", {})[clean_brand] = {
+                    "version": new_version,
+                    "tag": tag_name,
+                    "released_at": datetime.now(timezone.utc).isoformat(),
+                    "changelog": changelog,
+                }
+            else:
+                mdata["release_version"] = new_version
+                mdata["changelog"] = changelog
             global_manifest_path.write_text(json.dumps(mdata, indent=2), encoding="utf-8")
         except Exception:
             pass
@@ -491,48 +581,51 @@ def execute_release(
 
     # 5. Handle Dry Run
     if dry_run:
-        rollback_version_file(old_ver)
-        log_success(f"[DRY RUN COMPLETE] Release v{new_version} validated successfully with 0 errors.")
-        log_info("./VERSION reverted. No Git commits or tags were created.")
+        rollback_fn()
+        log_success(f"[DRY RUN COMPLETE] Release {tag_name} validated successfully with 0 errors.")
+        log_info("Source versions reverted. No Git commits or tags were created.")
         return 0
 
     # 6. Interactive Human-in-the-Loop Confirmation
-    print(f"\n{Colors.BOLD}{Colors.CYAN}Ready to finalize release v{new_version}?{Colors.RESET}")
+    print(f"\n{Colors.BOLD}{Colors.CYAN}Ready to finalize release {tag_name}?{Colors.RESET}")
     print(f"This will:")
-    print(f"  1. Stage and commit {Colors.GREEN}./VERSION{Colors.RESET} (chore(release): v{new_version})")
-    print(f"  2. Create annotated Git tag {Colors.GREEN}v{new_version}{Colors.RESET}")
+    print(f"  1. Stage and commit: {Colors.GREEN}{', '.join(files_to_commit)}{Colors.RESET} ({commit_msg})")
+    print(f"  2. Create annotated Git tag: {Colors.GREEN}{tag_name}{Colors.RESET}")
 
     try:
-        confirm = input(f"\nProceed with Git commit and tag for v{new_version}? [y/N]: ").strip().lower()
+        confirm = input(f"\nProceed with Git commit and tag for {tag_name}? [y/N]: ").strip().lower()
     except KeyboardInterrupt:
         confirm = "no"
 
     if confirm not in ("y", "yes"):
-        rollback_version_file(old_ver)
-        log_warn(f"Release cancelled by user. ./VERSION reverted back to v{old_ver}.")
+        rollback_fn()
+        log_warn(f"Release cancelled by user. Versions reverted back to v{old_ver}.")
         return 0
 
     # 7. Git Commit & Tagging
     try:
-        subprocess.run(["git", "add", str(VERSION_FILE)], cwd=REPO_ROOT, check=True)
+        for fpath in files_to_commit:
+            subprocess.run(["git", "add", fpath], cwd=REPO_ROOT, check=True)
+
         subprocess.run(
-            ["git", "commit", "-m", f"chore(release): v{new_version}"],
+            ["git", "commit", "-m", commit_msg],
             cwd=REPO_ROOT,
             check=True,
         )
-        tag_msg = f"OpenHVAC Firmware Release v{new_version}\n\n"
+        tag_title = f"OpenHVAC {clean_brand.title() if is_single_brand else 'Fleet'} Firmware Release {tag_name}"
+        tag_msg = f"{tag_title}\n\n"
         if changelog:
             tag_msg += "Changes:\n" + "\n".join(f"- {c}" for c in changelog[:15])
 
         subprocess.run(
-            ["git", "tag", "-a", f"v{new_version}", "-m", tag_msg],
+            ["git", "tag", "-a", tag_name, "-m", tag_msg],
             cwd=REPO_ROOT,
             check=True,
         )
-        log_success(f"Successfully committed and created Git tag 'v{new_version}'!")
+        log_success(f"Successfully committed and created Git tag '{tag_name}'!")
     except subprocess.CalledProcessError as e:
         log_error(f"Git commit/tag operation failed: {e}")
-        rollback_version_file(old_ver)
+        rollback_fn()
         return 1
 
     # 8. Push Release Commit on 'main' to Remote Origin (Without tags yet)
@@ -553,43 +646,42 @@ def execute_release(
             print(f"You can push manually: git push origin main")
 
     # 9. Direct Local GitHub Release & Asset Upload (via GitHub REST API)
-    # Upload assets BEFORE pushing the tag to prevent cloud CI race conditions!
     token_available = get_github_auth_token() is not None
     assets_uploaded = False
     if token_available and pushed_commit:
         try:
-            upload_confirm = input(f"\nUpload local binaries & publish GitHub Release v{new_version} now? [Y/n]: ").strip().lower()
+            upload_confirm = input(f"\nUpload local binaries & publish GitHub Release {tag_name} now? [Y/n]: ").strip().lower()
         except KeyboardInterrupt:
             upload_confirm = "no"
 
         if upload_confirm in ("y", "yes", ""):
             assets_uploaded = publish_github_release_local(
                 version=new_version,
-                tag_name=f"v{new_version}",
+                tag_name=tag_name,
                 changelog=changelog,
                 manifest_path=global_manifest_path,
+                brand=clean_brand,
             )
 
-    # 10. Push Release Tag to Origin (Triggering GitHub Actions only AFTER local assets are secured)
+    # 10. Push Release Tag to Origin
     if pushed_commit:
-        tag_target = f"v{new_version}"
-        log_info(f"Pushing release tag '{tag_target}' to remote origin...")
+        log_info(f"Pushing release tag '{tag_name}' to remote origin...")
         try:
-            subprocess.run(["git", "push", "origin", tag_target], cwd=REPO_ROOT, check=True)
-            log_success(f"Pushed tag '{tag_target}' to origin!")
+            subprocess.run(["git", "push", "origin", tag_name], cwd=REPO_ROOT, check=True)
+            log_success(f"Pushed tag '{tag_name}' to origin!")
         except Exception as e:
             log_warn(f"Could not push tag: {e}")
-            print(f"You can push tag manually: git push origin {tag_target}")
+            print(f"You can push tag manually: git push origin {tag_name}")
 
         if assets_uploaded:
-            log_success(f"Release v{new_version} is now LIVE on GitHub with all binary assets attached!")
+            log_success(f"Release {tag_name} is now LIVE on GitHub with binary assets attached!")
         else:
-            log_info(f"Tag v{new_version} pushed. You can manually trigger a cloud build via GitHub Actions if needed.")
+            log_info(f"Tag {tag_name} pushed. You can manually trigger a cloud build via GitHub Actions if needed.")
     else:
         print(f"\n{Colors.GRAY}Tip: Once you push your commit and tag ('git push origin main --tags'), your release tag will be live.{Colors.RESET}")
 
     print(f"\n{Colors.BOLD}{'=' * 65}{Colors.RESET}")
-    print(f"{Colors.GREEN}{Colors.BOLD}Release v{new_version} Complete!{Colors.RESET}")
+    print(f"{Colors.GREEN}{Colors.BOLD}Release {tag_name} Complete!{Colors.RESET}")
     print(f"{Colors.BOLD}{'=' * 65}{Colors.RESET}\n")
 
     return 0

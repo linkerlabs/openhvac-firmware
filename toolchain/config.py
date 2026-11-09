@@ -25,7 +25,9 @@ from .brands import (
     get_available_brands,
     get_available_experimental_brands,
     get_brand_driver_info,
+    get_brand_version,
     resolve_brand_file,
+    set_brand_version,
 )
 
 # Git Repository Tracking & Build Info Generator
@@ -88,11 +90,28 @@ def get_brand_binary_dir(brand: str) -> Path:
 # -----------------------------------------------------------------------------
 # Version & Timing Utilities
 # -----------------------------------------------------------------------------
-def resolve_firmware_version() -> str:
-    """Resolves release version: Git tag > root ./VERSION file > fallback (canonical without 'v' prefix)."""
-    tag = get_git_tag()
+def resolve_firmware_version(brand: str | None = None) -> str:
+    """
+    Resolves firmware release version for a specific brand or platform baseline:
+      1. Brand-scoped Git tag (e.g. 'mitsubishi/v1.2.0' -> '1.2.0').
+      2. Global Git tag (e.g. 'v1.0.0' -> '1.0.0').
+      3. Brand-specific declared version from yaml/brands/<brand>.yaml (brand_version).
+      4. Root ./VERSION file baseline fallback.
+      5. Safe ultimate fallback: '1.0.0'.
+    """
+    tag = get_git_tag(brand)
     if tag:
-        return tag.lstrip("v")
+        clean = tag
+        if "/" in clean:
+            clean = clean.split("/", 1)[1]
+        elif "-" in clean and "-v" in clean:
+            clean = clean.split("-v", 1)[1]
+        return clean.lstrip("v")
+
+    if brand:
+        b_ver = get_brand_version(brand)
+        if b_ver:
+            return b_ver.lstrip("v")
 
     if VERSION_FILE.exists():
         content = VERSION_FILE.read_text(encoding="utf-8").strip()
@@ -153,6 +172,8 @@ __all__ = [
     "get_available_experimental_brands",
     "resolve_brand_file",
     "get_brand_driver_info",
+    "get_brand_version",
+    "set_brand_version",
     # Git Tracker (re-exported)
     "get_git_tag",
     "get_git_commit_hash",

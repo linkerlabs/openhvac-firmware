@@ -4,18 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release Tag / Version (e.g. v1.0.1, leave empty to read from version.yaml)"
+        description: "Release Tag / Version (e.g. v1.0.1 or mitsubishi/v1.2.0, leave empty to auto-resolve)"
         required: false
         default: ""
         type: string
       brand:
-        description: "Brand target to compile (all, daikin, midea, mitsubishi, panasonic)"
+        description: "Brand target to compile (all, daikin, hisense, midea, mitsubishi, panasonic)"
         required: true
         default: "all"
         type: choice
         options:
           - all
           - daikin
+          - hisense
           - midea
           - mitsubishi
           - panasonic
@@ -60,9 +61,12 @@ jobs:
         run: |
           if [ -n "${{ inputs.release_tag }}" ]; then
             TAG="${{ inputs.release_tag }}"
-          else
+          elif [ "${{ inputs.brand }}" = "all" ]; then
             VERSION=$(python -c "from toolchain.config import resolve_firmware_version; print(resolve_firmware_version())")
             TAG="v${VERSION}"
+          else
+            VERSION=$(python -c "from toolchain.config import resolve_firmware_version; print(resolve_firmware_version('${{ inputs.brand }}'))")
+            TAG="${{ inputs.brand }}/v${VERSION}"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Using Release Tag: $TAG"
@@ -71,10 +75,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.get_tag.outputs.tag }}
-          name: "OpenHVAC Firmware ${{ steps.get_tag.outputs.tag }}"
+          name: "OpenHVAC ${{ inputs.brand != 'all' && format('{0} ', inputs.brand) || '' }}Firmware ${{ steps.get_tag.outputs.tag }}"
           generate_release_notes: true
           files: |
             dist/**/*.bin
+            dist/**/manifest.json
             dist/release_manifest.json
             dist/SHA256SUMS.txt
-          fail_on_unmatched_files: true
+          fail_on_unmatched_files: false

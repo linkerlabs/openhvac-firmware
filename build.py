@@ -212,6 +212,7 @@ Examples:
         from toolchain.release import execute_release
         return execute_release(
             bump_type=args.release,
+            target_brand=args.brand,
             dry_run=args.dry_run,
             allow_dirty=args.allow_dirty,
             target_board=args.board,
@@ -336,13 +337,15 @@ Examples:
         print(f"\n{Colors.BOLD}Brand HVAC Integrations (Production - in yaml/brands/):{Colors.RESET}")
         for br in available_brands:
             dinfo = get_brand_driver_info(br)
-            print(f"  - {Colors.GREEN}{br:<14}{Colors.RESET} [{Colors.CYAN}{dinfo['ref']:<10}{Colors.RESET}] {Colors.GRAY}{dinfo['source']}{Colors.RESET}")
+            bver = resolve_firmware_version(br)
+            print(f"  - {Colors.GREEN}{br:<14}{Colors.RESET} [v{bver:<5}] [{Colors.CYAN}{dinfo['ref']:<10}{Colors.RESET}] {Colors.GRAY}{dinfo['source']}{Colors.RESET}")
 
         if available_experimental:
             print(f"\n{Colors.BOLD}Experimental / Lab Integrations (in yaml/experimental/):{Colors.RESET}")
             for br in available_experimental:
                 dinfo = get_brand_driver_info(br)
-                print(f"  - {Colors.YELLOW}{br:<14}{Colors.RESET} [{Colors.CYAN}{dinfo['ref']:<10}{Colors.RESET}] {Colors.GRAY}{dinfo['source']}{Colors.RESET}")
+                bver = resolve_firmware_version(br)
+                print(f"  - {Colors.YELLOW}{br:<14}{Colors.RESET} [v{bver:<5}] [{Colors.CYAN}{dinfo['ref']:<10}{Colors.RESET}] {Colors.GRAY}{dinfo['source']}{Colors.RESET}")
         print()
         return 0
 
@@ -380,10 +383,14 @@ Examples:
     board_meta = get_board_metadata(board)
     board_name = board_meta.get("board_name", board)
     board_rev = board_meta.get("board_rev", "1.0")
+    if len(brands_to_build) == 1:
+        fw_display = f"v{resolve_firmware_version(brands_to_build[0])}"
+    else:
+        fw_display = f"Independent Brand Targets (baseline v{firmware_version})"
 
     print(f"\n{Colors.BOLD}{'=' * 65}{Colors.RESET}")
     print(f"{Colors.BOLD}OpenHVAC Firmware Pre-Flight Gate{Colors.RESET}")
-    print(f"Firmware Version : {Colors.GREEN}{firmware_version}{Colors.RESET} (commit: {commit_hash})")
+    print(f"Firmware Version : {Colors.GREEN}{fw_display}{Colors.RESET} (commit: {commit_hash})")
     print(f"Board Revision   : {Colors.GREEN}{board}{Colors.RESET} ({board_name} Rev {board_rev})")
     print(f"Action           : {Colors.GREEN}{args.action}{Colors.RESET}")
     print(f"Target Brands    : {Colors.CYAN}{', '.join(brands_to_build)}{Colors.RESET}")
@@ -411,9 +418,10 @@ Examples:
 
     for brand in brands_to_build:
         brand_start = time.monotonic()
-        log_info(f"Composing configuration for {brand.upper()} on {board}...")
+        brand_ver = resolve_firmware_version(brand)
+        log_info(f"Composing configuration for {brand.upper()} on {board} (v{brand_ver})...")
         try:
-            config_file = compose_target(brand, board, firmware_version, timestamp)
+            config_file = compose_target(brand, board, brand_ver, timestamp)
         except Exception as e:
             log_error(f"Failed to compose config for {brand}: {e}")
             failed_brands.append(brand)
@@ -431,12 +439,13 @@ Examples:
         if args.action == "compile":
             try:
                 manifest = collect_brand_artifacts(
-                    brand, board, firmware_version, timestamp, duration_seconds=round(brand_duration, 1)
+                    brand, board, brand_ver, timestamp, duration_seconds=round(brand_duration, 1)
                 )
                 brand_manifests.append(manifest)
                 log_success(f"Brand '{brand}' compiled and packaged successfully into dist/{brand}/ in {format_duration(brand_duration)}")
             except Exception as e:
                 log_error(f"Failed to collect artifacts for {brand}: {e}")
+                failed_brands.append(brand)
                 failed_brands.append(brand)
         else:
             log_success(f"Action '{args.action}' completed for brand '{brand}' in {format_duration(brand_duration)}")

@@ -7,8 +7,45 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def get_git_tag() -> str | None:
-    """Returns exact git tag if currently checked out on one, else None."""
+def get_git_tag(brand: str | None = None) -> str | None:
+    """
+    Returns git tag for the repository, optionally scoped to a specific brand.
+    Checks exact-match tags first, then falls back to most recent tag on branch.
+    """
+    if brand:
+        patterns = [f"{brand}/v*", f"{brand}-v*"]
+        # 1. Exact match on HEAD for brand
+        for pat in patterns:
+            try:
+                res = subprocess.run(
+                    ["git", "describe", "--tags", "--exact-match", "--match", pat],
+                    cwd=REPO_ROOT,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    timeout=2,
+                )
+                if res.returncode == 0 and res.stdout.strip():
+                    return res.stdout.strip()
+            except Exception:
+                pass
+        # 2. Nearest tag on current branch for brand
+        for pat in patterns:
+            try:
+                res = subprocess.run(
+                    ["git", "describe", "--tags", "--abbrev=0", "--match", pat],
+                    cwd=REPO_ROOT,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    timeout=2,
+                )
+                if res.returncode == 0 and res.stdout.strip():
+                    return res.stdout.strip()
+            except Exception:
+                pass
+
+    # 3. Global tag exact match on HEAD
     try:
         res = subprocess.run(
             ["git", "describe", "--tags", "--exact-match"],
@@ -22,6 +59,7 @@ def get_git_tag() -> str | None:
             return res.stdout.strip()
     except Exception:
         pass
+
     return None
 
 

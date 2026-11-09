@@ -28,18 +28,49 @@ In commercial IoT and smart HVAC controllers, conflating software releases with 
 
 ---
 
-## 2. Firmware Versioning: The Git Tag is King
+## 2. Firmware Versioning: Independent Brand Lifecycles in a Monorepo
 
-### Why `version.yaml` Was Replaced
-Earlier iterations stored firmware versions inside `yaml/version.yaml` and updated it via regex on every release. This had three major drawbacks:
-1. **Git Commit Noise**: Every release required a synthetic commit (`chore(release): bump version to 1.0.1`) that polluted Git history.
-2. **Merge Conflicts**: Parallel feature branches frequently conflicted on `version.yaml`.
-3. **Desynchronization**: A Git tag could be pushed (`v1.0.2`) while the file said `1.0.1`.
+### The Multi-Target Real-World Problem
+In multi-brand HVAC firmware ecosystems, assuming a single unified version across all binaries is fundamentally flawed:
+* **Asynchronous Release Cycles**: A protocol fix or feature for `mitsubishi` might warrant rolling out `v1.2.0`, while `hisense` or experimental drivers might still be in lab qualification and not roll out until months later at `v1.0.0`.
+* **Home Assistant OTA Triage**: Home Assistant update entities inspect device metadata (`brand`, `installed_version`). If all targets share a single global version, updating Mitsubishi falsely triggers or blocks updates for other brands.
+* **Why Independent Repos Were Rejected**: Splitting into separate brand repositories destroys architectural cohesion:
+  - Duplicated hardware pinout definitions and board profiles (`yaml/board/rev1_0.yaml`).
+  - Desynchronized platform C++ services (`components/openhvac_core`, `components/captive_portal`).
+  - Loss of unified Docker compiler caching (`openhvac_cache` volume).
+  - High maintenance overhead and fragmented bug fixes.
 
-### The Modern Git-Driven Workflow
-- **Authoritative Source**: The Git Tag (`git describe --tags --exact-match` or latest tag).
-- **Offline Anchor (`./VERSION`)**: A simple 1-line plain text file at repository root containing `1.0.0`. This exists solely as a fallback if the repository is downloaded as a ZIP archive or tarball without a `.git/` folder.
-- **Canonical SemVer**: Version numbers in OpenHVAC are strictly dotted-numeric SemVer (`1.0.0`, `1.0.1`) without leading `v` prefixes in binaries, matching the official ESPHome and Home Assistant update entity specifications.
+OpenHVAC solves this through **Brand-Scoped Versioning** inside a clean, high-performance monorepo:
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│             OPENHVAC INDEPENDENT BRAND VERSION RESOLUTION              │
+└────────────────────────────────────────────────────────────────────────┘
+
+  1. BRAND-SCOPED GIT TAG (Highest Priority)
+     • Tag format: <brand>/v<MAJOR>.<MINOR>.<PATCH> (e.g. mitsubishi/v1.2.0)
+     • Allows cutting independent releases for individual brands without
+       affecting other brand release histories.
+
+  2. GLOBAL FLEET GIT TAG (Fleet-wide Release)
+     • Tag format: v<MAJOR>.<MINOR>.<PATCH> (e.g. v1.0.0)
+     • Used when rolling out coordinated updates across all production brands.
+
+  3. BRAND YAML DECLARATION (Offline & Local Development)
+     • In yaml/brands/<brand>.yaml: brand_version: "1.0.0"
+     • Guarantees explicit self-describing versions even when building from a
+       raw source tarball or offline container without Git metadata.
+
+  4. ROOT ./VERSION (Monorepo Baseline Fallback)
+     • Simple 1-line fallback text file (1.0.0).
+```
+
+### Manifest Merging & Home Assistant OTA Triage
+When cutting a release for a single brand (`python build.py --brand mitsubishi --release minor`):
+1. The toolchain compiles and validates only the targeted brand.
+2. The brand-isolated manifest is written to `dist/<brand>/manifest.json`.
+3. The global `dist/release_manifest.json` is updated **non-destructively**: it merges the newly released brand's manifest while preserving all other previously released brands (e.g. Hisense `1.0.0`, Daikin `1.1.0`).
+4. Home Assistant fetches `release_manifest.json`, looks up the device's specific `brand`, and accurately presents update entities without cross-brand contamination.
 
 ### Cache Protection: Why Git Strings Never Touch YAML
 ESPHome calculates a SHA-256 hash of the entire YAML configuration Abstract Syntax Tree (AST) before building. If a Python script injects dynamic Git hashes or timestamps into YAML substitutions:

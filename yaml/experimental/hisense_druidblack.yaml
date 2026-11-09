@@ -9,6 +9,7 @@ substitutions:
   hvac_protocol_port: "UART (Druidblack)"
   hvac_integration: "Druidblack/AC-Hisense"
   hvac_lib_version: "1.6"
+  brand_version: "1.0.0"
 
 esp32:
   framework:

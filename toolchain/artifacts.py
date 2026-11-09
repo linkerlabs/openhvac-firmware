@@ -206,26 +206,46 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
 
 
 def write_global_release_manifest(brand_manifests: list[dict]):
-    """Writes a combined release_manifest.json in dist/ listing all brands."""
+    """
+    Writes a combined release_manifest.json in dist/ listing all brands.
+    Non-destructively merges newly compiled brand manifests into the existing release manifest,
+    ensuring that independent brand releases do not wipe out other existing brand firmware records!
+    """
     if not brand_manifests:
         return
 
     DIST_DIR.mkdir(parents=True, exist_ok=True)
+    manifest_file = DIST_DIR / "release_manifest.json"
+
+    merged_brands = {}
+    if manifest_file.exists():
+        try:
+            existing_data = json.loads(manifest_file.read_text(encoding="utf-8"))
+            if isinstance(existing_data, dict) and "brands" in existing_data:
+                merged_brands = dict(existing_data["brands"])
+        except Exception:
+            merged_brands = {}
+
+    for m in brand_manifests:
+        merged_brands[m["brand"]] = m
+
     global_manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "brands": {m["brand"]: m for m in brand_manifests},
+        "brands": merged_brands,
     }
 
-    with open(DIST_DIR / "release_manifest.json", "w", encoding="utf-8") as f:
+    with open(manifest_file, "w", encoding="utf-8") as f:
         json.dump(global_manifest, f, indent=2)
 
-    # Global SHA256SUMS
+    # Global SHA256SUMS across all active brands
     with open(DIST_DIR / "SHA256SUMS.txt", "w", encoding="utf-8") as f:
-        for m in brand_manifests:
-            f.write(f"{m['factory_image']['sha256']}  {m['brand']}/{m['factory_image']['filename']}\n")
+        for b_name, m in sorted(merged_brands.items()):
+            if "factory_image" in m and "sha256" in m["factory_image"]:
+                f.write(f"{m['factory_image']['sha256']}  {m['brand']}/{m['factory_image']['filename']}\n")
             if m.get("nvs_image") and m["nvs_image"].get("sha256"):
                 f.write(f"{m['nvs_image']['sha256']}  {m['brand']}/{m['nvs_image']['filename']}\n")
-            f.write(f"{m['ota_image']['sha256']}  {m['brand']}/{m['ota_image']['filename']}\n")
+            if "ota_image" in m and "sha256" in m["ota_image"]:
+                f.write(f"{m['ota_image']['sha256']}  {m['brand']}/{m['ota_image']['filename']}\n")
 
     print(f"\n{Colors.BOLD}============================================================{Colors.RESET}")
     print(f"{Colors.BOLD}Artifacts Exported to dist/{Colors.RESET}")

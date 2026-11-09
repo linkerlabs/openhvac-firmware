@@ -74,6 +74,7 @@ def update_database_from_sources() -> dict:
                 brand["driver_integration"] = integ
             if ver:
                 brand["driver_version"] = ver
+            brand["firmware_version"] = resolve_firmware_version(bid)
 
     # Save to data/compatibility.json
     DATA_FILE.write_text(json.dumps(db, indent=2), encoding="utf-8")

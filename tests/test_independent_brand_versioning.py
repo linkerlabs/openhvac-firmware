@@ -1,0 +1,144 @@
+"""Unit tests for independent multi-target brand versioning and manifest merging."""
+
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from toolchain.artifacts import write_global_release_manifest
+from toolchain.composer import compose_target
+from toolchain.config import (
+    DIST_DIR,
+    get_available_brands,
+    get_brand_version,
+    resolve_firmware_version,
+    set_brand_version,
+)
+from toolchain.release import (
+    bump_version,
+    parse_semver,
+)
+
+
+class TestIndependentBrandVersioning(unittest.TestCase):
+    """Test suite for independent brand versioning, scoped tags, and manifest isolation."""
+
+    def test_parse_and_bump_semver(self):
+        """Verify SemVer parser and version bump logic."""
+        self.assertEqual(parse_semver("1.0.0"), (1, 0, 0, ""))
+        self.assertEqual(parse_semver("v1.2.3-rc1"), (1, 2, 3, "rc1"))
+        self.assertEqual(bump_version("1.0.0", "patch"), "1.0.1")
+        self.assertEqual(bump_version("1.0.0", "minor"), "1.1.0")
+        self.assertEqual(bump_version("1.0.0", "major"), "2.0.0")
+        self.assertEqual(bump_version("1.0.0", "1.5.0"), "1.5.0")
+
+    def test_all_brands_have_declared_brand_version(self):
+        """Verify every production brand declares an explicit brand_version in its YAML."""
+        for brand in get_available_brands():
+            b_ver = get_brand_version(brand)
+            self.assertIsNotNone(
+                b_ver,
+                f"Brand '{brand}' is missing 'brand_version' declaration in its YAML file!",
+            )
+            major, minor, patch, _ = parse_semver(b_ver)
+            self.assertGreaterEqual(major, 1)
+
+    def test_brand_specific_version_resolution(self):
+        """Verify resolve_firmware_version returns the brand-specific version."""
+        for brand in get_available_brands():
+            resolved = resolve_firmware_version(brand)
+            b_ver = get_brand_version(brand)
+            self.assertEqual(resolved, b_ver)
+
+    def test_independent_versions_in_composed_config(self):
+        """Verify composer embeds the exact brand version into ESPHome substitutions."""
+        # Compose Daikin with 1.0.0
+        daikin_path = compose_target("daikin", "rev1_0", "1.0.0", "20261109-1200")
+        daikin_yaml = daikin_path.read_text(encoding="utf-8")
+        self.assertIn('firmware_version: "1.0.0"', daikin_yaml)
+
+        # Compose Mitsubishi with 1.2.0 (independent version)
+        mitsu_path = compose_target("mitsubishi", "rev1_0", "1.2.0", "20261109-1200")
+        mitsu_yaml = mitsu_path.read_text(encoding="utf-8")
+        self.assertIn('firmware_version: "1.2.0"', mitsu_yaml)
+
+    def test_manifest_non_destructive_merging(self):
+        """
+        Critical OTA guardrail: Releasing/building a single brand (e.g. Mitsubishi)
+        must NOT wipe out other brands (e.g. Hisense) from dist/release_manifest.json!
+        """
+        temp_dir = Path(tempfile.mkdtemp(prefix="openhvac_manifest_test_"))
+        try:
+            manifest_file = temp_dir / "release_manifest.json"
+
+            # 1. Simulate existing release with Hisense at 1.0.0
+            existing_data = {
+                "generated_at": "2026-09-01T10:00:00Z",
+                "brands": {
+                    "hisense": {
+                        "brand": "hisense",
+                        "board": "rev1_0",
+                        "firmware_version": "1.0.0",
+                        "factory_image": {
+                            "filename": "openhvac-hisense-rev1_0-1.0.0.factory.bin",
+                            "sha256": "hisense_factory_sha",
+                            "size_bytes": 1000,
+                        },
+                        "ota_image": {
+                            "filename": "openhvac-hisense-rev1_0-1.0.0.ota.bin",
+                            "sha256": "hisense_ota_sha",
+                            "size_bytes": 800,
+                        },
+                    }
+                },
+            }
+            manifest_file.write_text(json.dumps(existing_data, indent=2), encoding="utf-8")
+
+            # 2. Mock DIST_DIR temporarily to test write_global_release_manifest
+            import toolchain.artifacts
+            orig_dist = toolchain.artifacts.DIST_DIR
+            toolchain.artifacts.DIST_DIR = temp_dir
+
+            try:
+                # 3. Simulate building only Mitsubishi at 1.2.0
+                mitsu_manifest = {
+                    "brand": "mitsubishi",
+                    "board": "rev1_0",
+                    "firmware_version": "1.2.0",
+                    "factory_image": {
+                        "filename": "openhvac-mitsubishi-rev1_0-1.2.0.factory.bin",
+                        "sha256": "mitsu_factory_sha",
+                        "size_bytes": 1100,
+                    },
+                    "ota_image": {
+                        "filename": "openhvac-mitsubishi-rev1_0-1.2.0.ota.bin",
+                        "sha256": "mitsu_ota_sha",
+                        "size_bytes": 900,
+                    },
+                }
+
+                write_global_release_manifest([mitsu_manifest])
+
+                # 4. Read back the merged manifest
+                updated = json.loads(manifest_file.read_text(encoding="utf-8"))
+                brands = updated.get("brands", {})
+
+                # Both brands must be present!
+                self.assertIn("hisense", brands)
+                self.assertIn("mitsubishi", brands)
+
+                # Hisense remained intact at 1.0.0
+                self.assertEqual(brands["hisense"]["firmware_version"], "1.0.0")
+                # Mitsubishi updated to 1.2.0
+                self.assertEqual(brands["mitsubishi"]["firmware_version"], "1.2.0")
+
+            finally:
+                toolchain.artifacts.DIST_DIR = orig_dist
+
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

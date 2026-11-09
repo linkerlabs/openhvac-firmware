@@ -57,3 +57,53 @@ def get_brand_driver_info(brand: str) -> dict[str, str]:
     except Exception:
         pass
     return info
+
+
+def get_brand_version(brand: str) -> str | None:
+    """
+    Reads declared brand_version from the brand YAML configuration.
+    Returns clean SemVer string without 'v' prefix, or None if not set.
+    """
+    try:
+        path, _ = resolve_brand_file(brand)
+        content = path.read_text(encoding="utf-8")
+        match = re.search(r"brand_version:\s*['\"]?([^'\"\n]+)['\"]?", content)
+        if match:
+            return match.group(1).strip().lstrip("v")
+    except Exception:
+        pass
+    return None
+
+
+def set_brand_version(brand: str, new_version: str) -> bool:
+    """
+    Atomically updates the brand_version in yaml/brands/<brand>.yaml.
+    Preserves all comments and existing whitespace structure.
+    """
+    try:
+        path, _ = resolve_brand_file(brand)
+        content = path.read_text(encoding="utf-8")
+        clean_ver = new_version.strip().lstrip("v")
+        if re.search(r"brand_version:\s*['\"]?[^'\"\n]+['\"]?", content):
+            new_content = re.sub(
+                r"brand_version:\s*['\"]?[^'\"\n]+['\"]?",
+                f'brand_version: "{clean_ver}"',
+                content,
+            )
+        else:
+            # Insert brand_version inside substitutions block
+            sub_match = re.search(r"(substitutions:\s*\n)", content)
+            if sub_match:
+                insert_pos = sub_match.end()
+                new_content = (
+                    content[:insert_pos]
+                    + f'  brand_version: "{clean_ver}"\n'
+                    + content[insert_pos:]
+                )
+            else:
+                new_content = content + f'\nsubstitutions:\n  brand_version: "{clean_ver}"\n'
+        path.write_text(new_content, encoding="utf-8")
+        return True
+    except Exception:
+        return False
+
