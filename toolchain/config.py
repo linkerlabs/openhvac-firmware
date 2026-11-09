@@ -72,7 +72,17 @@ def get_brand_build_dir(brand: str) -> Path:
 
 def get_brand_binary_dir(brand: str) -> Path:
     """Returns the directory containing compiled firmware binaries for a given brand."""
-    return get_brand_build_dir(brand) / "build"
+    cand = get_brand_build_dir(brand) / "build"
+    # Resilient fallback if nested .esphome directory exists and contains newer build artifacts
+    nested = CONFIGS_DIR / ".esphome" / ".esphome" / "build" / get_app_name(brand) / "build"
+    if nested.exists():
+        if not cand.exists():
+            return nested
+        cand_time = max((f.stat().st_mtime for f in cand.glob("*.bin")), default=0)
+        nested_time = max((f.stat().st_mtime for f in nested.glob("*.bin")), default=0)
+        if nested_time > cand_time:
+            return nested
+    return cand
 
 
 # -----------------------------------------------------------------------------

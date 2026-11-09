@@ -51,12 +51,21 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
     binary_dir = get_brand_binary_dir(brand)
     app_name = get_app_name(brand)
 
-    # Locate compiled factory and OTA binaries
-    factory_candidates = [binary_dir / "firmware.factory.bin", binary_dir / f"{app_name}.factory.bin"]
-    ota_candidates = [binary_dir / "firmware.ota.bin", binary_dir / f"{app_name}.bin"]
+    # Locate compiled factory and OTA binaries (supports standard, project-named, and ESPHome aliases)
+    factory_candidates = [
+        binary_dir / "firmware.factory.bin",
+        binary_dir / f"{app_name}.factory.bin",
+        binary_dir / "openhvac.factory.bin",
+    ]
+    ota_candidates = [
+        binary_dir / "firmware.ota.bin",
+        binary_dir / f"{app_name}.bin",
+        binary_dir / "openhvac.bin",
+    ]
 
-    factory_src = next((c for c in factory_candidates if c.exists()), None)
-    ota_src = next((c for c in ota_candidates if c.exists()), None)
+    # Select the most recently compiled binary if multiple candidates exist
+    factory_src = max((c for c in factory_candidates if c.exists()), key=lambda p: p.stat().st_mtime, default=None)
+    ota_src = max((c for c in ota_candidates if c.exists()), key=lambda p: p.stat().st_mtime, default=None)
 
     if not factory_src or not ota_src:
         raise FileNotFoundError(f"Could not locate compiled binaries for {brand} in {binary_dir}")
@@ -77,8 +86,8 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
     ota_dest = brand_dist / ota_name
     nvs_dest = brand_dist / nvs_name
 
-    shutil.copy2(factory_src, factory_dest)
-    shutil.copy2(ota_src, ota_dest)
+    shutil.copy(factory_src, factory_dest)
+    shutil.copy(ota_src, ota_dest)
 
     # Ensure hardware NVS binary is present and packaged into brand distribution
     nvs_global = DIST_DIR / nvs_name

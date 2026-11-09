@@ -11,7 +11,7 @@ esphome:
   project:
     name: "linkerlabs.openhvac"
     version: "${firmware_version}"
-  build_path: .esphome/build/${app_name}
+  build_path: build/${app_name}
 
 logger:
   level: INFO
