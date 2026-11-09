@@ -3,21 +3,11 @@
 #include "factory_nvs.h"
 #include <cstdio>
 
-#ifdef USE_ESP32
-#include "driver/gpio.h"
-#endif
-
 namespace esphome {
 namespace openhvac_core {
 
 bool FactoryCalibration::evaluate_trigger_window(uint8_t boot_pin, int status_led_pin) {
-  openhvac_gpio_set_input(boot_pin);
-
-#ifdef USE_ESP_IDF
-  gpio_set_pull_mode(static_cast<gpio_num_t>(boot_pin), GPIO_PULLUP_ONLY);
-#elif defined(USE_ARDUINO)
-  pinMode(boot_pin, INPUT_PULLUP);
-#endif
+  openhvac_gpio_set_input_pullup(boot_pin);
 
   if (status_led_pin >= 0) {
     openhvac_gpio_set_output(status_led_pin);
@@ -28,12 +18,7 @@ bool FactoryCalibration::evaluate_trigger_window(uint8_t boot_pin, int status_le
   bool led_toggle = false;
 
   while (elapsed_ms < cal_constants::WINDOW_DURATION_MS) {
-    bool is_low = false;
-#ifdef USE_ESP_IDF
-    is_low = (gpio_get_level(static_cast<gpio_num_t>(boot_pin)) == 0);
-#elif defined(USE_ARDUINO)
-    is_low = (digitalRead(boot_pin) == LOW);
-#endif
+    bool is_low = !openhvac_gpio_read(boot_pin);
 
     if (is_low) {
       continuous_low_ms += cal_constants::SAMPLE_INTERVAL_MS;
@@ -128,13 +113,15 @@ CalibrationResult FactoryCalibration::execute_self_calibration(const BoardProfil
 
     // Visual Pass Indication: 3 rapid LED flashes then solid ON
     if (status_led_pin >= 0) {
+      bool led_on = (hw != nullptr) ? !hw->led_inverted : true;
+      bool led_off = !led_on;
       for (int i = 0; i < 3; i++) {
-        openhvac_gpio_write(status_led_pin, true);
+        openhvac_gpio_write(status_led_pin, led_on);
         openhvac_delay_ms(80);
-        openhvac_gpio_write(status_led_pin, false);
+        openhvac_gpio_write(status_led_pin, led_off);
         openhvac_delay_ms(80);
       }
-      openhvac_gpio_write(status_led_pin, true);
+      openhvac_gpio_write(status_led_pin, led_on);
     }
   } else {
     res.success = false;

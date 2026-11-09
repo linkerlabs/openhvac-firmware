@@ -27,6 +27,20 @@ inline void openhvac_gpio_set_input(int pin) {
   }
 }
 
+inline void openhvac_gpio_set_input_pullup(int pin) {
+  if (pin >= 0) {
+    gpio_set_direction(static_cast<gpio_num_t>(pin), GPIO_MODE_INPUT);
+    gpio_set_pull_mode(static_cast<gpio_num_t>(pin), GPIO_PULLUP_ONLY);
+  }
+}
+
+inline bool openhvac_gpio_read(int pin) {
+  if (pin >= 0) {
+    return gpio_get_level(static_cast<gpio_num_t>(pin)) != 0;
+  }
+  return false;
+}
+
 inline void openhvac_gpio_write(int pin, bool level) {
   if (pin >= 0) {
     gpio_set_level(static_cast<gpio_num_t>(pin), level ? 1 : 0);
@@ -82,6 +96,19 @@ inline void openhvac_gpio_set_input(int pin) {
   }
 }
 
+inline void openhvac_gpio_set_input_pullup(int pin) {
+  if (pin >= 0) {
+    pinMode(pin, INPUT_PULLUP);
+  }
+}
+
+inline bool openhvac_gpio_read(int pin) {
+  if (pin >= 0) {
+    return digitalRead(pin) != LOW;
+  }
+  return false;
+}
+
 inline void openhvac_gpio_write(int pin, bool level) {
   if (pin >= 0) {
     digitalWrite(pin, level ? HIGH : LOW);
@@ -104,6 +131,8 @@ inline uint32_t openhvac_adc_sample_mv(int pin) {
 // Mock fallback for native host compilation or test runners
 inline void openhvac_gpio_set_output(int pin) {}
 inline void openhvac_gpio_set_input(int pin) {}
+inline void openhvac_gpio_set_input_pullup(int pin) {}
+inline bool openhvac_gpio_read(int pin) { return false; }
 inline void openhvac_gpio_write(int pin, bool level) {}
 inline void openhvac_delay_ms(uint32_t ms) {}
 inline uint32_t openhvac_adc_sample_mv(int pin) { return 3300; }
