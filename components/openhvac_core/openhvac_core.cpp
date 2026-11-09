@@ -11,6 +11,9 @@
 #ifdef USE_ESP32
 #include "esphome/components/uart/uart_component_esp_idf.h"
 #include <esp_netif.h>
+#include <esp_ota_ops.h>
+#include <esp_app_desc.h>
+#include <mdns.h>
 #endif
 
 #include "openhvac_hal.h"
@@ -81,6 +84,73 @@ std::string OpenHVACCore::get_hardware_summary() const {
 
 std::string OpenHVACCore::get_board_rev() const {
   return std::to_string(this->board_rev_major_) + "." + std::to_string(this->board_rev_minor_);
+}
+
+const char *OpenHVACCore::get_active_partition() const {
+#ifdef USE_ESP32
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  return running != nullptr ? running->label : "ota_0";
+#else
+  return "ota_0";
+#endif
+}
+
+std::string OpenHVACCore::get_elf_sha256() const {
+#ifdef USE_ESP32
+  char sha_buf[65] = {0};
+  if (esp_app_get_elf_sha256(sha_buf, sizeof(sha_buf)) > 0) {
+    return std::string(sha_buf);
+  }
+#endif
+  return "";
+}
+
+std::string OpenHVACCore::get_short_sha() const {
+  std::string sha = this->get_elf_sha256();
+  return sha.length() >= 8 ? sha.substr(0, 8) : "unknown";
+}
+
+void OpenHVACCore::init_linkerlabs_mdns() {
+#ifdef USE_ESP32
+  if (this->mdns_initialized_) {
+    return;
+  }
+
+  const char *active_slot = this->get_active_partition();
+  std::string mac_str = get_mac_address_pretty();
+  std::string hw_rev_str = this->get_board_rev();
+  const char *sku = this->get_hw_sku();
+  std::string short_sha = this->get_short_sha();
+
+  // 1. Primary Lineup Service: _linkerlabs._tcp (Port 6053 - Native API)
+  esp_err_t err = mdns_service_add(nullptr, "_linkerlabs", "_tcp", 6053, nullptr, 0);
+  if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+    // If ESPHome mDNS stack has not started yet, retry on next loop pass
+    return;
+  }
+
+  mdns_service_txt_item_set("_linkerlabs", "_tcp", "mac", mac_str.c_str());
+  mdns_service_txt_item_set("_linkerlabs", "_tcp", "model", "openhvac");
+  mdns_service_txt_item_set("_linkerlabs", "_tcp", "hw_rev", hw_rev_str.c_str());
+  mdns_service_txt_item_set("_linkerlabs", "_tcp", "hw_sku", sku);
+  mdns_service_txt_item_set("_linkerlabs", "_tcp", "brand", this->brand_.c_str());
+  mdns_service_txt_item_set("_linkerlabs", "_tcp", "version", this->firmware_version_.c_str());
+  mdns_service_txt_item_set("_linkerlabs", "_tcp", "active_slot", active_slot);
+  mdns_service_txt_item_set("_linkerlabs", "_tcp", "sha", short_sha.c_str());
+
+  // 2. Product-Specific Service: _openhvac._tcp (Port 6053 - Native API)
+  mdns_service_add(nullptr, "_openhvac", "_tcp", 6053, nullptr, 0);
+  mdns_service_txt_item_set("_openhvac", "_tcp", "mac", mac_str.c_str());
+  mdns_service_txt_item_set("_openhvac", "_tcp", "hw_rev", hw_rev_str.c_str());
+  mdns_service_txt_item_set("_openhvac", "_tcp", "brand", this->brand_.c_str());
+  mdns_service_txt_item_set("_openhvac", "_tcp", "version", this->firmware_version_.c_str());
+  mdns_service_txt_item_set("_openhvac", "_tcp", "active_slot", active_slot);
+  mdns_service_txt_item_set("_openhvac", "_tcp", "sha", short_sha.c_str());
+
+  this->mdns_initialized_ = true;
+  ESP_LOGI(TAG, "LinkerLabs Dual mDNS advertised (_linkerlabs & _openhvac, slot: %s, sha: %s)",
+           active_slot, short_sha.c_str());
+#endif
 }
 
 int OpenHVACCore::get_uart_port() const {
@@ -318,8 +388,16 @@ void OpenHVACCore::loop() {
 
     this->diag_stream_.init(8888);
 
+    // Initialize LinkerLabs dual mDNS advertisement
+    this->init_linkerlabs_mdns();
+
     // Proudly announce Wi-Fi connection and output machine-parseable marker on UART0
     BootBanner::dump_wifi_connected(*this, nullptr);
+  }
+
+  // Ensure mDNS advertisement is active if network stack delayed initialization
+  if (!this->mdns_initialized_ && wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
+    this->init_linkerlabs_mdns();
   }
 
   this->diag_stream_.poll([this](DiagStream &stream) {

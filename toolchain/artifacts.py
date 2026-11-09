@@ -115,6 +115,8 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
 
     # Inspect embedded binary header to verify baked metadata
     embedded_desc = inspect_binary(factory_dest) or {}
+    elf_sha = embedded_desc.get("elf_sha256", "")
+    short_sha = elf_sha[:8].lower() if elf_sha else "unknown"
 
     cal_offset = cal_offset_str
     mem_analysis = analyze_memory(brand, board, ota_dest)
@@ -153,6 +155,8 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
             "filename": ota_name,
             "size_bytes": ota_dest.stat().st_size,
             "sha256": ota_sha,
+            "elf_sha256": elf_sha,
+            "short_sha": short_sha,
         },
         "factory_image": {
             "filename": factory_name,
@@ -171,6 +175,8 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
             "filename": ota_name,
             "size_bytes": ota_dest.stat().st_size,
             "sha256": ota_sha,
+            "elf_sha256": elf_sha,
+            "short_sha": short_sha,
         },
     }
 

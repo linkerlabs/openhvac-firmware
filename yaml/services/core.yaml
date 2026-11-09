@@ -20,7 +20,11 @@ openhvac_core:
   diag_tx_pin: "${diag_tx_pin}"
   diag_rx_pin: "${diag_rx_pin}"
 
+# ==============================================================================
+# 1. NUMERIC SENSORS (Measurements, Rates & Totals)
+# ==============================================================================
 sensor:
+  # --- Electrical & Power Rails ---
   - platform: template
     name: "Supply Voltage"
     id: supply_voltage
@@ -32,6 +36,7 @@ sensor:
     update_interval: 30s
     lambda: 'return id(core_system)->get_supply_voltage();'
 
+  # --- Silicon Boot & Stability Counters ---
   - platform: template
     name: "Boot Count"
     entity_category: diagnostic
@@ -46,6 +51,7 @@ sensor:
     state_class: total_increasing
     lambda: 'return id(core_system)->get_brownout_count();'
 
+  # --- HVAC Physical UART Errors ---
   - platform: template
     name: "UART Framing Errors"
     entity_category: diagnostic
@@ -60,7 +66,62 @@ sensor:
     state_class: total_increasing
     lambda: 'return id(core_system)->get_parity_errors();'
 
+# ==============================================================================
+# 2. TEXT SENSORS (Identity, Lifecycle, State & Protocol Metadata)
+# ==============================================================================
 text_sensor:
+  # --- Firmware & Lifecycle Supervisor ---
+  - platform: template
+    name: "Firmware HVAC"
+    entity_category: diagnostic
+    icon: "mdi:air-conditioner"
+    lambda: 'return {"${hvac_brand_name}"};'
+
+  - platform: template
+    name: "Active Boot Slot"
+    entity_category: diagnostic
+    icon: "mdi:folder-swap"
+    lambda: 'return {id(core_system)->get_active_partition()};'
+
+  - platform: template
+    name: "Firmware Build SHA"
+    entity_category: diagnostic
+    icon: "mdi:fingerprint"
+    lambda: 'return {id(core_system)->get_short_sha()};'
+
+  - platform: template
+    name: "Build Tracking"
+    entity_category: diagnostic
+    icon: "mdi:git"
+    lambda: 'return {id(core_system)->get_build_summary()};'
+
+  # --- HVAC Protocol & Driver Library ---
+  - platform: template
+    name: "HVAC Protocol Port"
+    entity_category: diagnostic
+    icon: "mdi:serial-port"
+    lambda: 'return {"${hvac_protocol_port}"};'
+
+  - platform: template
+    name: "HVAC Library"
+    entity_category: diagnostic
+    icon: "mdi:package-variant-closed"
+    lambda: 'return {id(core_system)->get_hvac_lib_summary()};'
+
+  # --- Silicon Hardware Identity ---
+  - platform: template
+    name: "Hardware Identity"
+    entity_category: diagnostic
+    icon: "mdi:chip"
+    lambda: 'return {id(core_system)->get_hardware_summary()};'
+
+  - platform: template
+    name: "Last Reset Reason"
+    entity_category: diagnostic
+    icon: "mdi:restart-alert"
+    lambda: 'return {id(core_system)->get_reset_reason()};'
+
+  # --- Electrical Topology & Health ---
   - platform: template
     name: "Power Health"
     entity_category: diagnostic
@@ -75,43 +136,11 @@ text_sensor:
     update_interval: 60s
     lambda: 'return {id(core_system)->get_power_target_name()};'
 
-  - platform: template
-    name: "Build Tracking"
-    entity_category: diagnostic
-    icon: "mdi:git"
-    lambda: 'return {id(core_system)->get_build_summary()};'
-
-  - platform: template
-    name: "Hardware Identity"
-    entity_category: diagnostic
-    icon: "mdi:chip"
-    lambda: 'return {id(core_system)->get_hardware_summary()};'
-
-  - platform: template
-    name: "Last Reset Reason"
-    entity_category: diagnostic
-    icon: "mdi:restart-alert"
-    lambda: 'return {id(core_system)->get_reset_reason()};'
-
-  - platform: template
-    name: "Firmware HVAC"
-    entity_category: diagnostic
-    icon: "mdi:air-conditioner"
-    lambda: 'return {"${hvac_brand_name}"};'
-
-  - platform: template
-    name: "HVAC Protocol Port"
-    entity_category: diagnostic
-    icon: "mdi:serial-port"
-    lambda: 'return {"${hvac_protocol_port}"};'
-
-  - platform: template
-    name: "HVAC Library"
-    entity_category: diagnostic
-    icon: "mdi:package-variant-closed"
-    lambda: 'return {id(core_system)->get_hvac_lib_summary()};'
-
+# ==============================================================================
+# 3. BINARY SENSORS (Hardware, Power & Bus Health Diagnostics)
+# ==============================================================================
 binary_sensor:
+  # --- Electrical Power Faults ---
   - platform: template
     name: "Power Supply Fault"
     device_class: problem
@@ -119,6 +148,7 @@ binary_sensor:
     icon: "mdi:alert-octagon"
     lambda: 'return id(core_system)->is_power_fault();'
 
+  # --- HVAC Physical Bus Connectivity ---
   - platform: template
     name: "Cable Disconnected"
     device_class: problem
@@ -133,6 +163,7 @@ binary_sensor:
     icon: "mdi:swap-horizontal-bold"
     lambda: 'return id(core_system)->is_polarity_inverted();'
 
+  # --- Hardware Revision & Profile Integrity ---
   - platform: template
     name: "Hardware Profile Mismatch"
     device_class: problem
@@ -142,10 +173,14 @@ binary_sensor:
 
   - platform: template
     name: "Hardware Profile Outdated"
+    device_class: problem
     entity_category: diagnostic
     icon: "mdi:alert-circle-outline"
     lambda: 'return id(core_system)->is_future_hardware();'
 
+# ==============================================================================
+# 4. SYSTEM CONTROLS & DIAGNOSTIC SWITCHES
+# ==============================================================================
 switch:
   - platform: template
     name: "Verbose Debug Logging"
