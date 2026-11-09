@@ -182,11 +182,19 @@ R"(========================================================
   emit_kv("Flash Silicon", "%u MB (%u KB)", static_cast<unsigned int>(flash_size / (1024 * 1024)), static_cast<unsigned int>(flash_size / 1024));
 #endif
   emit_kv("Device Base MAC", "%s", get_mac_address_pretty().c_str());
+  if (core.is_no_radio_mode()) {
+    emit_kv("Radio Status", "%s", "DISABLED (Factory Calibration Window - Zero RF)");
+  } else if (core.is_recovery_override()) {
+    emit_kv("Radio Status", "%s", "FORCED ON (3-Reboot Recovery Failsafe Active)");
+  } else {
+    emit_kv("Radio Status", "%s", "Enabled (Normal Operation)");
+  }
   emit_sep("--------------------------------------------------------");
   emit_kv("Reset Reason", "%s", reset_reason_str(g_boot_diag.reset_reason_code));
-  emit_kv("Boot Cycle Count", "%u (Brownouts: %" PRIu32 " | Prev Uptime: %u sec)",
+  emit_kv("Boot Cycle Count", "%u (Brownouts: %" PRIu32 " | Unstable: %" PRIu32 " | Prev Uptime: %u sec)",
           static_cast<unsigned int>(g_boot_diag.boot_count),
           core.get_brownout_count(),
+          core.get_unstable_reboot_count(),
           static_cast<unsigned int>(g_boot_diag.prev_uptime_sec));
   emit_kv("Power Rail Sag", "Cold: %u mV | Post-RF: %u mV (Dip: %d mV)",
           static_cast<unsigned int>(g_boot_diag.v_cold_mv),

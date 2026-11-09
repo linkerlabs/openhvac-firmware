@@ -12,13 +12,20 @@ void PowerMonitor::init(const BoardProfile *hw) {
   }
 }
 
+void PowerMonitor::set_calibrated_divider(float divider) {
+  if (divider > 0.1f) {
+    this->calibrated_divider_ = divider;
+  }
+}
+
 float PowerMonitor::sample_voltage() {
 #ifdef USE_ESP32
   if (this->hw_ == nullptr) {
     this->hw_ = &BoardResolver::get();
   }
   uint32_t mv = openhvac_adc_sample_mv(this->hw_->adc_pin);
-  this->last_voltage_ = (static_cast<float>(mv) * this->hw_->divider_ratio) / 1000.0f;
+  float active_divider = (this->calibrated_divider_ > 0.1f) ? this->calibrated_divider_ : this->hw_->divider_ratio;
+  this->last_voltage_ = (static_cast<float>(mv) * active_divider) / 1000.0f;
   return this->last_voltage_;
 #else
   this->last_voltage_ = 3.3f;
@@ -60,6 +67,9 @@ const char *PowerMonitor::get_target_name() const {
 }
 
 float PowerMonitor::get_divider() const {
+  if (this->calibrated_divider_ > 0.1f) {
+    return this->calibrated_divider_;
+  }
   return this->hw_ ? this->hw_->divider_ratio : this->fallback_divider_;
 }
 

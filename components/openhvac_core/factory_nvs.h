@@ -129,6 +129,27 @@ class FactoryNVS {
 #endif
   }
 
+  // Commits calibrated divider ratio (in milli-units, e.g. 2018 for 2.018x) into factory_cal partition
+  static bool write_cal_divider(uint16_t div_milli) {
+#ifdef USE_ESP32
+    if (!ensure_mounted()) return false;
+
+    nvs_handle_t handle;
+    if (nvs_open_from_partition(PARTITION_NAME, NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {
+      return false;
+    }
+
+    esp_err_t err = nvs_set_u16(handle, KEY_CAL_DIVIDER, div_milli);
+    if (err == ESP_OK) {
+      err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    return (err == ESP_OK);
+#else
+    return true;
+#endif
+  }
+
   // Auto-heals factory NVS from permanent eFuse identity and Rainbow Table defaults
   static bool auto_heal(const SiliconIdentity &id, const BoardProfile &prof) {
 #ifdef USE_ESP32

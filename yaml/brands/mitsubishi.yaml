@@ -9,7 +9,6 @@ substitutions:
   hvac_integration: "echavet/MitsubishiCN105ESPHome"
   hvac_lib_version: "2026.11.0"
   brand_version: "1.0.0"
-  brand_version: "1.0.0"
 
 external_components:
   - source:

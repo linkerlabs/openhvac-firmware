@@ -11,6 +11,7 @@
 #include "power_monitor.h"
 #include "bus_monitor.h"
 #include "diag_stream.h"
+#include "factory_calibration.h"
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -35,6 +36,7 @@ RTC_NOINIT_ATTR static struct {
   uint32_t magic;
   uint32_t brownout_count;
   uint32_t boot_count;
+  uint32_t unstable_reboot_count; // Consecutive reboots that failed to reach 30s stable runtime
 } rtc_store;
 
 #define OPENHVAC_RTC_MAGIC 0x48564143  // "HVAC" in ASCII
@@ -83,6 +85,11 @@ class OpenHVACCore : public Component {
 
   uint32_t get_boot_count() const;
   uint32_t get_brownout_count() const;
+  uint32_t get_unstable_reboot_count() const;
+  RadioMode get_radio_mode() const { return this->radio_mode_; }
+  bool is_no_radio_mode() const { return this->radio_mode_ == RadioMode::NO_RADIO_CAL; }
+  bool is_recovery_override() const { return this->radio_mode_ == RadioMode::RECOVERY_OVERRIDE; }
+  const CalibrationResult &get_calibration_result() const { return this->cal_result_; }
   bool is_bus_silent() const { return this->bus_monitor_.is_bus_silent(); }
   bool is_polarity_inverted() const { return this->bus_monitor_.is_polarity_inverted(this->boot_time_); }
   uint32_t get_framing_errors() const { return this->bus_monitor_.get_framing_errors(); }
@@ -194,6 +201,10 @@ class OpenHVACCore : public Component {
   bool post_rf_sampled_{false};
   bool verbose_debug_{false};
   uint32_t last_health_dump_ms_{0};
+
+  RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
+  bool boot_marked_stable_{false};
+  CalibrationResult cal_result_{};
 };
 
 }  // namespace openhvac_core

@@ -186,8 +186,11 @@ void OpenHVACCore::init_hardware_identity() {
   this->schema_version_ = id.schema_ver;
 
   // 2. Read calibration & board identity via FactoryNVS abstraction
-  float dummy_divider = 2.0f;
-  FactoryNVS::read_calibration(this->board_name_, this->cal_vref_mv_, dummy_divider, this->mfg_batch_);
+  float nvs_divider = 0.0f;
+  FactoryNVS::read_calibration(this->board_name_, this->cal_vref_mv_, nvs_divider, this->mfg_batch_);
+  if (nvs_divider > 0.1f) {
+    this->power_monitor_.set_calibrated_divider(nvs_divider);
+  }
 
   // Check for OTA firmware / major hardware profile mismatch
   if (this->board_name_ != this->compiled_board_name_ ||
@@ -212,8 +215,46 @@ void OpenHVACCore::setup() {
     rtc_store.magic = OPENHVAC_RTC_MAGIC;
     rtc_store.brownout_count = 0;
     rtc_store.boot_count = 0;
+    rtc_store.unstable_reboot_count = 0;
   }
   rtc_store.boot_count++;
+  rtc_store.unstable_reboot_count++;
+
+  // 1b. Check 3-reboot failsafe (Recovery Override)
+  if (rtc_store.unstable_reboot_count >= cal_constants::UNSTABLE_BOOT_THRESHOLD) {
+    this->radio_mode_ = RadioMode::RECOVERY_OVERRIDE;
+    fputs("\n"
+"======================================================================\n"
+" [SAFE RECOVERY] 3+ CONSECUTIVE UNSTABLE REBOOTS DETECTED!\n"
+" Failsafe override active: Forcing Wi-Fi ON (Factory window skipped).\n"
+" Device is accessible via Home Assistant / Fallback Captive Portal.\n"
+"======================================================================\n\n", stdout);
+    fflush(stdout);
+  }
+
+  // 1c. If not in recovery override, evaluate the BOOT pin window (500ms window, 300ms hold)
+  if (this->radio_mode_ != RadioMode::RECOVERY_OVERRIDE) {
+    int led_pin = -1;
+    if (!this->status_led_pin_.empty()) {
+      led_pin = atoi(this->status_led_pin_.c_str());
+    }
+    if (FactoryCalibration::evaluate_trigger_window(cal_constants::BOOT_PIN, led_pin)) {
+      this->radio_mode_ = RadioMode::NO_RADIO_CAL;
+      fputs("\n"
+"======================================================================\n"
+" [FACTORY CALIBRATION] BOOT PIN TRIGGER CONFIRMED!\n"
+" Inhibiting Wi-Fi stack: ZERO RF TRANSMISSION.\n"
+" Entering autonomous on-device self-calibration...\n"
+"======================================================================\n\n", stdout);
+      fflush(stdout);
+
+#if defined(USE_WIFI)
+      if (wifi::global_wifi_component != nullptr) {
+        wifi::global_wifi_component->disable();
+      }
+#endif
+    }
+  }
 
   // 2. Decode the silicon reset reason
   esp_reset_reason_t reason = esp_reset_reason();
@@ -264,7 +305,19 @@ void OpenHVACCore::setup() {
     }
   }
 
-  // 3b. Configure dynamic peripherals & power monitor from Rainbow Table
+  // 3b. Execute autonomous self-calibration if triggered
+  if (this->radio_mode_ == RadioMode::NO_RADIO_CAL) {
+    int led_pin = -1;
+    if (!this->status_led_pin_.empty()) {
+      led_pin = atoi(this->status_led_pin_.c_str());
+    }
+    this->cal_result_ = FactoryCalibration::execute_self_calibration(this->hw_, led_pin);
+    if (this->cal_result_.success) {
+      this->power_monitor_.set_calibrated_divider(this->cal_result_.cal_divider);
+    }
+  }
+
+  // 3c. Configure dynamic peripherals & power monitor from Rainbow Table
   this->power_monitor_.init(this->hw_);
   if (this->hw_->shifter_en_pin >= 0) {
     openhvac_gpio_set_output(this->hw_->shifter_en_pin);
@@ -369,6 +422,16 @@ void OpenHVACCore::loop() {
     }
   }
 
+  // Mark boot as stable after 30 seconds of uptime and reset unstable reboot counter
+  if (!this->boot_marked_stable_ && (millis() - this->boot_time_ >= cal_constants::STABLE_RUNTIME_MS)) {
+    this->boot_marked_stable_ = true;
+    if (rtc_store.unstable_reboot_count > 0) {
+      rtc_store.unstable_reboot_count = 0;
+      fputs("[SYSTEM] Stable runtime threshold reached (30s). Reboot failsafe counter reset.\n", stdout);
+      fflush(stdout);
+    }
+  }
+
   this->bus_monitor_.poll();
 #endif
 }
@@ -384,6 +447,14 @@ uint32_t OpenHVACCore::get_boot_count() const {
 uint32_t OpenHVACCore::get_brownout_count() const {
 #ifdef USE_ESP32
   return rtc_store.brownout_count;
+#else
+  return 0;
+#endif
+}
+
+uint32_t OpenHVACCore::get_unstable_reboot_count() const {
+#ifdef USE_ESP32
+  return rtc_store.unstable_reboot_count;
 #else
   return 0;
 #endif
