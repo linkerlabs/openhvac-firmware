@@ -6,11 +6,20 @@ from pathlib import Path
 
 MAGIC_ESP_APP_DESC = 0xABCD5432
 
+# Canonical brand definitions and protocol ports embedded in OpenHVAC firmware
+BRAND_PROFILES = [
+    ("mitsubishi", "Mitsubishi Electric", "CN105"),
+    ("daikin", "Daikin", "S21"),
+    ("panasonic", "Panasonic", "CN-CNT"),
+    ("hisense", "Hisense", "AEH-W4 (RS-485)"),
+    ("midea", "Midea", "UART SmartPort"),
+]
+
 
 def inspect_binary(filepath: Path) -> dict | None:
     """
     Parses both the low-level esp_app_desc_t structure and the high-level
-    OpenHVAC firmware metadata embedded inside an ESP32 binary.
+    OpenHVAC firmware metadata embedded in the .rodata segment of an ESP32 binary.
     """
     if not filepath.exists():
         return None
@@ -39,50 +48,70 @@ def inspect_binary(filepath: Path) -> dict | None:
     core_ver = clean_str(ver)
     idf_str = clean_str(idf_ver)
     sha_str = elf_sha.hex()
+    short_sha = sha_str[:8]
 
-    # Search for embedded OpenHVAC high-level identity strings
-    m_brand = re.search(rb"openhvac\.([a-z0-9_]+)", data)
-    brand_found = m_brand.group(1).decode("utf-8", "replace") if m_brand else "unknown"
+    # 1. Resolve HVAC Brand Target & Protocol Port from .rodata
+    brand_key = "unknown"
+    brand_name = "Unknown"
+    protocol_port = "Unknown"
+    for b_key, b_name, b_port in BRAND_PROFILES:
+        if b_name.encode() in data or b_port.encode() in data or f"openhvac-{b_key}".encode() in data:
+            brand_key = b_key
+            brand_name = b_name
+            protocol_port = b_port
+            break
 
-    # Search for firmware version
-    m_ver = re.search(
-        rb"openhvac\.[a-z0-9_]+ version ([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)|"
-        rb"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)\x00openhvac\.[a-z0-9_]+",
+    # 2. Extract Firmware Version from ESPHome project declaration in .rodata
+    m_ver = re.search(rb"Project\s+[a-z0-9_.]+\s+version\s+([0-9]+\.[0-9]+\.[0-9]+[^\x00\r\n]*)", data)
+    if m_ver:
+        fw_ver = m_ver.group(1).decode("utf-8", "replace").strip()
+    else:
+        m_fw_fallback = re.search(rb"(?:openhvac|version)[\s:]+([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)\b", data)
+        if m_fw_fallback:
+            fw_ver = m_fw_fallback.group(1).decode("utf-8", "replace").strip()
+        else:
+            m_semver = re.search(rb"\x00([0-9]+\.[0-9]+\.[0-9]+)\x00", data)
+            fw_ver = m_semver.group(1).decode("utf-8", "replace").strip() if m_semver else "unknown"
+
+    # 3. Extract Compile / Build Timestamp from .rodata (__DATE__ __TIME__)
+    m_build_time = re.search(
+        rb"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+[0-9]{1,2}\s+[0-9]{4}\s+[0-9]{2}:[0-9]{2}:[0-9]{2}\b",
         data,
     )
-    if m_ver:
-        fw_ver = (m_ver.group(1) or m_ver.group(2)).decode("utf-8", "replace")
+    if m_build_time:
+        build_timestamp = m_build_time.group(0).decode("utf-8", "replace").strip()
     else:
-        m_fw_legacy = re.search(rb"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)-(rev[0-9_]+|[0-9]+\.[0-9]+)", data)
-        fw_ver = m_fw_legacy.group(1).decode("utf-8", "replace") if m_fw_legacy else "unknown"
+        desc_date = clean_str(c_date)
+        desc_time = clean_str(c_time)
+        build_timestamp = f"{desc_date} {desc_time}".strip() or "unknown"
 
-    # Search for board hardware revision (Rainbow Table SKUs or legacy)
-    skus = re.findall(rb"(OH-ESP32-R[0-9]+)", data)
+    # 4. Search for board hardware revision (Rainbow Table SKUs from board_variants.h)
+    skus = re.findall(rb"OH-ESP32-R[0-9]+", data)
     if skus:
         unique_skus = sorted(list(set(s.decode("utf-8") for s in skus)))
         board_rev = f"Universal ({', '.join(unique_skus)})"
     else:
         m_rev = re.search(rb"openhvac\x00([0-9]+\.[0-9]+)\x00", data)
-        if m_rev:
-            board_rev = m_rev.group(1).decode("utf-8", "replace")
-        else:
-            m_rev_legacy = re.search(rb"-(rev[0-9_]+|[0-9]+\.[0-9]+)", data)
-            board_rev = m_rev_legacy.group(1).decode("utf-8", "replace") if m_rev_legacy else "unknown"
+        board_rev = f"Rev {m_rev.group(1).decode('utf-8', 'replace')}" if m_rev else "unknown"
 
-    # Search for Git commit & dirty tracking
-    m_commit = re.search(rb"\x00([0-9a-f]{7,10}(?:-dirty)?)\x00", data)
-    git_commit = m_commit.group(1).decode("utf-8", "replace") if m_commit else None
+    # 5. Extract Git Commit & dirty tracking from .rodata
+    m_commit = re.search(rb"\x00([0-9a-f]{7,10}(?:-[a-z0-9_]+)?)\x00", data)
+    git_commit = m_commit.group(1).decode("utf-8", "replace").strip() if m_commit else None
 
     return {
         "file": str(filepath.name),
         "descriptor_offset": hex(offset),
-        "brand": brand_found,
+        "brand": brand_key,
+        "brand_name": brand_name,
+        "protocol_port": protocol_port,
         "firmware_version": fw_ver,
         "board_revision": board_rev,
+        "build_timestamp": build_timestamp,
         "git_commit": git_commit,
         "esphome_core_version": core_ver,
         "idf_version": idf_str,
         "elf_sha256": sha_str,
+        "short_sha": short_sha,
         "idf_project_name": low_proj,
     }
 
@@ -97,13 +126,17 @@ def print_binary_info(filepath: Path):
     print("\n" + "=" * 65)
     print(f"ESP32 Embedded Binary Descriptor ({info['file']})")
     print("=" * 65)
-    print(f"  Brand Target     : {info['brand']}")
+    brand_disp = f"{info['brand_name']} ({info['protocol_port']})" if info.get("brand_name") != "Unknown" else info["brand"]
+    print(f"  Brand Target     : {brand_disp}")
     print(f"  Firmware Version : {info['firmware_version']}")
     print(f"  Board Revision   : {info['board_revision']}")
+    if info.get("build_timestamp") and info["build_timestamp"] != "unknown":
+        print(f"  Build Timestamp  : {info['build_timestamp']}")
     if info.get("git_commit"):
         print(f"  Git Tracking     : {info['git_commit']}")
     print(f"  ESPHome Core     : {info['esphome_core_version']}")
     print(f"  ESP-IDF Core     : {info['idf_version']}")
     print(f"  ELF SHA-256      : {info['elf_sha256']}")
+    print(f"  Short SHA        : {info.get('short_sha', info['elf_sha256'][:8])}")
     print(f"  Header Offset    : {info['descriptor_offset']}")
     print("=" * 65 + "\n")
