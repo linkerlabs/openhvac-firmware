@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <functional>
+#include "openhvac_config.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -12,10 +13,10 @@ class DiagStream {
   DiagStream() = default;
   ~DiagStream();
 
-  // Initialize TCP server (default port: 8888)
-  void init(uint16_t port = 8888);
+  // Initialize TCP server (default port: ports::DIAG_STREAM)
+  void init(uint16_t port = ports::DIAG_STREAM);
 
-  // Poll loop: non-blocking accept, client I/O, and 10-second inactivity watchdog
+  // Poll loop: non-blocking accept, client I/O, and inactivity watchdog
   void poll(const std::function<void(DiagStream &)> &on_connect_callback);
 
   // Send helpers with non-blocking backpressure protection
@@ -26,7 +27,7 @@ class DiagStream {
   // Session & watchdog management
   bool is_active() const { return this->server_fd_ >= 0; }
   bool is_client_connected() const { return this->client_fd_ >= 0; }
-  void kick_watchdog(uint32_t extension_ms = 10000);
+  void kick_watchdog(uint32_t extension_ms = timeouts::DIAG_STREAM_WATCHDOG_MS);
   void close_client(const char *reason = nullptr);
 
   uint16_t get_port() const { return this->port_; }
@@ -35,7 +36,7 @@ class DiagStream {
  private:
   int server_fd_{-1};
   int client_fd_{-1};
-  uint16_t port_{8888};
+  uint16_t port_{ports::DIAG_STREAM};
   uint32_t watchdog_deadline_ms_{0};
   uint32_t dropped_bytes_{0};
 };

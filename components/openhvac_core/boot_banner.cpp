@@ -1,5 +1,6 @@
 #include "boot_banner.h"
 #include "openhvac_core.h"
+#include "openhvac_config.h"
 #include "diag_stream.h"
 #include "boot_diagnostics.h"
 #include "board_profile.h"
@@ -82,7 +83,7 @@ R"(========================================================
   esp_flash_get_size(nullptr, &flash_size);
 #endif
 
-  char boot_token[256];
+  char boot_token[buffers::BOOT_TOKEN_LEN];
   snprintf(boot_token, sizeof(boot_token),
            "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=%u batch=%s efuse_crc=0x%04X reset=%s slot=%s sha=%s flash_kb=%u\r\n\r\n",
            get_mac_address_pretty().c_str(),
@@ -219,7 +220,7 @@ R"(========================================================
 void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_stream) {
   const bool is_tcp = (tcp_stream != nullptr);
 
-  char machine_token[256];
+  char machine_token[buffers::MACHINE_TOKEN_LEN];
   snprintf(machine_token, sizeof(machine_token),
            "\r\n[OPENHVAC:WIFI_ONLINE] ip=%s rssi=%d ssid=\"%s\" assoc_ms=%u rail_dip_mv=%d port=%u\r\n",
            core.get_ip_address().c_str(),
@@ -227,7 +228,7 @@ void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_s
            core.get_wifi_ssid().c_str(),
            static_cast<unsigned int>(g_boot_diag.wifi_assoc_ms),
            static_cast<int>(g_boot_diag.v_max_dip_mv),
-           8888);
+           ports::DIAG_STREAM);
 
   char human_banner[600];
   snprintf(human_banner, sizeof(human_banner),
@@ -248,7 +249,7 @@ void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_s
            static_cast<unsigned int>(g_boot_diag.v_cold_mv),
            static_cast<unsigned int>(g_boot_diag.v_post_rf_mv),
            static_cast<int>(g_boot_diag.v_max_dip_mv),
-           8888,
+           ports::DIAG_STREAM,
            core.get_ip_address().c_str());
 
   if (is_tcp) {
@@ -264,7 +265,7 @@ void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_s
 void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagStream *tcp_stream) {
   const bool is_tcp = (tcp_stream != nullptr);
 
-  char machine_token[256];
+  char machine_token[buffers::MACHINE_TOKEN_LEN];
   snprintf(machine_token, sizeof(machine_token),
            "\r\n[OPENHVAC:HVAC_ONLINE] brand=%s port=%d tx_pin=%s rx_pin=%s latency_ms=%u\r\n",
            core.get_brand(),

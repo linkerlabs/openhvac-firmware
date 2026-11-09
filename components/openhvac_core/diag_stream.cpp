@@ -87,8 +87,8 @@ void DiagStream::poll(const std::function<void(DiagStream &)> &on_connect_callba
     setsockopt(this->client_fd_, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
     ESP_LOGI(TAG, "Diagnostic client connected from %s on port %u", inet_ntoa(client_addr.sin_addr), this->port_);
 
-    // Initialize 10-second inactivity watchdog
-    this->kick_watchdog(10000);
+    // Initialize inactivity watchdog
+    this->kick_watchdog(timeouts::DIAG_STREAM_WATCHDOG_MS);
 
     // Stream initial snapshot
     if (on_connect_callback) {
@@ -104,7 +104,7 @@ void DiagStream::poll(const std::function<void(DiagStream &)> &on_connect_callba
     int n = recv(this->client_fd_, rx_buf, sizeof(rx_buf) - 1, MSG_DONTWAIT);
     if (n > 0) {
       // Keystroke / input received: refresh watchdog
-      this->kick_watchdog(10000);
+      this->kick_watchdog(timeouts::DIAG_STREAM_WATCHDOG_MS);
       rx_buf[n] = '\0';
       if (rx_buf[0] == 'q' || rx_buf[0] == 'Q' || rx_buf[0] == 0x03 || rx_buf[0] == 0x04) {
         this->close_client("User requested quit (q/Ctrl+C)");

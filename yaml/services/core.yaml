@@ -26,7 +26,7 @@ openhvac_core:
 sensor:
   # --- Electrical & Power Rails ---
   - platform: template
-    name: "Supply Voltage"
+    name: "Power Supply Voltage"
     id: supply_voltage
     entity_category: diagnostic
     device_class: voltage
@@ -38,14 +38,14 @@ sensor:
 
   # --- Silicon Boot & Stability Counters ---
   - platform: template
-    name: "Boot Count"
+    name: "Hardware Boot Count"
     entity_category: diagnostic
     icon: "mdi:counter"
     state_class: total_increasing
     lambda: 'return id(core_system)->get_boot_count();'
 
   - platform: template
-    name: "Brownout Count"
+    name: "Hardware Brownout Count"
     entity_category: diagnostic
     icon: "mdi:flash-alert"
     state_class: total_increasing
@@ -53,14 +53,14 @@ sensor:
 
   # --- HVAC Physical UART Errors ---
   - platform: template
-    name: "UART Framing Errors"
+    name: "Bus Framing Errors"
     entity_category: diagnostic
     icon: "mdi:alert-circle-outline"
     state_class: total_increasing
     lambda: 'return id(core_system)->get_framing_errors();'
 
   - platform: template
-    name: "UART Parity Errors"
+    name: "Bus Parity Errors"
     entity_category: diagnostic
     icon: "mdi:alert-circle-outline"
     state_class: total_increasing
@@ -72,13 +72,13 @@ sensor:
 text_sensor:
   # --- Firmware & Lifecycle Supervisor ---
   - platform: template
-    name: "Firmware HVAC"
+    name: "Firmware HVAC Engine"
     entity_category: diagnostic
     icon: "mdi:air-conditioner"
     lambda: 'return {"${hvac_brand_name}"};'
 
   - platform: template
-    name: "Active Boot Slot"
+    name: "Firmware Active Slot"
     entity_category: diagnostic
     icon: "mdi:folder-swap"
     lambda: 'return {id(core_system)->get_active_partition()};'
@@ -90,20 +90,20 @@ text_sensor:
     lambda: 'return {id(core_system)->get_short_sha()};'
 
   - platform: template
-    name: "Build Tracking"
+    name: "Firmware Build Tracking"
     entity_category: diagnostic
     icon: "mdi:git"
     lambda: 'return {id(core_system)->get_build_summary()};'
 
   # --- HVAC Protocol & Driver Library ---
   - platform: template
-    name: "HVAC Protocol Port"
+    name: "Bus Protocol Port"
     entity_category: diagnostic
     icon: "mdi:serial-port"
     lambda: 'return {"${hvac_protocol_port}"};'
 
   - platform: template
-    name: "HVAC Library"
+    name: "Bus Driver Library"
     entity_category: diagnostic
     icon: "mdi:package-variant-closed"
     lambda: 'return {id(core_system)->get_hvac_lib_summary()};'
@@ -116,7 +116,7 @@ text_sensor:
     lambda: 'return {id(core_system)->get_hardware_summary()};'
 
   - platform: template
-    name: "Last Reset Reason"
+    name: "Hardware Reset Reason"
     entity_category: diagnostic
     icon: "mdi:restart-alert"
     lambda: 'return {id(core_system)->get_reset_reason()};'
@@ -150,7 +150,7 @@ binary_sensor:
 
   # --- HVAC Physical Bus Connectivity ---
   - platform: template
-    name: "Cable Disconnected"
+    name: "Bus Cable Disconnected"
     device_class: problem
     entity_category: diagnostic
     icon: "mdi:cable-data"

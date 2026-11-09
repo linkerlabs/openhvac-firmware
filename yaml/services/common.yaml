@@ -22,9 +22,10 @@ logger:
 api:
   reboot_timeout: 15min
 
-# Secure Over-The-Air firmware updates
+# Secure Over-The-Air firmware updates (Port 3232: ESPHome Native OTA v2)
 ota:
   - platform: esphome
+    port: 3232
   - platform: web_server
 
 # Port 80 Web Server (HTTP engine & OTA flasher)

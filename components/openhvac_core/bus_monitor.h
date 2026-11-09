@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include "esphome/core/hal.h"
+#include "openhvac_config.h"
 
 #ifdef USE_ESP32
 #include <driver/uart.h>
@@ -37,8 +38,8 @@ class BusMonitor {
 
   // Activity & Health
   void mark_activity();
-  bool is_bus_silent(uint32_t timeout_ms = 20000) const;
-  bool is_polarity_inverted(uint32_t boot_time_ms) const;
+  bool is_bus_silent(uint32_t timeout_ms = timeouts::BUS_SILENT_THRESHOLD_MS) const;
+  bool is_polarity_inverted(uint32_t boot_time_ms, uint32_t grace_period_ms = timeouts::POLARITY_GRACE_PERIOD_MS) const;
 
   // Sniffer API
   void record_frame(BusDirection dir, const uint8_t *data, size_t len);

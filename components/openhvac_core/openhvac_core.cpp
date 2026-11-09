@@ -1,4 +1,5 @@
 #include "openhvac_core.h"
+#include "openhvac_config.h"
 #include <cstdio>
 #include <array>
 #include <cmath>
@@ -97,7 +98,7 @@ const char *OpenHVACCore::get_active_partition() const {
 
 std::string OpenHVACCore::get_elf_sha256() const {
 #ifdef USE_ESP32
-  char sha_buf[65] = {0};
+  char sha_buf[buffers::SHA256_HEX_LEN] = {0};
   if (esp_app_get_elf_sha256(sha_buf, sizeof(sha_buf)) > 0) {
     return std::string(sha_buf);
   }
@@ -122,34 +123,55 @@ void OpenHVACCore::init_linkerlabs_mdns() {
   const char *sku = this->get_hw_sku();
   std::string short_sha = this->get_short_sha();
 
-  // 1. Primary Lineup Service: _linkerlabs._tcp (Port 6053 - Native API)
-  esp_err_t err = mdns_service_add(nullptr, "_linkerlabs", "_tcp", 6053, nullptr, 0);
-  if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-    // If ESPHome mDNS stack has not started yet, retry on next loop pass
+  // Atomically construct RFC 6763 compliant TXT metadata (keys <= 9 chars)
+  mdns_txt_item_t txt_items[] = {
+      {mdns::txt::MAC, mac_str.c_str()},
+      {mdns::txt::MODEL, "openhvac"},
+      {mdns::txt::HW_REV, hw_rev_str.c_str()},
+      {mdns::txt::HW_SKU, sku},
+      {mdns::txt::BRAND, this->brand_.c_str()},
+      {mdns::txt::VERSION, this->firmware_version_.c_str()},
+      {mdns::txt::SLOT, active_slot},
+      {mdns::txt::ACTIVE_SLOT, active_slot},
+      {mdns::txt::SHA, short_sha.c_str()},
+      {mdns::txt::API_PORT, ports::ESPHOME_API_STR},
+      {mdns::txt::DIAG_PORT, ports::DIAG_STREAM_STR},
+  };
+  const size_t num_items = sizeof(txt_items) / sizeof(txt_items[0]);
+
+  // Clean stale instances (e.g. following Wi-Fi re-association)
+  mdns_service_remove(mdns::SERVICE_LINKERLABS, mdns::PROTO_TCP);
+  mdns_service_remove(mdns::SERVICE_OPENHVAC, mdns::PROTO_TCP);
+
+  // Primary Fleet Service: _linkerlabs._tcp (Port 3232 - ESPHome Native OTA v2)
+  esp_err_t err = mdns_service_add(nullptr, mdns::SERVICE_LINKERLABS, mdns::PROTO_TCP, ports::ESPHOME_OTA, txt_items, num_items);
+  if (err != ESP_OK) {
+    static uint32_t last_warn_ms = 0;
+    uint32_t now = millis();
+    if (now - last_warn_ms >= 5000) {
+      last_warn_ms = now;
+      ESP_LOGW(TAG, "mdns_service_add(%s) failed: %s (will retry)", mdns::SERVICE_LINKERLABS, esp_err_to_name(err));
+      if (this->diag_stream_.is_client_connected()) {
+        char err_msg[128];
+        snprintf(err_msg, sizeof(err_msg), "[mDNS] Register %s failed: %s (retrying)\r\n", mdns::SERVICE_LINKERLABS, esp_err_to_name(err));
+        this->diag_stream_.send(err_msg);
+      }
+    }
     return;
   }
 
-  mdns_service_txt_item_set("_linkerlabs", "_tcp", "mac", mac_str.c_str());
-  mdns_service_txt_item_set("_linkerlabs", "_tcp", "model", "openhvac");
-  mdns_service_txt_item_set("_linkerlabs", "_tcp", "hw_rev", hw_rev_str.c_str());
-  mdns_service_txt_item_set("_linkerlabs", "_tcp", "hw_sku", sku);
-  mdns_service_txt_item_set("_linkerlabs", "_tcp", "brand", this->brand_.c_str());
-  mdns_service_txt_item_set("_linkerlabs", "_tcp", "version", this->firmware_version_.c_str());
-  mdns_service_txt_item_set("_linkerlabs", "_tcp", "active_slot", active_slot);
-  mdns_service_txt_item_set("_linkerlabs", "_tcp", "sha", short_sha.c_str());
-
-  // 2. Product-Specific Service: _openhvac._tcp (Port 6053 - Native API)
-  mdns_service_add(nullptr, "_openhvac", "_tcp", 6053, nullptr, 0);
-  mdns_service_txt_item_set("_openhvac", "_tcp", "mac", mac_str.c_str());
-  mdns_service_txt_item_set("_openhvac", "_tcp", "hw_rev", hw_rev_str.c_str());
-  mdns_service_txt_item_set("_openhvac", "_tcp", "brand", this->brand_.c_str());
-  mdns_service_txt_item_set("_openhvac", "_tcp", "version", this->firmware_version_.c_str());
-  mdns_service_txt_item_set("_openhvac", "_tcp", "active_slot", active_slot);
-  mdns_service_txt_item_set("_openhvac", "_tcp", "sha", short_sha.c_str());
+  // Secondary Product Service: _openhvac._tcp (Port 3232 - ESPHome Native OTA v2)
+  mdns_service_add(nullptr, mdns::SERVICE_OPENHVAC, mdns::PROTO_TCP, ports::ESPHOME_OTA, txt_items, num_items);
 
   this->mdns_initialized_ = true;
-  ESP_LOGI(TAG, "LinkerLabs Dual mDNS advertised (_linkerlabs & _openhvac, slot: %s, sha: %s)",
-           active_slot, short_sha.c_str());
+  ESP_LOGI(TAG, "LinkerLabs mDNS advertised (_linkerlabs._tcp:%u, slot: %s, sha: %s, diag: %u)",
+           ports::ESPHOME_OTA, active_slot, short_sha.c_str(), ports::DIAG_STREAM);
+  if (this->diag_stream_.is_client_connected()) {
+    char ok_msg[128];
+    snprintf(ok_msg, sizeof(ok_msg), "[mDNS] Registered %s:%u (slot: %s, sha: %s)\r\n",
+             mdns::SERVICE_LINKERLABS, ports::ESPHOME_OTA, active_slot, short_sha.c_str());
+    this->diag_stream_.send(ok_msg);
+  }
 #endif
 }
 
@@ -386,13 +408,18 @@ void OpenHVACCore::loop() {
     g_boot_diag.v_post_rf_mv = static_cast<uint16_t>(this->power_monitor_.sample_voltage() * 1000.0f);
     g_boot_diag.v_max_dip_mv = static_cast<int16_t>(g_boot_diag.v_cold_mv) - static_cast<int16_t>(g_boot_diag.v_post_rf_mv);
 
-    this->diag_stream_.init(8888);
+    this->diag_stream_.init(ports::DIAG_STREAM);
 
-    // Initialize LinkerLabs dual mDNS advertisement
+    // Initialize LinkerLabs mDNS advertisement
     this->init_linkerlabs_mdns();
 
     // Proudly announce Wi-Fi connection and output machine-parseable marker on UART0
     BootBanner::dump_wifi_connected(*this, nullptr);
+  }
+
+  // Reset mDNS state on Wi-Fi disconnect so service re-announces cleanly upon reconnection
+  if (wifi::global_wifi_component != nullptr && !wifi::global_wifi_component->is_connected()) {
+    this->mdns_initialized_ = false;
   }
 
   // Ensure mDNS advertisement is active if network stack delayed initialization
@@ -414,7 +441,7 @@ void OpenHVACCore::loop() {
   // Only emitted when Verbose Debug Logging is enabled in Home Assistant
   uint32_t now = millis();
   if (this->verbose_debug_) {
-    if (now - this->last_health_dump_ms_ >= 10000) {
+    if (now - this->last_health_dump_ms_ >= timeouts::PERIODIC_HEALTH_DUMP_MS) {
       this->last_health_dump_ms_ = now;
       BootBanner::dump_health_telemetry(*this, &this->diag_stream_, true);
     }
