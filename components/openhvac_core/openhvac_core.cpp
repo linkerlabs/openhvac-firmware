@@ -14,7 +14,6 @@
 #include <esp_netif.h>
 #include <esp_ota_ops.h>
 #include <esp_app_desc.h>
-#include <mdns.h>
 #endif
 
 #include "openhvac_hal.h"
@@ -109,70 +108,6 @@ std::string OpenHVACCore::get_elf_sha256() const {
 std::string OpenHVACCore::get_short_sha() const {
   std::string sha = this->get_elf_sha256();
   return sha.length() >= 8 ? sha.substr(0, 8) : "unknown";
-}
-
-void OpenHVACCore::init_linkerlabs_mdns() {
-#ifdef USE_ESP32
-  if (this->mdns_initialized_) {
-    return;
-  }
-
-  const char *active_slot = this->get_active_partition();
-  std::string mac_str = get_mac_address_pretty();
-  std::string hw_rev_str = this->get_board_rev();
-  const char *sku = this->get_hw_sku();
-  std::string short_sha = this->get_short_sha();
-
-  // Atomically construct RFC 6763 compliant TXT metadata (keys <= 9 chars)
-  mdns_txt_item_t txt_items[] = {
-      {mdns::txt::MAC, mac_str.c_str()},
-      {mdns::txt::MODEL, "openhvac"},
-      {mdns::txt::HW_REV, hw_rev_str.c_str()},
-      {mdns::txt::HW_SKU, sku},
-      {mdns::txt::BRAND, this->brand_.c_str()},
-      {mdns::txt::VERSION, this->firmware_version_.c_str()},
-      {mdns::txt::SLOT, active_slot},
-      {mdns::txt::ACTIVE_SLOT, active_slot},
-      {mdns::txt::SHA, short_sha.c_str()},
-      {mdns::txt::API_PORT, ports::ESPHOME_API_STR},
-      {mdns::txt::DIAG_PORT, ports::DIAG_STREAM_STR},
-  };
-  const size_t num_items = sizeof(txt_items) / sizeof(txt_items[0]);
-
-  // Clean stale instances (e.g. following Wi-Fi re-association)
-  mdns_service_remove(mdns::SERVICE_LINKERLABS, mdns::PROTO_TCP);
-  mdns_service_remove(mdns::SERVICE_OPENHVAC, mdns::PROTO_TCP);
-
-  // Primary Fleet Service: _linkerlabs._tcp (Port 3232 - ESPHome Native OTA v2)
-  esp_err_t err = mdns_service_add(nullptr, mdns::SERVICE_LINKERLABS, mdns::PROTO_TCP, ports::ESPHOME_OTA, txt_items, num_items);
-  if (err != ESP_OK) {
-    static uint32_t last_warn_ms = 0;
-    uint32_t now = millis();
-    if (now - last_warn_ms >= 5000) {
-      last_warn_ms = now;
-      ESP_LOGW(TAG, "mdns_service_add(%s) failed: %s (will retry)", mdns::SERVICE_LINKERLABS, esp_err_to_name(err));
-      if (this->diag_stream_.is_client_connected()) {
-        char err_msg[128];
-        snprintf(err_msg, sizeof(err_msg), "[mDNS] Register %s failed: %s (retrying)\r\n", mdns::SERVICE_LINKERLABS, esp_err_to_name(err));
-        this->diag_stream_.send(err_msg);
-      }
-    }
-    return;
-  }
-
-  // Secondary Product Service: _openhvac._tcp (Port 3232 - ESPHome Native OTA v2)
-  mdns_service_add(nullptr, mdns::SERVICE_OPENHVAC, mdns::PROTO_TCP, ports::ESPHOME_OTA, txt_items, num_items);
-
-  this->mdns_initialized_ = true;
-  ESP_LOGI(TAG, "LinkerLabs mDNS advertised (_linkerlabs._tcp:%u, slot: %s, sha: %s, diag: %u)",
-           ports::ESPHOME_OTA, active_slot, short_sha.c_str(), ports::DIAG_STREAM);
-  if (this->diag_stream_.is_client_connected()) {
-    char ok_msg[128];
-    snprintf(ok_msg, sizeof(ok_msg), "[mDNS] Registered %s:%u (slot: %s, sha: %s)\r\n",
-             mdns::SERVICE_LINKERLABS, ports::ESPHOME_OTA, active_slot, short_sha.c_str());
-    this->diag_stream_.send(ok_msg);
-  }
-#endif
 }
 
 int OpenHVACCore::get_uart_port() const {
@@ -410,21 +345,8 @@ void OpenHVACCore::loop() {
 
     this->diag_stream_.init(ports::DIAG_STREAM);
 
-    // Initialize LinkerLabs mDNS advertisement
-    this->init_linkerlabs_mdns();
-
     // Proudly announce Wi-Fi connection and output machine-parseable marker on UART0
     BootBanner::dump_wifi_connected(*this, nullptr);
-  }
-
-  // Reset mDNS state on Wi-Fi disconnect so service re-announces cleanly upon reconnection
-  if (wifi::global_wifi_component != nullptr && !wifi::global_wifi_component->is_connected()) {
-    this->mdns_initialized_ = false;
-  }
-
-  // Ensure mDNS advertisement is active if network stack delayed initialization
-  if (!this->mdns_initialized_ && wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
-    this->init_linkerlabs_mdns();
   }
 
   this->diag_stream_.poll([this](DiagStream &stream) {

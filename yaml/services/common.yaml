@@ -39,6 +39,27 @@ external_components:
       path: ../../components
     components: [ captive_portal, openhvac_core ]
 
+# ==============================================================================
+# LinkerLabs Fleet mDNS Service Discovery (Port 3232: ESPHome OTA Protocol v2)
+# ==============================================================================
+mdns:
+  services:
+    - service: "_linkerlabs"
+      protocol: "_tcp"
+      port: 3232
+      txt:
+        mac: !lambda 'return get_mac_address_pretty();'
+        model: "openhvac"
+        brand: "${brand}"
+        version: "${firmware_version}"
+        hw_rev: "${board_rev}"
+        hw_sku: !lambda 'return id(core_system)->get_hw_sku();'
+        slot: !lambda 'return id(core_system)->get_active_partition();'
+        active_slot: !lambda 'return id(core_system)->get_active_partition();'
+        sha: !lambda 'return id(core_system)->get_short_sha();'
+        api_port: "6053"
+        diag_port: "8888"
+
 wifi:
   ap:
     ssid: "${friendly_name} Setup"

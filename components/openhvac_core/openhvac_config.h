@@ -21,30 +21,6 @@ static constexpr const char *ESPHOME_OTA_STR = "3232";
 }  // namespace ports
 
 // ==============================================================================
-// mDNS Service & Protocol Identifiers
-// ==============================================================================
-namespace mdns {
-static constexpr const char *SERVICE_LINKERLABS = "_linkerlabs";
-static constexpr const char *SERVICE_OPENHVAC   = "_openhvac";
-static constexpr const char *PROTO_TCP          = "_tcp";
-
-// RFC 6763 Compliant TXT Keys (Standard: keys SHOULD be <= 9 printable ASCII chars)
-namespace txt {
-static constexpr const char *MAC         = "mac";
-static constexpr const char *MODEL       = "model";
-static constexpr const char *HW_REV      = "hw_rev";
-static constexpr const char *HW_SKU      = "hw_sku";
-static constexpr const char *BRAND       = "brand";
-static constexpr const char *VERSION     = "version";
-static constexpr const char *SLOT        = "slot";
-static constexpr const char *ACTIVE_SLOT = "active_slot";  // Legacy backward-compatibility alias
-static constexpr const char *SHA         = "sha";
-static constexpr const char *API_PORT    = "api_port";
-static constexpr const char *DIAG_PORT   = "diag_port";
-}  // namespace txt
-}  // namespace mdns
-
-// ==============================================================================
 // System Watchdogs, Timeouts & Cadences (Milliseconds)
 // ==============================================================================
 namespace timeouts {

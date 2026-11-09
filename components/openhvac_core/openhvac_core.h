@@ -108,7 +108,6 @@ class OpenHVACCore : public Component {
   bool is_future_hardware() const { return BoardResolver::is_future_revision(); }
   const char *get_hw_sku() const { return this->hw_ ? this->hw_->hw_sku : "OH-ESP32-R10"; }
   const char *get_active_partition() const;
-  void init_linkerlabs_mdns();
   std::string get_elf_sha256() const;
   std::string get_short_sha() const;
 
@@ -193,7 +192,6 @@ class OpenHVACCore : public Component {
   std::string diag_rx_pin_{""};
 
   bool post_rf_sampled_{false};
-  bool mdns_initialized_{false};
   bool verbose_debug_{false};
   uint32_t last_health_dump_ms_{0};
 };
