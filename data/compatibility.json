@@ -218,7 +218,8 @@
         }
       ],
       "driver_integration": "echavet/MitsubishiCN105ESPHome",
-      "driver_version": "2026.11.0"
+      "driver_version": "2026.11.0",
+      "firmware_version": "1.0.0"
     },
     {
       "id": "daikin",
@@ -367,7 +368,8 @@
         }
       ],
       "driver_integration": "asund/esphome-daikin-s21",
-      "driver_version": "2026.8.0"
+      "driver_version": "2026.8.0",
+      "firmware_version": "1.0.0"
     },
     {
       "id": "midea",
@@ -505,7 +507,8 @@
         }
       ],
       "driver_integration": "esphome.midea",
-      "driver_version": "native"
+      "driver_version": "native",
+      "firmware_version": "1.0.0"
     },
     {
       "id": "panasonic",
@@ -613,7 +616,8 @@
         }
       ],
       "driver_integration": "DomiStyle/esphome-panasonic-ac",
-      "driver_version": "2.5.1"
+      "driver_version": "2.5.1",
+      "firmware_version": "1.0.0"
     },
     {
       "id": "hisense",
@@ -710,7 +714,8 @@
         }
       ],
       "driver_integration": "akrabi/hisense_ac_esphome",
-      "driver_version": "v2.1.1"
+      "driver_version": "v2.1.1",
+      "firmware_version": "1.0.0"
     }
   ],
   "hardware_rev": "Rev 1.0",

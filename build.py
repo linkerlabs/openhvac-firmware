@@ -200,6 +200,38 @@ Examples:
         help="Run the automated toolchain unit test suite (tests/)",
     )
     parser.add_argument(
+        "-v", "--version",
+        action="store_true",
+        help="Display firmware release version matrix across all brands or for the specified --brand",
+    )
+    parser.add_argument(
+        "--manifest",
+        action="store_true",
+        help="Inspect dist/release_manifest.json and display active brand OTA binary packaging status",
+    )
+    parser.add_argument(
+        "--push",
+        action="store_true",
+        default=None,
+        help="Automatically push release commit and tag to git remote origin (in --release mode)",
+    )
+    parser.add_argument(
+        "--no-push",
+        action="store_true",
+        help="Skip pushing release commit and tag to git remote origin (in --release mode)",
+    )
+    parser.add_argument(
+        "--publish",
+        action="store_true",
+        default=None,
+        help="Automatically publish release assets to GitHub Releases (in --release mode)",
+    )
+    parser.add_argument(
+        "--no-publish",
+        action="store_true",
+        help="Skip publishing release assets to GitHub Releases (in --release mode)",
+    )
+    parser.add_argument(
         "--tag",
         default=DEFAULT_ESPHOME_TAG,
         help=f"ESPHome docker tag (default: {DEFAULT_ESPHOME_TAG})",
@@ -210,6 +242,8 @@ Examples:
     # 1. Automated Release Mode
     if args.release:
         from toolchain.release import execute_release
+        push_opt = False if args.no_push else (True if args.push else None)
+        publish_opt = False if args.no_publish else (True if args.publish else None)
         return execute_release(
             bump_type=args.release,
             target_brand=args.brand,
@@ -217,13 +251,53 @@ Examples:
             allow_dirty=args.allow_dirty,
             target_board=args.board,
             tag=args.tag,
+            yes=args.yes,
+            push=push_opt,
+            publish=publish_opt,
         )
 
-    # 2. Binary Inspector CLI mode
+    # 2. Firmware Version Query CLI mode
+    if args.version:
+        if args.brand and args.brand.lower() != "all":
+            b_name = Path(args.brand).stem.lower()
+            ver = resolve_firmware_version(b_name)
+            print(f"OpenHVAC {b_name} firmware version: v{ver}")
+        else:
+            base_ver = resolve_firmware_version()
+            print(f"\n{Colors.BOLD}OpenHVAC Firmware Release Matrix:{Colors.RESET}")
+            print(f"  Fleet Baseline : {Colors.CYAN}v{base_ver}{Colors.RESET} (./VERSION)")
+            print(f"  Git Commit     : {Colors.GRAY}{get_git_commit_hash()}{Colors.RESET}")
+            print(f"\n{Colors.BOLD}Brand Firmware Targets:{Colors.RESET}")
+            for b in get_available_brands():
+                b_ver = resolve_firmware_version(b)
+                print(f"  • {Colors.GREEN}{b:<14}{Colors.RESET} : {Colors.CYAN}v{b_ver:<8}{Colors.RESET} (yaml/brands/{b}.yaml)")
+            if get_available_experimental_brands():
+                print(f"\n{Colors.BOLD}Experimental Brands:{Colors.RESET}")
+                for b in get_available_experimental_brands():
+                    b_ver = resolve_firmware_version(b)
+                    print(f"  • {Colors.YELLOW}{b:<14}{Colors.RESET} : {Colors.CYAN}v{b_ver:<8}{Colors.RESET} (yaml/experimental/{b}.yaml)")
+            print()
+        return 0
+
+    # 3. Release Manifest Summary CLI mode
+    if args.manifest:
+        from toolchain.artifacts import print_release_manifest_summary
+        return print_release_manifest_summary()
+
+    # 4. Binary Inspector CLI mode (with glob pattern expansion)
     if args.inspect:
-        target_path = Path(args.inspect)
+        inspect_arg = args.inspect
+        if any(c in inspect_arg for c in ("*", "?", "[")):
+            matched = sorted(Path(".").glob(inspect_arg))
+            if not matched:
+                log_error(f"No binary files matched pattern: {inspect_arg}")
+                return 1
+            for mp in matched:
+                print_binary_info(mp)
+            return 0
+        target_path = Path(inspect_arg)
         if not target_path.exists():
-            log_error(f"File not found: {args.inspect}")
+            log_error(f"File not found: {inspect_arg}")
             return 1
         print_binary_info(target_path)
         return 0
@@ -321,9 +395,12 @@ Examples:
         )
         target_board = args.board or resolve_default_board()
         if args.size == "all":
-            brands_to_inspect = available_brands
+            if args.brand and args.brand.lower() != "all":
+                brands_to_inspect = [Path(args.brand).stem.lower()]
+            else:
+                brands_to_inspect = available_brands
         else:
-            brands_to_inspect = [args.size]
+            brands_to_inspect = [Path(args.size).stem.lower()]
         for b in brands_to_inspect:
             analysis = analyze_memory(b, target_board)
             print_memory_tile(analysis)

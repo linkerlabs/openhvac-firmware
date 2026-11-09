@@ -264,3 +264,55 @@ def write_global_release_manifest(brand_manifests: list[dict]):
 
     print(f"\n  Global Release Manifest: {Colors.CYAN}dist/release_manifest.json{Colors.RESET}")
     print(f"{Colors.BOLD}============================================================{Colors.RESET}\n")
+
+
+def print_release_manifest_summary() -> int:
+    """
+    Displays a formatted status summary of dist/release_manifest.json
+    and individual brand packages for Home Assistant OTA triage inspection.
+    """
+    manifest_path = DIST_DIR / "release_manifest.json"
+    if not manifest_path.exists():
+        log_warn(f"No release manifest found at {manifest_path.name}.")
+        print("Run 'python build.py --brand <brand>' or 'python build.py --release <bump>' to generate binaries and manifests.")
+        return 1
+
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception as e:
+        log_error(f"Malformed JSON in release manifest: {e}")
+        return 1
+
+    brands = data.get("brands", {})
+    gen_time = data.get("generated_at", "unknown")
+
+    print(f"\n{Colors.BOLD}{'=' * 68}{Colors.RESET}")
+    print(f"{Colors.BOLD}OpenHVAC Fleet Release Manifest ({manifest_path.name}){Colors.RESET}")
+    print(f"  Generated At   : {Colors.GRAY}{gen_time}{Colors.RESET}")
+    print(f"  Active Brands  : {Colors.CYAN}{len(brands)} registered{Colors.RESET}")
+    print(f"{Colors.BOLD}{'=' * 68}{Colors.RESET}\n")
+
+    for brand_name, m in sorted(brands.items()):
+        b_ver = m.get("firmware_version", "unknown")
+        board = m.get("board", "rev1_0")
+        f_img = m.get("factory_image") or {}
+        ota_img = m.get("home_assistant_ota") or m.get("ota_image") or {}
+        f_size_kb = (f_img.get("size_bytes") or 0) / 1024
+        ota_size_kb = (ota_img.get("size_bytes") or 0) / 1024
+        f_sha = (f_img.get("sha256") or "")[:8]
+        ota_sha = (ota_img.get("sha256") or "")[:8]
+        desc = m.get("embedded_descriptor") or {}
+
+        print(f"  📦 {Colors.BOLD}{Colors.GREEN}{brand_name.upper():<14}{Colors.RESET} [{Colors.CYAN}v{b_ver}{Colors.RESET}] (Board: {board})")
+        print(f"     • OTA Binary     : {ota_img.get('filename', 'N/A')} ({ota_size_kb:.1f} KB, sha256:{ota_sha}...)")
+        print(f"     • Factory Image  : {f_img.get('filename', 'N/A')} ({f_size_kb:.1f} KB @ 0x0, sha256:{f_sha}...)")
+        if m.get("nvs_image"):
+            nvs = m["nvs_image"]
+            nvs_kb = (nvs.get("size_bytes") or 0) / 1024
+            print(f"     • Factory NVS    : {nvs.get('filename')} ({nvs_kb:.1f} KB @ {nvs.get('flash_offset', '0xf000')})")
+        if desc:
+            print(f"     • Baked Identity : {desc.get('brand_name', brand_name)} | v{desc.get('firmware_version')} | {desc.get('board_revision')}")
+        print()
+
+    print(f"{Colors.GRAY}Home Assistant custom integration consumes this manifest to triage brand-specific OTA updates.{Colors.RESET}\n")
+    return 0

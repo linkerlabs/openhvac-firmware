@@ -406,6 +406,9 @@ def execute_release(
     allow_dirty: bool = False,
     target_board: str = None,
     tag: str = DEFAULT_ESPHOME_TAG,
+    yes: bool = False,
+    push: bool | None = None,
+    publish: bool | None = None,
 ) -> int:
     """
     Executes the automated release workflow for a specific brand or entire fleet:
@@ -498,6 +501,7 @@ def execute_release(
             log_info(f"Reverted {brand_yaml_path.name} back to '{old_ver}'.")
     else:
         old_ver = update_version_file(new_version)
+        old_brand_versions = {b: (get_brand_version(b) or old_ver) for b in available_brands}
         files_to_commit = [str(VERSION_FILE)]
         for b in available_brands:
             set_brand_version(b, new_version)
@@ -506,12 +510,12 @@ def execute_release(
                 files_to_commit.append(str(b_path))
             except Exception:
                 pass
-        log_info(f"Updated ./VERSION: v{current_version} -> v{new_version}")
+        log_info(f"Updated ./VERSION and all {len(available_brands)} brand profiles: -> v{new_version}")
 
         def rollback_fn():
             rollback_version_file(old_ver)
-            for b in available_brands:
-                set_brand_version(b, old_ver)
+            for b, prev in old_brand_versions.items():
+                set_brand_version(b, prev)
 
     brand_manifests = []
     failed_brands = []
@@ -592,10 +596,14 @@ def execute_release(
     print(f"  1. Stage and commit: {Colors.GREEN}{', '.join(files_to_commit)}{Colors.RESET} ({commit_msg})")
     print(f"  2. Create annotated Git tag: {Colors.GREEN}{tag_name}{Colors.RESET}")
 
-    try:
-        confirm = input(f"\nProceed with Git commit and tag for {tag_name}? [y/N]: ").strip().lower()
-    except KeyboardInterrupt:
-        confirm = "no"
+    if yes:
+        confirm = "yes"
+        log_info(f"Auto-accepting release confirmation for {tag_name} (--yes flag).")
+    else:
+        try:
+            confirm = input(f"\nProceed with Git commit and tag for {tag_name}? [y/N]: ").strip().lower()
+        except KeyboardInterrupt:
+            confirm = "no"
 
     if confirm not in ("y", "yes"):
         rollback_fn()
@@ -629,10 +637,17 @@ def execute_release(
         return 1
 
     # 8. Push Release Commit on 'main' to Remote Origin (Without tags yet)
-    try:
-        push_confirm = input(f"\nPush release commit to origin main now? (git push origin main) [y/N]: ").strip().lower()
-    except KeyboardInterrupt:
+    if push is True:
+        push_confirm = "yes"
+    elif push is False:
         push_confirm = "no"
+    elif yes:
+        push_confirm = "no"
+    else:
+        try:
+            push_confirm = input(f"\nPush release commit to origin main now? (git push origin main) [y/N]: ").strip().lower()
+        except KeyboardInterrupt:
+            push_confirm = "no"
 
     pushed_commit = False
     if push_confirm in ("y", "yes"):
@@ -643,16 +658,23 @@ def execute_release(
             pushed_commit = True
         except Exception as e:
             log_warn(f"Could not push commit to remote: {e}")
-            print(f"You can push manually: git push origin main")
+            print("You can push manually: git push origin main")
 
     # 9. Direct Local GitHub Release & Asset Upload (via GitHub REST API)
     token_available = get_github_auth_token() is not None
     assets_uploaded = False
     if token_available and pushed_commit:
-        try:
-            upload_confirm = input(f"\nUpload local binaries & publish GitHub Release {tag_name} now? [Y/n]: ").strip().lower()
-        except KeyboardInterrupt:
+        if publish is True:
+            upload_confirm = "yes"
+        elif publish is False:
             upload_confirm = "no"
+        elif yes:
+            upload_confirm = "yes"
+        else:
+            try:
+                upload_confirm = input(f"\nUpload local binaries & publish GitHub Release {tag_name} now? [Y/n]: ").strip().lower()
+            except KeyboardInterrupt:
+                upload_confirm = "no"
 
         if upload_confirm in ("y", "yes", ""):
             assets_uploaded = publish_github_release_local(

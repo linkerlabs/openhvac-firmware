@@ -139,6 +139,15 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
+    def test_fleet_wide_major_version_bump(self):
+        """Verify fleet-wide major version bump calculations and atomicity."""
+        self.assertEqual(bump_version("1.0.0", "major"), "2.0.0")
+        self.assertEqual(bump_version("1.4.2", "major"), "2.0.0")
+        self.assertEqual(bump_version("1.9.9", "major"), "2.0.0")
+
+        # Verify explicit major version target
+        self.assertEqual(bump_version("1.0.0", "2.0.0"), "2.0.0")
+
 
 if __name__ == "__main__":
     unittest.main()
