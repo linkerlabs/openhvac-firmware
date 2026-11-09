@@ -130,6 +130,41 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
     cal_offset = cal_offset_str
     mem_analysis = analyze_memory(brand, board, ota_dest)
 
+    # Critical Safety Gate: Ensure OTA binary fits inside target board's app partition slot
+    app_part_limit = mem_analysis.get("app_partition_size_bytes") or 1966080
+    ota_size = ota_dest.stat().st_size
+    if ota_size > app_part_limit:
+        raise ValueError(
+            f"CRITICAL SAFETY VIOLATION: OTA binary size ({ota_size} bytes) exceeds "
+            f"app partition '{mem_analysis.get('app_partition_name', 'ota_0')}' capacity ({app_part_limit} bytes)! "
+            f"Flashing this image would brick or corrupt the device."
+        )
+
+    board_package = {
+        "board": board,
+        "home_assistant_ota": {
+            "filename": ota_name,
+            "size_bytes": ota_size,
+            "sha256": ota_sha,
+            "elf_sha256": elf_sha,
+            "short_sha": short_sha,
+        },
+        "factory_image": {
+            "filename": factory_name,
+            "flash_offset": "0x0",
+            "size_bytes": factory_dest.stat().st_size,
+            "sha256": factory_sha,
+        },
+        "nvs_image": {
+            "filename": nvs_name,
+            "flash_offset": cal_offset,
+            "partition_name": "factory_cal",
+            "size_bytes": nvs_size,
+            "sha256": nvs_sha,
+        },
+        "memory_analysis": mem_analysis,
+    }
+
     manifest_data = {
         "brand": brand,
         "board": board,
@@ -139,6 +174,9 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "embedded_descriptor": embedded_desc,
         "memory_analysis": mem_analysis,
+        "boards": {
+            board: board_package,
+        },
         "jig_provisioning": {
             "flash_layout": [
                 {
@@ -227,7 +265,17 @@ def write_global_release_manifest(brand_manifests: list[dict]):
             merged_brands = {}
 
     for m in brand_manifests:
-        merged_brands[m["brand"]] = m
+        b_name = m["brand"]
+        if b_name in merged_brands and isinstance(merged_brands[b_name], dict):
+            existing_entry = merged_brands[b_name]
+            existing_boards = existing_entry.get("boards", {})
+            new_boards = m.get("boards", {})
+            merged_entry = dict(m)
+            if existing_boards or new_boards:
+                merged_entry["boards"] = {**existing_boards, **new_boards}
+            merged_brands[b_name] = merged_entry
+        else:
+            merged_brands[b_name] = m
 
     global_manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -251,13 +299,15 @@ def write_global_release_manifest(brand_manifests: list[dict]):
     print(f"{Colors.BOLD}Artifacts Exported to dist/{Colors.RESET}")
     print(f"{Colors.BOLD}============================================================{Colors.RESET}")
     for m in brand_manifests:
-        f_size_kb = m["factory_image"]["size_bytes"] / 1024
+        f_img = m.get("factory_image") or {}
+        f_size_kb = (f_img.get("size_bytes") or 0) / 1024
         print(f"\n  📁 {Colors.CYAN}dist/{m['brand']}/{Colors.RESET}")
-        print(f"     * Factory: {Colors.GREEN}{m['factory_image']['filename']}{Colors.RESET} ({f_size_kb:.1f} KB @ 0x0)")
+        print(f"     * Factory: {Colors.GREEN}{f_img.get('filename', 'N/A')}{Colors.RESET} ({f_size_kb:.1f} KB @ 0x0)")
         if m.get("nvs_image") and m["nvs_image"].get("filename"):
-            n_size_kb = m["nvs_image"]["size_bytes"] / 1024
+            n_size_kb = (m["nvs_image"].get("size_bytes") or 0) / 1024
             print(f"     * NVS    : {Colors.GREEN}{m['nvs_image']['filename']}{Colors.RESET} ({n_size_kb:.1f} KB @ 0xf000)")
-        print(f"     * OTA    : {Colors.GREEN}{m['ota_image']['filename']}{Colors.RESET}")
+        ota_filename = (m.get("ota_image") or {}).get("filename", "N/A")
+        print(f"     * OTA    : {Colors.GREEN}{ota_filename}{Colors.RESET}")
         print(f"     * Manifest: dist/{m['brand']}/manifest.json")
         desc = m.get("embedded_descriptor") or {}
         print(f"     * Embedded : {Colors.GREEN}Brand={desc.get('brand')} | Firmware=v{desc.get('firmware_version')} | Board={desc.get('board_revision')}{Colors.RESET} ({Colors.GRAY}ESPHome {desc.get('esphome_core_version')}, IDF {desc.get('idf_version')}{Colors.RESET})")
@@ -303,7 +353,12 @@ def print_release_manifest_summary() -> int:
         ota_sha = (ota_img.get("sha256") or "")[:8]
         desc = m.get("embedded_descriptor") or {}
 
-        print(f"  📦 {Colors.BOLD}{Colors.GREEN}{brand_name.upper():<14}{Colors.RESET} [{Colors.CYAN}v{b_ver}{Colors.RESET}] (Board: {board})")
+        boards_dict = m.get("boards", {})
+        boards_label = f"(Board: {board})"
+        if len(boards_dict) > 1:
+            boards_label = f"(Boards: {', '.join(sorted(boards_dict.keys()))})"
+
+        print(f"  📦 {Colors.BOLD}{Colors.GREEN}{brand_name.upper():<14}{Colors.RESET} [{Colors.CYAN}v{b_ver}{Colors.RESET}] {boards_label}")
         print(f"     • OTA Binary     : {ota_img.get('filename', 'N/A')} ({ota_size_kb:.1f} KB, sha256:{ota_sha}...)")
         print(f"     • Factory Image  : {f_img.get('filename', 'N/A')} ({f_size_kb:.1f} KB @ 0x0, sha256:{f_sha}...)")
         if m.get("nvs_image"):

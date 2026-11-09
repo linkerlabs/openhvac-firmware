@@ -139,6 +139,82 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
+    def test_manifest_multi_board_merging(self):
+        """Verify that building different boards for the same brand merges under 'boards'."""
+        temp_dir = Path(tempfile.mkdtemp())
+        try:
+            import toolchain.artifacts
+            orig_dist = toolchain.artifacts.DIST_DIR
+            toolchain.artifacts.DIST_DIR = temp_dir
+
+            try:
+                # 1. First build rev1_0 for Mitsubishi
+                mitsu_rev1_0 = {
+                    "brand": "mitsubishi",
+                    "board": "rev1_0",
+                    "firmware_version": "1.2.0",
+                    "boards": {
+                        "rev1_0": {
+                            "ota_image": {
+                                "filename": "openhvac-mitsubishi-rev1_0-1.2.0.ota.bin",
+                                "size_bytes": 900,
+                                "sha256": "rev1_0_sha",
+                            },
+                        },
+                    },
+                    "factory_image": {
+                        "filename": "rev1_0.bin",
+                        "size_bytes": 1100,
+                        "sha256": "f_rev1_0_sha",
+                    },
+                    "ota_image": {
+                        "filename": "rev1_0.ota.bin",
+                        "size_bytes": 900,
+                        "sha256": "rev1_0_sha",
+                    },
+                }
+                write_global_release_manifest([mitsu_rev1_0])
+
+                # 2. Next build rev1_1 for Mitsubishi
+                mitsu_rev1_1 = {
+                    "brand": "mitsubishi",
+                    "board": "rev1_1",
+                    "firmware_version": "1.2.0",
+                    "boards": {
+                        "rev1_1": {
+                            "ota_image": {
+                                "filename": "openhvac-mitsubishi-rev1_1-1.2.0.ota.bin",
+                                "size_bytes": 910,
+                                "sha256": "rev1_1_sha",
+                            },
+                        },
+                    },
+                    "factory_image": {
+                        "filename": "rev1_1.bin",
+                        "size_bytes": 1110,
+                        "sha256": "f_rev1_1_sha",
+                    },
+                    "ota_image": {
+                        "filename": "rev1_1.ota.bin",
+                        "size_bytes": 910,
+                        "sha256": "rev1_1_sha",
+                    },
+                }
+                write_global_release_manifest([mitsu_rev1_1])
+
+                # 3. Read back and verify both boards are preserved in the brand package!
+                manifest_file = temp_dir / "release_manifest.json"
+                updated = json.loads(manifest_file.read_text(encoding="utf-8"))
+                boards = updated["brands"]["mitsubishi"]["boards"]
+                self.assertIn("rev1_0", boards)
+                self.assertIn("rev1_1", boards)
+
+            finally:
+                toolchain.artifacts.DIST_DIR = orig_dist
+
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
     def test_fleet_wide_major_version_bump(self):
         """Verify fleet-wide major version bump calculations and atomicity."""
         self.assertEqual(bump_version("1.0.0", "major"), "2.0.0")

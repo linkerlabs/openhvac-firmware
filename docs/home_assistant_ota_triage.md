@@ -246,3 +246,56 @@ class OpenHVACUpdateEntity(CoordinatorEntity, UpdateEntity):
 1. **Brand Isolation**: A device with `brand: "hisense"` queries `manifest["brands"]["hisense"]`. If only Mitsubishi was updated to `v1.2.0`, `manifest["brands"]["hisense"]` remains at `v1.0.0`. The `UpdateEntity` compares `v1.0.0 == v1.0.0` and remains `OFF`.
 2. **Delayed Brand Rollout**: If Hisense launches 3 months after Mitsubishi, its entry is added to `release_manifest.json` during its first release (`hisense/v1.0.0`). Existing devices immediately discover it without needing any Home Assistant integration code changes.
 3. **Partition Preservation**: Home Assistant downloads **strictly** the differential `home_assistant_ota` binary. It leaves the factory calibration partition at `0xf000` untouched, ensuring physical ADC and resistor divider calibrations survive all lifetime updates.
+
+---
+
+## 6. Edge Cases & Blind Gaps Analysis
+
+During exhaustive engineering audit of multi-target firmware ecosystems, the following 6 edge cases ("blind gaps") were identified, evaluated, and solved:
+
+### Blind Gap 1: Multi-Board Matrix (`Brand × Board`)
+* **Risk**: When PCB hardware evolves (e.g., `rev1_0` -> `rev1_1` or a future ESP32-C6 `rev2_0`), a brand like `mitsubishi` will have multiple incompatible binaries. A `rev1_0` board flashed with a `rev2_0` binary will brick or trigger pin shorts.
+* **Architecture Solution**:
+  * The release manifest nests a `boards` mapping:
+    ```json
+    "brands": {
+      "mitsubishi": {
+        "firmware_version": "1.2.0",
+        "boards": {
+          "rev1_0": { "ota_image": { "filename": "...-rev1_0-1.2.0.ota.bin" } },
+          "rev1_1": { "ota_image": { "filename": "...-rev1_1-1.2.0.ota.bin" } }
+        }
+      }
+    }
+    ```
+  * Home Assistant resolves: `target = brand_info.get("boards", {}).get(device.board_rev)`.
+  * Silicon guardrail: The embedded descriptor inside the binary encodes `board_revision`. If a user attempts to force-flash a wrong board revision, `openhvac_core` boots into safe recovery mode and marks `binary_sensor.hardware_profile_mismatch = ON`.
+
+### Blind Gap 2: GitHub Raw Rate Limiting & CDN Stale Caching
+* **Risk**: `raw.githubusercontent.com` imposes strict rate limiting and Fastly edge caching. Thousands of Home Assistant instances polling frequently will encounter HTTP 429 errors.
+* **Architecture Solution**:
+  * **Conditional GET with ETag**: Home Assistant's `DataUpdateCoordinator` passes the `If-None-Match` header using the cached `ETag`. GitHub returns `304 Not Modified` with zero payload body and no API rate-limit penalties.
+  * **Polling Cadence**: Automatic update checks are scheduled for **every 6 to 12 hours**, with manual "Check for Updates" triggered only via the UI.
+
+### Blind Gap 3: Flash Partition Table Exhaustion
+* **Risk**: ESPHome uses fixed partition offsets (1,966,080 bytes per app slot). If upstream ESPHome core or ESP-IDF libraries expand over the years, an OTA binary could exceed the partition boundary, corrupting the secondary partition table.
+* **Architecture Solution**:
+  * **Hard Build-Time Gating**: `toolchain/artifacts.py` validates `ota_size_bytes <= 1,966,080 bytes`. If exceeded, the build fails immediately with a fatal diagnostic error before any artifacts or manifests are generated.
+
+### Blind Gap 4: GitHub Tag Slash Escaping in Asset URLs
+* **Risk**: Git tags like `mitsubishi/v1.2.0` contain a forward slash. In GitHub Releases, asset download URLs with slashes can result in HTTP 404 depending on client URL-encoding behavior.
+* **Architecture Solution**:
+  * The manifest includes the explicit, fully-qualified `url` for every binary asset. Home Assistant consumes this direct URL rather than attempting string concatenation with tag names.
+  * Tag parser supports both `mitsubishi/v1.2.0` and `mitsubishi-v1.2.0`.
+
+### Blind Gap 5: Safe Bootloader Rollback vs. Downgrade Freedom
+* **Risk**: If a newly flashed firmware panics before connecting to Wi-Fi, the device could enter an unrecoverable boot loop. Conversely, if eFuse anti-rollback is burned, users cannot revert if a protocol regression affects their specific HVAC indoor model.
+* **Architecture Solution**:
+  * **Two-Stage Rollback**: ESP-IDF two-stage app rollback is enabled (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`). New firmwares remain in `ESP_OTA_IMG_PENDING_VERIFY` until Wi-Fi and the HVAC bus supervisor confirm healthy communication. If a panic occurs, the bootloader automatically reverts to the previous working slot.
+  * **No eFuse Anti-Rollback**: eFuse security version burning is disabled, preserving the user's freedom to downgrade to a prior firmware version at any time.
+
+### Blind Gap 6: HVAC Indoor Unit Communication Timeout During OTA Flashing
+* **Risk**: Flash erase operations (`spi_flash_erase_range`) disable interrupts for multiple seconds. If the HVAC unit's UART communication watchdog trips (typically 30–60 seconds), the indoor unit displays an error code (e.g. `E6` or blinking LED).
+* **Architecture Solution**:
+  * Flash write operations stream incrementally over ESPHome OTA v2 (taking ~10–15s total, well under the 30s timeout).
+  * The level shifter circuit maintains a passive idle-high state so the HVAC unit does not detect a line break or short circuit.
