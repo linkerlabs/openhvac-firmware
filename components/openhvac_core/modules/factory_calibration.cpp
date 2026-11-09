@@ -1,6 +1,6 @@
 #include "factory_calibration.h"
-#include "openhvac_hal.h"
-#include "factory_nvs.h"
+#include "../openhvac_hal.h"
+#include "../factory_nvs.h"
 #include <cstdio>
 
 namespace esphome {

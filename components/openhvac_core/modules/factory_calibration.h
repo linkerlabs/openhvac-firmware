@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cstdint>
-#include "board_profile.h"
-#include "openhvac_config.h"
+#include "../board_profile.h"
+#include "../openhvac_config.h"
 
 namespace esphome {
 namespace openhvac_core {

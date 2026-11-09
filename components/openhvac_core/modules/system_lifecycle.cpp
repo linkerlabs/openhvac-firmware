@@ -1,0 +1,105 @@
+#include "system_lifecycle.h"
+#include "../openhvac_config.h"
+#include <cstdio>
+
+#ifdef USE_ESP32
+#include <esp_system.h>
+#include <esp_attr.h>
+
+// Survives software reboots, task watchdogs, and brief supply dips without flash wear
+RTC_NOINIT_ATTR static struct {
+  uint32_t magic;
+  uint32_t brownout_count;
+  uint32_t boot_count;
+  uint32_t unstable_reboot_count;
+} s_rtc_store;
+#endif
+
+namespace esphome {
+namespace openhvac_core {
+
+bool SystemLifecycle::boot_marked_stable_{false};
+std::string SystemLifecycle::reset_reason_str_{"Unknown"};
+
+void SystemLifecycle::init() {
+  boot_marked_stable_ = false;
+
+#ifdef USE_ESP32
+  if (s_rtc_store.magic != OPENHVAC_RTC_MAGIC) {
+    s_rtc_store.magic = OPENHVAC_RTC_MAGIC;
+    s_rtc_store.brownout_count = 0;
+    s_rtc_store.boot_count = 0;
+    s_rtc_store.unstable_reboot_count = 0;
+  }
+  s_rtc_store.boot_count++;
+  s_rtc_store.unstable_reboot_count++;
+
+  esp_reset_reason_t reason = esp_reset_reason();
+  switch (reason) {
+    case ESP_RST_POWERON:   reset_reason_str_ = "Power On"; break;
+    case ESP_RST_BROWNOUT:  
+      reset_reason_str_ = "Supply Brownout"; 
+      s_rtc_store.brownout_count++;
+      break;
+    case ESP_RST_TASK_WDT:  reset_reason_str_ = "Task Watchdog"; break;
+    case ESP_RST_INT_WDT:   reset_reason_str_ = "Interrupt Watchdog"; break;
+    case ESP_RST_PANIC:     reset_reason_str_ = "Software Crash (Panic)"; break;
+    case ESP_RST_SW:        reset_reason_str_ = "Software Reboot"; break;
+    default:                reset_reason_str_ = "Other (" + std::to_string(reason) + ")"; break;
+  }
+#else
+  reset_reason_str_ = "Standard Boot";
+#endif
+}
+
+void SystemLifecycle::poll_runtime(uint32_t uptime_ms) {
+#ifdef USE_ESP32
+  if (!boot_marked_stable_ && (uptime_ms >= cal_constants::STABLE_RUNTIME_MS)) {
+    boot_marked_stable_ = true;
+    if (s_rtc_store.unstable_reboot_count > 0) {
+      s_rtc_store.unstable_reboot_count = 0;
+      fputs("[SYSTEM] Stable runtime threshold reached (30s). Reboot failsafe counter reset.\n", stdout);
+      fflush(stdout);
+    }
+  }
+#endif
+}
+
+bool SystemLifecycle::is_recovery_override() {
+#ifdef USE_ESP32
+  return s_rtc_store.unstable_reboot_count >= cal_constants::UNSTABLE_BOOT_THRESHOLD;
+#else
+  return false;
+#endif
+}
+
+uint32_t SystemLifecycle::get_boot_count() {
+#ifdef USE_ESP32
+  return s_rtc_store.boot_count;
+#else
+  return 1;
+#endif
+}
+
+uint32_t SystemLifecycle::get_brownout_count() {
+#ifdef USE_ESP32
+  return s_rtc_store.brownout_count;
+#else
+  return 0;
+#endif
+}
+
+uint32_t SystemLifecycle::get_unstable_reboot_count() {
+#ifdef USE_ESP32
+  return s_rtc_store.unstable_reboot_count;
+#else
+  return 0;
+#endif
+}
+
+const char *SystemLifecycle::get_reset_reason() {
+  return reset_reason_str_.c_str();
+}
+
+}  // namespace openhvac_core
+}  // namespace esphome

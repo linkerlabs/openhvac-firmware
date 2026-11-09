@@ -11,7 +11,9 @@
 #include "power_monitor.h"
 #include "bus_monitor.h"
 #include "diag_stream.h"
-#include "factory_calibration.h"
+#include "modules/factory_calibration.h"
+#include "modules/system_lifecycle.h"
+#include "modules/system_info.h"
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -29,18 +31,6 @@
 
 namespace esphome {
 namespace openhvac_core {
-
-#ifdef USE_ESP32
-// Survives software reboots, task watchdogs, and brief supply dips without flash wear
-RTC_NOINIT_ATTR static struct {
-  uint32_t magic;
-  uint32_t brownout_count;
-  uint32_t boot_count;
-  uint32_t unstable_reboot_count; // Consecutive reboots that failed to reach 30s stable runtime
-} rtc_store;
-
-#define OPENHVAC_RTC_MAGIC 0x48564143  // "HVAC" in ASCII
-#endif
 
 class OpenHVACCore : public Component {
  public:
@@ -83,9 +73,9 @@ class OpenHVACCore : public Component {
   const char *get_power_target_name() const { return this->power_monitor_.get_target_name(); }
   float get_cal_divider() const { return this->power_monitor_.get_divider(); }
 
-  uint32_t get_boot_count() const;
-  uint32_t get_brownout_count() const;
-  uint32_t get_unstable_reboot_count() const;
+  uint32_t get_boot_count() const { return SystemLifecycle::get_boot_count(); }
+  uint32_t get_brownout_count() const { return SystemLifecycle::get_brownout_count(); }
+  uint32_t get_unstable_reboot_count() const { return SystemLifecycle::get_unstable_reboot_count(); }
   RadioMode get_radio_mode() const { return this->radio_mode_; }
   bool is_no_radio_mode() const { return this->radio_mode_ == RadioMode::NO_RADIO_CAL; }
   bool is_recovery_override() const { return this->radio_mode_ == RadioMode::RECOVERY_OVERRIDE; }
@@ -96,7 +86,7 @@ class OpenHVACCore : public Component {
   uint32_t get_parity_errors() const { return this->bus_monitor_.get_parity_errors(); }
   uint32_t get_fifo_overflows() const { return this->bus_monitor_.get_fifo_overflows(); }
 
-  const char *get_reset_reason() const { return this->reset_reason_str_.c_str(); }
+  const char *get_reset_reason() const { return SystemLifecycle::get_reset_reason(); }
   const char *get_git_commit() const { return OPENHVAC_GIT_COMMIT; }
   const char *get_git_branch() const { return OPENHVAC_GIT_BRANCH; }
   bool is_git_dirty() const { return OPENHVAC_IS_DIRTY != 0; }
@@ -115,14 +105,14 @@ class OpenHVACCore : public Component {
   bool is_future_hardware() const { return BoardResolver::is_future_revision(); }
   const char *get_hw_sku() const { return this->hw_ ? this->hw_->hw_sku : "OH-ESP32-R10"; }
   const char *get_active_partition() const;
-  std::string get_elf_sha256() const;
-  std::string get_short_sha() const;
+  std::string get_elf_sha256() const { return system_info::get_elf_sha256(); }
+  std::string get_short_sha() const { return system_info::get_short_sha(); }
 
   std::string get_hvac_lib_summary() const;
   std::string get_hardware_summary() const;
-  std::string get_ip_address() const;
-  std::string get_wifi_ssid() const;
-  int8_t get_wifi_rssi() const;
+  std::string get_ip_address() const { return system_info::get_ip_address(); }
+  std::string get_wifi_ssid() const { return system_info::get_wifi_ssid(); }
+  int8_t get_wifi_rssi() const { return system_info::get_wifi_rssi(); }
   bool is_sniffer_active() const { return this->verbose_debug_ || this->diag_stream_.is_client_connected(); }
   void set_verbose_debug(bool enable);
   bool is_verbose_debug() const { return this->verbose_debug_; }

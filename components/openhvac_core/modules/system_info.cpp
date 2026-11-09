@@ -1,0 +1,82 @@
+#include "system_info.h"
+#include "../openhvac_config.h"
+#include <cstdio>
+#include <array>
+
+#ifdef USE_ESP32
+#include <esp_app_desc.h>
+#include <esp_netif.h>
+#endif
+
+#include "esphome/components/network/util.h"
+#include "esphome/components/wifi/wifi_component.h"
+
+namespace esphome {
+namespace openhvac_core {
+namespace system_info {
+
+std::string get_elf_sha256() {
+#ifdef USE_ESP32
+  char sha_buf[buffers::SHA256_HEX_LEN] = {0};
+  if (esp_app_get_elf_sha256(sha_buf, sizeof(sha_buf)) > 0) {
+    return std::string(sha_buf);
+  }
+#endif
+  return "";
+}
+
+std::string get_short_sha() {
+  std::string sha = get_elf_sha256();
+  return sha.length() >= 8 ? sha.substr(0, 8) : "unknown";
+}
+
+std::string get_ip_address() {
+#ifdef USE_NETWORK
+  if (network::is_connected()) {
+    auto addrs = network::get_ip_addresses();
+    for (const auto &addr : addrs) {
+      if (addr.is_set() && addr.is_ip4()) {
+        char buf[network::IP_ADDRESS_BUFFER_SIZE];
+        addr.str_to(buf);
+        return std::string(buf);
+      }
+    }
+  }
+#endif
+#ifdef USE_ESP32
+  esp_netif_t *ap_netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+  if (ap_netif != nullptr) {
+    esp_netif_ip_info_t ip_info;
+    if (esp_netif_get_ip_info(ap_netif, &ip_info) == ESP_OK && ip_info.ip.addr != 0) {
+      char buf[32];
+      snprintf(buf, sizeof(buf), IPSTR " (AP Mode)", IP2STR(&ip_info.ip));
+      return std::string(buf);
+    }
+  }
+#endif
+  return "Offline / Connecting...";
+}
+
+std::string get_wifi_ssid() {
+#if defined(USE_WIFI)
+  if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
+    std::array<char, wifi::SSID_BUFFER_SIZE> buf{};
+    const char *ssid = wifi::global_wifi_component->wifi_ssid_to(buf);
+    return (ssid != nullptr && ssid[0] != '\0') ? std::string(ssid) : "Unknown";
+  }
+#endif
+  return "Disconnected";
+}
+
+int8_t get_wifi_rssi() {
+#if defined(USE_WIFI)
+  if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
+    return wifi::global_wifi_component->wifi_rssi();
+  }
+#endif
+  return -127;
+}
+
+}  // namespace system_info
+}  // namespace openhvac_core
+}  // namespace esphome

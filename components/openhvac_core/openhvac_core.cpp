@@ -95,74 +95,12 @@ const char *OpenHVACCore::get_active_partition() const {
 #endif
 }
 
-std::string OpenHVACCore::get_elf_sha256() const {
-#ifdef USE_ESP32
-  char sha_buf[buffers::SHA256_HEX_LEN] = {0};
-  if (esp_app_get_elf_sha256(sha_buf, sizeof(sha_buf)) > 0) {
-    return std::string(sha_buf);
-  }
-#endif
-  return "";
-}
-
-std::string OpenHVACCore::get_short_sha() const {
-  std::string sha = this->get_elf_sha256();
-  return sha.length() >= 8 ? sha.substr(0, 8) : "unknown";
-}
-
 int OpenHVACCore::get_uart_port() const {
 #ifdef USE_ESP32
   return static_cast<int>(this->bus_monitor_.get_uart_port());
 #else
   return 1;
 #endif
-}
-
-std::string OpenHVACCore::get_ip_address() const {
-#ifdef USE_NETWORK
-  if (network::is_connected()) {
-    auto addrs = network::get_ip_addresses();
-    for (const auto &addr : addrs) {
-      if (addr.is_set() && addr.is_ip4()) {
-        char buf[network::IP_ADDRESS_BUFFER_SIZE];
-        addr.str_to(buf);
-        return std::string(buf);
-      }
-    }
-  }
-#endif
-#ifdef USE_ESP32
-  esp_netif_t *ap_netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
-  if (ap_netif != nullptr) {
-    esp_netif_ip_info_t ip_info;
-    if (esp_netif_get_ip_info(ap_netif, &ip_info) == ESP_OK && ip_info.ip.addr != 0) {
-      char buf[32];
-      snprintf(buf, sizeof(buf), IPSTR " (AP Mode)", IP2STR(&ip_info.ip));
-      return std::string(buf);
-    }
-  }
-#endif
-  return "Offline / Connecting...";
-}
-
-std::string OpenHVACCore::get_wifi_ssid() const {
-#if defined(USE_WIFI)
-  if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
-    std::array<char, wifi::SSID_BUFFER_SIZE> buf{};
-    const char *ssid = wifi::global_wifi_component->wifi_ssid_to(buf);
-    return (ssid != nullptr && ssid[0] != '\0') ? std::string(ssid) : "Unknown";
-  }
-#endif
-  return "Disconnected";
-}
-
-int8_t OpenHVACCore::get_wifi_rssi() const {
-#if defined(USE_WIFI)
-  if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
-    return wifi::global_wifi_component->wifi_rssi();
-  }
-#endif
-  return -127;
 }
 
 void OpenHVACCore::init_hardware_identity() {
@@ -207,21 +145,12 @@ void OpenHVACCore::setup() {
   this->boot_time_ = millis();
 
 #ifdef USE_ESP32
-  // 1. Initialize boot diagnostics early
+  // 1. Initialize boot diagnostics and silicon lifecycle
   init_boot_diagnostics_early();
+  SystemLifecycle::init();
 
-  // 1a. Initialize or validate RTC memory
-  if (rtc_store.magic != OPENHVAC_RTC_MAGIC) {
-    rtc_store.magic = OPENHVAC_RTC_MAGIC;
-    rtc_store.brownout_count = 0;
-    rtc_store.boot_count = 0;
-    rtc_store.unstable_reboot_count = 0;
-  }
-  rtc_store.boot_count++;
-  rtc_store.unstable_reboot_count++;
-
-  // 1b. Check 3-reboot failsafe (Recovery Override)
-  if (rtc_store.unstable_reboot_count >= cal_constants::UNSTABLE_BOOT_THRESHOLD) {
+  // 1a. Check 3-reboot failsafe (Recovery Override)
+  if (SystemLifecycle::is_recovery_override()) {
     this->radio_mode_ = RadioMode::RECOVERY_OVERRIDE;
     fputs("\n"
 "======================================================================\n"
@@ -232,7 +161,7 @@ void OpenHVACCore::setup() {
     fflush(stdout);
   }
 
-  // 1c. If not in recovery override, evaluate the BOOT pin window (500ms window, 300ms hold)
+  // 1b. If not in recovery override, evaluate the BOOT pin window (500ms window, 300ms hold)
   if (this->radio_mode_ != RadioMode::RECOVERY_OVERRIDE) {
     int led_pin = -1;
     if (!this->status_led_pin_.empty()) {
@@ -256,22 +185,7 @@ void OpenHVACCore::setup() {
     }
   }
 
-  // 2. Decode the silicon reset reason
-  esp_reset_reason_t reason = esp_reset_reason();
-  switch (reason) {
-    case ESP_RST_POWERON:   this->reset_reason_str_ = "Power On"; break;
-    case ESP_RST_BROWNOUT:  
-      this->reset_reason_str_ = "Supply Brownout"; 
-      rtc_store.brownout_count++;
-      break;
-    case ESP_RST_TASK_WDT:  this->reset_reason_str_ = "Task Watchdog"; break;
-    case ESP_RST_INT_WDT:   this->reset_reason_str_ = "Interrupt Watchdog"; break;
-    case ESP_RST_PANIC:     this->reset_reason_str_ = "Software Crash (Panic)"; break;
-    case ESP_RST_SW:        this->reset_reason_str_ = "Software Reboot"; break;
-    default:                this->reset_reason_str_ = "Other (" + std::to_string(reason) + ")"; break;
-  }
-
-  // 3. Resolve hardware identity from isolated factory partition (or fallback)
+  // 2. Resolve hardware identity from isolated factory partition (or fallback)
   this->init_hardware_identity();
   if (this->hw_ == nullptr) {
     this->hw_ = &BoardResolver::get();
@@ -422,41 +336,10 @@ void OpenHVACCore::loop() {
     }
   }
 
-  // Mark boot as stable after 30 seconds of uptime and reset unstable reboot counter
-  if (!this->boot_marked_stable_ && (millis() - this->boot_time_ >= cal_constants::STABLE_RUNTIME_MS)) {
-    this->boot_marked_stable_ = true;
-    if (rtc_store.unstable_reboot_count > 0) {
-      rtc_store.unstable_reboot_count = 0;
-      fputs("[SYSTEM] Stable runtime threshold reached (30s). Reboot failsafe counter reset.\n", stdout);
-      fflush(stdout);
-    }
-  }
+  // Poll runtime to mark boot as stable after 30 seconds of uptime and reset unstable reboot counter
+  SystemLifecycle::poll_runtime(millis() - this->boot_time_);
 
   this->bus_monitor_.poll();
-#endif
-}
-
-uint32_t OpenHVACCore::get_boot_count() const {
-#ifdef USE_ESP32
-  return rtc_store.boot_count;
-#else
-  return 1;
-#endif
-}
-
-uint32_t OpenHVACCore::get_brownout_count() const {
-#ifdef USE_ESP32
-  return rtc_store.brownout_count;
-#else
-  return 0;
-#endif
-}
-
-uint32_t OpenHVACCore::get_unstable_reboot_count() const {
-#ifdef USE_ESP32
-  return rtc_store.unstable_reboot_count;
-#else
-  return 0;
 #endif
 }
 
