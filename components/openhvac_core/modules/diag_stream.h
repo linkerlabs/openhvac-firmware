@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <functional>
-#include "openhvac_config.h"
+#include "../openhvac_config.h"
 
 namespace esphome {
 namespace openhvac_core {

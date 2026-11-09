@@ -1,8 +1,20 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
+import esphome.loader as loader
 from esphome.core import CORE
 from esphome.components import uart, climate
 from esphome.const import CONF_ID
+
+# Enable recursive file discovery for openhvac_core so ESPHome automatically
+# packages and compiles all headers and sources in modules/
+_orig_manifest_init = loader.ComponentManifest.__init__
+
+def _patched_manifest_init(self, module, recursive_sources=False):
+    if getattr(module, "__name__", "").endswith("openhvac_core"):
+        recursive_sources = True
+    _orig_manifest_init(self, module, recursive_sources)
+
+loader.ComponentManifest.__init__ = _patched_manifest_init
 
 CODEOWNERS = ["@openhvac"]
 
@@ -52,6 +64,9 @@ CONFIG_SCHEMA = cv.Schema(
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
+
+    # Ensure openhvac_core root is in compiler include search path for all translation units
+    cg.add_build_flag("-Isrc/esphome/components/openhvac_core")
 
     if CORE.is_esp32:
         from esphome.components.esp32 import include_builtin_idf_component

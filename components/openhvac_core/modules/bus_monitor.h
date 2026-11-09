@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include "esphome/core/hal.h"
-#include "openhvac_config.h"
+#include "../openhvac_config.h"
 
 #ifdef USE_ESP32
 #include <driver/uart.h>

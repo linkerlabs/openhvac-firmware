@@ -7,10 +7,11 @@
 #include "esphome/components/climate/climate.h"
 
 #include "board_profile.h"
-#include "boot_diagnostics.h"
-#include "power_monitor.h"
-#include "bus_monitor.h"
-#include "diag_stream.h"
+#include "modules/boot_diagnostics.h"
+#include "modules/power_monitor.h"
+#include "modules/bus_monitor.h"
+#include "modules/diag_stream.h"
+#include "modules/telemetry_streamer.h"
 #include "modules/factory_calibration.h"
 #include "modules/system_lifecycle.h"
 #include "modules/system_info.h"
@@ -134,10 +135,25 @@ class OpenHVACCore : public Component {
   const char *get_diag_tx_pin() const { return this->diag_tx_pin_.c_str(); }
   const char *get_diag_rx_pin() const { return this->diag_rx_pin_.c_str(); }
 
-  // Live Bus Sniffer API & Subsystem accessors
+  // Live Bus Sniffer API
   void snoop_tx(const uint8_t *data, size_t len);
   void snoop_rx(const uint8_t *data, size_t len);
   void notify_ac_bus_detected();
+
+  // Primary Subsystem Accessors (Mediator / Subsystem Accessor Pattern)
+  PowerMonitor &power() { return this->power_monitor_; }
+  const PowerMonitor &power() const { return this->power_monitor_; }
+  BusMonitor &bus() { return this->bus_monitor_; }
+  const BusMonitor &bus() const { return this->bus_monitor_; }
+  DiagStream &diag() { return this->diag_stream_; }
+  const DiagStream &diag() const { return this->diag_stream_; }
+  TelemetryStreamer &telemetry() { return this->telemetry_; }
+  const TelemetryStreamer &telemetry() const { return this->telemetry_; }
+  SystemLifecycle lifecycle() const { return SystemLifecycle{}; }
+
+  uint32_t get_boot_time() const { return this->boot_time_; }
+
+  // Backward-compatible subsystem accessors
   BusMonitor &get_bus_monitor() { return this->bus_monitor_; }
   DiagStream &get_diag_stream() { return this->diag_stream_; }
   PowerMonitor &get_power_monitor() { return this->power_monitor_; }
@@ -147,6 +163,7 @@ class OpenHVACCore : public Component {
   PowerMonitor power_monitor_;
   BusMonitor bus_monitor_;
   DiagStream diag_stream_;
+  TelemetryStreamer telemetry_;
 
   // External component pointers
   uart::UARTComponent *uart_{nullptr};

@@ -34,7 +34,14 @@ sensor:
     unit_of_measurement: "V"
     accuracy_decimals: 2
     update_interval: 30s
-    lambda: 'return id(core_system)->get_supply_voltage();'
+    lambda: 'return id(core_system)->power().sample_voltage();'
+
+  - platform: template
+    name: "ADC Calibration Divider"
+    entity_category: diagnostic
+    icon: "mdi:scale-balance"
+    accuracy_decimals: 3
+    lambda: 'return id(core_system)->power().get_divider();'
 
   # --- Silicon Boot & Stability Counters ---
   - platform: template
@@ -42,14 +49,21 @@ sensor:
     entity_category: diagnostic
     icon: "mdi:counter"
     state_class: total_increasing
-    lambda: 'return id(core_system)->get_boot_count();'
+    lambda: 'return id(core_system)->lifecycle().get_boot_count();'
 
   - platform: template
     name: "Hardware Brownout Count"
     entity_category: diagnostic
     icon: "mdi:flash-alert"
     state_class: total_increasing
-    lambda: 'return id(core_system)->get_brownout_count();'
+    lambda: 'return id(core_system)->lifecycle().get_brownout_count();'
+
+  - platform: template
+    name: "Unstable Boot Count"
+    entity_category: diagnostic
+    icon: "mdi:restart-alert"
+    state_class: total_increasing
+    lambda: 'return id(core_system)->lifecycle().get_unstable_reboot_count();'
 
   # --- HVAC Physical UART Errors ---
   - platform: template
@@ -57,14 +71,14 @@ sensor:
     entity_category: diagnostic
     icon: "mdi:alert-circle-outline"
     state_class: total_increasing
-    lambda: 'return id(core_system)->get_framing_errors();'
+    lambda: 'return id(core_system)->bus().get_framing_errors();'
 
   - platform: template
     name: "Bus Parity Errors"
     entity_category: diagnostic
     icon: "mdi:alert-circle-outline"
     state_class: total_increasing
-    lambda: 'return id(core_system)->get_parity_errors();'
+    lambda: 'return id(core_system)->bus().get_parity_errors();'
 
 # ==============================================================================
 # 2. TEXT SENSORS (Identity, Lifecycle, State & Protocol Metadata)
@@ -119,7 +133,7 @@ text_sensor:
     name: "Hardware Reset Reason"
     entity_category: diagnostic
     icon: "mdi:restart-alert"
-    lambda: 'return {id(core_system)->get_reset_reason()};'
+    lambda: 'return {id(core_system)->lifecycle().get_reset_reason()};'
 
   # --- Electrical Topology & Health ---
   - platform: template
@@ -127,26 +141,34 @@ text_sensor:
     entity_category: diagnostic
     icon: "mdi:power-plug"
     update_interval: 30s
-    lambda: 'return {id(core_system)->get_power_health_summary()};'
+    lambda: 'return {id(core_system)->power().get_health_summary()};'
 
   - platform: template
     name: "Power Topology"
     entity_category: diagnostic
     icon: "mdi:lightning-bolt"
     update_interval: 60s
-    lambda: 'return {id(core_system)->get_power_target_name()};'
+    lambda: 'return {id(core_system)->power().get_target_name()};'
 
 # ==============================================================================
 # 3. BINARY SENSORS (Hardware, Power & Bus Health Diagnostics)
 # ==============================================================================
 binary_sensor:
+  # --- Boot Lifecycle & Recovery Failsafe ---
+  - platform: template
+    name: "Boot Recovery Override Active"
+    device_class: problem
+    entity_category: diagnostic
+    icon: "mdi:shield-alert"
+    lambda: 'return id(core_system)->lifecycle().is_recovery_override();'
+
   # --- Electrical Power Faults ---
   - platform: template
     name: "Power Supply Fault"
     device_class: problem
     entity_category: diagnostic
     icon: "mdi:alert-octagon"
-    lambda: 'return id(core_system)->is_power_fault();'
+    lambda: 'return id(core_system)->power().is_fault();'
 
   # --- HVAC Physical Bus Connectivity ---
   - platform: template
@@ -154,14 +176,14 @@ binary_sensor:
     device_class: problem
     entity_category: diagnostic
     icon: "mdi:cable-data"
-    lambda: 'return id(core_system)->is_bus_silent();'
+    lambda: 'return id(core_system)->bus().is_bus_silent();'
 
   - platform: template
     name: "Bus Polarity Reversed"
     device_class: problem
     entity_category: diagnostic
     icon: "mdi:swap-horizontal-bold"
-    lambda: 'return id(core_system)->is_polarity_inverted();'
+    lambda: 'return id(core_system)->bus().is_polarity_inverted(id(core_system)->get_boot_time());'
 
   # --- Hardware Revision & Profile Integrity ---
   - platform: template

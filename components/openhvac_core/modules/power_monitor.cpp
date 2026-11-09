@@ -1,5 +1,5 @@
 #include "power_monitor.h"
-#include "openhvac_hal.h"
+#include "../openhvac_hal.h"
 #include "esphome/core/hal.h"
 
 namespace esphome {

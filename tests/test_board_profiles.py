@@ -60,6 +60,66 @@ class TestBoardProfiles(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             load_board_profile("nonexistent_board_xyz")
 
+    def test_packed_revision_identifier(self):
+        """Verify packed 16-bit revision identifier formula (major << 8 | minor)."""
+        nvs_data, _, _ = load_board_profile("rev1_0")
+        major = nvs_data["board_rev_major"]
+        minor = nvs_data["board_rev_minor"]
+        packed_id = (major << 8) | minor
+        self.assertEqual(packed_id, 0x0100)
+
+    def test_core_services_subsystem_accessors(self):
+        """Ensure core.yaml uses the clean subsystem accessor pattern and exposes telemetry entities."""
+        from toolchain.config import SERVICES_DIR
+        core_yaml = (SERVICES_DIR / "core.yaml").read_text(encoding="utf-8")
+
+        # Subsystem accessor pattern
+        self.assertIn("id(core_system)->power().sample_voltage()", core_yaml)
+        self.assertIn("id(core_system)->power().get_divider()", core_yaml)
+        self.assertIn("id(core_system)->lifecycle().get_boot_count()", core_yaml)
+        self.assertIn("id(core_system)->lifecycle().get_unstable_reboot_count()", core_yaml)
+        self.assertIn("id(core_system)->bus().is_bus_silent()", core_yaml)
+        self.assertIn("id(core_system)->lifecycle().is_recovery_override()", core_yaml)
+
+        # New telemetry entities
+        self.assertIn('name: "Unstable Boot Count"', core_yaml)
+        self.assertIn('name: "ADC Calibration Divider"', core_yaml)
+        self.assertIn('name: "Boot Recovery Override Active"', core_yaml)
+
+    def test_modules_directory_structure(self):
+        """Verify that openhvac_core separates root coordinator from modules/ subcomponents."""
+        from toolchain.config import REPO_ROOT
+        core_dir = REPO_ROOT / "components" / "openhvac_core"
+        modules_dir = core_dir / "modules"
+
+        self.assertTrue(modules_dir.is_dir())
+
+        expected_modules = [
+            "boot_banner.cpp",
+            "boot_banner.h",
+            "boot_diagnostics.cpp",
+            "boot_diagnostics.h",
+            "bus_monitor.cpp",
+            "bus_monitor.h",
+            "diag_stream.cpp",
+            "diag_stream.h",
+            "factory_calibration.cpp",
+            "factory_calibration.h",
+            "power_monitor.cpp",
+            "power_monitor.h",
+            "system_info.cpp",
+            "system_info.h",
+            "system_lifecycle.cpp",
+            "system_lifecycle.h",
+            "telemetry_streamer.cpp",
+            "telemetry_streamer.h",
+        ]
+        for mod in expected_modules:
+            self.assertTrue(
+                (modules_dir / mod).exists(),
+                f"Missing expected module file: modules/{mod}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

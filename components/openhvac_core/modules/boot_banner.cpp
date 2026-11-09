@@ -1,9 +1,9 @@
 #include "boot_banner.h"
-#include "openhvac_core.h"
-#include "openhvac_config.h"
+#include "../openhvac_core.h"
+#include "../openhvac_config.h"
 #include "diag_stream.h"
 #include "boot_diagnostics.h"
-#include "board_profile.h"
+#include "../board_profile.h"
 
 #include <cstdarg>
 #include <cstdio>

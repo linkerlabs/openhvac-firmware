@@ -60,7 +60,9 @@ CalibrationResult FactoryCalibration::execute_self_calibration(const BoardProfil
     return res;
   }
 
-  uint16_t target_v_mv = (hw->power_target == PowerSenseTarget::BUCK_RAIL_3V3) ? 3300 : 12000;
+  uint16_t target_v_mv = (hw->nominal_cal_mv > 0)
+      ? hw->nominal_cal_mv
+      : ((hw->power_target == PowerSenseTarget::BUCK_RAIL_3V3) ? 3300 : 12000);
   res.target_voltage_mv = target_v_mv;
 
   // Oversample ADC across several AC cycles to filter out power supply switching ripple
