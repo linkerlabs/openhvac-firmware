@@ -126,6 +126,7 @@ void OpenHVACCore::init_hardware_identity() {
   // 2. Read calibration & board identity via FactoryNVS abstraction
   float nvs_divider = 0.0f;
   FactoryNVS::read_calibration(this->board_name_, this->cal_vref_mv_, nvs_divider, this->mfg_batch_);
+  FactoryNVS::read_auth_signature(this->auth_sig_);
   if (nvs_divider > 0.1f) {
     this->power_monitor_.set_calibrated_divider(nvs_divider);
   }

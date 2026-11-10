@@ -101,6 +101,14 @@ class OpenHVACCore : public Component {
   const char *get_board_name() const { return this->board_name_.c_str(); }
   const char *get_identity_source() const { return this->identity_source_.c_str(); }
   const char *get_mfg_batch() const { return this->mfg_batch_.c_str(); }
+  const std::string &get_auth_sig() const { return this->auth_sig_; }
+  bool is_hardware_signed() const { return !this->auth_sig_.empty(); }
+  std::string get_auth_sig_short() const {
+    if (this->auth_sig_.length() < 16) {
+      return "[None / Unverified Hardware]";
+    }
+    return this->auth_sig_.substr(0, 8) + "... [Ed25519 Provisioned]";
+  }
   uint16_t get_cal_vref() const { return this->cal_vref_mv_; }
   bool is_profile_mismatch() const { return this->profile_mismatch_; }
   bool is_future_hardware() const { return BoardResolver::is_future_revision(); }
@@ -188,6 +196,7 @@ class OpenHVACCore : public Component {
   uint16_t cal_vref_mv_{1100};
   uint8_t schema_version_{1};
   std::string mfg_batch_{"unknown"};
+  std::string auth_sig_{""};
   bool profile_mismatch_{false};
 
   // Hardware profile

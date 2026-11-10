@@ -85,13 +85,14 @@ R"(========================================================
 
   char boot_token[buffers::BOOT_TOKEN_LEN];
   snprintf(boot_token, sizeof(boot_token),
-           "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=%u batch=%s efuse_crc=0x%04X reset=%s slot=%s sha=%s flash_kb=%u\r\n\r\n",
+           "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=%u batch=%s efuse_crc=0x%04X signed=%u reset=%s slot=%s sha=%s flash_kb=%u\r\n\r\n",
            get_mac_address_pretty().c_str(),
            core.get_board_rev_major(),
            core.get_board_rev_minor(),
            BoardResolver::get_identity().hw_variant,
            core.get_mfg_batch(),
            BoardResolver::get_identity().crc16,
+           core.is_hardware_signed() ? 1 : 0,
            reset_reason_str(g_boot_diag.reset_reason_code),
            core.get_active_partition(),
            core.get_short_sha().c_str(),
@@ -172,6 +173,7 @@ R"(========================================================
   const auto &id = BoardResolver::get_identity();
   emit_kv("Silicon Identity", "%s [CRC: 0x%04X] | Batch: %s | Variant: %u | Schema: v%u",
           core.get_identity_source(), id.crc16, core.get_mfg_batch(), id.hw_variant, id.schema_ver);
+  emit_kv("Authenticity Sig", "%s", core.get_auth_sig_short().c_str());
   emit_kv("Factory Calib", "Vref=%u mV | Divider=%.2f",
           core.get_cal_vref(), core.get_cal_divider());
   emit_kv("Build Timestamp", "%s", __DATE__ " " __TIME__);

@@ -29,6 +29,7 @@ class FactoryNVS {
   static constexpr const char *KEY_CAL_VREF     = "cal_vref";
   static constexpr const char *KEY_CAL_DIVIDER  = "cal_divider";
   static constexpr const char *KEY_MFG_BATCH    = "mfg_batch";
+  static constexpr const char *KEY_AUTH_SIG     = "auth_sig";
 
   // Ensures factory calibration partition is mounted and formatted cleanly
   static bool ensure_mounted() {
@@ -124,6 +125,45 @@ class FactoryNVS {
 
     nvs_close(handle);
     return true;
+#else
+    return false;
+#endif
+  }
+
+  // Reads the 64-byte Ed25519 hardware authenticity signature from factory_cal partition
+  static bool read_auth_signature(std::string &hex_sig) {
+#ifdef USE_ESP32
+    if (!ensure_mounted()) return false;
+
+    nvs_handle_t handle;
+    if (nvs_open_from_partition(PARTITION_NAME, NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+      return false;
+    }
+
+    uint8_t raw_sig[64] = {0};
+    size_t blob_len = sizeof(raw_sig);
+    bool success = false;
+
+    // 1. Primary: Read 64-byte raw binary blob written by RP2040 test jig
+    if (nvs_get_blob(handle, KEY_AUTH_SIG, raw_sig, &blob_len) == ESP_OK && blob_len == 64) {
+      char hex_buf[129] = {0};
+      for (size_t i = 0; i < 64; i++) {
+        snprintf(&hex_buf[i * 2], 3, "%02x", raw_sig[i]);
+      }
+      hex_sig = std::string(hex_buf);
+      success = true;
+    } else {
+      // 2. Fallback: Check if written as 128-char hex string
+      char str_buf[130] = {0};
+      size_t str_len = sizeof(str_buf);
+      if (nvs_get_str(handle, KEY_AUTH_SIG, str_buf, &str_len) == ESP_OK && str_len >= 128) {
+        hex_sig = std::string(str_buf);
+        success = true;
+      }
+    }
+
+    nvs_close(handle);
+    return success;
 #else
     return false;
 #endif
