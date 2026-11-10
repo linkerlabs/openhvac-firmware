@@ -335,28 +335,80 @@ class ProductionConsole:
         print(f"{Colors.BOLD}{Colors.CYAN}═══════════════════════════════════════════════════════════════{Colors.RESET}\n")
 
         current_ver = resolve_firmware_version(self.selected_brand)
-        print(f"Target Brand  : {self.selected_brand}")
-        print(f"Active Version: v{current_ver}\n")
+        print(f"Target Brand   : {Colors.CYAN}{self.selected_brand.upper()}{Colors.RESET}")
+        print(f"Hardware Board : {Colors.CYAN}{self.selected_board}{Colors.RESET}")
+        print(f"Active Version : {Colors.GREEN}v{current_ver}{Colors.RESET}\n")
         print("Select Release Bump:")
-        print("  [1] Patch  (e.g., 1.0.0 -> 1.0.1) - Bug fixes & driver tweaks")
-        print("  [2] Minor  (e.g., 1.0.0 -> 1.1.0) - New features & protocols")
-        print("  [3] Major  (e.g., 1.0.0 -> 2.0.0) - Breaking changes / new hardware")
-        print("  [4] Dry-Run Simulation (Preview version bumps without tagging)")
+        print("  [1] Alpha  (e.g., 1.0.0 -> 1.0.0-alpha.1) - QA & early testing")
+        print("  [2] Beta   (e.g., 1.0.0 -> 1.0.0-beta.1)  - Staging / field trial")
+        print("  [3] RC     (e.g., 1.0.0 -> 1.0.0-rc.1)    - Release candidate")
+        print("  [4] Patch  (e.g., 1.0.0 -> 1.0.1)         - Bug fixes & driver tweaks")
+        print("  [5] Minor  (e.g., 1.0.0 -> 1.1.0)         - New features & protocols")
+        print("  [6] Major  (e.g., 1.0.0 -> 2.0.0)         - Breaking changes")
+        print("  [7] Custom Version String (e.g. 1.0.0-alpha.3)")
+        print("  [8] Dry-Run Simulation (Preview release without tagging)")
         print("  [0] Cancel")
 
-        choice = input("\nSelect release action [0-4]: ").strip()
-        bump_map = {"1": "patch", "2": "minor", "3": "major"}
+        choice = input("\nSelect release action [0-8]: ").strip()
+        bump_map = {
+            "1": "alpha",
+            "2": "beta",
+            "3": "rc",
+            "4": "patch",
+            "5": "minor",
+            "6": "major",
+        }
+
+        bump_type = None
+        is_dry_run = False
+
         if choice in bump_map:
             bump_type = bump_map[choice]
-            cmd = [sys.executable, str(self.build_script), "--release", bump_type]
-            print(f"\n{Colors.CYAN}Launching release: {' '.join(cmd)}{Colors.RESET}\n")
-            subprocess.run(cmd, cwd=REPO_ROOT)
+        elif choice == "7":
+            custom = input("Enter custom version (e.g. 1.0.0-alpha.1): ").strip()
+            if not custom:
+                return
+            bump_type = custom
+        elif choice == "8":
+            is_dry_run = True
+            print("\nSelect bump type for Dry-Run:")
+            print("  [1] Alpha")
+            print("  [2] Beta")
+            print("  [3] RC")
+            print("  [4] Patch (Default)")
+            print("  [5] Minor")
+            print("  [6] Major")
+            print("  [7] Custom Version")
+            sub_choice = input("Select dry-run target [1-7, default: 4]: ").strip() or "4"
+            if sub_choice in bump_map:
+                bump_type = bump_map[sub_choice]
+            elif sub_choice == "7":
+                custom = input("Enter custom version for dry-run: ").strip()
+                if not custom:
+                    return
+                bump_type = custom
+            else:
+                bump_type = "patch"
+        elif choice == "0" or not choice:
+            return
+        else:
+            log_error("Invalid selection.")
             pause()
-        elif choice == "4":
-            cmd = [sys.executable, str(self.build_script), "--release", "patch", "--dry-run"]
-            print(f"\n{Colors.CYAN}Launching dry-run release...{Colors.RESET}\n")
-            subprocess.run(cmd, cwd=REPO_ROOT)
-            pause()
+            return
+
+        cmd = [
+            sys.executable,
+            str(self.build_script),
+            "--brand", self.selected_brand,
+            "--board", self.selected_board,
+            "--release", bump_type,
+        ]
+        if is_dry_run:
+            cmd.append("--dry-run")
+
+        print(f"\n{Colors.CYAN}Launching release: {' '.join(cmd)}{Colors.RESET}\n")
+        subprocess.run(cmd, cwd=REPO_ROOT)
+        pause()
 
     def sync_ha_interactive(self):
         clear_screen()

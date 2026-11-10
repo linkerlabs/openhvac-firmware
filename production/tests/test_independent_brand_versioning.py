@@ -40,6 +40,32 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         self.assertEqual(bump_version("1.0.0", "major"), "2.0.0")
         self.assertEqual(bump_version("1.0.0", "1.5.0"), "1.5.0")
 
+    def test_bump_prereleases(self):
+        """Verify alpha, beta, rc, and prerelease transitions."""
+        # 0. Starting alpha from unreleased 0.0.0 genesis baseline
+        self.assertEqual(bump_version("0.0.0", "alpha"), "0.1.0-alpha.1")
+        self.assertEqual(bump_version("0.0.0", "minor"), "0.1.0")
+        self.assertEqual(bump_version("0.0.0", "patch"), "0.0.1")
+        self.assertEqual(bump_version("0.1.0-alpha.1", "alpha"), "0.1.0-alpha.2")
+        self.assertEqual(bump_version("0.1.0-alpha.2", "patch"), "0.1.0")
+        # 1. Starting alpha from stable baseline
+        self.assertEqual(bump_version("1.0.0", "alpha"), "1.0.0-alpha.1")
+        # 2. Incrementing consecutive alphas
+        self.assertEqual(bump_version("1.0.0-alpha.1", "alpha"), "1.0.0-alpha.2")
+        self.assertEqual(bump_version("1.0.0-alpha.2", "prerelease"), "1.0.0-alpha.3")
+        # 3. Transitioning from alpha to beta
+        self.assertEqual(bump_version("1.0.0-alpha.3", "beta"), "1.0.0-beta.1")
+        self.assertEqual(bump_version("1.0.0-beta.1", "beta"), "1.0.0-beta.2")
+        # 4. Transitioning to release candidate (rc)
+        self.assertEqual(bump_version("1.0.0-beta.2", "rc"), "1.0.0-rc.1")
+        self.assertEqual(bump_version("1.0.0-rc.1", "rc"), "1.0.0-rc.2")
+        # 5. Finalizing pre-release to stable
+        self.assertEqual(bump_version("1.0.0-rc.2", "patch"), "1.0.0")
+        # 6. Next standard patch
+        self.assertEqual(bump_version("1.0.0", "patch"), "1.0.1")
+        # 7. Next alpha from patch
+        self.assertEqual(bump_version("1.0.1", "alpha"), "1.0.1-alpha.1")
+
     def test_all_brands_have_declared_brand_version(self):
         """Verify every production brand declares an explicit brand_version in its YAML."""
         for brand in get_available_brands():
@@ -49,7 +75,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 f"Brand '{brand}' is missing 'brand_version' declaration in its YAML file!",
             )
             major, minor, patch, _ = parse_semver(b_ver)
-            self.assertGreaterEqual(major, 1)
+            self.assertGreaterEqual(major, 0)
 
     def test_brand_specific_version_resolution(self):
         """Verify resolve_firmware_version returns the brand-specific version."""

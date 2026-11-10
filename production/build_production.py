@@ -145,7 +145,7 @@ Examples:
     parser.add_argument(
         "--release",
         metavar="BUMP",
-        help="Automated release workflow: bump version ('patch', 'minor', 'major', or 'X.Y.Z'), build, verify, and tag",
+        help="Automated release workflow: bump version ('alpha', 'beta', 'rc', 'patch', 'minor', 'major', or explicit 'X.Y.Z[-prerelease]'), build, verify, and tag",
     )
     parser.add_argument(
         "--dry-run",
