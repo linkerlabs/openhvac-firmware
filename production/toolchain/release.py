@@ -275,6 +275,110 @@ def get_github_repo_slug() -> tuple[str, str] | None:
     return None
 
 
+def create_github_pull_request(branch: str, base: str = "main") -> str | None:
+    """
+    Creates a GitHub Pull Request via GitHub REST API if credentials are present,
+    or falls back to the canonical GitHub compare/create-PR web URL.
+    """
+    slug = get_github_repo_slug()
+    if not slug:
+        return None
+    owner, repo = slug
+    compare_url = f"https://github.com/{owner}/{repo}/compare/{base}...{branch}?expand=1"
+
+    token = get_github_auth_token()
+    if not token:
+        return compare_url
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "OpenHVAC-Firmware-Toolchain",
+    }
+    api_url = f"https://api.github.com/repos/{owner}/{repo}/pulls"
+    payload = json.dumps({
+        "title": f"Merge {branch} into {base} for release",
+        "head": branch,
+        "base": base,
+        "body": f"Automated release pre-flight: merge changes from `{branch}` into `{base}` before cutting firmware release.",
+    }).encode("utf-8")
+
+    try:
+        req = urllib.request.Request(api_url, data=payload, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return data.get("html_url") or compare_url
+    except urllib.error.HTTPError as e:
+        if e.code == 422:
+            # A pull request may already exist: query existing open PRs
+            try:
+                get_url = f"{api_url}?head={owner}:{branch}&base={base}&state=open"
+                get_req = urllib.request.Request(get_url, headers=headers)
+                with urllib.request.urlopen(get_req, timeout=10) as resp:
+                    prs = json.loads(resp.read().decode("utf-8"))
+                    if prs and isinstance(prs, list) and len(prs) > 0:
+                        return prs[0].get("html_url")
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+    return compare_url
+
+
+def prompt_and_handle_pr(branch: str) -> None:
+    """
+    Validates that working tree changes are fully committed before offering
+    to push the branch and open a Pull Request into main.
+    """
+    # 1. Enforce that all changes are committed
+    is_clean, dirty_details = check_git_status()
+    if not is_clean:
+        log_error("Uncommitted changes detected in your working tree:")
+        for line in dirty_details.splitlines():
+            print(f"    {line}")
+        log_error("\nPlease commit all changes before creating a Pull Request:")
+        print(f"    git add . && git commit -m 'Your commit message'\n")
+        return
+
+    slug = get_github_repo_slug()
+    owner, repo = slug if slug else ("linkerlabs", "openhvac-firmware")
+    compare_url = f"https://github.com/{owner}/{repo}/compare/main...{branch}?expand=1"
+
+    print(f"{Colors.BOLD}{Colors.CYAN}Would you like to open a Pull Request to merge '{branch}' into 'main'? [y/N]: {Colors.RESET}", end="")
+    try:
+        choice = input().strip().lower()
+    except (KeyboardInterrupt, EOFError):
+        choice = "no"
+
+    if choice not in ("y", "yes"):
+        log_info("Manual merge instructions:")
+        print(f"    git checkout main\n    git merge {branch}\n")
+        return
+
+    # Push branch to remote
+    log_info(f"Pushing branch '{branch}' to remote origin...")
+    try:
+        subprocess.run(["git", "push", "-u", "origin", branch], cwd=REPO_ROOT, check=True)
+        log_success(f"Branch '{branch}' pushed to origin successfully!")
+    except Exception as e:
+        log_warn(f"Could not push branch automatically: {e}")
+        print(f"You can push manually: git push -u origin {branch}")
+
+    # Create or resolve PR
+    log_info("Creating Pull Request on GitHub...")
+    pr_url = create_github_pull_request(branch, "main") or compare_url
+    print(f"\n{Colors.BOLD}{Colors.GREEN}═══════════════════════════════════════════════════════════════{Colors.RESET}")
+    print(f"{Colors.BOLD}Pull Request Ready:{Colors.RESET}")
+    print(f"  {Colors.CYAN}{pr_url}{Colors.RESET}")
+    print(f"{Colors.BOLD}{Colors.GREEN}═══════════════════════════════════════════════════════════════{Colors.RESET}\n")
+    print(f"{Colors.BOLD}Next Steps:{Colors.RESET}")
+    print(f"  1. Review & merge the PR on GitHub: {Colors.CYAN}{pr_url}{Colors.RESET}")
+    print(f"  2. Switch to main:  {Colors.CYAN}git checkout main && git pull{Colors.RESET}")
+    print(f"  3. Re-run release: {Colors.CYAN}python production/build_production.py --release alpha{Colors.RESET}\n")
+
+
 def publish_github_release_local(
     version: str,
     tag_name: str,
@@ -464,9 +568,8 @@ def execute_release(
             log_warn(f"Simulating release on branch '{branch}' (dry-run mode). Official releases require 'main'.")
         else:
             log_error("CRITICAL: Official releases can ONLY be executed from the 'main' branch!")
-            log_error(f"Current branch: '{branch}'")
-            log_error("Please merge your changes and switch to 'main' before cutting a release:")
-            print(f"    git checkout main\n    git merge {branch}\n")
+            log_error(f"Current branch: '{branch}'\n")
+            prompt_and_handle_pr(branch)
             return 1
 
     is_clean, dirty_details = check_git_status()
