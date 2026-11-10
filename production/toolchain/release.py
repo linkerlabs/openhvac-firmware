@@ -457,10 +457,17 @@ def execute_release(
     """
     check_docker_environment(tag)
 
-    # 1. Pre-flight Git Working Tree Checks
+    # 1. Pre-flight Branch & Git Working Tree Checks
     branch = get_current_git_branch()
-    if branch != "main" and not allow_dirty:
-        log_warn(f"You are currently on branch '{branch}', not 'main'.")
+    if branch != "main":
+        if dry_run:
+            log_warn(f"Simulating release on branch '{branch}' (dry-run mode). Official releases require 'main'.")
+        else:
+            log_error("CRITICAL: Official releases can ONLY be executed from the 'main' branch!")
+            log_error(f"Current branch: '{branch}'")
+            log_error("Please merge your changes and switch to 'main' before cutting a release:")
+            print(f"    git checkout main\n    git merge {branch}\n")
+            return 1
 
     is_clean, dirty_details = check_git_status()
     if not is_clean and not allow_dirty and not dry_run:

@@ -46,10 +46,10 @@ def get_git_tag(brand: str | None = None) -> str | None:
             except Exception:
                 pass
 
-    # 3. Global tag exact match on HEAD
+    # 3. Global tag exact match on HEAD (only match fleet-wide tags like v*, not brand-scoped tags)
     try:
         res = subprocess.run(
-            ["git", "describe", "--tags", "--exact-match"],
+            ["git", "describe", "--tags", "--exact-match", "--match", "v*"],
             cwd=REPO_ROOT,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
