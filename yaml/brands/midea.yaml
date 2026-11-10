@@ -8,7 +8,7 @@ substitutions:
   hvac_protocol_port: "UART SmartPort"
   hvac_integration: "esphome.midea"
   hvac_lib_version: "native"
-  brand_version: "1.0.0"
+  brand_version: "0.0.0"
 
 uart:
   id: hvac_uart
