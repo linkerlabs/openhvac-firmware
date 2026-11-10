@@ -114,10 +114,14 @@ def run_esphome(action: str, config_file: Path) -> int:
 
     if docker_cli:
         log_info("Host ESPHome not found. Running inside official ESPHome Docker container...")
-        # Map repository root to /config
+        # Map repository root to /config and mount compiler cache for fast builds
         cmd = [
             docker_cli, "run", "--rm",
             "-v", f"{REPO_ROOT}:/config",
+            "-v", "openhvac_cache:/cache",
+            "-e", "CCACHE_DIR=/cache/ccache",
+            "-e", "CCACHE_BASEDIR=/config",
+            "-e", "ESPHOME_CCACHE_ENABLE=1",
             "-w", "/config",
             "ghcr.io/esphome/esphome:stable",
             action, rel_config

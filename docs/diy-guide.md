@@ -1,0 +1,158 @@
+# OpenHVAC Community & DIY Guide
+
+Build your own smart, 100% local HVAC controller using off-the-shelf components.
+
+This guide provides everything you need to assemble, wire, compile, and flash **OpenHVAC** on generic ESP32 development hardware.
+
+---
+
+## 🔌 Hardware Bill of Materials (BOM)
+
+To build a DIY OpenHVAC controller, you will need:
+
+| Component | Recommended Specs | Purpose / Notes |
+| :--- | :--- | :--- |
+| **ESP32 Development Board** | ESP32-WROOM-32 / NodeMCU-32S (4MB Flash) | Microcontroller core running ESPHome. |
+| **Logic Level Shifter** | 4-channel bidirectional (BSS138-based) | **Mandatory.** Bridges ESP32 3.3V GPIOs to HVAC 5V UART bus safely. |
+| **Step-Down Buck Converter** | Mini DC-DC Buck (MP1584EN or similar) | Steps down the HVAC bus voltage (5V or 12V depending on brand) to 5V/3.3V. |
+| **HVAC Wiring Harness** | JST connector matching your AC brand port | Plugs into your indoor AC control board (see connector table below). |
+| **Wires & Breadboard / Protoboard**| Standard 2.54mm pitch jumper wires | For prototyping or permanent soldering. |
+
+> [!CAUTION]
+> **Never connect 5V HVAC serial lines directly to ESP32 pins.**  
+> Most HVAC communication ports (Mitsubishi CN105, Daikin S21, Panasonic CN-CNT) operate at **5V TTL logic**. Directly connecting them to an ESP32 will damage the microcontroller's 3.3V input buffer over time. Always use a bidirectional level shifter.
+
+---
+
+## ⚡ Wiring Schematic
+
+```text
+  HVAC Indoor Unit Port                     Bidirectional                      ESP32 Development
+      (5V Domain)                           Level Shifter                         Board (3.3V)
+ ┌───────────────────┐                  ┌───────────────────┐                 ┌───────────────────┐
+ │ 5V / 12V Power    ├─────[Buck]───────┤ HV Power (5V)     │                 │ VIN (5V Input)    │
+ │                   │                  │                   │                 │                   │
+ │ GND (Ground)      ├──────────────────┤ GND (HV Side)     │                 │ GND (Ground)      │
+ │                   │                  │   Common GND ─────┼─────────────────┤                   │
+ │ HVAC TX (Data Out)├──────────────────┤ HV1 (Input)       ├── LV1 (Output) ─┤ GPIO16 (HVAC RX)  │
+ │                   │                  │                   │                 │                   │
+ │ HVAC RX (Data In) ├──────────────────┤ HV2 (Output)      ├── LV2 (Input) ──┤ GPIO17 (HVAC TX)  │
+ │                   │                  │                   │                 │                   │
+ │                   │                  │ LV Power (3.3V) ──┼─────────────────┤ 3V3 (3.3V Output) │
+ └───────────────────┘                  └───────────────────┘                 └───────────────────┘
+```
+
+### Pin Mapping Table (Default `diy_esp32` Profile)
+
+| ESP32 Pin | Function | Connects To |
+| :--- | :--- | :--- |
+| **`GPIO16`** | UART2 RX (Receive) | Level Shifter **LV1** $\rightarrow$ **HV1** $\rightarrow$ HVAC TX |
+| **`GPIO17`** | UART2 TX (Transmit) | Level Shifter **LV2** $\leftarrow$ **HV2** $\leftarrow$ HVAC RX |
+| **`GPIO2`**  | Status LED | Onboard LED (indicates boot & network activity) |
+| **`3V3`**    | 3.3V Reference | Level Shifter **LV** (Low-Voltage reference pin) |
+| **`GND`**    | Ground | Common Ground (HVAC GND, Level Shifter GND, ESP32 GND) |
+| **`VIN`**    | 5V Power Input | Buck regulator output (or USB 5V during bench testing) |
+
+---
+
+## 🏷️ Brand Connector Quick Reference
+
+| Brand | Port Name | Connector Type | Baud Rate | Logic Level |
+| :--- | :--- | :--- | :--- | :--- |
+| **Mitsubishi Electric** | `CN105` | JST-PA 5-pin (2.0mm pitch) | 2400 baud, 8E1 | 5V TTL |
+| **Daikin** | `S21` | JST-EH 5-pin (2.5mm pitch) | 2400 baud, 8E1 | 5V TTL |
+| **Midea / Carrier / MrCool**| `SmartPort` / `Display` | JST-XH 4-pin or USB-A header | 9600 baud, 8N1 | 5V TTL |
+| **Panasonic** | `CN-CNT` | JST-XHP 5-pin (2.5mm pitch) | 9600 baud, 8N1 | 5V TTL |
+| **Hisense** | Internal UART | JST-XH 4-pin | 9600 baud, 8N1 | 5V TTL |
+
+---
+
+## 🛠️ Board Profiles: `diy_esp32` vs `rev1_0`
+
+OpenHVAC includes two pre-configured hardware profiles in `yaml/board/`:
+
+* **`rev1_0`** *(Default)*: For the official LinkerLabs PCB. Includes hardware rail monitoring on `GPIO33` (ADC divider) and manufacturing diagnostic routines.
+* **`diy_esp32`**: For DIY builds using standard ESP32 development boards. Omits the buck ADC requirement while keeping standard UART2 pins (`GPIO16`/`GPIO17`) and status LED (`GPIO2`).
+
+---
+
+## 💻 Building & Flashing
+
+### Option A: Pre-Built Binaries (Easiest)
+
+If you don't want to compile anything:
+1. Download the pre-built `.factory.bin` for your brand from [GitHub Releases](https://github.com/LinkerLabs/openhvac-firmware/releases) (e.g. `openhvac-mitsubishi-*.factory.bin`).
+2. Plug your ESP32 into your computer via USB.
+3. Flash using `esptool`:
+   ```bash
+   esptool.py --chip esp32 --port COM3 write_flash 0x0 openhvac-mitsubishi-rev1_0-1.0.0.factory.bin
+   ```
+   *(Replace `COM3` with `/dev/ttyUSB0` on Linux or `/dev/cu.usbserial-*` on macOS).*
+
+---
+
+### Option B: Local Build via `build.py`
+
+If you want to compile locally or customize settings:
+
+```bash
+# 1. Install ESPHome (optional, Docker fallback will run automatically if omitted)
+pip install esphome
+
+# 2. List all available brands and hardware boards
+python build.py --list
+
+# 3. Validate syntax without compiling
+python build.py --brand mitsubishi --board diy_esp32 -a config
+
+# 4. Compile and flash directly to your connected ESP32
+python build.py --brand mitsubishi --board diy_esp32 -a run
+```
+
+---
+
+### Option C: ESPHome Dashboard Adoption (Wireless Updates)
+
+Once your device is connected to Wi-Fi, you can adopt it into your Home Assistant **ESPHome Dashboard** to push future updates wirelessly over the air (OTA) with zero USB cables:
+
+1. In Home Assistant, open the **ESPHome** sidebar menu.
+2. OpenHVAC will automatically show up as an **Adoptable Device** on your local network.
+3. Click **Adopt**, and Home Assistant will manage future builds and updates automatically!
+
+---
+
+## 🚀 First-Time Wi-Fi & Home Assistant Setup
+
+1. **Power Up**: Connect your OpenHVAC module to power. The onboard LED will pulse.
+2. **Join Setup AP**: On your phone or computer, connect to the Wi-Fi access point:  
+   **`OpenHVAC Setup`** (or `OpenHVAC Mitsubishi Setup`).
+3. **Configure Wi-Fi**: The captive portal will open automatically. Select your home 2.4 GHz Wi-Fi network, enter your password, and click **Save**.
+4. **Discover in Home Assistant**:
+   * Open **Home Assistant** $\rightarrow$ **Settings** $\rightarrow$ **Devices & Services**.
+   * OpenHVAC will appear automatically under **Discovered**!
+   * Click **Configure**, assign it to a room (e.g. *Living Room*), and your climate dashboard is live.
+
+---
+
+## 🔧 Customizing Pins
+
+If your DIY ESP32 board uses different pins for UART, you can override them in `yaml/board/diy_esp32.yaml`:
+
+```yaml
+substitutions:
+  # Change to any available hardware UART pins
+  hvac_rx_pin: "GPIO21"
+  hvac_tx_pin: "GPIO22"
+  status_led_pin: "GPIO4"
+```
+
+---
+
+## ❓ Troubleshooting
+
+| Issue | Likely Cause | Solution |
+| :--- | :--- | :--- |
+| **No HVAC response / Bus Silent** | RX and TX lines swapped | Swap the wires between `LV1` and `LV2` on your level shifter. TX on the ESP32 must connect to RX on the AC. |
+| **ESP32 reboots continuously** | Insufficient power rail | Standard HVAC ports provide limited current (typically 100mA–200mA). Ensure your buck converter is rated for $\ge 1\text{A}$ to handle ESP32 Wi-Fi bursts, or add a $470\mu\text{F}$ capacitor across VIN/GND. |
+| **Garbled serial / Framing errors** | Missing common ground | Connect HVAC GND, Level Shifter GND, and ESP32 GND together. |
+| **Status LED prevents boot** | Strapping pin conflict | `GPIO2` is an ESP32 strapping pin. Avoid adding heavy external pull-ups or loads to `GPIO2`. |
