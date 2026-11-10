@@ -25,8 +25,11 @@ from .config import (
     RELEASE_MANIFEST_FILENAME,
     REPO_ROOT,
     get_app_name,
+    get_available_boards,
     get_brand_binary_dir,
+    get_brand_display_metadata,
     get_partition_offset,
+    resolve_firmware_version,
 )
 from .memory_analyzer import (
     analyze_memory,
@@ -144,8 +147,14 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
             f"Flashing this image would brick or corrupt the device."
         )
 
+    brand_meta = get_brand_display_metadata(brand)
+
     board_package = {
         "board": board,
+        "hardware_revision": board,
+        "display_name": brand_meta["display_name"],
+        "protocol_port": brand_meta["protocol_port"],
+        "firmware_version": version,
         "home_assistant_ota": {
             "filename": ota_name,
             "size_bytes": ota_size,
@@ -171,7 +180,11 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
 
     manifest_data = {
         "brand": brand,
+        "brand_name": brand_meta["brand_name"],
+        "display_name": brand_meta["display_name"],
+        "protocol_port": brand_meta["protocol_port"],
         "board": board,
+        "hardware_revision": board,
         "firmware_version": version,
         "build_timestamp": timestamp,
         "build_duration_seconds": duration_seconds,
@@ -260,11 +273,15 @@ def write_global_release_manifest(brand_manifests: list[dict]):
     manifest_file = DIST_DIR / RELEASE_MANIFEST_FILENAME
 
     merged_brands = {}
+    existing_board_revisions = []
     if manifest_file.exists():
         try:
             existing_data = json.loads(manifest_file.read_text(encoding="utf-8"))
-            if isinstance(existing_data, dict) and "brands" in existing_data:
-                merged_brands = dict(existing_data["brands"])
+            if isinstance(existing_data, dict):
+                if "brands" in existing_data and isinstance(existing_data["brands"], dict):
+                    merged_brands = dict(existing_data["brands"])
+                if "board_revisions" in existing_data and isinstance(existing_data["board_revisions"], list):
+                    existing_board_revisions = list(existing_data["board_revisions"])
         except Exception:
             merged_brands = {}
 
@@ -281,8 +298,27 @@ def write_global_release_manifest(brand_manifests: list[dict]):
         else:
             merged_brands[b_name] = m
 
+    # Non-destructively gather all board revisions
+    all_boards_set = set(existing_board_revisions)
+    for m in merged_brands.values():
+        if "board" in m:
+            all_boards_set.add(m["board"])
+        if "hardware_revision" in m:
+            all_boards_set.add(m["hardware_revision"])
+        if "boards" in m and isinstance(m["boards"], dict):
+            all_boards_set.update(m["boards"].keys())
+
+    # Ensure all available board profiles in yaml/board are included
+    try:
+        for b in get_available_boards():
+            all_boards_set.add(b)
+    except Exception:
+        pass
+
     global_manifest = {
+        "version": resolve_firmware_version(),
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "board_revisions": sorted(list(all_boards_set)),
         "brands": merged_brands,
     }
 

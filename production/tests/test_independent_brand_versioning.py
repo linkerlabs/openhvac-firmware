@@ -66,6 +66,21 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         # 7. Next alpha from patch
         self.assertEqual(bump_version("1.0.1", "alpha"), "1.0.1-alpha.1")
 
+    def test_brand_display_metadata(self):
+        """Verify dynamic extraction of self-describing display names and protocol ports for HA."""
+        from toolchain.config import get_brand_display_metadata
+
+        mitsu = get_brand_display_metadata("mitsubishi")
+        self.assertEqual(mitsu["brand"], "mitsubishi")
+        self.assertEqual(mitsu["brand_name"], "Mitsubishi Electric")
+        self.assertEqual(mitsu["protocol_port"], "CN105")
+        self.assertEqual(mitsu["display_name"], "Mitsubishi Electric (CN105)")
+
+        daikin = get_brand_display_metadata("daikin")
+        self.assertEqual(daikin["brand_name"], "Daikin")
+        self.assertEqual(daikin["protocol_port"], "S21")
+        self.assertEqual(daikin["display_name"], "Daikin (S21)")
+
     def test_all_brands_have_declared_brand_version(self):
         """Verify every production brand declares an explicit brand_version in its YAML."""
         for brand in get_available_brands():
@@ -241,6 +256,9 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 boards = updated["brands"]["mitsubishi"]["boards"]
                 self.assertIn("rev1_0", boards)
                 self.assertIn("rev1_1", boards)
+                self.assertIn("rev1_0", updated["board_revisions"])
+                self.assertIn("rev1_1", updated["board_revisions"])
+                self.assertIn("version", updated)
 
             finally:
                 toolchain.artifacts.DIST_DIR = orig_dist

@@ -24,6 +24,7 @@ from .brands import (
     EXPERIMENTAL_DIR,
     get_available_brands,
     get_available_experimental_brands,
+    get_brand_display_metadata,
     get_brand_driver_info,
     get_brand_version,
     resolve_brand_file,
@@ -213,6 +214,7 @@ __all__ = [
     "resolve_brand_file",
     "get_brand_driver_info",
     "get_brand_version",
+    "get_brand_display_metadata",
     "set_brand_version",
     # Git Tracker (re-exported)
     "get_git_tag",
