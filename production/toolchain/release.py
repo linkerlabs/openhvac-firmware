@@ -30,6 +30,7 @@ from .composer import compose_target
 from .config import (
     DEFAULT_ESPHOME_TAG,
     DIST_DIR,
+    RELEASE_MANIFEST_FILE,
     REPO_ROOT,
     VERSION_FILE,
     format_duration,
@@ -563,7 +564,7 @@ def execute_release(
 
     # 4. Generate/Merge Global Manifest & embed Changelog
     write_global_release_manifest(brand_manifests)
-    global_manifest_path = DIST_DIR / "release_manifest.json"
+    global_manifest_path = RELEASE_MANIFEST_FILE
     if global_manifest_path.exists():
         try:
             mdata = json.loads(global_manifest_path.read_text(encoding="utf-8"))

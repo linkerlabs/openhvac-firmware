@@ -31,6 +31,13 @@ try:
     )
     from .config import (
         DIST_DIR,
+        HA_CUSTOM_COMPONENTS_DIR,
+        HA_DIR_ENV_VAR,
+        HA_INTEGRATION_DOMAIN,
+        HA_RELEASES_DIR,
+        HA_SIBLING_REPOS,
+        RELEASE_MANIFEST_FILE,
+        RELEASE_MANIFEST_FILENAME,
         REPO_ROOT,
         resolve_firmware_version,
     )
@@ -44,6 +51,13 @@ except ImportError:
     )
     from toolchain.config import (
         DIST_DIR,
+        HA_CUSTOM_COMPONENTS_DIR,
+        HA_DIR_ENV_VAR,
+        HA_INTEGRATION_DOMAIN,
+        HA_RELEASES_DIR,
+        HA_SIBLING_REPOS,
+        RELEASE_MANIFEST_FILE,
+        RELEASE_MANIFEST_FILENAME,
         REPO_ROOT,
         resolve_firmware_version,
     )
@@ -51,21 +65,17 @@ except ImportError:
 
 def find_ha_integration_dir() -> Path | None:
     """Locate the adjacent ha-openhvac custom component directory."""
-    env_path = os.environ.get("HA_OPENHVAC_DIR")
+    env_path = os.environ.get(HA_DIR_ENV_VAR)
     if env_path:
-        cand = Path(env_path) / "custom_components" / "linkerlabs"
+        cand = Path(env_path) / HA_CUSTOM_COMPONENTS_DIR / HA_INTEGRATION_DOMAIN
         if cand.exists():
             return cand
 
-    # Standard sibling repository: ../ha-openhvac
-    sibling = REPO_ROOT.parent / "ha-openhvac" / "custom_components" / "linkerlabs"
-    if sibling.exists():
-        return sibling
-
-    # Secondary sibling check: ../ha-linkerlabs
-    sibling2 = REPO_ROOT.parent / "ha-linkerlabs" / "custom_components" / "linkerlabs"
-    if sibling2.exists():
-        return sibling2
+    # Check known sibling repositories
+    for sibling_name in HA_SIBLING_REPOS:
+        sibling = REPO_ROOT.parent / sibling_name / HA_CUSTOM_COMPONENTS_DIR / HA_INTEGRATION_DOMAIN
+        if sibling.exists():
+            return sibling
 
     return None
 
@@ -85,10 +95,10 @@ def sync_artifacts_to_ha(
     """
     ha_dir = find_ha_integration_dir()
     if not ha_dir:
-        log_warn("ha-openhvac repository not found at ../ha-openhvac. Skipping HA sync.")
+        log_warn("ha-openhvac repository not found. Skipping HA sync.")
         return False
 
-    manifest_file = DIST_DIR / "release_manifest.json"
+    manifest_file = DIST_DIR / RELEASE_MANIFEST_FILENAME
     if not manifest_file.exists():
         log_error(f"Global release manifest not found at {manifest_file}. Run compilation first.")
         return False
@@ -103,7 +113,7 @@ def sync_artifacts_to_ha(
     clean_ver = raw_ver.lstrip("v")
     version_tag = f"v{clean_ver}"
 
-    target_releases_dir = ha_dir / "releases" / version_tag
+    target_releases_dir = ha_dir / HA_RELEASES_DIR / version_tag
     target_releases_dir.mkdir(parents=True, exist_ok=True)
 
     try:
@@ -146,12 +156,12 @@ def sync_artifacts_to_ha(
             log_warn(f"OTA binary for brand '{brand_key}' not found at {src_bin}")
 
     # 1. Copy release_manifest.json into the release version folder
-    dest_version_manifest = target_releases_dir / "release_manifest.json"
+    dest_version_manifest = target_releases_dir / RELEASE_MANIFEST_FILENAME
     shutil.copy2(manifest_file, dest_version_manifest)
     log_info(f"Copied release manifest -> {dest_version_manifest.name}")
 
     # 2. Copy root release_manifest.json into custom_components/linkerlabs/
-    dest_root_manifest = ha_dir / "release_manifest.json"
+    dest_root_manifest = ha_dir / RELEASE_MANIFEST_FILENAME
     shutil.copy2(manifest_file, dest_root_manifest)
     log_info(f"Updated integration root manifest -> {dest_root_manifest.relative_to(ha_dir)}")
 

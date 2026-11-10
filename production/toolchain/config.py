@@ -58,6 +58,10 @@ BUILD_DIR = REPO_ROOT / ".build"
 CONFIGS_DIR = BUILD_DIR / "configs"
 ESPHOME_BUILD_ROOT = CONFIGS_DIR / ".esphome" / "build"
 VERSION_FILE = REPO_ROOT / "VERSION"
+LOCK_FILE = BUILD_DIR / "build.lock"
+TRACKING_FILE = BUILD_DIR / "last_action.json"
+RELEASE_MANIFEST_FILENAME = "release_manifest.json"
+RELEASE_MANIFEST_FILE = DIST_DIR / RELEASE_MANIFEST_FILENAME
 
 # -----------------------------------------------------------------------------
 # Container & Build Cache Constants
@@ -65,6 +69,22 @@ VERSION_FILE = REPO_ROOT / "VERSION"
 DEFAULT_DOCKER_IMAGE = "ghcr.io/esphome/esphome"
 DEFAULT_ESPHOME_TAG = "stable"
 CACHE_VOLUME_NAME = "openhvac_cache"
+
+# -----------------------------------------------------------------------------
+# Firmware Partition & Memory Constants
+# -----------------------------------------------------------------------------
+DEFAULT_APP_PARTITION_SIZE = 1966080  # 1.875 MB (1920 KB) standard ESP32 app partition
+DEFAULT_CAL_PARTITION_NAME = "factory_cal"
+DEFAULT_DIAGNOSTIC_PORT = 8888
+
+# -----------------------------------------------------------------------------
+# Home Assistant Sibling Integration Constants
+# -----------------------------------------------------------------------------
+HA_DIR_ENV_VAR = "HA_OPENHVAC_DIR"
+HA_SIBLING_REPOS = ("ha-openhvac", "ha-linkerlabs")
+HA_INTEGRATION_DOMAIN = "linkerlabs"
+HA_CUSTOM_COMPONENTS_DIR = "custom_components"
+HA_RELEASES_DIR = "releases"
 
 
 # -----------------------------------------------------------------------------
@@ -156,9 +176,21 @@ __all__ = [
     "CONFIGS_DIR",
     "ESPHOME_BUILD_ROOT",
     "VERSION_FILE",
+    "LOCK_FILE",
+    "TRACKING_FILE",
+    "RELEASE_MANIFEST_FILENAME",
+    "RELEASE_MANIFEST_FILE",
     "DEFAULT_DOCKER_IMAGE",
     "DEFAULT_ESPHOME_TAG",
     "CACHE_VOLUME_NAME",
+    "DEFAULT_APP_PARTITION_SIZE",
+    "DEFAULT_CAL_PARTITION_NAME",
+    "DEFAULT_DIAGNOSTIC_PORT",
+    "HA_DIR_ENV_VAR",
+    "HA_SIBLING_REPOS",
+    "HA_INTEGRATION_DOMAIN",
+    "HA_CUSTOM_COMPONENTS_DIR",
+    "HA_RELEASES_DIR",
     # App Names & Build Dirs
     "get_app_name",
     "get_brand_build_dir",

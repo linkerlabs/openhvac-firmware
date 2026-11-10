@@ -18,7 +18,11 @@ from .colors import (
 )
 from .config import (
     BUILD_DIR,
+    DEFAULT_APP_PARTITION_SIZE,
+    DEFAULT_CAL_PARTITION_NAME,
     DIST_DIR,
+    RELEASE_MANIFEST_FILE,
+    RELEASE_MANIFEST_FILENAME,
     REPO_ROOT,
     get_app_name,
     get_brand_binary_dir,
@@ -97,7 +101,7 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
         except Exception:
             pass
 
-    cal_offset_str = get_partition_offset(board, "factory_cal")
+    cal_offset_str = get_partition_offset(board, DEFAULT_CAL_PARTITION_NAME)
     cal_offset = int(cal_offset_str, 16) if cal_offset_str.startswith("0x") else int(cal_offset_str)
 
     if nvs_global.exists():
@@ -131,7 +135,7 @@ def collect_brand_artifacts(brand: str, board: str, version: str, timestamp: str
     mem_analysis = analyze_memory(brand, board, ota_dest)
 
     # Critical Safety Gate: Ensure OTA binary fits inside target board's app partition slot
-    app_part_limit = mem_analysis.get("app_partition_size_bytes") or 1966080
+    app_part_limit = mem_analysis.get("app_partition_size_bytes") or DEFAULT_APP_PARTITION_SIZE
     ota_size = ota_dest.stat().st_size
     if ota_size > app_part_limit:
         raise ValueError(
@@ -253,7 +257,7 @@ def write_global_release_manifest(brand_manifests: list[dict]):
         return
 
     DIST_DIR.mkdir(parents=True, exist_ok=True)
-    manifest_file = DIST_DIR / "release_manifest.json"
+    manifest_file = DIST_DIR / RELEASE_MANIFEST_FILENAME
 
     merged_brands = {}
     if manifest_file.exists():
@@ -312,7 +316,7 @@ def write_global_release_manifest(brand_manifests: list[dict]):
         desc = m.get("embedded_descriptor") or {}
         print(f"     * Embedded : {Colors.GREEN}Brand={desc.get('brand')} | Firmware=v{desc.get('firmware_version')} | Board={desc.get('board_revision')}{Colors.RESET} ({Colors.GRAY}ESPHome {desc.get('esphome_core_version')}, IDF {desc.get('idf_version')}{Colors.RESET})")
 
-    print(f"\n  Global Release Manifest: {Colors.CYAN}dist/release_manifest.json{Colors.RESET}")
+    print(f"\n  Global Release Manifest: {Colors.CYAN}{RELEASE_MANIFEST_FILE.relative_to(REPO_ROOT)}{Colors.RESET}")
     print(f"{Colors.BOLD}============================================================{Colors.RESET}\n")
 
 
@@ -321,7 +325,7 @@ def print_release_manifest_summary() -> int:
     Displays a formatted status summary of dist/release_manifest.json
     and individual brand packages for Home Assistant OTA triage inspection.
     """
-    manifest_path = DIST_DIR / "release_manifest.json"
+    manifest_path = DIST_DIR / RELEASE_MANIFEST_FILENAME
     if not manifest_path.exists():
         log_warn(f"No release manifest found at {manifest_path.name}.")
         print("Run 'python build.py --brand <brand>' or 'python build.py --release <bump>' to generate binaries and manifests.")

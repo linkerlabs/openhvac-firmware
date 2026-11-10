@@ -21,11 +21,10 @@ from .colors import (
 )
 from .config import (
     BUILD_DIR,
+    LOCK_FILE,
     REPO_ROOT,
+    TRACKING_FILE,
 )
-
-LOCK_FILE = BUILD_DIR / "build.lock"
-TRACKING_FILE = BUILD_DIR / "last_action.json"
 
 
 def is_process_running(pid: int) -> bool:
