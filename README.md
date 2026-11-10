@@ -63,7 +63,45 @@ OpenHVAC ships with ready-to-use firmware builds for popular HVAC protocols:
 
 ### 2. DIY & Self-Built
 
-OpenHVAC is 100% open-source! If you prefer to assemble your own module using an ESP32 development board and a level shifter, you can build and flash the firmware directly using our build toolchain.
+OpenHVAC is 100% open-source! If you prefer to assemble your own module using a generic ESP32 development board (NodeMCU-32S, ESP32-WROOM-32, etc.) and a level shifter:
+* Select the **`diy_esp32`** board profile.
+* Connect your ESP32's `GPIO16` (RX) and `GPIO17` (TX) to the HVAC port via a 3.3V $\leftrightarrow$ 5V level shifter.
+* Compile and flash directly using `python build.py --brand <brand> --board diy_esp32`.
+
+---
+
+## 🛠️ Building & Flashing
+
+OpenHVAC provides multiple paths to flash and build firmware:
+
+### Method 1: Pre-Built Binaries (Wire Flashing via FTDI / esptool)
+Pre-compiled `.factory.bin` images for every brand are available on our [GitHub Releases](https://github.com/LinkerLabs/openhvac-firmware/releases) page.
+* **On LinkerLabs hardware**: Connect an external USB-to-UART adapter (FTDI / CP2102) to the `TX0`, `RX0`, and `GND` header pins.
+* **On DIY boards**: Connect via onboard micro-USB / USB-C.
+* Flash with standard `esptool`:
+  ```bash
+  esptool.py --chip esp32 --port COM3 write_flash 0x0 openhvac-mitsubishi.factory.bin
+  ```
+
+### Method 2: Local Compilation (Python CLI or ESPHome)
+You can compile any brand on your own machine. The lightweight `build.py` tool works directly with native host ESPHome (`pip install esphome`) or Docker:
+
+```bash
+# List all supported HVAC brands and hardware profiles
+python build.py --list
+
+# Validate configuration syntax without compiling
+python build.py --brand mitsubishi -a config
+
+# Compile firmware for official LinkerLabs hardware
+python build.py --brand mitsubishi
+
+# Compile firmware for generic DIY ESP32 hardware
+python build.py --brand mitsubishi --board diy_esp32
+
+# Compile and immediately upload to a connected device
+python build.py --brand mitsubishi -a run
+```
 
 ---
 
@@ -117,12 +155,12 @@ OpenHVAC supports seamless wireless updates:
 
 ## 📚 Technical Documentation
 
-For developers, makers, and manufacturers, detailed technical guides are available in the [`docs/`](docs/) directory:
+For developers and makers, detailed technical guides are available in the [`docs/`](docs/) directory:
 
 * 🔌 **[Hardware Specification](docs/hardware.md)** — Pinouts, Rev 1.0 schematic notes, level shifting, ADC calibration, and RF antenna guidance.
-* 🛠️ **[Developer & Toolchain Guide](docs/development.md)** — Dynamic target composer, Docker build environment, compiler cache (`ccache`), and CLI commands.
-* ➕ **[Adding New HVAC Brands](docs/adding-brands.md)** — Step-by-step guide to integrate new HVAC protocols into the composition engine.
-* 🏭 **[Manufacturing & Binary Verification](docs/manufacturing.md)** — Factory jig flashing, artifact structure (`dist/`), and `esp_app_desc_t` header inspection.
+* 🛠️ **[Developer Guide](docs/development.md)** — Target composition, ESPHome environment, and CLI commands.
+* ➕ **[Adding New HVAC Brands](docs/adding-brands.md)** — Step-by-step guide to integrate new HVAC protocols into OpenHVAC.
+* 🏭 **[Production & Manufacturing Toolchain](production/README.md)** — LinkerLabs factory test jigs, NVS calibration binary generation, and fleet release automation.
 
 ---
 

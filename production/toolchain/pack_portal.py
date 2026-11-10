@@ -9,7 +9,8 @@ import gzip
 import re
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+_CURRENT = Path(__file__).resolve().parent.parent
+REPO_ROOT = _CURRENT.parent if (_CURRENT.parent / "yaml").exists() else _CURRENT
 HTML_SRC = REPO_ROOT / "components" / "captive_portal" / "web" / "index.html"
 HEADER_OUT = REPO_ROOT / "components" / "captive_portal" / "captive_index.h"
 

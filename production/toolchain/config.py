@@ -40,9 +40,17 @@ from .git_tracker import (
 )
 
 # -----------------------------------------------------------------------------
-# Filesystem Topology
+# Filesystem Topology (Auto-detects parent firmware repo or local submodule)
 # -----------------------------------------------------------------------------
-REPO_ROOT = Path(__file__).resolve().parent.parent
+_CURRENT_DIR = Path(__file__).resolve().parent.parent
+if (_CURRENT_DIR / "yaml").exists():
+    REPO_ROOT = _CURRENT_DIR
+elif (_CURRENT_DIR.parent / "yaml").exists():
+    REPO_ROOT = _CURRENT_DIR.parent
+elif (_CURRENT_DIR / "openhvac-firmware" / "yaml").exists():
+    REPO_ROOT = _CURRENT_DIR / "openhvac-firmware"
+else:
+    REPO_ROOT = _CURRENT_DIR
 YAML_ROOT = REPO_ROOT / "yaml"
 SERVICES_DIR = YAML_ROOT / "services"
 DIST_DIR = REPO_ROOT / "dist"

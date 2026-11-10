@@ -3,14 +3,14 @@
 # Target MCU: ESP32-WROOM-32UE (4MB Flash, External U.FL Antenna)
 # ==============================================================================
 
-openhvac_nvs:
+substitutions:
+  # Hardware Board Identity & Calibration Constants
   board_name: "openhvac"
   board_rev: "1.0"
-  cal_vref: 1100
-  cal_divider: 2000
-  schema_version: 1
+  cal_vref: "1100"
+  cal_divider: "2000"
+  schema_version: "1"
 
-substitutions:
   # Main HVAC Comm Bus (Hardware UART2 - Normal biased)
   hvac_rx_pin: "GPIO16"
   hvac_tx_pin: "GPIO17"

@@ -4,7 +4,8 @@ import subprocess
 from pathlib import Path
 
 # Relative anchor to root repository
-REPO_ROOT = Path(__file__).resolve().parent.parent
+_CURRENT = Path(__file__).resolve().parent.parent
+REPO_ROOT = _CURRENT.parent if (_CURRENT.parent / "yaml").exists() else _CURRENT
 
 
 def get_git_tag(brand: str | None = None) -> str | None:

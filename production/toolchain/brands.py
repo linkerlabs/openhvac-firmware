@@ -3,7 +3,8 @@
 import re
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+_CURRENT = Path(__file__).resolve().parent.parent
+REPO_ROOT = _CURRENT.parent if (_CURRENT.parent / "yaml").exists() else _CURRENT
 BRANDS_DIR = REPO_ROOT / "yaml" / "brands"
 EXPERIMENTAL_DIR = REPO_ROOT / "yaml" / "experimental"
 

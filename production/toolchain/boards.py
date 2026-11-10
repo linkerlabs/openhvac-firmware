@@ -4,7 +4,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+_CURRENT = Path(__file__).resolve().parent.parent
+REPO_ROOT = _CURRENT.parent if (_CURRENT.parent / "yaml").exists() else _CURRENT
 BOARD_DIR = REPO_ROOT / "yaml" / "board"
 
 
@@ -126,17 +127,28 @@ def load_board_profile(board: str) -> tuple[dict[str, Any], dict[str, str], str]
 
             sanitized_lines.append(line)
 
+    # Seamless fallback: if openhvac_nvs block not explicitly defined, read from substitutions
+    if "board_name" not in nvs_data and "board_name" in substitutions:
+        nvs_data["board_name"] = substitutions["board_name"]
+        nvs_data["board_rev"] = substitutions.get("board_rev", "1.0")
+        if "cal_vref" in substitutions:
+            nvs_data["cal_vref"] = parse_yaml_scalar(substitutions["cal_vref"])
+        if "cal_divider" in substitutions:
+            nvs_data["cal_divider"] = parse_yaml_scalar(substitutions["cal_divider"])
+        if "schema_version" in substitutions:
+            nvs_data["schema_version"] = parse_yaml_scalar(substitutions["schema_version"])
+
     # Fail-Fast Validation: Ensure physical identity contracts are fulfilled
     if "board_name" not in nvs_data:
         raise ValueError(
-            f"Board profile '{bfile.name}' is missing mandatory key 'board_name' under openhvac_nvs:"
+            f"Board profile '{bfile.name}' is missing mandatory key 'board_name' (under substitutions or openhvac_nvs)"
         )
 
     # 1. Parse and strictly validate board_rev ("MAJOR.MINOR")
     raw_rev = nvs_data.get("board_rev") or nvs_data.get("boardRev") or nvs_data.get("board_version")
     if not raw_rev:
         raise ValueError(
-            f"Board profile '{bfile.name}' is missing mandatory hardware revision key 'board_rev: \"MAJOR.MINOR\"' under openhvac_nvs:"
+            f"Board profile '{bfile.name}' is missing mandatory hardware revision key 'board_rev: \"MAJOR.MINOR\"'"
         )
 
     rev_match = re.match(r"^(\d+)\.(\d+)$", str(raw_rev).strip())
