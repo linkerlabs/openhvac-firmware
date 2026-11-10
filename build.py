@@ -7,10 +7,13 @@ Works natively with your host ESPHome installation (pip install esphome) or Dock
 """
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 
 # Paths
@@ -21,6 +24,8 @@ BOARDS_DIR = YAML_ROOT / "board"
 BUILD_DIR = REPO_ROOT / ".build"
 CONFIGS_DIR = BUILD_DIR / "configs"
 VERSION_FILE = REPO_ROOT / "VERSION"
+LOCK_FILE = BUILD_DIR / "build.lock"
+TRACKING_FILE = BUILD_DIR / "last_action.json"
 
 
 class Colors:
@@ -134,6 +139,97 @@ def run_esphome(action: str, config_file: Path) -> int:
     return 1
 
 
+def is_process_running(pid: int) -> bool:
+    """Checks whether a process with the given PID is currently active."""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.OpenProcess(0x1000 | 0x00100000, False, pid)
+            if not handle:
+                return False
+            code = ctypes.c_ulong()
+            alive = (kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) != 0 and code.value == 259)
+            kernel32.CloseHandle(handle)
+            return alive
+        except Exception:
+            return False
+    else:
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
+
+def acquire_build_lock(action: str, brand: str, board: str) -> bool:
+    """Acquires exclusive build lock or reports existing active build."""
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    if LOCK_FILE.exists():
+        try:
+            data = json.loads(LOCK_FILE.read_text(encoding="utf-8"))
+            pid = data.get("pid", 0)
+            if is_process_running(pid):
+                log_error(
+                    f"Build lock active! Another build process is currently running:\n"
+                    f"  PID     : {pid}\n"
+                    f"  Target  : {data.get('brand')} ({data.get('board')})\n"
+                    f"  Action  : {data.get('action')}\n"
+                    f"  Started : {data.get('started_at')}\n"
+                    f"Aborting build early to prevent conflict."
+                )
+                return False
+            else:
+                log_warn(f"Removing stale build lock from inactive PID {pid}.")
+                LOCK_FILE.unlink(missing_ok=True)
+        except Exception:
+            LOCK_FILE.unlink(missing_ok=True)
+
+    payload = {
+        "pid": os.getpid(),
+        "started_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "action": action,
+        "brand": brand,
+        "board": board,
+    }
+    try:
+        LOCK_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        return True
+    except Exception as e:
+        log_error(f"Failed to create build lock: {e}")
+        return False
+
+
+def release_build_lock():
+    """Releases the build lock if owned by the current process."""
+    if LOCK_FILE.exists():
+        try:
+            data = json.loads(LOCK_FILE.read_text(encoding="utf-8"))
+            if data.get("pid") == os.getpid():
+                LOCK_FILE.unlink(missing_ok=True)
+        except Exception:
+            LOCK_FILE.unlink(missing_ok=True)
+
+
+def record_action(action: str, brand: str, board: str, status: str, duration: float = 0.0):
+    """Saves the last executed action into .build/last_action.json for tracking."""
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "action": action,
+        "brand": brand,
+        "board": board,
+        "status": status,
+        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "duration_sec": round(duration, 2),
+    }
+    try:
+        TRACKING_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def clean():
     if BUILD_DIR.exists():
         log_info(f"Cleaning {BUILD_DIR}...")
@@ -223,18 +319,38 @@ Examples:
     print(f"Targets ({len(targets)})     : {', '.join(targets)}")
     print("=" * 60)
 
-    for target in targets:
-        log_info(f"Composing configuration for {target.upper()} on {args.board}...")
-        config_path = compose_config(target, args.board, version)
-        log_info(f"Running '{args.action}' on {config_path.name}...")
-        ret = run_esphome(args.action, config_path)
-        if ret != 0:
-            log_error(f"Action '{args.action}' failed for '{target}' (exit code: {ret})")
-            return ret
-        log_success(f"Action '{args.action}' completed for '{target}'!")
+    # Acquire build lock for active operations
+    if args.action in ("compile", "upload", "run"):
+        if not acquire_build_lock(args.action, args.brand, args.board):
+            return 1
 
-    log_success("All operations completed successfully!")
-    return 0
+    start_time = time.monotonic()
+    success = False
+    try:
+        for target in targets:
+            log_info(f"Composing configuration for {target.upper()} on {args.board}...")
+            config_path = compose_config(target, args.board, version)
+            log_info(f"Running '{args.action}' on {config_path.name}...")
+            ret = run_esphome(args.action, config_path)
+            if ret != 0:
+                log_error(f"Action '{args.action}' failed for '{target}' (exit code: {ret})")
+                return ret
+            log_success(f"Action '{args.action}' completed for '{target}'!")
+
+        success = True
+        log_success("All operations completed successfully!")
+        return 0
+    finally:
+        duration = time.monotonic() - start_time
+        if args.action in ("compile", "upload", "run"):
+            release_build_lock()
+        record_action(
+            action=args.action,
+            brand=args.brand,
+            board=args.board,
+            status="SUCCESS" if success else "FAILED",
+            duration=duration,
+        )
 
 
 if __name__ == "__main__":
