@@ -56,6 +56,10 @@ from toolchain.artifacts import (
     write_global_release_manifest,
 )
 from toolchain.binary_inspector import print_binary_info
+from toolchain.lock import (
+    BuildLock,
+    record_last_action,
+)
 from toolchain.nvs_generator import generate_nvs_binary
 
 
@@ -154,6 +158,11 @@ Examples:
         help="Allow running release workflow even if git working directory has unstaged/uncommitted changes",
     )
     parser.add_argument(
+        "-i", "--menu",
+        action="store_true",
+        help="Launch interactive TUI console for factory jigs & release operations",
+    )
+    parser.add_argument(
         "-y", "--yes",
         action="store_true",
         help="Skip interactive pre-flight confirmation prompt and proceed immediately",
@@ -243,6 +252,12 @@ Examples:
     )
 
     args = parser.parse_args()
+
+    # 0. Interactive Console / Menu Mode
+    if args.menu:
+        from menu import main as menu_main
+        menu_main()
+        return 0
 
     # 1. Automated Release Mode
     if args.release:
@@ -498,53 +513,69 @@ Examples:
     failed_brands = []
     pipeline_start = time.monotonic()
 
-    for brand in brands_to_build:
-        brand_start = time.monotonic()
-        brand_ver = resolve_firmware_version(brand)
-        log_info(f"Composing configuration for {brand.upper()} on {board} (v{brand_ver})...")
-        try:
-            config_file = compose_target(brand, board, brand_ver, timestamp)
-        except Exception as e:
-            log_error(f"Failed to compose config for {brand}: {e}")
-            failed_brands.append(brand)
-            continue
-
-        log_info(f"Running '{args.action}' on {brand} via ESPHome Docker ({args.tag})...")
-        code = run_esphome_in_docker(config_file, args.action, args.tag)
-        brand_duration = time.monotonic() - brand_start
-
-        if code != 0:
-            log_error(f"Build failed for brand '{brand}' with exit code {code} after {format_duration(brand_duration)}")
-            failed_brands.append(brand)
-            continue
-
-        if args.action == "compile":
-            try:
-                manifest = collect_brand_artifacts(
-                    brand, board, brand_ver, timestamp, duration_seconds=round(brand_duration, 1)
-                )
-                brand_manifests.append(manifest)
-                log_success(f"Brand '{brand}' compiled and packaged successfully into dist/{brand}/ in {format_duration(brand_duration)}")
-            except Exception as e:
-                log_error(f"Failed to collect artifacts for {brand}: {e}")
-                failed_brands.append(brand)
-                failed_brands.append(brand)
-        else:
-            log_success(f"Action '{args.action}' completed for brand '{brand}' in {format_duration(brand_duration)}")
-
-    # 7. Generate factory NVS binary and write global manifest if compiling
+    # Acquire build lock for compilation to prevent concurrent build conflicts
+    lock = None
     if args.action == "compile":
-        board_yaml = REPO_ROOT / "yaml" / "board" / f"{board}.yaml"
-        if board_yaml.exists():
+        lock = BuildLock(action=args.action, brand=args.brand, board=board)
+        if not lock.acquire():
+            return 1
+
+    try:
+        for brand in brands_to_build:
+            brand_start = time.monotonic()
+            brand_ver = resolve_firmware_version(brand)
+            log_info(f"Composing configuration for {brand.upper()} on {board} (v{brand_ver})...")
             try:
-                generate_nvs_binary(board, tag=args.tag)
+                config_file = compose_target(brand, board, brand_ver, timestamp)
             except Exception as e:
-                log_warn(f"Warning: Failed to generate factory NVS binary: {e}")
+                log_error(f"Failed to compose config for {brand}: {e}")
+                failed_brands.append(brand)
+                continue
 
-        if brand_manifests:
-            write_global_release_manifest(brand_manifests)
+            log_info(f"Running '{args.action}' on {brand} via ESPHome Docker ({args.tag})...")
+            code = run_esphome_in_docker(config_file, args.action, args.tag)
+            brand_duration = time.monotonic() - brand_start
 
-    total_duration = time.monotonic() - pipeline_start
+            if code != 0:
+                log_error(f"Build failed for brand '{brand}' with exit code {code} after {format_duration(brand_duration)}")
+                failed_brands.append(brand)
+                continue
+
+            if args.action == "compile":
+                try:
+                    manifest = collect_brand_artifacts(
+                        brand, board, brand_ver, timestamp, duration_seconds=round(brand_duration, 1)
+                    )
+                    brand_manifests.append(manifest)
+                    log_success(f"Brand '{brand}' compiled and packaged successfully into dist/{brand}/ in {format_duration(brand_duration)}")
+                except Exception as e:
+                    log_error(f"Failed to collect artifacts for {brand}: {e}")
+                    failed_brands.append(brand)
+            else:
+                log_success(f"Action '{args.action}' completed for brand '{brand}' in {format_duration(brand_duration)}")
+
+        # 7. Generate factory NVS binary and write global manifest if compiling
+        if args.action == "compile":
+            board_yaml = REPO_ROOT / "yaml" / "board" / f"{board}.yaml"
+            if board_yaml.exists():
+                try:
+                    generate_nvs_binary(board, tag=args.tag)
+                except Exception as e:
+                    log_warn(f"Warning: Failed to generate factory NVS binary: {e}")
+
+            if brand_manifests:
+                write_global_release_manifest(brand_manifests)
+    finally:
+        total_duration = time.monotonic() - pipeline_start
+        if lock:
+            lock.release()
+        record_last_action(
+            action=args.action,
+            brand=args.brand,
+            board=board,
+            status="FAILED" if failed_brands else "SUCCESS",
+            duration_sec=total_duration,
+        )
 
     if failed_brands:
         log_error(f"\nThe following brand build(s) failed after {format_duration(total_duration)}: {', '.join(failed_brands)}")
