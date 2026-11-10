@@ -65,7 +65,7 @@ OpenHVAC ships with ready-to-use firmware builds for popular HVAC protocols:
 
 OpenHVAC is 100% open-source! If you prefer to assemble your own module using a generic ESP32 development board (NodeMCU-32S, ESP32-WROOM-32, etc.) and a level shifter:
 * Select the **`diy_esp32`** board profile.
-* Connect your ESP32's `GPIO16` (RX) and `GPIO17` (TX) to the HVAC port via a 3.3V $\leftrightarrow$ 5V level shifter.
+* Follow our step-by-step **[Community & DIY Guide](docs/diy-guide.md)** for bill of materials, schematics, and level shifter wiring.
 * Compile and flash directly using `python build.py --brand <brand> --board diy_esp32`.
 
 ---
@@ -157,8 +157,9 @@ OpenHVAC supports seamless wireless updates:
 
 For developers and makers, detailed technical guides are available in the [`docs/`](docs/) directory:
 
+* 🛠️ **[Community & DIY Guide](docs/diy-guide.md)** — Step-by-step DIY hardware build: BOM, level shifter schematic, and pinouts.
 * 🔌 **[Hardware Specification](docs/hardware.md)** — Pinouts, Rev 1.0 schematic notes, level shifting, ADC calibration, and RF antenna guidance.
-* 🛠️ **[Developer Guide](docs/development.md)** — Target composition, ESPHome environment, and CLI commands.
+* 💻 **[Developer Guide](docs/development.md)** — Target composition, ESPHome environment, and CLI commands.
 * ➕ **[Adding New HVAC Brands](docs/adding-brands.md)** — Step-by-step guide to integrate new HVAC protocols into OpenHVAC.
 * 🏭 **[Production & Manufacturing Toolchain](production/README.md)** — LinkerLabs factory test jigs, NVS calibration binary generation, and fleet release automation.
 

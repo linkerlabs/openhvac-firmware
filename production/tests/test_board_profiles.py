@@ -1,0 +1,133 @@
+"""Unit tests for OpenHVAC board profile loading and validation."""
+
+import sys
+from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+_PROD = _THIS_DIR.parent if (_THIS_DIR.parent / "toolchain").exists() else _THIS_DIR.parent / "production"
+if _PROD.exists() and str(_PROD) not in sys.path:
+    sys.path.insert(0, str(_PROD))
+
+import unittest
+from toolchain.config import (
+    BOARD_DIR,
+    get_available_boards,
+    get_partition_offset,
+    load_board_profile,
+    resolve_default_board,
+)
+
+
+class TestBoardProfiles(unittest.TestCase):
+    """Test suite for hardware board profile validation and schema integrity."""
+
+    def test_default_board_resolution(self):
+        """Ensure rev1_0 resolves as the canonical default board."""
+        default_board = resolve_default_board()
+        self.assertEqual(default_board, "rev1_0")
+
+    def test_available_boards_discovery(self):
+        """Ensure BOARD_DIR contains rev1_0."""
+        boards = get_available_boards()
+        self.assertIn("rev1_0", boards)
+
+    def test_rev1_0_profile_schema(self):
+        """Validate rev1_0 single source of truth schema and silicon identity."""
+        nvs_data, raw_subs, clean_yaml = load_board_profile("rev1_0")
+
+        # NVS Silicon Identity
+        self.assertEqual(nvs_data["board_name"], "openhvac")
+        self.assertEqual(nvs_data["board_rev"], "1.0")
+        self.assertEqual(nvs_data["board_rev_major"], 1)
+        self.assertEqual(nvs_data["board_rev_minor"], 0)
+        self.assertEqual(nvs_data["schema_version"], 1)
+        self.assertEqual(nvs_data["cal_vref"], 1100)
+        self.assertEqual(nvs_data["cal_divider"], 2000)
+
+        # Hardware Pinout Substitutions
+        self.assertEqual(raw_subs["hvac_rx_pin"], "GPIO16")
+        self.assertEqual(raw_subs["hvac_tx_pin"], "GPIO17")
+        self.assertEqual(raw_subs["status_led_pin"], "GPIO2")
+        self.assertEqual(raw_subs["buck_adc_pin"], "GPIO33")
+        self.assertEqual(raw_subs["diag_tx_pin"], "GPIO1")
+        self.assertEqual(raw_subs["diag_rx_pin"], "GPIO3")
+
+        # Clean YAML must not contain the openhvac_nvs block
+        self.assertNotIn("openhvac_nvs:", clean_yaml)
+
+    def test_partition_offset_resolution(self):
+        """Validate dynamic partition offset resolution for factory_cal and ota_0."""
+        cal_offset = get_partition_offset("rev1_0", "factory_cal")
+        self.assertEqual(cal_offset, "0xf000")
+
+        ota0_offset = get_partition_offset("rev1_0", "ota_0")
+        self.assertEqual(ota0_offset, "0x20000")
+
+    def test_nonexistent_board_fail_fast(self):
+        """Verify fail-fast behavior when an invalid board is requested."""
+        with self.assertRaises(FileNotFoundError):
+            load_board_profile("nonexistent_board_xyz")
+
+    def test_packed_revision_identifier(self):
+        """Verify packed 16-bit revision identifier formula (major << 8 | minor)."""
+        nvs_data, _, _ = load_board_profile("rev1_0")
+        major = nvs_data["board_rev_major"]
+        minor = nvs_data["board_rev_minor"]
+        packed_id = (major << 8) | minor
+        self.assertEqual(packed_id, 0x0100)
+
+    def test_core_services_subsystem_accessors(self):
+        """Ensure core.yaml uses the clean subsystem accessor pattern and exposes telemetry entities."""
+        from toolchain.config import SERVICES_DIR
+        core_yaml = (SERVICES_DIR / "core.yaml").read_text(encoding="utf-8")
+
+        # Subsystem accessor pattern
+        self.assertIn("id(core_system)->power().sample_voltage()", core_yaml)
+        self.assertIn("id(core_system)->power().get_divider()", core_yaml)
+        self.assertIn("id(core_system)->lifecycle().get_boot_count()", core_yaml)
+        self.assertIn("id(core_system)->lifecycle().get_unstable_reboot_count()", core_yaml)
+        self.assertIn("id(core_system)->bus().is_bus_silent()", core_yaml)
+        self.assertIn("id(core_system)->lifecycle().is_recovery_override()", core_yaml)
+
+        # New telemetry entities
+        self.assertIn('name: "Unstable Boot Count"', core_yaml)
+        self.assertIn('name: "ADC Calibration Divider"', core_yaml)
+        self.assertIn('name: "Boot Recovery Override Active"', core_yaml)
+
+    def test_modules_directory_structure(self):
+        """Verify that openhvac_core separates root coordinator from modules/ subcomponents."""
+        from toolchain.config import REPO_ROOT
+        core_dir = REPO_ROOT / "components" / "openhvac_core"
+        modules_dir = core_dir / "modules"
+
+        self.assertTrue(modules_dir.is_dir())
+
+        expected_modules = [
+            "boot_banner.cpp",
+            "boot_banner.h",
+            "boot_diagnostics.cpp",
+            "boot_diagnostics.h",
+            "bus_monitor.cpp",
+            "bus_monitor.h",
+            "diag_stream.cpp",
+            "diag_stream.h",
+            "factory_calibration.cpp",
+            "factory_calibration.h",
+            "power_monitor.cpp",
+            "power_monitor.h",
+            "system_info.cpp",
+            "system_info.h",
+            "system_lifecycle.cpp",
+            "system_lifecycle.h",
+            "telemetry_streamer.cpp",
+            "telemetry_streamer.h",
+        ]
+        for mod in expected_modules:
+            self.assertTrue(
+                (modules_dir / mod).exists(),
+                f"Missing expected module file: modules/{mod}",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
