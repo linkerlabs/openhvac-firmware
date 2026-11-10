@@ -122,12 +122,24 @@ text_sensor:
     icon: "mdi:package-variant-closed"
     lambda: 'return {id(core_system)->get_hvac_lib_summary()};'
 
-  # --- Silicon Hardware Identity ---
+  # --- Silicon Hardware Identity & Authenticity ---
   - platform: template
     name: "Hardware Identity"
     entity_category: diagnostic
     icon: "mdi:chip"
     lambda: 'return {id(core_system)->get_hardware_summary()};'
+
+  - platform: template
+    name: "Hardware Signature"
+    entity_category: diagnostic
+    icon: "mdi:certificate"
+    lambda: 'return {id(core_system)->get_auth_sig()};'
+
+  - platform: template
+    name: "Hardware Authenticity"
+    entity_category: diagnostic
+    icon: "mdi:shield-check"
+    lambda: 'return {id(core_system)->is_hardware_signed() ? "Authentic LinkerLabs" : "Unverified / Generic"};'
 
   - platform: template
     name: "Hardware Reset Reason"

@@ -57,6 +57,7 @@ mdns:
         slot: !lambda 'return id(core_system)->get_active_partition();'
         active_slot: !lambda 'return id(core_system)->get_active_partition();'
         sha: !lambda 'return id(core_system)->get_short_sha();'
+        auth_sig: !lambda 'return id(core_system)->get_auth_sig();'
         api_port: "6053"
         diag_port: "8888"
 
