@@ -158,6 +158,11 @@ Examples:
         help="Allow running release workflow even if git working directory has unstaged/uncommitted changes",
     )
     parser.add_argument(
+        "--sync-ha",
+        action="store_true",
+        help="Sync compiled .ota.bin binaries and release_manifest.json to adjacent ha-openhvac integration",
+    )
+    parser.add_argument(
         "-i", "--menu",
         action="store_true",
         help="Launch interactive TUI console for factory jigs & release operations",
@@ -258,6 +263,11 @@ Examples:
         from menu import main as menu_main
         menu_main()
         return 0
+
+    # 0b. Sync OTA Artifacts to Home Assistant
+    if args.sync_ha:
+        from toolchain.sync_ha import sync_artifacts_to_ha
+        return 0 if sync_artifacts_to_ha() else 1
 
     # 1. Automated Release Mode
     if args.release:

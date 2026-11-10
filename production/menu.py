@@ -358,6 +358,21 @@ class ProductionConsole:
             subprocess.run(cmd, cwd=REPO_ROOT)
             pause()
 
+    def sync_ha_interactive(self):
+        clear_screen()
+        from toolchain.sync_ha import sync_artifacts_to_ha
+        start_time = time.monotonic()
+        success = sync_artifacts_to_ha(target_version=resolve_firmware_version(self.selected_brand))
+        dur = time.monotonic() - start_time
+        record_last_action(
+            "SYNC_HA",
+            "all",
+            self.selected_board,
+            "SUCCESS" if success else "FAILED",
+            dur,
+        )
+        pause()
+
     def run(self):
         while True:
             clear_screen()
@@ -390,12 +405,13 @@ class ProductionConsole:
             print(f"\n  {Colors.BOLD}[DISTRIBUTION & FLEET RELEASES]{Colors.RESET}")
             print(f"    [9] Automated Monorepo Release Pipeline (--release)")
             print(f"   [10] Clean Build Artifacts (--clean)")
+            print(f"   [11] Sync OTA Binaries to Home Assistant (--sync-ha)")
 
             print(f"\n    [0] Exit Console")
             print(f"{Colors.CYAN}───────────────────────────────────────────────────────────────────────────{Colors.RESET}")
 
             try:
-                choice = input(f"{Colors.BOLD}Enter selection [0-10]: {Colors.RESET}").strip()
+                choice = input(f"{Colors.BOLD}Enter selection [0-11]: {Colors.RESET}").strip()
             except (KeyboardInterrupt, EOFError):
                 print("\nExiting.")
                 break
@@ -423,6 +439,8 @@ class ProductionConsole:
                 self.release_workflow_interactive()
             elif choice == "10":
                 self.run_build_action("clean", extra_args=["--clean"])
+            elif choice == "11":
+                self.sync_ha_interactive()
 
 
 def main():
