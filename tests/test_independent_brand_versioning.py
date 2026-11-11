@@ -61,9 +61,21 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         self.assertEqual(bump_version("1.0.0-rc.1", "rc"), "1.0.0-rc.2")
         # 5. Finalizing pre-release to stable
         self.assertEqual(bump_version("1.0.0-rc.2", "patch"), "1.0.0")
-        # 6. Next standard patch
+        self.assertEqual(bump_version("0.1.0-alpha.1", "finalize"), "0.1.0")
+        self.assertEqual(bump_version("0.1.0-alpha.1", "stable"), "0.1.0")
+        # 6. Milestone shift while in pre-release (prepatch, preminor, premajor)
+        self.assertEqual(bump_version("0.1.0-alpha.1", "prepatch"), "0.1.1-alpha.1")
+        self.assertEqual(bump_version("0.1.0-alpha.2", "prepatch"), "0.1.1-alpha.1")
+        self.assertEqual(bump_version("0.1.0-alpha.1", "preminor"), "0.2.0-alpha.1")
+        self.assertEqual(bump_version("0.1.0-alpha.1", "premajor"), "1.0.0-alpha.1")
+        self.assertEqual(bump_version("0.1.0-beta.2", "prepatch"), "0.1.1-beta.1")
+        # 7. Milestone shift from stable baseline
+        self.assertEqual(bump_version("0.1.0", "prepatch"), "0.1.1-alpha.1")
+        self.assertEqual(bump_version("0.1.0", "preminor"), "0.2.0-alpha.1")
+        self.assertEqual(bump_version("0.1.0", "premajor"), "1.0.0-alpha.1")
+        # 8. Next standard patch
         self.assertEqual(bump_version("1.0.0", "patch"), "1.0.1")
-        # 7. Next alpha from patch
+        # 9. Next alpha from patch
         self.assertEqual(bump_version("1.0.1", "alpha"), "1.0.1-alpha.1")
 
     def test_brand_display_metadata(self):
