@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <string>
-#include <vector>
+#include "diagnostic_tag_filter.h"
 #include "esphome/components/climate/climate.h"
 
 namespace esphome {
@@ -15,8 +15,9 @@ class TelemetryStreamer {
  public:
   TelemetryStreamer() = default;
 
-  void set_diagnostic_tags(const std::string &tags);
-  void add_diagnostic_tag(const std::string &tag);
+  void set_diagnostic_tags(const std::string &tags) { this->tag_filter_.set_tags(tags); }
+  void add_diagnostic_tag(const std::string &tag) { this->tag_filter_.add_tag(tag); }
+  const DiagnosticTagFilter &get_tag_filter() const { return this->tag_filter_; }
 
   void format_climate_state(climate::Climate &c, DiagStream &stream, bool verbose_debug);
   void intercept_log_message(uint8_t level, const char *tag, const char *message, size_t message_len,
@@ -24,9 +25,8 @@ class TelemetryStreamer {
   void log_uart_frame(const char *direction, const uint8_t *data, size_t len);
 
  private:
-  std::vector<std::string> diagnostic_tags_;
-  bool wildcard_{false};
-  bool is_tag_matched_(const char *tag) const;
+  DiagnosticTagFilter tag_filter_;
+  bool in_log_callback_{false};
 };
 
 }  // namespace openhvac_core

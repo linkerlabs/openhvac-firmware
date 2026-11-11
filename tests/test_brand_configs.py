@@ -44,6 +44,7 @@ class TestBrandConfigs(unittest.TestCase):
             "hvac_protocol_port",
             "hvac_integration",
             "hvac_lib_version",
+            "hvac_diagnostic_tags",
         ]
 
         for brand in get_available_brands():
