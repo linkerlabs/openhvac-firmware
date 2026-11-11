@@ -395,20 +395,58 @@ void OpenHVACCore::on_log_message(uint8_t level, const char *tag, const char *me
 
 DiagnosticTelemetrySnapshot OpenHVACCore::sample_diagnostic_telemetry() {
   DiagnosticTelemetrySnapshot snap;
-  snap.supply_voltage = this->power_monitor_.sample_voltage();
-  snap.v_cold_mv = g_boot_diag.v_cold_mv;
-  snap.voltage_dip_mv = g_boot_diag.v_max_dip_mv;
-  snap.power_fault = this->power_monitor_.is_fault();
+
+  // 1. Silicon Identity & Factory NVS
+  snap.auth_sig = this->auth_sig_.c_str();
+  snap.is_signed = !this->auth_sig_.empty();
+  snap.identity_source = this->identity_source_.c_str();
+  snap.mfg_batch = this->mfg_batch_.c_str();
+
+  const SiliconIdentity &id = BoardResolver::get_identity();
+  snprintf(snap.mfg_year_week, sizeof(snap.mfg_year_week), "20%02u-W%02u", id.mfg_year, id.mfg_week);
+  snprintf(snap.identity_crc, sizeof(snap.identity_crc), "0x%04X", id.crc16);
+
+  snap.board_name = this->board_name_.c_str();
+  snprintf(snap.board_rev, sizeof(snap.board_rev), "%s", this->get_board_rev().c_str());
+  snap.hw_sku = this->get_hw_sku();
+
+  // 2. Firmware Build & Git Versioning
+  snap.firmware_version = this->firmware_version_.c_str();
+  snprintf(snap.commit, sizeof(snap.commit), "%s", this->get_short_sha().c_str());
+  snap.branch = OPENHVAC_GIT_BRANCH;
+  snap.active_slot = this->get_active_partition();
+  snprintf(snap.driver_lib, sizeof(snap.driver_lib), "%s", this->get_hvac_lib_summary().c_str());
+
+  // 3. Physical HVAC Comm Bus
+  snap.protocol_port = this->hw_ ? this->hw_->rev_name : "";
   snap.cable_disconnected = this->bus_monitor_.is_bus_silent();
   snap.polarity_reversed = this->bus_monitor_.is_polarity_inverted(this->boot_time_);
   snap.framing_errors = this->bus_monitor_.get_framing_errors();
   snap.parity_errors = this->bus_monitor_.get_parity_errors();
+
+  // 4. Power & Analog Health
+  snap.supply_voltage = this->power_monitor_.sample_voltage();
+  snap.power_fault = this->power_monitor_.is_fault();
+  snap.v_cold_mv = g_boot_diag.v_cold_mv;
+  snap.voltage_dip_mv = g_boot_diag.v_max_dip_mv;
+  snap.adc_divider = this->power_monitor_.get_divider();
+  snap.cal_vref = this->cal_vref_mv_;
+
+  // 5. Silicon Stability & Lifecycle
   snap.boot_count = SystemLifecycle::get_boot_count();
+  snap.brownouts = SystemLifecycle::get_brownout_count();
+  snap.unstable_boots = SystemLifecycle::get_unstable_reboot_count();
   snap.reset_reason = SystemLifecycle::get_reset_reason();
+  snap.profile_mismatch = this->is_profile_mismatch();
+
+  // 6. Network & System Headroom
 #ifdef USE_ESP32
   snap.free_heap_kb = esp_get_free_heap_size() / 1024.0f;
   snap.min_heap_kb = esp_get_minimum_free_heap_size() / 1024.0f;
 #endif
+  snap.wifi_rssi = system_info::get_wifi_rssi();
+  snap.uptime_s = millis() / 1000;
+
   return snap;
 }
 
@@ -425,7 +463,7 @@ void OpenHVACCore::send_telemetry_event() {
   this->last_telemetry_req_ms_ = now;
 
   DiagnosticTelemetrySnapshot snap = this->sample_diagnostic_telemetry();
-  char json_buf[384];
+  char json_buf[1024];
   if (snap.to_json(json_buf, sizeof(json_buf)) == 0) {
     ESP_LOGE(TAG, "Failed to serialize telemetry JSON buffer");
     return;
