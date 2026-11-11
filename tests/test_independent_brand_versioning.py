@@ -1,10 +1,17 @@
 """Unit tests for independent multi-target brand versioning and manifest merging."""
 
+import sys
+from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+_PROD = _THIS_DIR.parent if (_THIS_DIR.parent / "toolchain").exists() else _THIS_DIR.parent / "production"
+if _PROD.exists() and str(_PROD) not in sys.path:
+    sys.path.insert(0, str(_PROD))
+
 import json
 import shutil
 import tempfile
 import unittest
-from pathlib import Path
 
 from toolchain.artifacts import write_global_release_manifest
 from toolchain.composer import compose_target

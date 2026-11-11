@@ -1,0 +1,37 @@
+# ==============================================================================
+# OpenHVAC Hardware Board Profile: Generic DIY ESP32 DevKit
+# Target MCU: Standard ESP32 DevKit (NodeMCU-32S, ESP32-WROOM-32, D1 Mini ESP32)
+# Used with external bidirectional level-shifter (3.3V <-> 5V)
+# ==============================================================================
+
+substitutions:
+  # Hardware Board Identity
+  board_name: "diy_esp32"
+  board_rev: "1.0"
+  cal_vref: "1100"
+  cal_divider: "2000"
+  schema_version: "1"
+
+  # HVAC Serial Comm Bus (Default UART2 pins - easily overridden)
+  hvac_rx_pin: "GPIO16"
+  hvac_tx_pin: "GPIO17"
+  
+  # Onboard Status LED (GPIO2 on standard ESP32 devkits)
+  status_led_pin: "GPIO2"
+  
+  # Power Monitoring: Left empty for DIY boards without onboard divider
+  buck_adc_pin: ""
+  
+  # Hardware UART0 Console / Programming
+  diag_tx_pin: "GPIO1"
+  diag_rx_pin: "GPIO3"
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+status_led:
+  pin:
+    number: ${status_led_pin}
+    inverted: false
