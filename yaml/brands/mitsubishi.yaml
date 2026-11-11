@@ -8,7 +8,7 @@ substitutions:
   hvac_protocol_port: "CN105"
   hvac_integration: "echavet/MitsubishiCN105ESPHome"
   hvac_lib_version: "2026.11.0"
-  brand_version: "0.1.0-alpha.2"
+  brand_version: "0.1.0-alpha.3"
   hvac_diagnostic_tags: "CN105,CN105_CONN,FSM,STATUS,CYCLE,SETTINGS,REMOTE_TEMP,EVT_SETS,FUNCTIONS,Decoder"
 
 external_components:
