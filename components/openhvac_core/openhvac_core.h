@@ -17,6 +17,7 @@
 #include "modules/system_info.h"
 #include "modules/ota_slot_manager.h"
 #include "modules/diagnostic_telemetry.h"
+#include "modules/provisioning_guard.h"
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -146,6 +147,12 @@ class OpenHVACCore : public Component {
   const char *get_hvac_tx_pin() const { return this->hvac_tx_pin_.c_str(); }
   const char *get_hvac_rx_pin() const { return this->hvac_rx_pin_.c_str(); }
   const char *get_status_led_pin() const { return this->status_led_pin_.c_str(); }
+  int get_status_led_pin_int() const {
+    if (!this->status_led_pin_.empty()) {
+      return atoi(this->status_led_pin_.c_str());
+    }
+    return this->hw_ != nullptr ? this->hw_->status_led_pin : 2;
+  }
   const char *get_rail_adc_pin() const { return this->rail_adc_pin_.c_str(); }
   const char *get_diag_tx_pin() const { return this->diag_tx_pin_.c_str(); }
   const char *get_diag_rx_pin() const { return this->diag_rx_pin_.c_str(); }

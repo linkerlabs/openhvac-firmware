@@ -1,0 +1,88 @@
+#include "provisioning_guard.h"
+#include <cstdio>
+#include "../openhvac_hal.h"
+#include "../board_profile.h"
+#include "system_lifecycle.h"
+#include "factory_calibration.h"
+
+#if defined(USE_WIFI)
+#include "esphome/components/wifi/wifi_component.h"
+#endif
+
+namespace esphome {
+namespace openhvac_core {
+
+RadioMode ProvisioningGuard::evaluate_boot_window(int status_led_pin, RadioMode current_mode) {
+#ifdef USE_ESP32
+  // 1. Check 3-reboot failsafe (Recovery Override)
+  if (SystemLifecycle::is_recovery_override()) {
+    fputs("\n"
+"======================================================================\n"
+" [SAFE RECOVERY] 3+ CONSECUTIVE UNSTABLE REBOOTS DETECTED!\n"
+" Failsafe override active: Forcing Wi-Fi ON (Factory window skipped).\n"
+" Device is accessible via Home Assistant / Fallback Captive Portal.\n"
+"======================================================================\n\n", stdout);
+    fflush(stdout);
+    return RadioMode::RECOVERY_OVERRIDE;
+  }
+
+  // 2. If not in recovery override, evaluate the BOOT pin window (500ms window, 300ms hold)
+  if (current_mode != RadioMode::RECOVERY_OVERRIDE) {
+    if (FactoryCalibration::evaluate_trigger_window(cal_constants::BOOT_PIN, status_led_pin)) {
+      fputs("\n"
+"======================================================================\n"
+" [FACTORY CALIBRATION] BOOT PIN TRIGGER CONFIRMED!\n"
+" Inhibiting Wi-Fi stack: ZERO RF TRANSMISSION.\n"
+" Entering autonomous on-device self-calibration...\n"
+"======================================================================\n\n", stdout);
+      fflush(stdout);
+
+#if defined(USE_WIFI)
+      if (wifi::global_wifi_component != nullptr) {
+        wifi::global_wifi_component->disable();
+      }
+#endif
+      return RadioMode::NO_RADIO_CAL;
+    }
+  }
+#endif
+  return current_mode;
+}
+
+void ProvisioningGuard::halt_if_unprovisioned(int status_led_pin) {
+#ifdef USE_ESP32
+  if (!BoardResolver::is_unprovisioned()) {
+    return;
+  }
+
+  fputs("\n"
+"======================================================================\n"
+" [CRITICAL ERROR] UNPROVISIONED SILICON DETECTED!\n"
+" Neither eFuse OTP (BLK3) nor Factory NVS (factory_cal) is initialized.\n"
+" Hardware profile is unknown. System halted to protect hardware.\n"
+"\n"
+" ACTION REQUIRED:\n"
+"   Flash the board NVS partition before booting:\n"
+"   python build.py --nvs rev1_0\n"
+"   esptool.py write_flash 0xf000 dist/openhvac-rev1_0.factory_nvs.bin\n"
+"======================================================================\n\n", stdout);
+  fflush(stdout);
+
+  uint8_t halt_led = (status_led_pin >= 0) ? static_cast<uint8_t>(status_led_pin) : 2;
+  openhvac_gpio_set_output(halt_led);
+
+  while (true) {
+    for (int i = 0; i < 25; i++) {
+      openhvac_gpio_write(halt_led, true);
+      openhvac_delay_ms(100);
+      openhvac_gpio_write(halt_led, false);
+      openhvac_delay_ms(100);
+    }
+    fputs("[HALT] System waiting for NVS provisioning at partition 0xf000...\n", stdout);
+    fflush(stdout);
+  }
+#endif
+}
+
+}  // namespace openhvac_core
+}  // namespace esphome

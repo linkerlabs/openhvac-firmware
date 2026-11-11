@@ -52,6 +52,10 @@ from .lock import (
     BuildLock,
     record_last_action,
 )
+from .semver import (
+    bump_version,
+    parse_semver,
+)
 
 __all__ = [
     "BOARD_DIR",
@@ -63,6 +67,7 @@ __all__ = [
     "YAML_ROOT",
     "BuildLock",
     "Colors",
+    "bump_version",
     "check_docker_environment",
     "compose_target",
     "get_available_boards",
@@ -80,6 +85,7 @@ __all__ = [
     "log_info",
     "log_success",
     "log_warn",
+    "parse_semver",
     "print_binary_info",
     "record_last_action",
     "resolve_firmware_version",

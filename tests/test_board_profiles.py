@@ -118,6 +118,8 @@ class TestBoardProfiles(unittest.TestCase):
             "factory_calibration.h",
             "power_monitor.cpp",
             "power_monitor.h",
+            "provisioning_guard.cpp",
+            "provisioning_guard.h",
             "system_info.cpp",
             "system_info.h",
             "system_lifecycle.cpp",

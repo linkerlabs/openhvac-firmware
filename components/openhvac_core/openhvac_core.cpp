@@ -158,41 +158,8 @@ void OpenHVACCore::setup() {
   init_boot_diagnostics_early();
   SystemLifecycle::init();
 
-  // 1a. Check 3-reboot failsafe (Recovery Override)
-  if (SystemLifecycle::is_recovery_override()) {
-    this->radio_mode_ = RadioMode::RECOVERY_OVERRIDE;
-    fputs("\n"
-"======================================================================\n"
-" [SAFE RECOVERY] 3+ CONSECUTIVE UNSTABLE REBOOTS DETECTED!\n"
-" Failsafe override active: Forcing Wi-Fi ON (Factory window skipped).\n"
-" Device is accessible via Home Assistant / Fallback Captive Portal.\n"
-"======================================================================\n\n", stdout);
-    fflush(stdout);
-  }
-
-  // 1b. If not in recovery override, evaluate the BOOT pin window (500ms window, 300ms hold)
-  if (this->radio_mode_ != RadioMode::RECOVERY_OVERRIDE) {
-    int led_pin = -1;
-    if (!this->status_led_pin_.empty()) {
-      led_pin = atoi(this->status_led_pin_.c_str());
-    }
-    if (FactoryCalibration::evaluate_trigger_window(cal_constants::BOOT_PIN, led_pin)) {
-      this->radio_mode_ = RadioMode::NO_RADIO_CAL;
-      fputs("\n"
-"======================================================================\n"
-" [FACTORY CALIBRATION] BOOT PIN TRIGGER CONFIRMED!\n"
-" Inhibiting Wi-Fi stack: ZERO RF TRANSMISSION.\n"
-" Entering autonomous on-device self-calibration...\n"
-"======================================================================\n\n", stdout);
-      fflush(stdout);
-
-#if defined(USE_WIFI)
-      if (wifi::global_wifi_component != nullptr) {
-        wifi::global_wifi_component->disable();
-      }
-#endif
-    }
-  }
+  // 1a. Evaluate failsafe recovery override and autonomous calibration BOOT-pin window
+  this->radio_mode_ = ProvisioningGuard::evaluate_boot_window(this->get_status_led_pin_int(), this->radio_mode_);
 
   // 2. Resolve hardware identity from isolated factory partition (or fallback)
   this->init_hardware_identity();
@@ -200,43 +167,12 @@ void OpenHVACCore::setup() {
     this->hw_ = &BoardResolver::get();
   }
 
-  // 3a. Stall gate for unprovisioned silicon (halts immediately to protect hardware)
-  if (BoardResolver::is_unprovisioned()) {
-    fputs("\n"
-"======================================================================\n"
-" [CRITICAL ERROR] UNPROVISIONED SILICON DETECTED!\n"
-" Neither eFuse OTP (BLK3) nor Factory NVS (factory_cal) is initialized.\n"
-" Hardware profile is unknown. System halted to protect hardware.\n"
-"\n"
-" ACTION REQUIRED:\n"
-"   Flash the board NVS partition before booting:\n"
-"   python build.py --nvs rev1_0\n"
-"   esptool.py write_flash 0xf000 dist/openhvac-rev1_0.factory_nvs.bin\n"
-"======================================================================\n\n", stdout);
-
-    uint8_t halt_led = (!this->status_led_pin_.empty())
-        ? atoi(this->status_led_pin_.c_str())
-        : (this->hw_ ? this->hw_->status_led_pin : 2);
-    openhvac_gpio_set_output(halt_led);
-    while (true) {
-      for (int i = 0; i < 25; i++) {
-        openhvac_gpio_write(halt_led, true);
-        openhvac_delay_ms(100);
-        openhvac_gpio_write(halt_led, false);
-        openhvac_delay_ms(100);
-      }
-      fputs("[HALT] System waiting for NVS provisioning at partition 0xf000...\n", stdout);
-      fflush(stdout);
-    }
-  }
+  // 3a. Stall gate for unprovisioned silicon (halts immediately to protect physical hardware)
+  ProvisioningGuard::halt_if_unprovisioned(this->get_status_led_pin_int());
 
   // 3b. Execute autonomous self-calibration if triggered
   if (this->radio_mode_ == RadioMode::NO_RADIO_CAL) {
-    int led_pin = -1;
-    if (!this->status_led_pin_.empty()) {
-      led_pin = atoi(this->status_led_pin_.c_str());
-    }
-    this->cal_result_ = FactoryCalibration::execute_self_calibration(this->hw_, led_pin);
+    this->cal_result_ = FactoryCalibration::execute_self_calibration(this->hw_, this->get_status_led_pin_int());
     if (this->cal_result_.success) {
       this->power_monitor_.set_calibrated_divider(this->cal_result_.cal_divider);
     }
