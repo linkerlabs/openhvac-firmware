@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include "../openhvac_config.h"
+#include "factory_calibration.h"
 
 namespace esphome {
 namespace openhvac_core {
