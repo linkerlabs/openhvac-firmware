@@ -321,13 +321,21 @@ void BootBanner::dump_health_telemetry(const OpenHVACCore &core, DiagStream *tcp
   float rail_v = core.get_last_voltage();
   uint32_t uptime_sec = millis() / 1000;
   int8_t rssi = core.get_wifi_rssi();
+  uint32_t loop_ms = core.get_loop_time_ms();
+  uint32_t max_loop_ms = core.get_max_loop_time_ms();
+  uint32_t frag_pct = 0;
+  if (free_heap > 0 && max_block <= free_heap) {
+    frag_pct = static_cast<uint32_t>((1.0f - (static_cast<float>(max_block) / static_cast<float>(free_heap))) * 100.0f);
+  }
 
   if (emit_log) {
     ESP_LOGD("openhvac.health",
-             "[SYS-HEALTH] Heap: %u B (Min: %u B | MaxBlock: %u B) | Stack: %u B free | Rail: %.2fV | Up: %us | RSSI: %d dBm",
+             "[SYS-HEALTH] Heap: %u B (Min: %u B | Frag: %u%%) | Loop: %u ms (Max: %u ms) | Stack: %u B free | Rail: %.2fV | Up: %us | RSSI: %d dBm",
              static_cast<unsigned int>(free_heap),
              static_cast<unsigned int>(min_heap),
-             static_cast<unsigned int>(max_block),
+             static_cast<unsigned int>(frag_pct),
+             static_cast<unsigned int>(loop_ms),
+             static_cast<unsigned int>(max_loop_ms),
              static_cast<unsigned int>(stack_free),
              rail_v,
              static_cast<unsigned int>(uptime_sec),
@@ -335,13 +343,15 @@ void BootBanner::dump_health_telemetry(const OpenHVACCore &core, DiagStream *tcp
   }
 
   if (tcp_stream != nullptr && tcp_stream->is_client_connected()) {
-    char buf[220];
+    char buf[256];
     snprintf(buf, sizeof(buf),
-             "[+%06.3fs] [SYS-HEALTH] Heap: %.1fKB (Min: %.1fKB | Block: %.1fKB) | Stack: %uB free | Rail: %.2fV | RSSI: %ddBm\r\n",
+             "[+%06.3fs] [SYS-HEALTH] Heap: %.1fKB (Frag: %u%% | Min: %.1fKB) | Loop: %ums (Max: %ums) | Stack: %uB | Rail: %.2fV | RSSI: %ddBm\r\n",
              millis() / 1000.0f,
              free_heap / 1024.0f,
+             static_cast<unsigned int>(frag_pct),
              min_heap / 1024.0f,
-             max_block / 1024.0f,
+             static_cast<unsigned int>(loop_ms),
+             static_cast<unsigned int>(max_loop_ms),
              static_cast<unsigned int>(stack_free),
              rail_v,
              rssi);

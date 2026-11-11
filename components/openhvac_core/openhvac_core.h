@@ -81,6 +81,10 @@ class OpenHVACCore : public Component {
   const char *get_power_target_name() const { return this->power_monitor_.get_target_name(); }
   float get_cal_divider() const { return this->power_monitor_.get_divider(); }
 
+  uint32_t get_loop_time_ms() const { return this->last_loop_time_ms_; }
+  uint32_t get_max_loop_time_ms() const { return this->max_loop_time_ms_; }
+  void reset_max_loop_time() { this->max_loop_time_ms_ = 0; }
+
   uint32_t get_boot_count() const { return SystemLifecycle::get_boot_count(); }
   uint32_t get_brownout_count() const { return SystemLifecycle::get_brownout_count(); }
   uint32_t get_unstable_reboot_count() const { return SystemLifecycle::get_unstable_reboot_count(); }
@@ -239,6 +243,9 @@ class OpenHVACCore : public Component {
   bool verbose_debug_{false};
   uint32_t last_health_dump_ms_{0};
   uint32_t last_telemetry_req_ms_{0};
+  uint32_t last_loop_iteration_ms_{0};
+  uint32_t last_loop_time_ms_{0};
+  uint32_t max_loop_time_ms_{0};
 
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
   bool boot_marked_stable_{false};

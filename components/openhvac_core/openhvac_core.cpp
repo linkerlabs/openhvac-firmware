@@ -248,6 +248,15 @@ void OpenHVACCore::dump_boot_banner(bool is_tcp) {
 }
 
 void OpenHVACCore::loop() {
+  uint32_t now = millis();
+  if (this->last_loop_iteration_ms_ > 0) {
+    this->last_loop_time_ms_ = now - this->last_loop_iteration_ms_;
+    if (this->last_loop_time_ms_ > this->max_loop_time_ms_) {
+      this->max_loop_time_ms_ = this->last_loop_time_ms_;
+    }
+  }
+  this->last_loop_iteration_ms_ = now;
+
 #ifdef USE_ESP32
   // Check Wi-Fi state for RF voltage dip capture and diagnostic TCP server startup
   if (!this->post_rf_sampled_ && wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
