@@ -410,7 +410,7 @@ void OpenHVACCore::send_telemetry_event() {
   }
 
   api::CustomAPIDevice capi;
-  capi.fire_homeassistant_event("openhvac_telemetry_event", {
+  capi.fire_homeassistant_event("esphome.openhvac_telemetry_event", {
     {"mac", get_mac_address_pretty()},
     {"data", json_buf}
   });
