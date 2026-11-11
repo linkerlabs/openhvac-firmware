@@ -71,6 +71,8 @@ async def to_code(config):
     if CORE.is_esp32:
         from esphome.components.esp32 import include_builtin_idf_component
         include_builtin_idf_component("esp_adc")
+        include_builtin_idf_component("bootloader_support")
+        include_builtin_idf_component("app_update")
 
     if CONF_UART_ID in config:
         uart_comp = await cg.get_variable(config[CONF_UART_ID])

@@ -5,6 +5,8 @@
 #ifdef USE_ESP32
 #include <esp_system.h>
 #include <esp_attr.h>
+#include <esp_partition.h>
+#include <esp_ota_ops.h>
 
 // Survives software reboots, task watchdogs, and brief supply dips without flash wear
 RTC_NOINIT_ATTR static struct {
@@ -12,6 +14,8 @@ RTC_NOINIT_ATTR static struct {
   uint32_t brownout_count;
   uint32_t boot_count;
   uint32_t unstable_reboot_count;
+  uint32_t trial_active;
+  uint32_t fallback_address;
 } s_rtc_store;
 #endif
 
@@ -30,9 +34,49 @@ void SystemLifecycle::init() {
     s_rtc_store.brownout_count = 0;
     s_rtc_store.boot_count = 0;
     s_rtc_store.unstable_reboot_count = 0;
+    s_rtc_store.trial_active = 0;
+    s_rtc_store.fallback_address = 0;
   }
   s_rtc_store.boot_count++;
   s_rtc_store.unstable_reboot_count++;
+
+  // Check if previous boot was an active trial that failed to reach stable runtime
+  if (s_rtc_store.trial_active == 1 && s_rtc_store.unstable_reboot_count >= 2) {
+    fputs("\n======================================================================\n"
+          " [SAFETY CRITICAL] SLOT TRIAL BOOTLOOP / CRASH DETECTED!\n"
+          " Unstable reboot threshold exceeded during slot trial.\n"
+          " Automatically rolling back to fallback boot slot...\n"
+          "======================================================================\n\n", stdout);
+    fflush(stdout);
+
+    esp_partition_iterator_t it = esp_partition_find(
+        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, nullptr);
+    const esp_partition_t *fallback_part = nullptr;
+    while (it != nullptr) {
+      const esp_partition_t *p = esp_partition_get(it);
+      if (p != nullptr && p->address == s_rtc_store.fallback_address) {
+        fallback_part = p;
+        break;
+      }
+      it = esp_partition_next(it);
+    }
+    esp_partition_iterator_release(it);
+
+    if (fallback_part != nullptr) {
+      s_rtc_store.trial_active = 0;
+      s_rtc_store.fallback_address = 0;
+      s_rtc_store.unstable_reboot_count = 0;
+      esp_ota_set_boot_partition(fallback_part);
+      esp_restart();
+    } else {
+      fputs("[ERROR] Fallback partition address not found! Disarming trial.\n", stdout);
+      fflush(stdout);
+      s_rtc_store.trial_active = 0;
+    }
+  } else if (s_rtc_store.trial_active == 1) {
+    fputs("[SYSTEM] Booting in Slot Trial mode. Awaiting 30s stable runtime threshold...\n", stdout);
+    fflush(stdout);
+  }
 
   esp_reset_reason_t reason = esp_reset_reason();
   switch (reason) {
@@ -59,6 +103,12 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms) {
     if (s_rtc_store.unstable_reboot_count > 0) {
       s_rtc_store.unstable_reboot_count = 0;
       fputs("[SYSTEM] Stable runtime threshold reached (30s). Reboot failsafe counter reset.\n", stdout);
+      fflush(stdout);
+    }
+    if (s_rtc_store.trial_active == 1) {
+      s_rtc_store.trial_active = 0;
+      s_rtc_store.fallback_address = 0;
+      fputs("[SYSTEM] Slot trial confirmed stable (>30s). Boot slot permanently committed!\n", stdout);
       fflush(stdout);
     }
   }
@@ -99,6 +149,37 @@ uint32_t SystemLifecycle::get_unstable_reboot_count() {
 
 const char *SystemLifecycle::get_reset_reason() {
   return reset_reason_str_.c_str();
+}
+
+void SystemLifecycle::arm_trial_rollback(uint32_t fallback_address) {
+#ifdef USE_ESP32
+  s_rtc_store.trial_active = 1;
+  s_rtc_store.fallback_address = fallback_address;
+  s_rtc_store.unstable_reboot_count = 0;
+#endif
+}
+
+void SystemLifecycle::cancel_trial_rollback() {
+#ifdef USE_ESP32
+  s_rtc_store.trial_active = 0;
+  s_rtc_store.fallback_address = 0;
+#endif
+}
+
+bool SystemLifecycle::is_trial_active() {
+#ifdef USE_ESP32
+  return s_rtc_store.trial_active == 1;
+#else
+  return false;
+#endif
+}
+
+uint32_t SystemLifecycle::get_fallback_address() {
+#ifdef USE_ESP32
+  return s_rtc_store.fallback_address;
+#else
+  return 0;
+#endif
 }
 
 }  // namespace openhvac_core

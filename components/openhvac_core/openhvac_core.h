@@ -15,6 +15,7 @@
 #include "modules/factory_calibration.h"
 #include "modules/system_lifecycle.h"
 #include "modules/system_info.h"
+#include "modules/ota_slot_manager.h"
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -50,7 +51,10 @@ class OpenHVACCore : public Component {
 
   // Configuration setters (invoked by ESPHome codegen)
   void set_firmware_version(const std::string &v) { this->firmware_version_ = v; }
-  void set_brand(const std::string &b) { this->brand_ = b; }
+  void set_brand(const std::string &b) {
+    this->brand_ = b;
+    this->ota_manager_.set_brand(b);
+  }
   void set_board_profile(const std::string &name, const std::string &rev);
   void set_hvac_library(const std::string &integration, const std::string &ver);
   void set_hardware_pins(const std::string &tx, const std::string &rx,
@@ -157,6 +161,8 @@ class OpenHVACCore : public Component {
   const DiagStream &diag() const { return this->diag_stream_; }
   TelemetryStreamer &telemetry() { return this->telemetry_; }
   const TelemetryStreamer &telemetry() const { return this->telemetry_; }
+  OtaSlotManager &ota() { return this->ota_manager_; }
+  const OtaSlotManager &ota() const { return this->ota_manager_; }
   SystemLifecycle lifecycle() const { return SystemLifecycle{}; }
 
   uint32_t get_boot_time() const { return this->boot_time_; }
@@ -172,6 +178,7 @@ class OpenHVACCore : public Component {
   BusMonitor bus_monitor_;
   DiagStream diag_stream_;
   TelemetryStreamer telemetry_;
+  OtaSlotManager ota_manager_;
 
   // External component pointers
   uart::UARTComponent *uart_{nullptr};

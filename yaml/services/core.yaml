@@ -98,6 +98,30 @@ text_sensor:
     lambda: 'return {id(core_system)->get_active_partition()};'
 
   - platform: template
+    name: "Firmware Inactive Slot"
+    entity_category: diagnostic
+    icon: "mdi:folder-swap-outline"
+    lambda: 'return {id(core_system)->ota().get_inactive_slot_name()};'
+
+  - platform: template
+    name: "Inactive Slot Version"
+    entity_category: diagnostic
+    icon: "mdi:folder-information-outline"
+    lambda: 'return {id(core_system)->ota().get_inactive_slot_version()};'
+
+  - platform: template
+    name: "Inactive Slot Build Date"
+    entity_category: diagnostic
+    icon: "mdi:calendar-clock"
+    lambda: 'return {id(core_system)->ota().get_inactive_slot_compile_date()};'
+
+  - platform: template
+    name: "Inactive Slot Status"
+    entity_category: diagnostic
+    icon: "mdi:shield-check-outline"
+    lambda: 'return {id(core_system)->ota().get_inactive_slot_status()};'
+
+  - platform: template
     name: "Firmware Build SHA"
     entity_category: diagnostic
     icon: "mdi:fingerprint"
@@ -174,6 +198,18 @@ binary_sensor:
     icon: "mdi:shield-alert"
     lambda: 'return id(core_system)->lifecycle().is_recovery_override();'
 
+  - platform: template
+    name: "Slot Rollback Ready"
+    entity_category: diagnostic
+    icon: "mdi:swap-horizontal-bold"
+    lambda: 'return id(core_system)->ota().is_swap_ready();'
+
+  - platform: template
+    name: "Slot Trial Mode Active"
+    entity_category: diagnostic
+    icon: "mdi:timer-sand"
+    lambda: 'return id(core_system)->ota().is_trial_active();'
+
   # --- Electrical Power Faults ---
   - platform: template
     name: "Power Supply Fault"
@@ -229,3 +265,23 @@ switch:
     turn_off_action:
       - logger.set_level: INFO
       - lambda: 'id(core_system)->set_verbose_debug(false);'
+
+# ==============================================================================
+# 5. SYSTEM ACTIONS & MAINTENANCE BUTTONS
+# ==============================================================================
+button:
+  - platform: template
+    name: "Rollback Boot Slot"
+    id: btn_rollback_slot
+    entity_category: config
+    icon: "mdi:folder-swap"
+    on_press:
+      - lambda: |-
+          if (!id(core_system)->ota().is_swap_ready()) {
+            fputs("[ERROR] Slot swap rejected: Inactive slot failed pre-flight verification!\n", stdout);
+            fflush(stdout);
+            return;
+          }
+          fputs("[SYSTEM] User requested slot swap. Executing guarded switch...\n", stdout);
+          fflush(stdout);
+          id(core_system)->ota().execute_safe_slot_swap();

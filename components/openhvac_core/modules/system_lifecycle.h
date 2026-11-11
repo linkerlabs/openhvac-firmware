@@ -23,6 +23,12 @@ class SystemLifecycle {
   static bool is_recovery_override();
   static const char *get_reset_reason();
 
+  // Boot Slot Trial Rollback Supervisor
+  static void arm_trial_rollback(uint32_t fallback_address);
+  static void cancel_trial_rollback();
+  static bool is_trial_active();
+  static uint32_t get_fallback_address();
+
  private:
   static bool boot_marked_stable_;
   static std::string reset_reason_str_;
