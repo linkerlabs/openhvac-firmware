@@ -1,0 +1,88 @@
+"""
+OpenHVAC Firmware Core Toolchain
+--------------------------------
+Shared zero-dependency Python build engine for configuration composition,
+board profile loading, brand discovery, and Docker-based compilation.
+"""
+
+from .binary_inspector import (
+    inspect_binary,
+    print_binary_info,
+)
+from .boards import (
+    BOARD_DIR,
+    get_available_boards,
+    get_board_metadata,
+    load_board_profile,
+)
+from .brands import (
+    BRANDS_DIR,
+    get_available_brands,
+    get_brand_display_metadata,
+    get_brand_driver_info,
+)
+from .colors import (
+    Colors,
+    log_error,
+    log_info,
+    log_success,
+    log_warn,
+)
+from .composer import compose_target
+from .config import (
+    BUILD_DIR,
+    CONFIGS_DIR,
+    DIST_DIR,
+    REPO_ROOT,
+    YAML_ROOT,
+    resolve_firmware_version,
+)
+from .docker_runner import (
+    check_docker_environment,
+    run_esphome_in_docker,
+)
+from .git_tracker import (
+    get_git_branch,
+    get_git_commit_hash,
+    get_git_tag,
+    is_git_dirty,
+    sync_build_info_header,
+)
+from .lock import (
+    BuildLock,
+    record_last_action,
+)
+
+__all__ = [
+    "BOARD_DIR",
+    "BRANDS_DIR",
+    "BUILD_DIR",
+    "CONFIGS_DIR",
+    "DIST_DIR",
+    "REPO_ROOT",
+    "YAML_ROOT",
+    "BuildLock",
+    "Colors",
+    "check_docker_environment",
+    "compose_target",
+    "get_available_boards",
+    "get_available_brands",
+    "get_board_metadata",
+    "get_brand_display_metadata",
+    "get_brand_driver_info",
+    "get_git_branch",
+    "get_git_commit_hash",
+    "get_git_tag",
+    "inspect_binary",
+    "is_git_dirty",
+    "load_board_profile",
+    "log_error",
+    "log_info",
+    "log_success",
+    "log_warn",
+    "print_binary_info",
+    "record_last_action",
+    "resolve_firmware_version",
+    "run_esphome_in_docker",
+    "sync_build_info_header",
+]

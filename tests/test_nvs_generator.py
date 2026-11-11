@@ -10,7 +10,7 @@ if _PROD.exists() and str(_PROD) not in sys.path:
 
 import unittest
 from toolchain.config import load_board_profile
-from toolchain.nvs_generator import (
+from production.ops.nvs_generator import (
     build_nvs_entries,
     crc16_ccitt,
 )

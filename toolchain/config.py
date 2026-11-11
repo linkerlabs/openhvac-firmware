@@ -1,0 +1,225 @@
+"""Configuration constants, filesystem layout, and pipeline metadata."""
+
+from datetime import (
+    datetime,
+    timezone,
+)
+from pathlib import Path
+
+# Hardware Board Profile and YAML Parsing Engine
+from .boards import (
+    BOARD_DIR,
+    get_available_boards,
+    get_board_metadata,
+    get_partition_offset,
+    load_board_profile,
+    parse_simple_yaml,
+    parse_yaml_scalar,
+    resolve_default_board,
+)
+
+# Brand Catalog and Driver Resolver
+from .brands import (
+    BRANDS_DIR,
+    EXPERIMENTAL_DIR,
+    get_available_brands,
+    get_available_experimental_brands,
+    get_brand_display_metadata,
+    get_brand_driver_info,
+    get_brand_version,
+    resolve_brand_file,
+    set_brand_version,
+)
+
+# Git Repository Tracking & Build Info Generator
+from .git_tracker import (
+    get_git_branch,
+    get_git_commit_hash,
+    get_git_tag,
+    is_git_dirty,
+    sync_build_info_header,
+)
+
+# -----------------------------------------------------------------------------
+# Filesystem Topology (Auto-detects parent firmware repo or local submodule)
+# -----------------------------------------------------------------------------
+_CURRENT_DIR = Path(__file__).resolve().parent.parent
+if (_CURRENT_DIR / "yaml").exists():
+    REPO_ROOT = _CURRENT_DIR
+elif (_CURRENT_DIR.parent / "yaml").exists():
+    REPO_ROOT = _CURRENT_DIR.parent
+elif (_CURRENT_DIR / "openhvac-firmware" / "yaml").exists():
+    REPO_ROOT = _CURRENT_DIR / "openhvac-firmware"
+else:
+    REPO_ROOT = _CURRENT_DIR
+YAML_ROOT = REPO_ROOT / "yaml"
+SERVICES_DIR = YAML_ROOT / "services"
+DIST_DIR = REPO_ROOT / "dist"
+BUILD_DIR = REPO_ROOT / ".build"
+CONFIGS_DIR = BUILD_DIR / "configs"
+ESPHOME_BUILD_ROOT = CONFIGS_DIR / ".esphome" / "build"
+VERSION_FILE = REPO_ROOT / "VERSION"
+LOCK_FILE = BUILD_DIR / "build.lock"
+TRACKING_FILE = BUILD_DIR / "last_action.json"
+RELEASE_MANIFEST_FILENAME = "release_manifest.json"
+RELEASE_MANIFEST_FILE = DIST_DIR / RELEASE_MANIFEST_FILENAME
+
+# -----------------------------------------------------------------------------
+# Container & Build Cache Constants
+# -----------------------------------------------------------------------------
+DEFAULT_DOCKER_IMAGE = "ghcr.io/esphome/esphome"
+DEFAULT_ESPHOME_TAG = "stable"
+CACHE_VOLUME_NAME = "openhvac_cache"
+
+# -----------------------------------------------------------------------------
+# Firmware Partition & Memory Constants
+# -----------------------------------------------------------------------------
+DEFAULT_APP_PARTITION_SIZE = 1966080  # 1.875 MB (1920 KB) standard ESP32 app partition
+DEFAULT_CAL_PARTITION_NAME = "factory_cal"
+DEFAULT_DIAGNOSTIC_PORT = 8888
+
+# -----------------------------------------------------------------------------
+# Home Assistant Sibling Integration Constants
+# -----------------------------------------------------------------------------
+HA_DIR_ENV_VAR = "HA_OPENHVAC_DIR"
+HA_SIBLING_REPOS = ("ha-openhvac", "ha-linkerlabs")
+HA_INTEGRATION_DOMAIN = "linkerlabs"
+HA_CUSTOM_COMPONENTS_DIR = "custom_components"
+HA_RELEASES_DIR = "releases"
+
+
+# -----------------------------------------------------------------------------
+# Canonical Path Resolution Helpers
+# -----------------------------------------------------------------------------
+def get_app_name(brand: str) -> str:
+    """Returns canonical normalized ESPHome application name (e.g. 'openhvac-mitsubishi', 'openhvac-hisense-druidblack')."""
+    return f"openhvac-{brand.replace('_', '-')}"
+
+
+def get_brand_build_dir(brand: str) -> Path:
+    """Returns the ESPHome root build directory for a given brand."""
+    return ESPHOME_BUILD_ROOT / get_app_name(brand)
+
+
+def get_brand_binary_dir(brand: str) -> Path:
+    """Returns the directory containing compiled firmware binaries for a given brand."""
+    cand = get_brand_build_dir(brand) / "build"
+    # Resilient fallback if nested .esphome directory exists and contains newer build artifacts
+    nested = CONFIGS_DIR / ".esphome" / ".esphome" / "build" / get_app_name(brand) / "build"
+    if nested.exists():
+        if not cand.exists():
+            return nested
+        cand_time = max((f.stat().st_mtime for f in cand.glob("*.bin")), default=0)
+        nested_time = max((f.stat().st_mtime for f in nested.glob("*.bin")), default=0)
+        if nested_time > cand_time:
+            return nested
+    return cand
+
+
+# -----------------------------------------------------------------------------
+# Version & Timing Utilities
+# -----------------------------------------------------------------------------
+def resolve_firmware_version(brand: str | None = None) -> str:
+    """
+    Resolves firmware release version for a specific brand or platform baseline:
+      1. Brand-scoped Git tag (e.g. 'mitsubishi/v1.2.0' -> '1.2.0').
+      2. Global Git tag (e.g. 'v1.0.0' -> '1.0.0').
+      3. Brand-specific declared version from yaml/brands/<brand>.yaml (brand_version).
+      4. Root ./VERSION file baseline fallback.
+      5. Safe ultimate fallback: '1.0.0'.
+    """
+    tag = get_git_tag(brand)
+    if tag:
+        clean = tag
+        if "/" in clean:
+            clean = clean.split("/", 1)[1]
+        elif "-" in clean and "-v" in clean:
+            clean = clean.split("-v", 1)[1]
+        return clean.lstrip("v")
+
+    if brand:
+        b_ver = get_brand_version(brand)
+        if b_ver:
+            return b_ver.lstrip("v")
+
+    if VERSION_FILE.exists():
+        content = VERSION_FILE.read_text(encoding="utf-8").strip()
+        if content:
+            return content.lstrip("v")
+
+    return "1.0.0"
+
+
+def get_build_timestamp() -> str:
+    """Returns compact UTC timestamp: YYYYMMDD-HHMM."""
+    return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+
+
+def format_duration(seconds: float) -> str:
+    """Formats elapsed seconds into a readable string (e.g. '1m 24.2s' or '14.2s')."""
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    minutes = int(seconds // 60)
+    rem_seconds = seconds % 60
+    return f"{minutes}m {rem_seconds:.1f}s"
+
+
+__all__ = [
+    # Paths & Constants
+    "REPO_ROOT",
+    "YAML_ROOT",
+    "BOARD_DIR",
+    "SERVICES_DIR",
+    "BRANDS_DIR",
+    "EXPERIMENTAL_DIR",
+    "DIST_DIR",
+    "BUILD_DIR",
+    "CONFIGS_DIR",
+    "ESPHOME_BUILD_ROOT",
+    "VERSION_FILE",
+    "LOCK_FILE",
+    "TRACKING_FILE",
+    "RELEASE_MANIFEST_FILENAME",
+    "RELEASE_MANIFEST_FILE",
+    "DEFAULT_DOCKER_IMAGE",
+    "DEFAULT_ESPHOME_TAG",
+    "CACHE_VOLUME_NAME",
+    "DEFAULT_APP_PARTITION_SIZE",
+    "DEFAULT_CAL_PARTITION_NAME",
+    "DEFAULT_DIAGNOSTIC_PORT",
+    "HA_DIR_ENV_VAR",
+    "HA_SIBLING_REPOS",
+    "HA_INTEGRATION_DOMAIN",
+    "HA_CUSTOM_COMPONENTS_DIR",
+    "HA_RELEASES_DIR",
+    # App Names & Build Dirs
+    "get_app_name",
+    "get_brand_build_dir",
+    "get_brand_binary_dir",
+    # Version & Timings
+    "resolve_firmware_version",
+    "get_build_timestamp",
+    "format_duration",
+    # Boards (re-exported)
+    "get_available_boards",
+    "resolve_default_board",
+    "load_board_profile",
+    "get_partition_offset",
+    "get_board_metadata",
+    "parse_simple_yaml",
+    "parse_yaml_scalar",
+    # Brands (re-exported)
+    "get_available_brands",
+    "get_available_experimental_brands",
+    "resolve_brand_file",
+    "get_brand_driver_info",
+    "get_brand_version",
+    "get_brand_display_metadata",
+    "set_brand_version",
+    # Git Tracker (re-exported)
+    "get_git_tag",
+    "get_git_commit_hash",
+    "is_git_dirty",
+    "get_git_branch",
+    "sync_build_info_header",
+]

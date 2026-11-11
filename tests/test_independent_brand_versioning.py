@@ -13,7 +13,7 @@ import shutil
 import tempfile
 import unittest
 
-from toolchain.artifacts import write_global_release_manifest
+from production.ops.artifacts import write_global_release_manifest
 from toolchain.composer import compose_target
 from toolchain.config import (
     DIST_DIR,
@@ -22,7 +22,7 @@ from toolchain.config import (
     resolve_firmware_version,
     set_brand_version,
 )
-from toolchain.release import (
+from production.ops.release import (
     bump_version,
     parse_semver,
 )
@@ -40,6 +40,47 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         self.assertEqual(bump_version("1.0.0", "major"), "2.0.0")
         self.assertEqual(bump_version("1.0.0", "1.5.0"), "1.5.0")
 
+    def test_bump_prereleases(self):
+        """Verify alpha, beta, rc, and prerelease transitions."""
+        # 0. Starting alpha from unreleased 0.0.0 genesis baseline
+        self.assertEqual(bump_version("0.0.0", "alpha"), "0.1.0-alpha.1")
+        self.assertEqual(bump_version("0.0.0", "minor"), "0.1.0")
+        self.assertEqual(bump_version("0.0.0", "patch"), "0.0.1")
+        self.assertEqual(bump_version("0.1.0-alpha.1", "alpha"), "0.1.0-alpha.2")
+        self.assertEqual(bump_version("0.1.0-alpha.2", "patch"), "0.1.0")
+        # 1. Starting alpha from stable baseline
+        self.assertEqual(bump_version("1.0.0", "alpha"), "1.0.0-alpha.1")
+        # 2. Incrementing consecutive alphas
+        self.assertEqual(bump_version("1.0.0-alpha.1", "alpha"), "1.0.0-alpha.2")
+        self.assertEqual(bump_version("1.0.0-alpha.2", "prerelease"), "1.0.0-alpha.3")
+        # 3. Transitioning from alpha to beta
+        self.assertEqual(bump_version("1.0.0-alpha.3", "beta"), "1.0.0-beta.1")
+        self.assertEqual(bump_version("1.0.0-beta.1", "beta"), "1.0.0-beta.2")
+        # 4. Transitioning to release candidate (rc)
+        self.assertEqual(bump_version("1.0.0-beta.2", "rc"), "1.0.0-rc.1")
+        self.assertEqual(bump_version("1.0.0-rc.1", "rc"), "1.0.0-rc.2")
+        # 5. Finalizing pre-release to stable
+        self.assertEqual(bump_version("1.0.0-rc.2", "patch"), "1.0.0")
+        # 6. Next standard patch
+        self.assertEqual(bump_version("1.0.0", "patch"), "1.0.1")
+        # 7. Next alpha from patch
+        self.assertEqual(bump_version("1.0.1", "alpha"), "1.0.1-alpha.1")
+
+    def test_brand_display_metadata(self):
+        """Verify dynamic extraction of self-describing display names and protocol ports for HA."""
+        from toolchain.config import get_brand_display_metadata
+
+        mitsu = get_brand_display_metadata("mitsubishi")
+        self.assertEqual(mitsu["brand"], "mitsubishi")
+        self.assertEqual(mitsu["brand_name"], "Mitsubishi Electric")
+        self.assertEqual(mitsu["protocol_port"], "CN105")
+        self.assertEqual(mitsu["display_name"], "Mitsubishi Electric (CN105)")
+
+        daikin = get_brand_display_metadata("daikin")
+        self.assertEqual(daikin["brand_name"], "Daikin")
+        self.assertEqual(daikin["protocol_port"], "S21")
+        self.assertEqual(daikin["display_name"], "Daikin (S21)")
+
     def test_all_brands_have_declared_brand_version(self):
         """Verify every production brand declares an explicit brand_version in its YAML."""
         for brand in get_available_brands():
@@ -49,7 +90,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 f"Brand '{brand}' is missing 'brand_version' declaration in its YAML file!",
             )
             major, minor, patch, _ = parse_semver(b_ver)
-            self.assertGreaterEqual(major, 1)
+            self.assertGreaterEqual(major, 0)
 
     def test_brand_specific_version_resolution(self):
         """Verify resolve_firmware_version returns the brand-specific version."""
@@ -103,9 +144,9 @@ class TestIndependentBrandVersioning(unittest.TestCase):
             manifest_file.write_text(json.dumps(existing_data, indent=2), encoding="utf-8")
 
             # 2. Mock DIST_DIR temporarily to test write_global_release_manifest
-            import toolchain.artifacts
-            orig_dist = toolchain.artifacts.DIST_DIR
-            toolchain.artifacts.DIST_DIR = temp_dir
+            import production.ops.artifacts as artifacts_mod
+            orig_dist = artifacts_mod.DIST_DIR
+            artifacts_mod.DIST_DIR = temp_dir
 
             try:
                 # 3. Simulate building only Mitsubishi at 1.2.0
@@ -141,7 +182,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 self.assertEqual(brands["mitsubishi"]["firmware_version"], "1.2.0")
 
             finally:
-                toolchain.artifacts.DIST_DIR = orig_dist
+                artifacts_mod.DIST_DIR = orig_dist
 
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
@@ -150,9 +191,9 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         """Verify that building different boards for the same brand merges under 'boards'."""
         temp_dir = Path(tempfile.mkdtemp())
         try:
-            import toolchain.artifacts
-            orig_dist = toolchain.artifacts.DIST_DIR
-            toolchain.artifacts.DIST_DIR = temp_dir
+            import production.ops.artifacts as artifacts_mod
+            orig_dist = artifacts_mod.DIST_DIR
+            artifacts_mod.DIST_DIR = temp_dir
 
             try:
                 # 1. First build rev1_0 for Mitsubishi
@@ -215,9 +256,12 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 boards = updated["brands"]["mitsubishi"]["boards"]
                 self.assertIn("rev1_0", boards)
                 self.assertIn("rev1_1", boards)
+                self.assertIn("rev1_0", updated["board_revisions"])
+                self.assertIn("rev1_1", updated["board_revisions"])
+                self.assertIn("version", updated)
 
             finally:
-                toolchain.artifacts.DIST_DIR = orig_dist
+                artifacts_mod.DIST_DIR = orig_dist
 
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)

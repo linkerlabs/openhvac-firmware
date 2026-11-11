@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
 import unittest
 from unittest.mock import (
     MagicMock,
     patch,
 )
 
-from production.toolchain.git_sync import (
+from production.ops.git_sync import (
     check_git_guard_rail,
     get_all_local_tags,
     sync_git_repository,
@@ -31,14 +38,14 @@ class TestGitSync(unittest.TestCase):
         for t in tags:
             self.assertIsInstance(t, str)
 
-    @patch("production.toolchain.git_sync.check_git_guard_rail")
+    @patch("production.ops.git_sync.check_git_guard_rail")
     def test_sync_aborts_when_guard_rail_fails(self, mock_guard):
         """Ensure sync_git_repository immediately aborts when working tree is dirty."""
         mock_guard.return_value = (False, ["M yaml/brands/mitsubishi.yaml"])
         result = sync_git_repository(remote="origin")
         self.assertFalse(result)
 
-    @patch("production.toolchain.git_sync.check_git_guard_rail")
+    @patch("production.ops.git_sync.check_git_guard_rail")
     @patch("subprocess.run")
     def test_sync_runs_fetch_when_clean(self, mock_subproc, mock_guard):
         """Ensure git fetch --prune --prune-tags is called when working tree is clean."""
