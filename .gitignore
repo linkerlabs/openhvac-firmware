@@ -3,6 +3,9 @@
 .esphome/
 dist/
 build/
+archives/
+*.zip
+*.tar.gz
 
 # Editor / IDE artifacts
 .vscode/

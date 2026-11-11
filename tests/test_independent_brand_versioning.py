@@ -12,8 +12,13 @@ import json
 import shutil
 import tempfile
 import unittest
+import zipfile
 
-from production.ops.artifacts import write_global_release_manifest
+from production.ops.artifacts import (
+    create_release_archive,
+    ensure_archive_gitignored,
+    write_global_release_manifest,
+)
 from toolchain.composer import compose_target
 from toolchain.config import (
     DIST_DIR,
@@ -286,6 +291,114 @@ class TestIndependentBrandVersioning(unittest.TestCase):
 
         # Verify explicit major version target
         self.assertEqual(bump_version("1.0.0", "2.0.0"), "2.0.0")
+
+    def test_release_archive_creation_and_compression(self):
+        """Verify local release archive creation and zip compression for single-brand release."""
+        temp_dir = tempfile.mkdtemp()
+        try:
+            temp_dist = Path(temp_dir) / "dist"
+            temp_archives = Path(temp_dir) / "archives"
+            temp_dist.mkdir(parents=True)
+            temp_archives.mkdir(parents=True)
+
+            brand_dist = temp_dist / "mitsubishi"
+            brand_dist.mkdir(parents=True)
+            (brand_dist / "openhvac-mitsubishi-rev1_0-1.2.3.factory.bin").write_bytes(b"FACTORY_MOCK_DATA" * 50)
+            (brand_dist / "openhvac-mitsubishi-rev1_0-1.2.3.ota.bin").write_bytes(b"OTA_MOCK_DATA" * 50)
+            (brand_dist / "manifest.json").write_text('{"brand": "mitsubishi"}', encoding="utf-8")
+            (temp_dist / "release_manifest.json").write_text('{"release_version": "1.2.3"}', encoding="utf-8")
+
+            import production.ops.artifacts as artifacts_mod
+            orig_dist = artifacts_mod.DIST_DIR
+            artifacts_mod.DIST_DIR = temp_dist
+            try:
+                archive_path = create_release_archive(
+                    version="1.2.3",
+                    brand="mitsubishi",
+                    board="rev1_0",
+                    output_dir=temp_archives,
+                )
+
+                self.assertTrue(archive_path.exists())
+                self.assertEqual(archive_path.name, "openhvac-mitsubishi-v1.2.3.zip")
+                self.assertTrue(zipfile.is_zipfile(archive_path))
+
+                with zipfile.ZipFile(archive_path, "r") as zf:
+                    namelist = zf.namelist()
+                    self.assertIn("mitsubishi/openhvac-mitsubishi-rev1_0-1.2.3.factory.bin", namelist)
+                    self.assertIn("mitsubishi/openhvac-mitsubishi-rev1_0-1.2.3.ota.bin", namelist)
+                    self.assertIn("mitsubishi/manifest.json", namelist)
+                    self.assertIn("release_manifest.json", namelist)
+
+                    # Verify compression ratio (compressed size should be smaller than uncompressed)
+                    info = zf.getinfo("mitsubishi/openhvac-mitsubishi-rev1_0-1.2.3.factory.bin")
+                    self.assertEqual(info.compress_type, zipfile.ZIP_DEFLATED)
+                    self.assertLess(info.compress_size, info.file_size)
+            finally:
+                artifacts_mod.DIST_DIR = orig_dist
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    def test_release_archive_fleet_creation(self):
+        """Verify local fleet-wide release archive creation and zip compression."""
+        temp_dir = tempfile.mkdtemp()
+        try:
+            temp_dist = Path(temp_dir) / "dist"
+            temp_archives = Path(temp_dir) / "archives"
+            temp_dist.mkdir(parents=True)
+            temp_archives.mkdir(parents=True)
+
+            for b in ("mitsubishi", "daikin"):
+                b_dir = temp_dist / b
+                b_dir.mkdir(parents=True)
+                (b_dir / f"openhvac-{b}-rev1_0-2.0.0.ota.bin").write_bytes(b"OTA_BINARY" * 40)
+                (b_dir / "manifest.json").write_text(f'{{"brand": "{b}"}}', encoding="utf-8")
+            (temp_dist / "release_manifest.json").write_text('{"fleet": true}', encoding="utf-8")
+
+            import production.ops.artifacts as artifacts_mod
+            orig_dist = artifacts_mod.DIST_DIR
+            artifacts_mod.DIST_DIR = temp_dist
+            try:
+                archive_path = create_release_archive(
+                    version="2.0.0",
+                    brand="all",
+                    output_dir=temp_archives,
+                )
+
+                self.assertTrue(archive_path.exists())
+                self.assertEqual(archive_path.name, "openhvac-fleet-v2.0.0.zip")
+                self.assertTrue(zipfile.is_zipfile(archive_path))
+
+                with zipfile.ZipFile(archive_path, "r") as zf:
+                    namelist = zf.namelist()
+                    self.assertIn("mitsubishi/openhvac-mitsubishi-rev1_0-2.0.0.ota.bin", namelist)
+                    self.assertIn("daikin/openhvac-daikin-rev1_0-2.0.0.ota.bin", namelist)
+                    self.assertIn("release_manifest.json", namelist)
+            finally:
+                artifacts_mod.DIST_DIR = orig_dist
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    def test_ensure_archive_gitignored(self):
+        """Verify ensure_archive_gitignored idempotently adds archives/ and zip patterns to .gitignore."""
+        temp_dir = tempfile.mkdtemp()
+        try:
+            git_ignore = Path(temp_dir) / ".gitignore"
+            git_ignore.write_text(".build/\ndist/\n", encoding="utf-8")
+
+            ensure_archive_gitignored(Path(temp_dir))
+            content = git_ignore.read_text(encoding="utf-8")
+            self.assertIn("archives/", content)
+            self.assertIn("*.zip", content)
+            self.assertIn("*.tar.gz", content)
+
+            # Re-running must be idempotent and not duplicate
+            ensure_archive_gitignored(Path(temp_dir))
+            content_after = git_ignore.read_text(encoding="utf-8")
+            self.assertEqual(content.count("archives/"), 1)
+            self.assertEqual(content_after.count("archives/"), 1)
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":
