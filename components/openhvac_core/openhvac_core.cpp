@@ -20,6 +20,10 @@
 #include "modules/boot_banner.h"
 #include "factory_nvs.h"
 
+#if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
+#include "esphome/components/api/custom_api_device.h"
+#endif
+
 namespace esphome {
 namespace openhvac_core {
 
@@ -387,6 +391,54 @@ void OpenHVACCore::on_climate_state_change(climate::Climate &c) {
 
 void OpenHVACCore::on_log_message(uint8_t level, const char *tag, const char *message, size_t message_len) {
   this->telemetry_.intercept_log_message(level, tag, message, message_len, this->diag_stream_, this->verbose_debug_);
+}
+
+DiagnosticTelemetrySnapshot OpenHVACCore::sample_diagnostic_telemetry() {
+  DiagnosticTelemetrySnapshot snap;
+  snap.supply_voltage = this->power_monitor_.sample_voltage();
+  snap.v_cold_mv = g_boot_diag.v_cold_mv;
+  snap.voltage_dip_mv = g_boot_diag.v_max_dip_mv;
+  snap.power_fault = this->power_monitor_.is_fault();
+  snap.cable_disconnected = this->bus_monitor_.is_bus_silent();
+  snap.polarity_reversed = this->bus_monitor_.is_polarity_inverted(this->boot_time_);
+  snap.framing_errors = this->bus_monitor_.get_framing_errors();
+  snap.parity_errors = this->bus_monitor_.get_parity_errors();
+  snap.boot_count = SystemLifecycle::get_boot_count();
+  snap.reset_reason = SystemLifecycle::get_reset_reason();
+#ifdef USE_ESP32
+  snap.free_heap_kb = esp_get_free_heap_size() / 1024.0f;
+  snap.min_heap_kb = esp_get_minimum_free_heap_size() / 1024.0f;
+#endif
+  return snap;
+}
+
+void OpenHVACCore::send_telemetry_event() {
+#if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
+  if (api::global_api_server == nullptr || !api::global_api_server->is_connected()) {
+    return;
+  }
+
+  uint32_t now = millis();
+  if (now - this->last_telemetry_req_ms_ < 1000) {
+    return;  // Rate-limiting: ignore duplicate requests faster than 1 second
+  }
+  this->last_telemetry_req_ms_ = now;
+
+  DiagnosticTelemetrySnapshot snap = this->sample_diagnostic_telemetry();
+  char json_buf[384];
+  if (snap.to_json(json_buf, sizeof(json_buf)) == 0) {
+    ESP_LOGE(TAG, "Failed to serialize telemetry JSON buffer");
+    return;
+  }
+
+  api::CustomAPIDevice capi;
+  capi.fire_homeassistant_event("openhvac_telemetry_event", {
+    {"mac", get_mac_address_pretty()},
+    {"data", json_buf}
+  });
+
+  ESP_LOGI(TAG, "Dispatched compact telemetry event to Home Assistant");
+#endif
 }
 
 }  // namespace openhvac_core

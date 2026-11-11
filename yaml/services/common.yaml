@@ -21,6 +21,11 @@ logger:
 # Native Home Assistant API for real-time local control
 api:
   reboot_timeout: 15min
+  homeassistant_services: true
+  services:
+    - service: request_telemetry
+      then:
+        - lambda: 'id(core_system)->send_telemetry_event();'
 
 # Secure Over-The-Air firmware updates (Port 3232: ESPHome Native OTA v2)
 ota:

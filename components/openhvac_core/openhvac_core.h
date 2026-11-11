@@ -16,6 +16,7 @@
 #include "modules/system_lifecycle.h"
 #include "modules/system_info.h"
 #include "modules/ota_slot_manager.h"
+#include "modules/diagnostic_telemetry.h"
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -152,6 +153,10 @@ class OpenHVACCore : public Component {
   void snoop_rx(const uint8_t *data, size_t len);
   void notify_ac_bus_detected();
 
+  // On-Demand Telemetry Event Dispatcher (Home Assistant Native API)
+  void send_telemetry_event();
+  DiagnosticTelemetrySnapshot sample_diagnostic_telemetry();
+
   // Primary Subsystem Accessors (Mediator / Subsystem Accessor Pattern)
   PowerMonitor &power() { return this->power_monitor_; }
   const PowerMonitor &power() const { return this->power_monitor_; }
@@ -224,6 +229,7 @@ class OpenHVACCore : public Component {
   bool post_rf_sampled_{false};
   bool verbose_debug_{false};
   uint32_t last_health_dump_ms_{0};
+  uint32_t last_telemetry_req_ms_{0};
 
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
   bool boot_marked_stable_{false};

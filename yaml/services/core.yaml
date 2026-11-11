@@ -21,10 +21,10 @@ openhvac_core:
   diag_rx_pin: "${diag_rx_pin}"
 
 # ==============================================================================
-# 1. NUMERIC SENSORS (Measurements, Rates & Totals)
+# 1. PRIMARY NUMERIC SENSORS
 # ==============================================================================
 sensor:
-  # --- Electrical & Power Rails ---
+  # Electrical Rail Monitor (Standard Home Assistant power monitoring)
   - platform: template
     name: "Power Supply Voltage"
     id: supply_voltage
@@ -36,181 +36,11 @@ sensor:
     update_interval: 30s
     lambda: 'return id(core_system)->power().sample_voltage();'
 
-  - platform: template
-    name: "ADC Calibration Divider"
-    entity_category: diagnostic
-    icon: "mdi:scale-balance"
-    accuracy_decimals: 3
-    lambda: 'return id(core_system)->power().get_divider();'
-
-  # --- Silicon Boot & Stability Counters ---
-  - platform: template
-    name: "Hardware Boot Count"
-    entity_category: diagnostic
-    icon: "mdi:counter"
-    state_class: total_increasing
-    lambda: 'return id(core_system)->lifecycle().get_boot_count();'
-
-  - platform: template
-    name: "Hardware Brownout Count"
-    entity_category: diagnostic
-    icon: "mdi:flash-alert"
-    state_class: total_increasing
-    lambda: 'return id(core_system)->lifecycle().get_brownout_count();'
-
-  - platform: template
-    name: "Unstable Boot Count"
-    entity_category: diagnostic
-    icon: "mdi:restart-alert"
-    state_class: total_increasing
-    lambda: 'return id(core_system)->lifecycle().get_unstable_reboot_count();'
-
-  # --- HVAC Physical UART Errors ---
-  - platform: template
-    name: "Bus Framing Errors"
-    entity_category: diagnostic
-    icon: "mdi:alert-circle-outline"
-    state_class: total_increasing
-    lambda: 'return id(core_system)->bus().get_framing_errors();'
-
-  - platform: template
-    name: "Bus Parity Errors"
-    entity_category: diagnostic
-    icon: "mdi:alert-circle-outline"
-    state_class: total_increasing
-    lambda: 'return id(core_system)->bus().get_parity_errors();'
-
 # ==============================================================================
-# 2. TEXT SENSORS (Identity, Lifecycle, State & Protocol Metadata)
-# ==============================================================================
-text_sensor:
-  # --- Firmware & Lifecycle Supervisor ---
-  - platform: template
-    name: "Firmware HVAC Engine"
-    entity_category: diagnostic
-    icon: "mdi:air-conditioner"
-    lambda: 'return {"${hvac_brand_name}"};'
-
-  - platform: template
-    name: "Firmware Active Slot"
-    entity_category: diagnostic
-    icon: "mdi:folder-swap"
-    lambda: 'return {id(core_system)->get_active_partition()};'
-
-  - platform: template
-    name: "Firmware Inactive Slot"
-    entity_category: diagnostic
-    icon: "mdi:folder-swap-outline"
-    lambda: 'return {id(core_system)->ota().get_inactive_slot_name()};'
-
-  - platform: template
-    name: "Inactive Slot Version"
-    entity_category: diagnostic
-    icon: "mdi:folder-information-outline"
-    lambda: 'return {id(core_system)->ota().get_inactive_slot_version()};'
-
-  - platform: template
-    name: "Inactive Slot Build Date"
-    entity_category: diagnostic
-    icon: "mdi:calendar-clock"
-    lambda: 'return {id(core_system)->ota().get_inactive_slot_compile_date()};'
-
-  - platform: template
-    name: "Inactive Slot Status"
-    entity_category: diagnostic
-    icon: "mdi:shield-check-outline"
-    lambda: 'return {id(core_system)->ota().get_inactive_slot_status()};'
-
-  - platform: template
-    name: "Firmware Build SHA"
-    entity_category: diagnostic
-    icon: "mdi:fingerprint"
-    lambda: 'return {id(core_system)->get_short_sha()};'
-
-  - platform: template
-    name: "Firmware Build Tracking"
-    entity_category: diagnostic
-    icon: "mdi:git"
-    lambda: 'return {id(core_system)->get_build_summary()};'
-
-  # --- HVAC Protocol & Driver Library ---
-  - platform: template
-    name: "Bus Protocol Port"
-    entity_category: diagnostic
-    icon: "mdi:serial-port"
-    lambda: 'return {"${hvac_protocol_port}"};'
-
-  - platform: template
-    name: "Bus Driver Library"
-    entity_category: diagnostic
-    icon: "mdi:package-variant-closed"
-    lambda: 'return {id(core_system)->get_hvac_lib_summary()};'
-
-  # --- Silicon Hardware Identity & Authenticity ---
-  - platform: template
-    name: "Hardware Identity"
-    entity_category: diagnostic
-    icon: "mdi:chip"
-    lambda: 'return {id(core_system)->get_hardware_summary()};'
-
-  - platform: template
-    name: "Hardware Signature"
-    entity_category: diagnostic
-    icon: "mdi:certificate"
-    lambda: 'return {id(core_system)->get_auth_sig()};'
-
-  - platform: template
-    name: "Hardware Authenticity"
-    entity_category: diagnostic
-    icon: "mdi:shield-check"
-    lambda: 'return {id(core_system)->is_hardware_signed() ? "Authentic LinkerLabs" : "Unverified / Generic"};'
-
-  - platform: template
-    name: "Hardware Reset Reason"
-    entity_category: diagnostic
-    icon: "mdi:restart-alert"
-    lambda: 'return {id(core_system)->lifecycle().get_reset_reason()};'
-
-  # --- Electrical Topology & Health ---
-  - platform: template
-    name: "Power Health"
-    entity_category: diagnostic
-    icon: "mdi:power-plug"
-    update_interval: 30s
-    lambda: 'return {id(core_system)->power().get_health_summary()};'
-
-  - platform: template
-    name: "Power Topology"
-    entity_category: diagnostic
-    icon: "mdi:lightning-bolt"
-    update_interval: 60s
-    lambda: 'return {id(core_system)->power().get_target_name()};'
-
-# ==============================================================================
-# 3. BINARY SENSORS (Hardware, Power & Bus Health Diagnostics)
+# 2. CRITICAL HARDWARE & BUS SAFETY ALARMS
 # ==============================================================================
 binary_sensor:
-  # --- Boot Lifecycle & Recovery Failsafe ---
-  - platform: template
-    name: "Boot Recovery Override Active"
-    device_class: problem
-    entity_category: diagnostic
-    icon: "mdi:shield-alert"
-    lambda: 'return id(core_system)->lifecycle().is_recovery_override();'
-
-  - platform: template
-    name: "Slot Rollback Ready"
-    entity_category: diagnostic
-    icon: "mdi:swap-horizontal-bold"
-    lambda: 'return id(core_system)->ota().is_swap_ready();'
-
-  - platform: template
-    name: "Slot Trial Mode Active"
-    entity_category: diagnostic
-    icon: "mdi:timer-sand"
-    lambda: 'return id(core_system)->ota().is_trial_active();'
-
-  # --- Electrical Power Faults ---
+  # Electrical Power Rail Fault
   - platform: template
     name: "Power Supply Fault"
     device_class: problem
@@ -218,7 +48,7 @@ binary_sensor:
     icon: "mdi:alert-octagon"
     lambda: 'return id(core_system)->power().is_fault();'
 
-  # --- HVAC Physical Bus Connectivity ---
+  # HVAC Physical Bus Connectivity Loss
   - platform: template
     name: "Bus Cable Disconnected"
     device_class: problem
@@ -226,14 +56,7 @@ binary_sensor:
     icon: "mdi:cable-data"
     lambda: 'return id(core_system)->bus().is_bus_silent();'
 
-  - platform: template
-    name: "Bus Polarity Reversed"
-    device_class: problem
-    entity_category: diagnostic
-    icon: "mdi:swap-horizontal-bold"
-    lambda: 'return id(core_system)->bus().is_polarity_inverted(id(core_system)->get_boot_time());'
-
-  # --- Hardware Revision & Profile Integrity ---
+  # Hardware Revision & Profile Integrity
   - platform: template
     name: "Hardware Profile Mismatch"
     device_class: problem
@@ -241,15 +64,8 @@ binary_sensor:
     icon: "mdi:alert-octagon"
     lambda: 'return id(core_system)->is_profile_mismatch();'
 
-  - platform: template
-    name: "Hardware Profile Outdated"
-    device_class: problem
-    entity_category: diagnostic
-    icon: "mdi:alert-circle-outline"
-    lambda: 'return id(core_system)->is_future_hardware();'
-
 # ==============================================================================
-# 4. SYSTEM CONTROLS & DIAGNOSTIC SWITCHES
+# 3. SYSTEM CONTROLS & DIAGNOSTIC SWITCHES
 # ==============================================================================
 switch:
   - platform: template
@@ -267,7 +83,7 @@ switch:
       - lambda: 'id(core_system)->set_verbose_debug(false);'
 
 # ==============================================================================
-# 5. SYSTEM ACTIONS & MAINTENANCE BUTTONS
+# 4. SYSTEM ACTIONS & MAINTENANCE BUTTONS
 # ==============================================================================
 button:
   - platform: template

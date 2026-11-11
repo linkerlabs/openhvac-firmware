@@ -77,22 +77,25 @@ class TestBoardProfiles(unittest.TestCase):
         self.assertEqual(packed_id, 0x0100)
 
     def test_core_services_subsystem_accessors(self):
-        """Ensure core.yaml uses the clean subsystem accessor pattern and exposes telemetry entities."""
-        from toolchain.config import SERVICES_DIR
+        """Ensure core.yaml and common.yaml use the clean subsystem accessor pattern and on-demand telemetry."""
+        from toolchain.config import REPO_ROOT, SERVICES_DIR
         core_yaml = (SERVICES_DIR / "core.yaml").read_text(encoding="utf-8")
+        common_yaml = (SERVICES_DIR / "common.yaml").read_text(encoding="utf-8")
+        core_cpp = (REPO_ROOT / "components" / "openhvac_core" / "openhvac_core.cpp").read_text(encoding="utf-8")
 
-        # Subsystem accessor pattern
+        # Subsystem accessor pattern in core.yaml
         self.assertIn("id(core_system)->power().sample_voltage()", core_yaml)
-        self.assertIn("id(core_system)->power().get_divider()", core_yaml)
-        self.assertIn("id(core_system)->lifecycle().get_boot_count()", core_yaml)
-        self.assertIn("id(core_system)->lifecycle().get_unstable_reboot_count()", core_yaml)
+        self.assertIn("id(core_system)->power().is_fault()", core_yaml)
         self.assertIn("id(core_system)->bus().is_bus_silent()", core_yaml)
-        self.assertIn("id(core_system)->lifecycle().is_recovery_override()", core_yaml)
+        self.assertIn("id(core_system)->is_profile_mismatch()", core_yaml)
 
-        # New telemetry entities
-        self.assertIn('name: "Unstable Boot Count"', core_yaml)
-        self.assertIn('name: "ADC Calibration Divider"', core_yaml)
-        self.assertIn('name: "Boot Recovery Override Active"', core_yaml)
+        # On-demand telemetry action in common.yaml and C++ dispatcher
+        self.assertIn("service: request_telemetry", common_yaml)
+        self.assertIn("id(core_system)->send_telemetry_event()", common_yaml)
+        self.assertIn("send_telemetry_event()", core_cpp)
+        self.assertIn("openhvac_telemetry_event", core_cpp)
+        self.assertIn("SystemLifecycle::get_boot_count()", core_cpp)
+        self.assertIn("bus_monitor_.get_framing_errors()", core_cpp)
 
     def test_modules_directory_structure(self):
         """Verify that openhvac_core separates root coordinator from modules/ subcomponents."""
