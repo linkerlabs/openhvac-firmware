@@ -14,6 +14,7 @@ substitutions:
   hvac_integration: "akrabi/hisense_ac_esphome"
   hvac_lib_version: "v2.1.1"
   brand_version: "0.0.0"
+  hvac_diagnostic_tags: "hisense,hisense_ac,climate"
 
 external_components:
   - source:

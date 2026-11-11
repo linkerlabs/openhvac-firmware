@@ -9,6 +9,7 @@ substitutions:
   hvac_integration: "echavet/MitsubishiCN105ESPHome"
   hvac_lib_version: "2026.11.0"
   brand_version: "0.1.0-alpha.2"
+  hvac_diagnostic_tags: "CN105,CN105_CONN,FSM,STATUS,CYCLE,SETTINGS,REMOTE_TEMP,EVT_SETS,FUNCTIONS,Decoder"
 
 external_components:
   - source:
@@ -34,7 +35,7 @@ uart:
           if (direction == uart::UART_DIRECTION_RX) {
             id(core_system)->mark_rx_activity();
           }
-          if (!id(core_system)->is_sniffer_active()) return;
+          if (!id(core_system)->is_uart_snoop_active()) return;
           if (direction == uart::UART_DIRECTION_RX) {
             id(core_system)->snoop_rx(bytes.data(), bytes.size());
           } else {

@@ -10,6 +10,7 @@ substitutions:
   hvac_integration: "Druidblack/AC-Hisense"
   hvac_lib_version: "1.6"
   brand_version: "0.0.0"
+  hvac_diagnostic_tags: "ac_hi,hisense,climate"
 
 esp32:
   framework:
@@ -39,7 +40,7 @@ uart:
           if (direction == uart::UART_DIRECTION_RX) {
             id(core_system)->mark_rx_activity();
           }
-          if (!id(core_system)->is_sniffer_active()) return;
+          if (!id(core_system)->is_uart_snoop_active()) return;
           if (direction == uart::UART_DIRECTION_RX) {
             id(core_system)->snoop_rx(bytes.data(), bytes.size());
           } else {

@@ -13,6 +13,7 @@ openhvac_core:
   board_rev: "${board_rev}"
   hvac_integration: "${hvac_integration}"
   hvac_lib_version: "${hvac_lib_version}"
+  diagnostic_tags: "${hvac_diagnostic_tags}"
   hvac_tx_pin: "${hvac_tx_pin}"
   hvac_rx_pin: "${hvac_rx_pin}"
   status_led_pin: "${status_led_pin}"

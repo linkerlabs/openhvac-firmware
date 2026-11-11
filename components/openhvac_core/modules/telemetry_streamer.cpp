@@ -4,6 +4,7 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <sstream>
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include "esphome/components/climate/climate_mode.h"
@@ -12,6 +13,71 @@ namespace esphome {
 namespace openhvac_core {
 
 static const char *const TAG = "openhvac.telemetry";
+
+void TelemetryStreamer::set_diagnostic_tags(const std::string &tags) {
+  this->diagnostic_tags_.clear();
+  this->wildcard_ = false;
+
+  std::stringstream ss(tags);
+  std::string item;
+  while (std::getline(ss, item, ',')) {
+    size_t first = item.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) continue;
+    size_t last = item.find_last_not_of(" \t\r\n");
+    std::string trimmed = item.substr(first, (last - first + 1));
+    if (trimmed == "*") {
+      this->wildcard_ = true;
+    } else if (!trimmed.empty()) {
+      this->diagnostic_tags_.push_back(trimmed);
+    }
+  }
+}
+
+void TelemetryStreamer::add_diagnostic_tag(const std::string &tag) {
+  if (tag == "*") {
+    this->wildcard_ = true;
+  } else if (!tag.empty()) {
+    this->diagnostic_tags_.push_back(tag);
+  }
+}
+
+bool TelemetryStreamer::is_tag_matched_(const char *tag) const {
+  if (tag == nullptr) {
+    return false;
+  }
+
+  // 1. Hard anti-recursion check to prevent infinite loop into add_log_callback
+  if (strncasecmp(tag, "openhvac", 8) == 0) {
+    return false;
+  }
+
+  // 2. Wildcard mode: pass through anything that is not noisy ESPHome infrastructure
+  if (this->wildcard_) {
+    static const char *const SYSTEM_NOISE[] = {
+        "wifi", "api", "mdns", "ota", "esp-idf", "network", "preferences", "scheduler", "component"
+    };
+    for (const char *sys : SYSTEM_NOISE) {
+      if (strncasecmp(tag, sys, strlen(sys)) == 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // 3. Always include standard ESPHome climate component
+  if (strcasecmp(tag, "climate") == 0 || strncasecmp(tag, "climate", 7) == 0) {
+    return true;
+  }
+
+  // 4. Case-insensitive prefix/exact match against registered brand tags
+  for (const auto &t : this->diagnostic_tags_) {
+    if (strcasecmp(tag, t.c_str()) == 0 || strncasecmp(tag, t.c_str(), t.length()) == 0) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 void TelemetryStreamer::log_uart_frame(const char *direction, const uint8_t *data, size_t len) {
   if (data == nullptr || len == 0) return;
@@ -63,7 +129,8 @@ void TelemetryStreamer::format_climate_state(climate::Climate &c, DiagStream &st
 
 void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, const char *message, size_t message_len,
                                               DiagStream &stream, bool verbose_debug) {
-  if (!verbose_debug || !stream.is_client_connected()) {
+  // Unconditionally stream matching HVAC library logs whenever a Telnet client is connected
+  if (!stream.is_client_connected()) {
     return;
   }
   if (tag == nullptr || message == nullptr || message_len == 0) {
@@ -75,20 +142,7 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
     return;
   }
 
-  // Exclude our own tags to prevent recursion
-  if (strncmp(tag, "openhvac", 8) == 0) {
-    return;
-  }
-
-  // Filter for HVAC integration driver tags
-  bool is_hvac = (strstr(tag, "cn105") != nullptr ||
-                  strstr(tag, "daikin") != nullptr ||
-                  strstr(tag, "midea") != nullptr ||
-                  strstr(tag, "panasonic") != nullptr ||
-                  strstr(tag, "hisense") != nullptr ||
-                  strstr(tag, "climate") != nullptr);
-
-  if (is_hvac) {
+  if (this->is_tag_matched_(tag)) {
     in_log_callback = true;
     char buf[280];
     int len = snprintf(buf, sizeof(buf), "[+%06.3fs] [HVAC-LIB] (%s) %.*s\r\n",

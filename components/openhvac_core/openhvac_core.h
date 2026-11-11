@@ -58,6 +58,7 @@ class OpenHVACCore : public Component {
   }
   void set_board_profile(const std::string &name, const std::string &rev);
   void set_hvac_library(const std::string &integration, const std::string &ver);
+  void set_diagnostic_tags(const std::string &tags);
   void set_hardware_pins(const std::string &tx, const std::string &rx,
                          const std::string &led, const std::string &adc,
                          const std::string &diag_tx, const std::string &diag_rx);
@@ -128,6 +129,7 @@ class OpenHVACCore : public Component {
   std::string get_wifi_ssid() const { return system_info::get_wifi_ssid(); }
   int8_t get_wifi_rssi() const { return system_info::get_wifi_rssi(); }
   bool is_sniffer_active() const { return this->verbose_debug_ || this->diag_stream_.is_client_connected(); }
+  bool is_uart_snoop_active() const { return this->verbose_debug_; }
   void set_verbose_debug(bool enable);
   bool is_verbose_debug() const { return this->verbose_debug_; }
 

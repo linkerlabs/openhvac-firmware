@@ -56,6 +56,10 @@ void OpenHVACCore::set_hvac_library(const std::string &integration, const std::s
   this->hvac_lib_version_ = ver;
 }
 
+void OpenHVACCore::set_diagnostic_tags(const std::string &tags) {
+  this->telemetry_.set_diagnostic_tags(tags);
+}
+
 void OpenHVACCore::set_hardware_pins(const std::string &tx, const std::string &rx,
                                      const std::string &led, const std::string &adc,
                                      const std::string &diag_tx, const std::string &diag_rx) {
