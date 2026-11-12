@@ -24,6 +24,12 @@
 #include "esphome/components/api/custom_api_device.h"
 #endif
 
+#if defined(USE_ESP32_VARIANT_ESP32)
+extern "C" {
+uint8_t temprature_sens_read();
+}
+#endif
+
 namespace esphome {
 namespace openhvac_core {
 
@@ -380,6 +386,12 @@ DiagnosticTelemetrySnapshot OpenHVACCore::sample_diagnostic_telemetry() {
   snap.voltage_dip_mv = g_boot_diag.v_max_dip_mv;
   snap.adc_divider = this->power_monitor_.get_divider();
   snap.cal_vref = this->cal_vref_mv_;
+#if defined(USE_ESP32_VARIANT_ESP32)
+  uint8_t raw_temp = temprature_sens_read();
+  if (raw_temp != 128) {
+    snap.internal_temp_c = (raw_temp - 32) / 1.8f;
+  }
+#endif
 
   // 5. Silicon Stability & Lifecycle
   snap.boot_count = SystemLifecycle::get_boot_count();

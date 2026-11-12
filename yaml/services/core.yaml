@@ -37,6 +37,17 @@ sensor:
     update_interval: 30s
     lambda: 'return id(core_system)->power().sample_voltage();'
 
+  # ESP32 Internal SoC Die Temperature Monitor
+  - platform: internal_temperature
+    name: "Internal Temperature"
+    id: openhvac_internal_temp
+    entity_category: diagnostic
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: 60s
+
 # ==============================================================================
 # 2. CRITICAL HARDWARE & BUS SAFETY ALARMS
 # ==============================================================================
