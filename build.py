@@ -19,7 +19,6 @@ from toolchain.binary_inspector import print_binary_info
 from toolchain.boards import (
     get_available_boards,
     get_board_metadata,
-    load_board_profile,
     resolve_default_board,
 )
 from toolchain.brands import (
@@ -42,16 +41,17 @@ from toolchain.config import (
     REPO_ROOT,
     format_duration,
     get_build_timestamp,
-    get_git_commit_hash,
     resolve_firmware_version,
 )
 from toolchain.docker_runner import (
     check_docker_environment,
     run_esphome_in_docker,
 )
-from toolchain.lock import (
-    BuildLock,
-    record_last_action,
+from toolchain.execution import (
+    managed_build_lock,
+    print_preflight_banner,
+    resolve_board_target,
+    resolve_brand_targets,
 )
 
 
@@ -176,59 +176,36 @@ Examples:
         print()
         return 0
 
-    # Validate target board profile
-    if args.board not in available_boards:
-        log_error(f"Board '{args.board}' not found! Available: {', '.join(available_boards)}")
+    # Resolve target hardware board profile
+    board, meta, board_err = resolve_board_target(args.board)
+    if board_err:
+        log_error(board_err)
         return 1
 
-    try:
-        load_board_profile(args.board)
-    except Exception as e:
-        log_error(f"Failed to load board profile '{args.board}': {e}")
+    # Resolve target HVAC brands
+    targets, brand_err = resolve_brand_targets(args.brand)
+    if brand_err:
+        log_error(brand_err)
         return 1
 
-    # Resolve target brands
-    all_targets = available_brands + available_experimental
-    if args.brand == "all":
-        targets = available_brands
-    else:
-        clean_brand = Path(args.brand).stem.lower()
-        if clean_brand not in all_targets:
-            log_error(f"Brand '{clean_brand}' not found! Available: {', '.join(available_brands)}")
-            return 1
-        targets = [clean_brand]
-
-    commit_hash = get_git_commit_hash()
     timestamp = get_build_timestamp()
-    meta = get_board_metadata(args.board)
-
-    print(f"\n{Colors.BOLD}{'=' * 60}{Colors.RESET}")
-    print(f"{Colors.BOLD}OpenHVAC Firmware Builder{Colors.RESET}")
-    if len(targets) == 1:
-        print(f"Firmware Version : {Colors.GREEN}v{resolve_firmware_version(targets[0])}{Colors.RESET} (commit: {commit_hash})")
-    else:
-        print(f"Firmware Version : {Colors.GREEN}Multi-Target Monorepo{Colors.RESET} (commit: {commit_hash})")
-    print(f"Hardware Board   : {Colors.CYAN}{args.board}{Colors.RESET} ({meta.get('board_name', args.board)} Rev {meta.get('board_rev', '1.0')})")
-    print(f"Action           : {Colors.CYAN}{args.action}{Colors.RESET}")
-    print(f"Target Brands    : {Colors.CYAN}{', '.join(targets)}{Colors.RESET}")
-    print(f"{Colors.BOLD}{'=' * 60}{Colors.RESET}\n")
-
-    # Acquire build lock for compilation / flashing operations
-    lock = None
-    if args.action in ("compile", "upload", "run"):
-        lock = BuildLock(action=args.action, brand=args.brand, board=args.board)
-        if not lock.acquire():
-            return 1
+    print_preflight_banner(
+        title="OpenHVAC Firmware Builder",
+        board=board,
+        board_meta=meta,
+        action=args.action,
+        targets=targets,
+        timestamp=timestamp,
+    )
 
     start_time = time.monotonic()
-    success = False
-    try:
+    with managed_build_lock(action=args.action, brand=args.brand, board=board) as tracker:
         for target in targets:
             ver = resolve_firmware_version(target)
-            log_info(f"Composing configuration for {target.upper()} v{ver} on {args.board}...")
+            log_info(f"Composing configuration for {target.upper()} v{ver} on {board}...")
             config_path = compose_target(
                 brand=target,
-                board=args.board,
+                board=board,
                 version=ver,
                 timestamp=timestamp,
             )
@@ -236,23 +213,13 @@ Examples:
             ret = run_esphome_command(args.action, config_path, tag=args.tag)
             if ret != 0:
                 log_error(f"Action '{args.action}' failed for '{target}' (exit code: {ret})")
+                tracker.set_failed(f"Failed on {target}")
                 return ret
             log_success(f"Action '{args.action}' completed for '{target}'!")
 
-        success = True
+        tracker.set_success()
         log_success(f"All {len(targets)} target operations completed successfully in {format_duration(time.monotonic() - start_time)}!")
         return 0
-    finally:
-        duration = time.monotonic() - start_time
-        if lock:
-            lock.release()
-        record_last_action(
-            action=args.action,
-            brand=args.brand,
-            board=args.board,
-            status="SUCCESS" if success else "FAILED",
-            duration_sec=duration,
-        )
 
 
 if __name__ == "__main__":

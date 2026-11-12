@@ -41,6 +41,12 @@ from .docker_runner import (
     check_docker_environment,
     run_esphome_in_docker,
 )
+from .execution import (
+    managed_build_lock,
+    print_preflight_banner,
+    resolve_board_target,
+    resolve_brand_targets,
+)
 from .git_tracker import (
     get_git_branch,
     get_git_commit_hash,
@@ -85,9 +91,13 @@ __all__ = [
     "log_info",
     "log_success",
     "log_warn",
+    "managed_build_lock",
     "parse_semver",
     "print_binary_info",
+    "print_preflight_banner",
     "record_last_action",
+    "resolve_board_target",
+    "resolve_brand_targets",
     "resolve_firmware_version",
     "run_esphome_in_docker",
     "sync_build_info_header",

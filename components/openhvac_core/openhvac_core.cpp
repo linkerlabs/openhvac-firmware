@@ -66,15 +66,29 @@ void OpenHVACCore::set_diagnostic_tags(const std::string &tags) {
   this->telemetry_.set_diagnostic_tags(tags);
 }
 
+static inline int8_t parse_pin_num(const char *str) {
+  if (str == nullptr || *str == '\0') return -1;
+  while (*str && !isdigit(static_cast<unsigned char>(*str)) && *str != '-') str++;
+  if (*str) return static_cast<int8_t>(atoi(str));
+  return -1;
+}
+
 void OpenHVACCore::set_hardware_pins(const std::string &tx, const std::string &rx,
                                      const std::string &led, const std::string &adc,
                                      const std::string &diag_tx, const std::string &diag_rx) {
-  this->hvac_tx_pin_ = tx;
-  this->hvac_rx_pin_ = rx;
-  this->status_led_pin_ = led;
-  this->rail_adc_pin_ = adc;
-  this->diag_tx_pin_ = diag_tx;
-  this->diag_rx_pin_ = diag_rx;
+  snprintf(this->hvac_tx_pin_str_, sizeof(this->hvac_tx_pin_str_), "%s", tx.c_str());
+  snprintf(this->hvac_rx_pin_str_, sizeof(this->hvac_rx_pin_str_), "%s", rx.c_str());
+  snprintf(this->status_led_pin_str_, sizeof(this->status_led_pin_str_), "%s", led.c_str());
+  snprintf(this->rail_adc_pin_str_, sizeof(this->rail_adc_pin_str_), "%s", adc.c_str());
+  snprintf(this->diag_tx_pin_str_, sizeof(this->diag_tx_pin_str_), "%s", diag_tx.c_str());
+  snprintf(this->diag_rx_pin_str_, sizeof(this->diag_rx_pin_str_), "%s", diag_rx.c_str());
+
+  this->hvac_tx_pin_ = parse_pin_num(this->hvac_tx_pin_str_);
+  this->hvac_rx_pin_ = parse_pin_num(this->hvac_rx_pin_str_);
+  this->status_led_pin_ = parse_pin_num(this->status_led_pin_str_);
+  this->rail_adc_pin_ = parse_pin_num(this->rail_adc_pin_str_);
+  this->diag_tx_pin_ = parse_pin_num(this->diag_tx_pin_str_);
+  this->diag_rx_pin_ = parse_pin_num(this->diag_rx_pin_str_);
 }
 
 std::string OpenHVACCore::get_hvac_lib_summary() const {

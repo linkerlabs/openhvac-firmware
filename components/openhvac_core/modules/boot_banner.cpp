@@ -42,6 +42,7 @@ void BootBanner::dump(const OpenHVACCore &core, DiagStream *tcp_stream) {
       tcp_stream->send(s.c_str());
     } else {
       fputs(str, stdout);
+      fflush(stdout);
     }
   };
 

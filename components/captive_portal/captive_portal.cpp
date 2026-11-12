@@ -36,26 +36,10 @@ void CaptivePortal::handle_config(AsyncWebServerRequest *request) {
     rssi = wifi::global_wifi_component->wifi_rssi();
   }
 
-#ifdef USE_ESP8266
-  stream->print(ESPHOME_F("{\"mac\":\""));
-  stream->print(mac_str);
-  stream->print(ESPHOME_F("\",\"name\":\""));
-  stream->print(App.get_name().c_str());
-  stream->print(ESPHOME_F("\",\"connected\":"));
-  stream->print(connected ? "true" : "false");
-  stream->print(ESPHOME_F(",\"ip\":\""));
-  stream->print(sta_ip.c_str());
-  stream->print(ESPHOME_F("\",\"ssid\":\""));
-  stream->print(this->connected_ssid_.c_str());
-  stream->print(ESPHOME_F("\",\"rssi\":"));
-  stream->print((int)rssi);
-  stream->print(ESPHOME_F(",\"aps\":[{}"));
-#else
   stream->printf(R"({"mac":"%s","name":"%s","connected":%s,"ip":"%s","ssid":"%s","rssi":%d,"aps":[{})",
                  mac_str, App.get_name().c_str(),
                  connected ? "true" : "false",
                  sta_ip.c_str(), this->connected_ssid_.c_str(), (int)rssi);
-#endif
 
   // An SSID can contain a " or \ that would break the JSON, so escape it before writing it out. An SSID is at most
   // 32 bytes (IEEE 802.11), so this is large enough that nothing is ever dropped. Reused for every scan result.
@@ -71,17 +55,7 @@ void CaptivePortal::handle_config(AsyncWebServerRequest *request) {
         continue;
 
       json_escape_into_buffer(escaped_ssid, scan.get_ssid());
-#ifdef USE_ESP8266
-      stream->print(ESPHOME_F(",{\"ssid\":\""));
-      stream->print(escaped_ssid);
-      stream->print(ESPHOME_F("\",\"rssi\":"));
-      stream->print(scan.get_rssi());
-      stream->print(ESPHOME_F(",\"lock\":"));
-      stream->print(with_auth);
-      stream->print(ESPHOME_F("}"));
-#else
       stream->printf(R"(,{"ssid":"%s","rssi":%d,"lock":%d})", escaped_ssid, scan.get_rssi(), with_auth);
-#endif
     }
   }
   stream->print(ESPHOME_F("]}"));
@@ -96,13 +70,9 @@ void CaptivePortal::handle_wifisave(AsyncWebServerRequest *request) {
            "  SSID='%s'\n"
            "  Password=" LOG_SECRET("'%s'"),
            ssid.c_str(), psk.c_str());
-#ifdef USE_ESP8266
-  // ESP8266 is single-threaded, call directly
-  wifi::global_wifi_component->save_wifi_sta(ssid.c_str(), psk.c_str());
-#else
+
   // Defer save to main loop thread to avoid NVS operations from HTTP thread
   this->defer([ssid, psk]() { wifi::global_wifi_component->save_wifi_sta(ssid.c_str(), psk.c_str()); });
-#endif
 
   static const char RESP_HTML[] =
       "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -193,11 +163,7 @@ void CaptivePortal::handleRequest(AsyncWebServerRequest *req) {
   }
 
   // All other GET requests get the portal page
-#ifndef USE_ESP8266
   auto *response = req->beginResponse(200, ESPHOME_F("text/html"), INDEX_GZ, sizeof(INDEX_GZ));
-#else
-  auto *response = req->beginResponse_P(200, ESPHOME_F("text/html"), INDEX_GZ, sizeof(INDEX_GZ));
-#endif
 #ifdef USE_CAPTIVE_PORTAL_GZIP
   response->addHeader(ESPHOME_F("Content-Encoding"), ESPHOME_F("gzip"));
 #else

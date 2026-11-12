@@ -148,18 +148,18 @@ class OpenHVACCore : public Component {
   uint8_t get_compiled_rev_major() const { return this->compiled_rev_major_; }
   const BoardProfile *get_hardware_profile() const { return this->hw_; }
   int get_uart_port() const;
-  const char *get_hvac_tx_pin() const { return this->hvac_tx_pin_.c_str(); }
-  const char *get_hvac_rx_pin() const { return this->hvac_rx_pin_.c_str(); }
-  const char *get_status_led_pin() const { return this->status_led_pin_.c_str(); }
+  const char *get_hvac_tx_pin() const { return this->hvac_tx_pin_str_; }
+  const char *get_hvac_rx_pin() const { return this->hvac_rx_pin_str_; }
+  const char *get_status_led_pin() const { return this->status_led_pin_str_; }
   int get_status_led_pin_int() const {
-    if (!this->status_led_pin_.empty()) {
-      return atoi(this->status_led_pin_.c_str());
+    if (this->status_led_pin_ >= 0) {
+      return this->status_led_pin_;
     }
     return this->hw_ != nullptr ? this->hw_->status_led_pin : 2;
   }
-  const char *get_rail_adc_pin() const { return this->rail_adc_pin_.c_str(); }
-  const char *get_diag_tx_pin() const { return this->diag_tx_pin_.c_str(); }
-  const char *get_diag_rx_pin() const { return this->diag_rx_pin_.c_str(); }
+  const char *get_rail_adc_pin() const { return this->rail_adc_pin_str_; }
+  const char *get_diag_tx_pin() const { return this->diag_tx_pin_str_; }
+  const char *get_diag_rx_pin() const { return this->diag_rx_pin_str_; }
 
   // Live Bus Sniffer API
   void snoop_tx(const uint8_t *data, size_t len);
@@ -231,13 +231,20 @@ class OpenHVACCore : public Component {
   std::string hvac_integration_{"generic"};
   std::string hvac_lib_version_{""};
 
-  // Hardware Pins
-  std::string hvac_tx_pin_{""};
-  std::string hvac_rx_pin_{""};
-  std::string status_led_pin_{""};
-  std::string rail_adc_pin_{""};
-  std::string diag_tx_pin_{""};
-  std::string diag_rx_pin_{""};
+  // Hardware Pins (Fixed inline storage to eliminate boot-time heap churn)
+  int8_t hvac_tx_pin_{-1};
+  int8_t hvac_rx_pin_{-1};
+  int8_t status_led_pin_{-1};
+  int8_t rail_adc_pin_{-1};
+  int8_t diag_tx_pin_{-1};
+  int8_t diag_rx_pin_{-1};
+
+  char hvac_tx_pin_str_[12]{""};
+  char hvac_rx_pin_str_[12]{""};
+  char status_led_pin_str_[12]{""};
+  char rail_adc_pin_str_[12]{""};
+  char diag_tx_pin_str_[12]{""};
+  char diag_rx_pin_str_[12]{""};
 
   bool post_rf_sampled_{false};
   bool verbose_debug_{false};
