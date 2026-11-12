@@ -166,7 +166,7 @@ void BusMonitor::dump_history_to(DiagStream &stream) {
     return;
   }
 
-  stream.send("--- RECENT BUS FLIGHT RECORDER (Recent Frames) ---\r\n");
+  stream.send("--- [3/3] RECENT BUS ACTIVITY & FLIGHT RECORDER (Recent Frames) ---\r\n");
   char buf[160];
   size_t start = (this->history_head_ + MAX_SNIFFER_FRAMES - this->history_count_) % MAX_SNIFFER_FRAMES;
   for (size_t i = 0; i < this->history_count_; i++) {
@@ -174,7 +174,7 @@ void BusMonitor::dump_history_to(DiagStream &stream) {
     format_frame(this->history_[idx], buf, sizeof(buf));
     stream.send(buf);
   }
-  stream.send("---------------------------------------------------\r\n\r\n");
+  stream.send("-------------------------------------------------------------------\r\n\r\n");
 }
 
 }  // namespace openhvac_core

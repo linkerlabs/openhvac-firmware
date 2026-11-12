@@ -26,16 +26,17 @@ class FlightLogBuffer {
   void append_boot_record(const char *record, size_t len);
   void append_rolling_record(const char *record, size_t len);
 
-  // Zone 1: Frozen Boot Capture
+  // Zone 1: Frozen Boot Capture (Captured during cold boot window)
   char boot_buffer_[flight_log::BOOT_LOG_BUFFER_SIZE]{0};
   size_t boot_len_{0};
   bool boot_frozen_{false};
 
-  // Zone 2: Circular Rolling FIFO
+  // Zone 2: Circular Rolling FIFO (Recent operations after boot)
   char rolling_buffer_[flight_log::ROLLING_LOG_BUFFER_SIZE]{0};
   size_t rolling_head_{0};   // Next write index
   size_t rolling_tail_{0};   // Oldest valid index
   size_t rolling_count_{0};  // Bytes currently stored
+  bool rolling_wrapped_{false}; // True once rolling buffer has wrapped around
 #endif
 };
 

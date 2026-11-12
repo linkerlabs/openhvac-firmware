@@ -160,11 +160,17 @@ void DiagStream::send(const uint8_t *data, size_t len) {
   }
 
   size_t sent = 0;
+  uint8_t retries = 0;
   while (sent < len) {
     int res = ::send(this->client_fd_, data + sent, len - sent, MSG_DONTWAIT);
     if (res < 0) {
+      if ((errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) && retries < 5) {
+        // TCP TX window full during snapshot burst: yield 1ms to let LwIP drain packet
+        vTaskDelay(pdMS_TO_TICKS(1));
+        retries++;
+        continue;
+      }
       if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
-        // Socket buffer full (backpressure) or interrupted: drop frame to prevent blocking main loop
         this->dropped_bytes_ += (len - sent);
         break;
       }
@@ -172,6 +178,7 @@ void DiagStream::send(const uint8_t *data, size_t len) {
       return;
     }
     sent += res;
+    retries = 0;
   }
 #endif
 }

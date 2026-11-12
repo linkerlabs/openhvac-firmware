@@ -39,6 +39,7 @@ void FlightLogBuffer::append_rolling_record(const char *record, size_t len) {
 
   // Make room by advancing tail and skipping partial lines
   while (this->rolling_count_ + len > flight_log::ROLLING_LOG_BUFFER_SIZE) {
+    this->rolling_wrapped_ = true;
     // Advance tail by 1 byte
     this->rolling_tail_ = (this->rolling_tail_ + 1) % flight_log::ROLLING_LOG_BUFFER_SIZE;
     this->rolling_count_--;
@@ -107,18 +108,21 @@ void FlightLogBuffer::dump_to(DiagStream &stream) {
   if (this->boot_len_ > 0) {
     stream.send("=================================================================\r\n");
     char hdr[128];
-    snprintf(hdr, sizeof(hdr), "BOOT HVAC LOG CAPTURE (%zu bytes / first %us)\r\n",
+    snprintf(hdr, sizeof(hdr), "--- [2/3] BOOT HVAC LOG CAPTURE (%zu bytes / first %us) ---\r\n",
              this->boot_len_,
              static_cast<unsigned int>(flight_log::BOOT_FREEZE_TIME_MS / 1000));
     stream.send(hdr);
     stream.send("=================================================================\r\n");
     stream.send(reinterpret_cast<const uint8_t *>(this->boot_buffer_), this->boot_len_);
-    stream.send("=================================================================\r\n\r\n");
+    stream.send("-----------------------------------------------------------------\r\n\r\n");
   }
 
-  // 2. Dump Zone 2: Recent Rolling Flight Recorder (if there are logs not covered or ongoing)
-  if (this->rolling_count_ > 0) {
-    stream.send("--- RECENT HVAC FLIGHT LOG (Circular FIFO) ---\r\n");
+  // 2. Dump Zone 2: Recent Rolling Flight Recorder
+  // De-duplication rule: Only dump rolling buffer if boot is frozen AND either:
+  // a) the rolling buffer has wrapped around, OR
+  // b) it contains logs generated AFTER the boot capture was frozen
+  if (this->boot_frozen_ && this->rolling_count_ > 0 && (this->rolling_wrapped_ || this->rolling_count_ > this->boot_len_)) {
+    stream.send("--- RECENT HVAC FLIGHT LOG (Post-Boot Circular FIFO) -----------\r\n");
     char chunk[256];
     size_t chunk_idx = 0;
     size_t cur = this->rolling_tail_;
@@ -135,7 +139,7 @@ void FlightLogBuffer::dump_to(DiagStream &stream) {
     if (chunk_idx > 0) {
       stream.send(reinterpret_cast<const uint8_t *>(chunk), chunk_idx);
     }
-    stream.send("-----------------------------------------------\r\n\r\n");
+    stream.send("-----------------------------------------------------------------\r\n\r\n");
   }
 }
 
@@ -145,6 +149,7 @@ void FlightLogBuffer::clear() {
   this->rolling_head_ = 0;
   this->rolling_tail_ = 0;
   this->rolling_count_ = 0;
+  this->rolling_wrapped_ = false;
 }
 
 #else  // OPENHVAC_ENABLE_FLIGHT_LOG == 0
