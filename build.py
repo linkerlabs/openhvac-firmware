@@ -38,8 +38,10 @@ from toolchain.composer import compose_target
 from toolchain.config import (
     BUILD_DIR,
     DEFAULT_ESPHOME_TAG,
+    DIST_DIR,
     REPO_ROOT,
     format_duration,
+    get_brand_binary_dir,
     get_build_timestamp,
     resolve_firmware_version,
 )
@@ -52,6 +54,11 @@ from toolchain.execution import (
     print_preflight_banner,
     resolve_board_target,
     resolve_brand_targets,
+)
+from toolchain.memory_analyzer import (
+    analyze_memory,
+    generate_memory_map_file,
+    print_memory_tile,
 )
 
 
@@ -216,6 +223,22 @@ Examples:
                 tracker.set_failed(f"Failed on {target}")
                 return ret
             log_success(f"Action '{args.action}' completed for '{target}'!")
+
+            if args.action in ("compile", "run"):
+                try:
+                    mem_analysis = analyze_memory(target, board)
+                    print_memory_tile(mem_analysis)
+
+                    bin_dir = get_brand_binary_dir(target)
+                    if bin_dir.exists():
+                        map_file = generate_memory_map_file(mem_analysis, bin_dir / "memory_map.txt")
+                        log_info(f"Memory map checker report generated: {map_file.relative_to(REPO_ROOT)}")
+
+                    dist_brand_dir = DIST_DIR / target
+                    if dist_brand_dir.exists():
+                        generate_memory_map_file(mem_analysis, dist_brand_dir / "memory_map.txt")
+                except Exception as e:
+                    log_warn(f"Memory analysis checker skipped: {e}")
 
         tracker.set_success()
         log_success(f"All {len(targets)} target operations completed successfully in {format_duration(time.monotonic() - start_time)}!")

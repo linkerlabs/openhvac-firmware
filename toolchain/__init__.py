@@ -58,6 +58,12 @@ from .lock import (
     BuildLock,
     record_last_action,
 )
+from .memory_analyzer import (
+    analyze_memory,
+    format_memory_tile,
+    generate_memory_map_file,
+    print_memory_tile,
+)
 from .semver import (
     bump_version,
     parse_semver,
@@ -73,9 +79,12 @@ __all__ = [
     "YAML_ROOT",
     "BuildLock",
     "Colors",
+    "analyze_memory",
     "bump_version",
     "check_docker_environment",
     "compose_target",
+    "format_memory_tile",
+    "generate_memory_map_file",
     "get_available_boards",
     "get_available_brands",
     "get_board_metadata",
@@ -94,6 +103,7 @@ __all__ = [
     "managed_build_lock",
     "parse_semver",
     "print_binary_info",
+    "print_memory_tile",
     "print_preflight_banner",
     "record_last_action",
     "resolve_board_target",
