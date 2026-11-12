@@ -64,7 +64,7 @@ void TelemetryStreamer::format_climate_state(climate::Climate &c, DiagStream &st
 void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, const char *message, size_t message_len,
                                               DiagStream &stream, bool verbose_debug) {
   // 1. Fast early-outs
-  if (!stream.is_client_connected() || tag == nullptr || message == nullptr || message_len == 0) {
+  if (tag == nullptr || message == nullptr || message_len == 0) {
     return;
   }
 
@@ -76,18 +76,26 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
   // 3. Evaluate against bulletproof DiagnosticTagFilter
   if (this->tag_filter_.matches(tag)) {
     this->in_log_callback_ = true;
-    char buf[320];
-    int len = snprintf(buf, sizeof(buf), "[+%06.3fs] [HVAC-LIB] (%s) %.*s\r\n",
-                       millis() / 1000.0f, tag, static_cast<int>(std::min(message_len, sizeof(buf) - 64)), message);
-    if (len > 0) {
-      size_t safe_len = std::min(static_cast<size_t>(len), sizeof(buf) - 1);
-      // Guarantee CRLF termination even under truncation
-      if (safe_len >= 2 && buf[safe_len - 1] != '\n') {
-        buf[safe_len - 2] = '\r';
-        buf[safe_len - 1] = '\n';
+
+    // A. Always record matching logs into static SRAM dual-zone buffer (Boot Handshake + Rolling FIFO)
+    this->flight_log_.record(millis(), tag, message, message_len);
+
+    // B. If a live telnet client is currently connected, stream the log immediately in real-time
+    if (stream.is_client_connected()) {
+      char buf[320];
+      int len = snprintf(buf, sizeof(buf), "[+%06.3fs] [HVAC-LIB] (%s) %.*s\r\n",
+                         millis() / 1000.0f, tag, static_cast<int>(std::min(message_len, sizeof(buf) - 64)), message);
+      if (len > 0) {
+        size_t safe_len = std::min(static_cast<size_t>(len), sizeof(buf) - 1);
+        // Guarantee CRLF termination even under truncation
+        if (safe_len >= 2 && buf[safe_len - 1] != '\n') {
+          buf[safe_len - 2] = '\r';
+          buf[safe_len - 1] = '\n';
+        }
+        stream.send(reinterpret_cast<const uint8_t *>(buf), safe_len);
       }
-      stream.send(reinterpret_cast<const uint8_t *>(buf), safe_len);
     }
+
     this->in_log_callback_ = false;
   }
 }

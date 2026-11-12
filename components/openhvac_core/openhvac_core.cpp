@@ -274,6 +274,7 @@ void OpenHVACCore::loop() {
 
   this->diag_stream_.poll([this](DiagStream &stream) {
     BootBanner::dump(*this, &stream);
+    this->telemetry_.get_flight_log().dump_to(stream);
     this->bus_monitor_.dump_history_to(stream);
   });
 
@@ -284,7 +285,6 @@ void OpenHVACCore::loop() {
 
   // Periodic Silicon Health Telemetry (Heap, Stack, Rails)
   // Only emitted when Verbose Debug Logging is enabled in Home Assistant
-  uint32_t now = millis();
   if (this->verbose_debug_) {
     if (now - this->last_health_dump_ms_ >= timeouts::PERIODIC_HEALTH_DUMP_MS) {
       this->last_health_dump_ms_ = now;

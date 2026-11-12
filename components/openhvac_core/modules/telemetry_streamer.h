@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <string>
 #include "diagnostic_tag_filter.h"
+#include "flight_log_buffer.h"
 #include "esphome/components/climate/climate.h"
 
 namespace esphome {
@@ -19,6 +20,9 @@ class TelemetryStreamer {
   void add_diagnostic_tag(const std::string &tag) { this->tag_filter_.add_tag(tag); }
   const DiagnosticTagFilter &get_tag_filter() const { return this->tag_filter_; }
 
+  FlightLogBuffer &get_flight_log() { return this->flight_log_; }
+  const FlightLogBuffer &get_flight_log() const { return this->flight_log_; }
+
   void format_climate_state(climate::Climate &c, DiagStream &stream, bool verbose_debug);
   void intercept_log_message(uint8_t level, const char *tag, const char *message, size_t message_len,
                              DiagStream &stream, bool verbose_debug);
@@ -26,6 +30,7 @@ class TelemetryStreamer {
 
  private:
   DiagnosticTagFilter tag_filter_;
+  FlightLogBuffer flight_log_;
   bool in_log_callback_{false};
 };
 
