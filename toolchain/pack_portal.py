@@ -72,16 +72,9 @@ def pack_portal() -> tuple[int, int, int]:
 
 namespace esphome::captive_portal {{
 
-#ifdef USE_CAPTIVE_PORTAL_GZIP
 constexpr uint8_t INDEX_GZ[] PROGMEM = {{
 {hex_array_str}
 }};
-#else
-// Fallback gzip payload if brotli is disabled
-constexpr uint8_t INDEX_BR[] PROGMEM = {{
-{hex_array_str}
-}};
-#endif
 
 }}  // namespace esphome::captive_portal
 """

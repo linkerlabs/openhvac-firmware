@@ -24,6 +24,11 @@ namespace openhvac_core {
 
 static const char *const TAG = "openhvac.banner";
 
+static const char SEP_DOUBLE[] = "========================================================";
+static const char SEP_SINGLE[] = "--------------------------------------------------------";
+static const char SEP_STAR[]   = "**********************************************************************";
+static const char SEP_PLUS[]   = "++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++";
+
 void BootBanner::dump(const OpenHVACCore &core, DiagStream *tcp_stream) {
   const bool is_tcp = (tcp_stream != nullptr);
 
@@ -116,36 +121,37 @@ R"(========================================================
   emit_kv("HVAC Integration", "%s", core.get_hvac_lib_summary().c_str());
 
   if (BoardResolver::is_bench_mode()) {
-    emit_raw(
-"\n"
-"**********************************************************************\n"
-"*** NOTICE: BENCH PROTOTYPE MODE                                  ***\n"
-"*** Silicon eFuse OTP is unburned. Active identity loaded from NVS.***\n"
-"*** Hardware revision is mutable for bench testing.                ***\n"
-"**********************************************************************\n\n");
+    emit_raw("\n");
+    emit_raw(SEP_STAR);
+    emit_raw("\n*** NOTICE: BENCH PROTOTYPE MODE                                  ***\n"
+             "*** Silicon eFuse OTP is unburned. Active identity loaded from NVS.***\n"
+             "*** Hardware revision is mutable for bench testing.                ***\n");
+    emit_raw(SEP_STAR);
+    emit_raw("\n\n");
   }
 
   if (BoardResolver::is_auto_healed()) {
-    emit_raw(
-"\n"
-"++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\n"
-"+++ NOTICE: NVS AUTO-HEALED FROM SILICON EFUSE                     +++\n"
-"+++ Partition 'factory_cal' was reconstructed from immutable OTP.  +++\n"
-"++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++\n\n");
+    emit_raw("\n");
+    emit_raw(SEP_PLUS);
+    emit_raw("\n+++ NOTICE: NVS AUTO-HEALED FROM SILICON EFUSE                     +++\n"
+             "+++ Partition 'factory_cal' was reconstructed from immutable OTP.  +++\n");
+    emit_raw(SEP_PLUS);
+    emit_raw("\n\n");
   }
 
   if (BoardResolver::is_future_revision()) {
     char notice[384];
     const BoardProfile *hw = core.get_hardware_profile();
     snprintf(notice, sizeof(notice),
-"\n"
-"**********************************************************************\n"
-"*** NOTICE: FUTURE HARDWARE REVISION DETECTED (Rev %u.%u)           ***\n"
-"*** Operating in backwards-compatible mode via %s profile.        ***\n"
-"*** Core dongle features active. Update firmware for full profile. ***\n"
-"**********************************************************************\n\n",
+             "\n%s\n"
+             "*** NOTICE: FUTURE HARDWARE REVISION DETECTED (Rev %u.%u)           ***\n"
+             "*** Operating in backwards-compatible mode via %s profile.        ***\n"
+             "*** Core dongle features active. Update firmware for full profile. ***\n"
+             "%s\n\n",
+             SEP_STAR,
              core.get_board_rev_major(), core.get_board_rev_minor(),
-             hw ? hw->rev_name : "baseline");
+             hw ? hw->rev_name : "baseline",
+             SEP_STAR);
     emit_raw(notice);
   }
 
@@ -192,7 +198,7 @@ R"(========================================================
   } else {
     emit_kv("Radio Status", "%s", "Enabled (Normal Operation)");
   }
-  emit_sep("--------------------------------------------------------");
+  emit_sep(SEP_SINGLE);
   emit_kv("Reset Reason", "%s", reset_reason_str(g_boot_diag.reset_reason_code));
   emit_kv("Boot Cycle Count", "%u (Brownouts: %" PRIu32 " | Unstable: %" PRIu32 " | Prev Uptime: %u sec)",
           static_cast<unsigned int>(g_boot_diag.boot_count),
@@ -218,14 +224,14 @@ R"(========================================================
           free_heap / 1024.0f, min_heap / 1024.0f, max_block / 1024.0f);
   emit_kv("Task Stack", "Loop Task Headroom: %u bytes free", static_cast<unsigned int>(stack_free));
 #endif
-  emit_sep("--------------------------------------------------------");
+  emit_sep(SEP_SINGLE);
   emit_kv("HVAC UART Bus", "Port %d (TX=%s | RX=%s)",
           (int)core.get_uart_port(), core.get_hvac_tx_pin(), core.get_hvac_rx_pin());
   emit_kv("Status Indicator", "LED=%s", core.get_status_led_pin());
   emit_kv("Rail Monitor ADC", "ADC=%s", core.get_rail_adc_pin());
   emit_kv("Factory Diag Port", "TX=%s | RX=%s (115200 baud)",
           core.get_diag_tx_pin(), core.get_diag_rx_pin());
-  emit_sep("========================================================");
+  emit_sep(SEP_DOUBLE);
 }
 
 void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_stream) {
@@ -241,35 +247,55 @@ void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_s
            static_cast<int>(g_boot_diag.v_max_dip_mv),
            ports::DIAG_STREAM);
 
-  char human_banner[600];
-  snprintf(human_banner, sizeof(human_banner),
-           "========================================================\r\n"
-           " >>> OPENHVAC NETWORK LINK ESTABLISHED <<<\r\n"
-           "--------------------------------------------------------\r\n"
-           " Assigned IPv4    : %s\r\n"
-           " Connected SSID   : %s (RSSI: %d dBm)\r\n"
-           " Assoc Latency    : %u ms\r\n"
-           " Power Rail Sag   : Cold: %u mV | Post-RF: %u mV (Dip: %d mV)\r\n"
-           " Out-of-Band Diag : Active TCP Stream [Port %u]\r\n"
-           " Connect Command  : python build.py --sniff %s\r\n"
-           "========================================================\r\n\r\n",
-           core.get_ip_address().c_str(),
-           core.get_wifi_ssid().c_str(),
-           core.get_wifi_rssi(),
-           static_cast<unsigned int>(g_boot_diag.wifi_assoc_ms),
-           static_cast<unsigned int>(g_boot_diag.v_cold_mv),
-           static_cast<unsigned int>(g_boot_diag.v_post_rf_mv),
-           static_cast<int>(g_boot_diag.v_max_dip_mv),
-           ports::DIAG_STREAM,
-           core.get_ip_address().c_str());
-
   if (is_tcp) {
     tcp_stream->send(machine_token);
-    tcp_stream->send(human_banner);
   } else {
     fputs(machine_token, stdout);
-    fputs(human_banner, stdout);
+  }
+
+  auto emit_line = [tcp_stream, is_tcp](const char *str) {
+    if (is_tcp) {
+      tcp_stream->send(str);
+      tcp_stream->send("\r\n");
+    } else {
+      fputs(str, stdout);
+      fputs("\n", stdout);
+    }
+  };
+
+  auto emit_fmt = [tcp_stream, is_tcp](const char *fmt, ...) __attribute__((format(printf, 2, 3))) {
+    char buf[128];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, args);
+    va_end(args);
+    if (is_tcp) {
+      tcp_stream->send(buf);
+      tcp_stream->send("\r\n");
+    } else {
+      fputs(buf, stdout);
+      fputs("\n", stdout);
+    }
+  };
+
+  emit_line(SEP_DOUBLE);
+  emit_line(" >>> OPENHVAC NETWORK LINK ESTABLISHED <<<");
+  emit_line(SEP_SINGLE);
+  emit_fmt(" Assigned IPv4    : %s", core.get_ip_address().c_str());
+  emit_fmt(" Connected SSID   : %s (RSSI: %d dBm)", core.get_wifi_ssid().c_str(), core.get_wifi_rssi());
+  emit_fmt(" Assoc Latency    : %u ms", static_cast<unsigned int>(g_boot_diag.wifi_assoc_ms));
+  emit_fmt(" Power Rail Sag   : Cold: %u mV | Post-RF: %u mV (Dip: %d mV)",
+           static_cast<unsigned int>(g_boot_diag.v_cold_mv),
+           static_cast<unsigned int>(g_boot_diag.v_post_rf_mv),
+           static_cast<int>(g_boot_diag.v_max_dip_mv));
+  emit_fmt(" Out-of-Band Diag : Active TCP Stream [Port %u]", ports::DIAG_STREAM);
+  emit_fmt(" Connect Command  : python build.py --sniff %s", core.get_ip_address().c_str());
+  emit_line(SEP_DOUBLE);
+  if (!is_tcp) {
+    fputs("\n", stdout);
     fflush(stdout);
+  } else {
+    tcp_stream->send("\r\n");
   }
 }
 
@@ -285,31 +311,52 @@ void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagStream *tcp_s
            core.get_hvac_rx_pin(),
            static_cast<unsigned int>(g_boot_diag.ac_response_ms));
 
-  char human_banner[500];
-  snprintf(human_banner, sizeof(human_banner),
-           "========================================================\r\n"
-           " >>> OPENHVAC HVAC BUS LINK ESTABLISHED <<<\r\n"
-           "--------------------------------------------------------\r\n"
-           " Brand Target     : %s\r\n"
-           " HVAC Integration : %s\r\n"
-           " UART Physical    : Port %d (TX=%s | RX=%s)\r\n"
-           " Response Latency : %u ms\r\n"
-           " Level Shifter    : VERIFIED OK\r\n"
-           "========================================================\r\n\r\n",
-           core.get_brand(),
-           core.get_hvac_lib_summary().c_str(),
-           (int)core.get_uart_port(),
-           core.get_hvac_tx_pin(),
-           core.get_hvac_rx_pin(),
-           static_cast<unsigned int>(g_boot_diag.ac_response_ms));
-
   if (is_tcp) {
     tcp_stream->send(machine_token);
-    tcp_stream->send(human_banner);
   } else {
     fputs(machine_token, stdout);
-    fputs(human_banner, stdout);
+  }
+
+  auto emit_line = [tcp_stream, is_tcp](const char *str) {
+    if (is_tcp) {
+      tcp_stream->send(str);
+      tcp_stream->send("\r\n");
+    } else {
+      fputs(str, stdout);
+      fputs("\n", stdout);
+    }
+  };
+
+  auto emit_fmt = [tcp_stream, is_tcp](const char *fmt, ...) __attribute__((format(printf, 2, 3))) {
+    char buf[128];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, args);
+    va_end(args);
+    if (is_tcp) {
+      tcp_stream->send(buf);
+      tcp_stream->send("\r\n");
+    } else {
+      fputs(buf, stdout);
+      fputs("\n", stdout);
+    }
+  };
+
+  emit_line(SEP_DOUBLE);
+  emit_line(" >>> OPENHVAC HVAC BUS LINK ESTABLISHED <<<");
+  emit_line(SEP_SINGLE);
+  emit_fmt(" Brand Target     : %s", core.get_brand());
+  emit_fmt(" HVAC Integration : %s", core.get_hvac_lib_summary().c_str());
+  emit_fmt(" UART Physical    : Port %d (TX=%s | RX=%s)",
+           (int)core.get_uart_port(), core.get_hvac_tx_pin(), core.get_hvac_rx_pin());
+  emit_fmt(" Response Latency : %u ms", static_cast<unsigned int>(g_boot_diag.ac_response_ms));
+  emit_line(" Level Shifter    : VERIFIED OK");
+  emit_line(SEP_DOUBLE);
+  if (!is_tcp) {
+    fputs("\n", stdout);
     fflush(stdout);
+  } else {
+    tcp_stream->send("\r\n");
   }
 }
 

@@ -65,8 +65,8 @@ static constexpr size_t HW_BATCH_STR_LEN = 16;
 
 namespace flight_log {
 #if OPENHVAC_ENABLE_FLIGHT_LOG
-static constexpr size_t BOOT_LOG_BUFFER_SIZE    = 4096;   // 4KB frozen initial boot capture
-static constexpr size_t ROLLING_LOG_BUFFER_SIZE = 4096;   // 4KB circular recent log FIFO
+static constexpr size_t BOOT_LOG_BUFFER_SIZE    = 2048;   // 2KB frozen initial boot capture
+static constexpr size_t ROLLING_LOG_BUFFER_SIZE = 2048;   // 2KB circular recent log FIFO
 static constexpr uint32_t BOOT_FREEZE_TIME_MS   = 30000;  // 30s cold boot grace before freezing boot log
 #else
 static constexpr size_t BOOT_LOG_BUFFER_SIZE    = 0;
