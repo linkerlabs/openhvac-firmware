@@ -77,7 +77,6 @@ CACHE_VOLUME_NAME = "openhvac_cache"
 # -----------------------------------------------------------------------------
 DEFAULT_APP_PARTITION_SIZE = 1966080  # 1.875 MB (1920 KB) standard ESP32 app partition
 DEFAULT_CAL_PARTITION_NAME = "factory_cal"
-DEFAULT_DIAGNOSTIC_PORT = 8888
 
 # -----------------------------------------------------------------------------
 # Home Assistant Sibling Integration Constants

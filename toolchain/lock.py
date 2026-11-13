@@ -9,20 +9,15 @@ conflicts and tracks the last executed action into a persistent tracking card.
 import json
 import os
 import sys
-import time
 from datetime import datetime
-from pathlib import Path
 
 from .colors import (
-    Colors,
     log_error,
-    log_info,
     log_warn,
 )
 from .config import (
     BUILD_DIR,
     LOCK_FILE,
-    REPO_ROOT,
     TRACKING_FILE,
 )
 

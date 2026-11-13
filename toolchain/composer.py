@@ -1,7 +1,6 @@
 """ESPHome target YAML auto-composer."""
 
 from pathlib import Path
-from .colors import log_info
 from .config import (
     BOARD_DIR,
     CONFIGS_DIR,

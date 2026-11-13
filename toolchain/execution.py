@@ -21,15 +21,8 @@ from .brands import (
     get_available_brands,
     get_available_experimental_brands,
 )
-from .colors import (
-    Colors,
-    log_error,
-    log_info,
-    log_success,
-    log_warn,
-)
+from .colors import Colors
 from .config import (
-    format_duration,
     get_build_timestamp,
     get_git_commit_hash,
     is_git_dirty,

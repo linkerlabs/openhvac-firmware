@@ -5,8 +5,9 @@ import subprocess
 import sys
 from pathlib import Path
 from .colors import (
-    Colors,
     log_error,
+    log_info,
+    log_success,
     log_warn,
 )
 from .config import (

@@ -62,20 +62,28 @@ from toolchain.memory_analyzer import (
 )
 
 
-def run_esphome_command(action: str, config_file: Path, tag: str = DEFAULT_ESPHOME_TAG) -> int:
+def run_esphome_command(
+    action: str,
+    config_file: Path,
+    tag: str = DEFAULT_ESPHOME_TAG,
+    force_docker: bool = False,
+) -> int:
     """
     Executes requested ESPHome action.
-    Prioritizes native host ESPHome CLI if installed, otherwise uses Docker container.
+    Prioritizes native host ESPHome CLI if installed, unless force_docker=True or not found.
     """
     esphome_cli = shutil.which("esphome")
     rel_config = config_file.relative_to(REPO_ROOT).as_posix()
 
-    if esphome_cli:
+    if not force_docker and esphome_cli:
         log_info(f"Using native host ESPHome ({esphome_cli})...")
         cmd = [esphome_cli, action, rel_config]
         return subprocess.run(cmd, cwd=REPO_ROOT).returncode
 
-    log_info("Host ESPHome CLI not detected. Running inside official ESPHome Docker container...")
+    if force_docker:
+        log_info(f"Force Docker mode enabled. Running inside official ESPHome Docker container ({tag})...")
+    else:
+        log_info("Host ESPHome CLI not detected. Running inside official ESPHome Docker container...")
     check_docker_environment(tag)
     return run_esphome_in_docker(config_file=config_file, action=action, tag=tag)
 
@@ -104,6 +112,8 @@ Examples:
   python build.py --brand daikin --board diy_esp32 # Build Daikin for generic ESP32 DevKit
   python build.py --brand mitsubishi -a config     # Validate YAML syntax only
   python build.py --brand mitsubishi -a run        # Compile and flash to connected ESP32 over USB
+  python build.py --brand mitsubishi --size # Inspect Flash, SRAM, and partition budget
+  python build.py --size                    # Inspect memory layout for all built brands
   python build.py --list                    # List available brands and boards
   python build.py --clean                   # Clean temporary build files
         """,
@@ -131,6 +141,11 @@ Examples:
         help="Inspect embedded ESP32 binary header (esp_app_desc_t) of a .bin file",
     )
     parser.add_argument(
+        "--size",
+        action="store_true",
+        help="Analyze and print linker memory, Flash, and SRAM utilization for target brand(s).",
+    )
+    parser.add_argument(
         "--list",
         action="store_true",
         help="List all discovered brands and board profiles.",
@@ -145,6 +160,11 @@ Examples:
         default=DEFAULT_ESPHOME_TAG,
         help=f"ESPHome docker tag when using container runner (default: {DEFAULT_ESPHOME_TAG})",
     )
+    parser.add_argument(
+        "--docker",
+        action="store_true",
+        help="Force execution inside Docker container even if native ESPHome is installed.",
+    )
 
     args = parser.parse_args()
 
@@ -158,6 +178,22 @@ Examples:
             log_error(f"File not found: {args.inspect}")
             return 1
         print_binary_info(target_path)
+        return 0
+
+    if args.size:
+        board, _, board_err = resolve_board_target(args.board)
+        if board_err:
+            log_error(board_err)
+            return 1
+
+        targets, brand_err = resolve_brand_targets(args.brand)
+        if brand_err:
+            log_error(brand_err)
+            return 1
+
+        for target in targets:
+            analysis = analyze_memory(target, board)
+            print_memory_tile(analysis)
         return 0
 
     available_brands = get_available_brands()
@@ -217,7 +253,7 @@ Examples:
                 timestamp=timestamp,
             )
             log_info(f"Executing '{args.action}' on {config_path.name}...")
-            ret = run_esphome_command(args.action, config_path, tag=args.tag)
+            ret = run_esphome_command(args.action, config_path, tag=args.tag, force_docker=args.docker)
             if ret != 0:
                 log_error(f"Action '{args.action}' failed for '{target}' (exit code: {ret})")
                 tracker.set_failed(f"Failed on {target}")
