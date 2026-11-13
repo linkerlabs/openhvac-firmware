@@ -70,9 +70,9 @@ class TestBoardProfiles(unittest.TestCase):
 
     def test_packed_revision_identifier(self):
         """Verify packed 16-bit revision identifier formula (major << 8 | minor)."""
-        nvs_data, _, _ = load_board_profile("rev1_0")
-        major = nvs_data["board_rev_major"]
-        minor = nvs_data["board_rev_minor"]
+        board_identity, _, _ = load_board_profile("rev1_0")
+        major = board_identity["board_rev_major"]
+        minor = board_identity["board_rev_minor"]
         packed_id = (major << 8) | minor
         self.assertEqual(packed_id, 0x0100)
 

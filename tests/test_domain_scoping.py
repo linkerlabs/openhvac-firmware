@@ -13,7 +13,7 @@ from toolchain.semver import (
 from production.ops.binary_splicer import (
     enforce_partition_safety,
     resolve_cal_offset,
-    splice_factory_nvs,
+    splice_factory_data,
 )
 from production.ops.github_client import (
     get_github_auth_token,
@@ -50,35 +50,35 @@ class TestDomainScoping(unittest.TestCase):
         self.assertEqual(offset_int, 0x3FF000)
         self.assertEqual(offset_int, 4190208)
 
-    def test_splice_factory_nvs(self):
+    def test_splice_factory_data(self):
         temp_dir = tempfile.mkdtemp()
         try:
             factory_bin = Path(temp_dir) / "factory.bin"
-            nvs_bin = Path(temp_dir) / "nvs.bin"
+            sector_bin = Path(temp_dir) / "factory_data.bin"
 
             # Create 128 KB mock factory binary
             factory_data = bytearray([0xAA] * (128 * 1024))
             factory_bin.write_bytes(factory_data)
 
-            # Create 16 KB mock NVS payload
-            nvs_data = b"MOCK_FACTORY_NVS_PAYLOAD_AT_OFFSET" * 400
-            nvs_bin.write_bytes(nvs_data)
+            # Create 4 KB mock factory data payload
+            sector_data = b"MOCK_FACTORY_DATA_PAYLOAD_AT_OFFSET" * 100
+            sector_bin.write_bytes(sector_data)
 
             offset = 0xF000
-            success = splice_factory_nvs(factory_bin, nvs_bin, offset)
+            success = splice_factory_data(factory_bin, sector_bin, offset)
             self.assertTrue(success)
 
             # Read back spliced factory binary and verify byte-exact placement
             spliced_data = factory_bin.read_bytes()
-            self.assertEqual(spliced_data[offset : offset + len(nvs_data)], nvs_data)
+            self.assertEqual(spliced_data[offset : offset + len(sector_data)], sector_data)
             # Verify prefix is intact
             self.assertEqual(spliced_data[:offset], bytes([0xAA] * offset))
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
-    def test_splice_factory_nvs_missing_files_returns_false(self):
+    def test_splice_factory_data_missing_files_returns_false(self):
         non_existent = Path("non_existent_path_xyz.bin")
-        self.assertFalse(splice_factory_nvs(non_existent, non_existent, 0xF000))
+        self.assertFalse(splice_factory_data(non_existent, non_existent, 0xF000))
 
     # 3. GitHub Client Domain
     def test_github_repo_slug_regex(self):

@@ -79,43 +79,43 @@ def resolve_default_board() -> str:
 def load_board_profile(board: str) -> tuple[dict[str, Any], dict[str, str], str]:
     """
     Single authoritative loader for yaml/board/<board>.yaml.
-    Parses openhvac_nvs and substitutions blocks dynamically with zero hardcoded fallbacks.
+    Parses board identity and substitutions blocks dynamically with zero hardcoded fallbacks.
     Fails fast if mandatory identity fields are missing.
     Returns:
-      (openhvac_nvs_dict, substitutions_dict, sanitized_yaml_without_nvs)
+      (board_identity_dict, substitutions_dict, sanitized_yaml)
     """
     bfile = BOARD_DIR / f"{board}.yaml"
     if not bfile.exists():
         raise FileNotFoundError(f"Board profile not found: {bfile}")
 
-    nvs_data: dict[str, Any] = {}
+    board_identity: dict[str, Any] = {}
     substitutions: dict[str, str] = {}
     sanitized_lines: list[str] = []
 
-    in_nvs = False
+    in_identity = False
     in_subs = False
 
     with open(bfile, "r", encoding="utf-8") as f:
         for line in f:
             stripped = line.strip()
 
-            if stripped.startswith("openhvac_nvs:"):
-                in_nvs = True
+            if stripped.startswith("openhvac_nvs:") or stripped.startswith("openhvac_hardware:"):
+                in_identity = True
                 in_subs = False
                 continue
             elif stripped.startswith("substitutions:"):
                 in_subs = True
-                in_nvs = False
+                in_identity = False
                 sanitized_lines.append(line)
                 continue
             elif stripped and not line.startswith(" ") and not line.startswith("\t"):
-                in_nvs = False
+                in_identity = False
                 in_subs = False
 
-            if in_nvs:
+            if in_identity:
                 if ":" in stripped and not stripped.startswith("#"):
                     k, v_str = stripped.split(":", 1)
-                    nvs_data[k.strip()] = parse_yaml_scalar(v_str)
+                    board_identity[k.strip()] = parse_yaml_scalar(v_str)
                 continue
 
             if in_subs:
@@ -126,25 +126,25 @@ def load_board_profile(board: str) -> tuple[dict[str, Any], dict[str, str], str]
 
             sanitized_lines.append(line)
 
-    # Seamless fallback: if openhvac_nvs block not explicitly defined, read from substitutions
-    if "board_name" not in nvs_data and "board_name" in substitutions:
-        nvs_data["board_name"] = substitutions["board_name"]
-        nvs_data["board_rev"] = substitutions.get("board_rev", "1.0")
+    # Seamless fallback: if identity block not explicitly defined, read from substitutions
+    if "board_name" not in board_identity and "board_name" in substitutions:
+        board_identity["board_name"] = substitutions["board_name"]
+        board_identity["board_rev"] = substitutions.get("board_rev", "1.0")
         if "cal_vref" in substitutions:
-            nvs_data["cal_vref"] = parse_yaml_scalar(substitutions["cal_vref"])
+            board_identity["cal_vref"] = parse_yaml_scalar(substitutions["cal_vref"])
         if "cal_divider" in substitutions:
-            nvs_data["cal_divider"] = parse_yaml_scalar(substitutions["cal_divider"])
+            board_identity["cal_divider"] = parse_yaml_scalar(substitutions["cal_divider"])
         if "schema_version" in substitutions:
-            nvs_data["schema_version"] = parse_yaml_scalar(substitutions["schema_version"])
+            board_identity["schema_version"] = parse_yaml_scalar(substitutions["schema_version"])
 
     # Fail-Fast Validation: Ensure physical identity contracts are fulfilled
-    if "board_name" not in nvs_data:
+    if "board_name" not in board_identity:
         raise ValueError(
-            f"Board profile '{bfile.name}' is missing mandatory key 'board_name' (under substitutions or openhvac_nvs)"
+            f"Board profile '{bfile.name}' is missing mandatory key 'board_name' (under substitutions)"
         )
 
     # 1. Parse and strictly validate board_rev ("MAJOR.MINOR")
-    raw_rev = nvs_data.get("board_rev") or nvs_data.get("boardRev") or nvs_data.get("board_version")
+    raw_rev = board_identity.get("board_rev") or board_identity.get("boardRev") or board_identity.get("board_version")
     if not raw_rev:
         raise ValueError(
             f"Board profile '{bfile.name}' is missing mandatory hardware revision key 'board_rev: \"MAJOR.MINOR\"'"
@@ -161,11 +161,11 @@ def load_board_profile(board: str) -> tuple[dict[str, Any], dict[str, str], str]
     board_rev_major = int(rev_match.group(1))
     board_rev_minor = int(rev_match.group(2))
 
-    nvs_data["board_rev"] = f"{board_rev_major}.{board_rev_minor}"
-    nvs_data["board_rev_major"] = board_rev_major
-    nvs_data["board_rev_minor"] = board_rev_minor
+    board_identity["board_rev"] = f"{board_rev_major}.{board_rev_minor}"
+    board_identity["board_rev_major"] = board_rev_major
+    board_identity["board_rev_minor"] = board_rev_minor
 
-    return nvs_data, substitutions, "".join(sanitized_lines)
+    return board_identity, substitutions, "".join(sanitized_lines)
 
 
 def get_partition_offset(board: str, partition_name: str) -> str:
