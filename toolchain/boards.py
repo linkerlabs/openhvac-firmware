@@ -174,7 +174,7 @@ def get_partition_offset(board: str, partition_name: str) -> str:
     """
     partitions_csv = BOARD_DIR / "partitions.csv"
     if not partitions_csv.exists():
-        return "0xf000"
+        return "0x3FF000"
     with open(partitions_csv, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -183,7 +183,7 @@ def get_partition_offset(board: str, partition_name: str) -> str:
             parts = [p.strip() for p in line.split(",")]
             if len(parts) >= 4 and parts[0] == partition_name:
                 return parts[3]
-    return "0xf000"
+    return "0x3FF000"
 
 
 def get_board_metadata(board: str) -> dict[str, Any]:

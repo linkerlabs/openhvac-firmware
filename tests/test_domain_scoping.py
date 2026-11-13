@@ -46,9 +46,9 @@ class TestDomainScoping(unittest.TestCase):
     # 2. Binary Splicer Domain
     def test_resolve_cal_offset(self):
         offset_str, offset_int = resolve_cal_offset("rev1_0")
-        self.assertEqual(offset_str, "0xf000")
-        self.assertEqual(offset_int, 0xF000)
-        self.assertEqual(offset_int, 61440)
+        self.assertEqual(offset_str, "0x3FF000")
+        self.assertEqual(offset_int, 0x3FF000)
+        self.assertEqual(offset_int, 4190208)
 
     def test_splice_factory_nvs(self):
         temp_dir = tempfile.mkdtemp()

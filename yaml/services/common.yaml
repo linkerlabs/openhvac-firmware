@@ -26,6 +26,29 @@ api:
     - service: request_telemetry
       then:
         - lambda: 'id(core_system)->send_telemetry_event();'
+    - service: set_hvac_config
+      variables:
+        driver: string
+        baud: int
+        parity: int
+        stop_bits: int
+        inv_rx: int
+        inv_tx: int
+        poll_ms: int
+        slug: string
+        cfg_crc: int
+      then:
+        - lambda: |-
+            id(core_system)->reconfigure_hvac(driver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms, slug, cfg_crc);
+    - service: reset_hvac_config
+      then:
+        - lambda: 'id(core_system)->reset_hvac_config();'
+    - service: set_hvac_polarity
+      variables:
+        inv_rx: bool
+        inv_tx: bool
+      then:
+        - lambda: 'id(core_system)->set_hvac_polarity(inv_rx, inv_tx);'
 
 # Secure Over-The-Air firmware updates (Port 3232: ESPHome Native OTA v2)
 ota:

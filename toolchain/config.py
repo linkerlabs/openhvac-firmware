@@ -75,8 +75,8 @@ CACHE_VOLUME_NAME = "openhvac_cache"
 # -----------------------------------------------------------------------------
 # Firmware Partition & Memory Constants
 # -----------------------------------------------------------------------------
-DEFAULT_APP_PARTITION_SIZE = 1966080  # 1.875 MB (1920 KB) standard ESP32 app partition
-DEFAULT_CAL_PARTITION_NAME = "factory_cal"
+DEFAULT_APP_PARTITION_SIZE = 2031616  # 1.9375 MB (1,984 KB / 0x1F0000) MMU 64KB aligned app partition
+DEFAULT_CAL_PARTITION_NAME = "factory_data"
 
 # -----------------------------------------------------------------------------
 # Home Assistant Sibling Integration Constants

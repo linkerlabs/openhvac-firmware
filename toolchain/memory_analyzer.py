@@ -270,17 +270,17 @@ def format_memory_tile(analysis: Dict[str, Any], colorize: bool = True) -> str:
 
             note = ""
             if p_name == "nvs":
-                note = f"{gr}(WiFi & runtime settings){rst}"
+                note = f"{gr}(WiFi, persistent prefs & hvac_cfg){rst}"
             elif p_name == "otadata":
                 note = f"{gr}(Active OTA boot slot selector){rst}"
-            elif p_name == "factory_cal":
-                note = f"{c}(Hardware NVS & Calibration){rst}"
-            elif p_name == "phy_init":
-                note = f"{gr}(RF/WiFi calibration){rst}"
+            elif p_name == "factory_data":
+                note = f"{c}(Hardware Identity, Trims & Ed25519 Auth){rst}"
+            elif p_name == "reserved":
+                note = f"{gr}(Claimed Diagnostic & Flight Log Buffer){rst}"
             elif p_name == app_part_name:
                 note = f"{g}[ACTIVE APP SLOT]{rst} {gr}(Used: {app_bin_kb:.1f} KB | Free: {app_free_kb:.1f} KB){rst}"
             elif p_name.startswith("ota_"):
-                note = f"{y}[STANDBY APP SLOT]{rst} {gr}(1920 KB OTA mirror slot){rst}"
+                note = f"{y}[STANDBY APP SLOT]{rst} {gr}(1984 KB OTA mirror slot){rst}"
 
             lines.append(f"    • {p_offset} - {p_name:<11} ({p_size_kb:>4} KB) {note}")
 

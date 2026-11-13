@@ -10,6 +10,8 @@
 #include <nvs.h>
 #endif
 
+#include "factory_data.h"
+
 namespace esphome {
 namespace openhvac_core {
 
@@ -48,6 +50,12 @@ class FactoryNVS {
   // Reads and CRC-validates SiliconIdentity from the factory partition
   static bool read_identity(SiliconIdentity &id) {
 #ifdef USE_ESP32
+    // 1. Try reading modern raw signed FactoryData partition first (0x3FF000)
+    if (FactoryData::read_identity(id)) {
+      return true;
+    }
+
+    // 2. Legacy fallback: Check factory_cal NVS partition
     if (!ensure_mounted()) return false;
 
     nvs_handle_t handle;
@@ -91,6 +99,12 @@ class FactoryNVS {
   // Reads calibration and board name parameters from the factory partition
   static bool read_calibration(std::string &board_name, uint16_t &vref, float &divider, std::string &batch) {
 #ifdef USE_ESP32
+    std::string auth_sig;
+    uint32_t hw_flags = 0;
+    if (FactoryData::read_calibration(board_name, vref, divider, batch, auth_sig, hw_flags)) {
+      return true;
+    }
+
     if (!ensure_mounted()) return false;
 
     nvs_handle_t handle;
@@ -130,9 +144,19 @@ class FactoryNVS {
 #endif
   }
 
-  // Reads the 64-byte Ed25519 hardware authenticity signature from factory_cal partition
+  // Reads the 64-byte Ed25519 hardware authenticity signature from factory partition
   static bool read_auth_signature(std::string &hex_sig) {
 #ifdef USE_ESP32
+    OpenHVACFactoryV1Block block{};
+    if (FactoryData::read(block)) {
+      char hex_buf[129] = {0};
+      for (size_t i = 0; i < 64; i++) {
+        snprintf(&hex_buf[i * 2], 3, "%02x", block.signature[i]);
+      }
+      hex_sig = std::string(hex_buf);
+      return true;
+    }
+
     if (!ensure_mounted()) return false;
 
     nvs_handle_t handle;

@@ -56,12 +56,12 @@ class TestBoardProfiles(unittest.TestCase):
         self.assertNotIn("openhvac_nvs:", clean_yaml)
 
     def test_partition_offset_resolution(self):
-        """Validate dynamic partition offset resolution for factory_cal and ota_0."""
-        cal_offset = get_partition_offset("rev1_0", "factory_cal")
-        self.assertEqual(cal_offset, "0xf000")
+        """Validate dynamic partition offset resolution for factory_data and ota_0."""
+        cal_offset = get_partition_offset("rev1_0", "factory_data")
+        self.assertEqual(cal_offset, "0x3FF000")
 
         ota0_offset = get_partition_offset("rev1_0", "ota_0")
-        self.assertEqual(ota0_offset, "0x20000")
+        self.assertEqual(ota0_offset, "0x10000")
 
     def test_nonexistent_board_fail_fast(self):
         """Verify fail-fast behavior when an invalid board is requested."""

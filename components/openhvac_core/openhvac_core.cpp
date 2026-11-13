@@ -19,6 +19,7 @@
 #include "openhvac_hal.h"
 #include "modules/boot_banner.h"
 #include "factory_nvs.h"
+#include "modules/hvac_config.h"
 
 #if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
 #include "esphome/components/api/custom_api_device.h"
@@ -224,6 +225,11 @@ void OpenHVACCore::setup() {
   if (this->uart_ != nullptr) {
     auto *idf_uart = static_cast<uart::IDFUARTComponent *>(this->uart_);
     this->bus_monitor_.init(static_cast<uart_port_t>(idf_uart->get_hw_serial_number()));
+
+    // 4a. Load dynamic protocol configuration from user NVS ("hvac_cfg")
+    if (HvacConfigManager::load(this->hvac_cfg_)) {
+      HvacConfigManager::apply_uart_hardware(this->get_uart_port(), this->hvac_cfg_);
+    }
   }
 #endif
 
@@ -314,6 +320,16 @@ void OpenHVACCore::loop() {
 
   // Poll runtime to mark boot as stable after 30 seconds of uptime and reset unstable reboot counter
   SystemLifecycle::poll_runtime(millis() - this->boot_time_);
+
+  // Dynamic polarity self-healing watchdog (autonomously solves inverted HVAC lines e.g. Hisense)
+  if (!this->auto_invert_tested_ && this->bus_monitor_.is_polarity_inverted(this->boot_time_)) {
+    this->auto_invert_tested_ = true;
+    ESP_LOGW(TAG, "AUTONOMOUS PROBE: Excessive framing errors detected on bus. Toggling UART polarity...");
+    HvacConfigManager::apply_inversion(this->get_uart_port(), true, true);
+    this->hvac_cfg_.inv_rx = 1;
+    this->hvac_cfg_.inv_tx = 1;
+    HvacConfigManager::save(this->hvac_cfg_);
+  }
 
   this->bus_monitor_.poll();
 #endif
@@ -452,6 +468,49 @@ void OpenHVACCore::send_telemetry_event() {
 
   ESP_LOGI(TAG, "Dispatched compact telemetry event to Home Assistant");
 #endif
+}
+
+void OpenHVACCore::set_hvac_baud(uint32_t baud) {
+  this->hvac_cfg_.baud = baud;
+  HvacConfigManager::apply_uart_hardware(this->get_uart_port(), this->hvac_cfg_);
+  HvacConfigManager::save(this->hvac_cfg_);
+}
+
+void OpenHVACCore::set_hvac_polarity(bool inv_rx, bool inv_tx) {
+  this->hvac_cfg_.inv_rx = inv_rx ? 1 : 0;
+  this->hvac_cfg_.inv_tx = inv_tx ? 1 : 0;
+  HvacConfigManager::apply_inversion(this->get_uart_port(), inv_rx, inv_tx);
+  HvacConfigManager::save(this->hvac_cfg_);
+}
+
+void OpenHVACCore::set_hvac_parity(uint8_t parity) {
+  this->hvac_cfg_.parity = parity;
+  HvacConfigManager::apply_uart_hardware(this->get_uart_port(), this->hvac_cfg_);
+  HvacConfigManager::save(this->hvac_cfg_);
+}
+
+bool OpenHVACCore::reconfigure_hvac(const std::string &driver, uint32_t baud, uint8_t parity, uint8_t stop_bits,
+                                    uint8_t inv_rx, uint8_t inv_tx, uint16_t poll_ms,
+                                    const std::string &slug, uint32_t cfg_crc) {
+  this->hvac_cfg_.driver = driver;
+  this->hvac_cfg_.baud = baud;
+  this->hvac_cfg_.parity = parity;
+  this->hvac_cfg_.stop_bits = stop_bits;
+  this->hvac_cfg_.inv_rx = inv_rx;
+  this->hvac_cfg_.inv_tx = inv_tx;
+  this->hvac_cfg_.poll_ms = poll_ms;
+  this->hvac_cfg_.slug = slug;
+  this->hvac_cfg_.cfg_crc = cfg_crc;
+
+  bool ok = HvacConfigManager::apply_uart_hardware(this->get_uart_port(), this->hvac_cfg_);
+  HvacConfigManager::save(this->hvac_cfg_);
+  return ok;
+}
+
+void OpenHVACCore::reset_hvac_config() {
+  HvacConfigManager::reset_defaults();
+  this->hvac_cfg_ = HvacProtocolConfig{};
+  HvacConfigManager::apply_uart_hardware(this->get_uart_port(), this->hvac_cfg_);
 }
 
 }  // namespace openhvac_core

@@ -18,6 +18,7 @@
 #include "modules/ota_slot_manager.h"
 #include "modules/diagnostic_telemetry.h"
 #include "modules/provisioning_guard.h"
+#include "modules/hvac_config.h"
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -166,6 +167,16 @@ class OpenHVACCore : public Component {
   void snoop_rx(const uint8_t *data, size_t len);
   void notify_ac_bus_detected();
 
+  // Dynamic Protocol Configuration API
+  const HvacProtocolConfig &get_hvac_config() const { return this->hvac_cfg_; }
+  void set_hvac_baud(uint32_t baud);
+  void set_hvac_polarity(bool inv_rx, bool inv_tx);
+  void set_hvac_parity(uint8_t parity);
+  bool reconfigure_hvac(const std::string &driver, uint32_t baud, uint8_t parity, uint8_t stop_bits,
+                        uint8_t inv_rx, uint8_t inv_tx, uint16_t poll_ms,
+                        const std::string &slug, uint32_t cfg_crc);
+  void reset_hvac_config();
+
   // On-Demand Telemetry Event Dispatcher (Home Assistant Native API)
   void send_telemetry_event();
   DiagnosticTelemetrySnapshot sample_diagnostic_telemetry();
@@ -257,6 +268,10 @@ class OpenHVACCore : public Component {
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
   bool boot_marked_stable_{false};
   CalibrationResult cal_result_{};
+
+  // Dynamic HVAC Protocol Configuration
+  HvacProtocolConfig hvac_cfg_{};
+  bool auto_invert_tested_{false};
 };
 
 }  // namespace openhvac_core
