@@ -39,7 +39,6 @@ struct __attribute__((packed)) OpenHVACFactoryHeader {
 
 // --- Version 1 Body (24 Bytes) ---
 struct __attribute__((packed)) OpenHVACFactoryV1Body {
-  uint8_t  device_mac[6];      // eFuse BLK0 base MAC address
   uint8_t  pcb_major;          // 1
   uint8_t  pcb_minor;          // 0 or 1
   uint8_t  hw_variant;         // 0 = Standard Dongle
@@ -47,9 +46,10 @@ struct __attribute__((packed)) OpenHVACFactoryV1Body {
   uint8_t  mfg_week;           // 45
   uint8_t  key_id;             // 0 = LinkerLabs Production Root Key v1
   char     sku[2];             // "OH"
-  uint32_t hw_flags;           // Bitmask of populated hardware circuits
-  uint16_t cal_vref_mv;        // Measured ADC bandgap Vref (mV, e.g. 1098)
-  uint32_t cal_divider_q16;    // Q16.16 fixed-point divider ratio (e.g. 131072 for 2.000x)
+  uint32_t hw_flags;           // Bitmask of populated hardware circuits (4 bytes)
+  uint16_t cal_vref_mv;        // Measured ADC bandgap Vref (mV, e.g. 1100, 2 bytes)
+  uint32_t cal_divider_q16;    // Q16.16 fixed-point divider ratio (e.g. 131072 for 2.000x, 4 bytes)
+  uint8_t  reserved[6];        // Reserved for future trims (6 bytes)
 };
 
 // --- Complete Version 1 Block (96 Bytes total on flash) ---
