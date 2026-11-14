@@ -12,6 +12,8 @@
 
 #include "driver/gpio.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -71,11 +73,52 @@ inline uint32_t openhvac_adc_sample_mv(int pin) {
   chan_config.atten = ADC_ATTEN_DB_12;
   chan_config.bitwidth = ADC_BITWIDTH_DEFAULT;
   adc_oneshot_config_channel(adc_handle, chan, &chan_config);
+
+  adc_cali_handle_t cali_handle = nullptr;
+  bool calibrated = false;
+
+#if defined(ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED) && ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED
+  adc_cali_line_fitting_config_t cali_config = {};
+  cali_config.unit_id = unit;
+  cali_config.atten = ADC_ATTEN_DB_12;
+  cali_config.bitwidth = ADC_BITWIDTH_DEFAULT;
+  if (adc_cali_create_scheme_line_fitting(&cali_config, &cali_handle) == ESP_OK) {
+    calibrated = true;
+  }
+#elif defined(ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED) && ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
+  adc_cali_curve_fitting_config_t cali_config = {};
+  cali_config.unit_id = unit;
+  cali_config.chan = chan;
+  cali_config.atten = ADC_ATTEN_DB_12;
+  cali_config.bitwidth = ADC_BITWIDTH_DEFAULT;
+  if (adc_cali_create_scheme_curve_fitting(&cali_config, &cali_handle) == ESP_OK) {
+    calibrated = true;
+  }
+#endif
+
   int raw = 0;
   uint32_t mv = 3300;
   if (adc_oneshot_read(adc_handle, chan, &raw) == ESP_OK) {
-    mv = (static_cast<uint32_t>(raw) * 3300) / 4095;
+    if (calibrated && cali_handle != nullptr) {
+      int cal_mv = 0;
+      if (adc_cali_raw_to_voltage(cali_handle, raw, &cal_mv) == ESP_OK) {
+        mv = (cal_mv > 0) ? static_cast<uint32_t>(cal_mv) : 0;
+      } else {
+        mv = (static_cast<uint32_t>(raw) * 3300) / 4095;
+      }
+    } else {
+      mv = (static_cast<uint32_t>(raw) * 3300) / 4095;
+    }
   }
+
+  if (calibrated && cali_handle != nullptr) {
+#if defined(ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED) && ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED
+    adc_cali_delete_scheme_line_fitting(cali_handle);
+#elif defined(ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED) && ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
+    adc_cali_delete_scheme_curve_fitting(cali_handle);
+#endif
+  }
+
   adc_oneshot_del_unit(adc_handle);
   return mv;
 }

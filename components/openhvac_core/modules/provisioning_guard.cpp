@@ -58,13 +58,13 @@ void ProvisioningGuard::halt_if_unprovisioned(int status_led_pin) {
   fputs("\n"
 "======================================================================\n"
 " [CRITICAL ERROR] UNPROVISIONED SILICON DETECTED!\n"
-" Neither eFuse OTP (BLK3) nor Factory NVS (factory_cal) is initialized.\n"
+" Neither eFuse OTP (BLK3) nor Factory Data (factory_data) is initialized.\n"
 " Hardware profile is unknown. System halted to protect hardware.\n"
 "\n"
 " ACTION REQUIRED:\n"
-"   Flash the board NVS partition before booting:\n"
-"   python build.py --nvs rev1_0\n"
-"   esptool.py write_flash 0xf000 dist/openhvac-rev1_0.factory_nvs.bin\n"
+"   Flash the factory_data partition before booting:\n"
+"   python production/build_production.py --factory-data rev1_0\n"
+"   esptool.py write_flash 0x3ff000 dist/openhvac-rev1_0.factory_data.bin\n"
 "======================================================================\n\n", stdout);
   fflush(stdout);
 
@@ -78,7 +78,7 @@ void ProvisioningGuard::halt_if_unprovisioned(int status_led_pin) {
       openhvac_gpio_write(halt_led, false);
       openhvac_delay_ms(100);
     }
-    fputs("[HALT] System waiting for NVS provisioning at partition 0xf000...\n", stdout);
+    fputs("[HALT] System waiting for Factory Data provisioning at partition 0x3ff000...\n", stdout);
     fflush(stdout);
   }
 #endif

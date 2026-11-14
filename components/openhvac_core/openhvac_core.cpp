@@ -18,7 +18,7 @@
 
 #include "openhvac_hal.h"
 #include "modules/boot_banner.h"
-#include "factory_nvs.h"
+#include "factory_data.h"
 #include "modules/hvac_config.h"
 
 #if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
@@ -152,12 +152,19 @@ void OpenHVACCore::init_hardware_identity() {
   this->mfg_batch_ = std::string(bbuf);
   this->schema_version_ = id.schema_ver;
 
-  // 2. Read calibration & board identity via FactoryNVS abstraction
-  float nvs_divider = 0.0f;
-  FactoryNVS::read_calibration(this->board_name_, this->cal_vref_mv_, nvs_divider, this->mfg_batch_);
-  FactoryNVS::read_auth_signature(this->auth_sig_);
-  if (nvs_divider > 0.1f) {
-    this->power_monitor_.set_calibrated_divider(nvs_divider);
+  // 2. Read calibration & board identity via FactoryData abstraction
+  float factory_divider = 0.0f;
+  uint32_t hw_flags = 0;
+  FactoryData::read_calibration(
+      this->board_name_,
+      this->cal_vref_mv_,
+      factory_divider,
+      this->mfg_batch_,
+      this->auth_sig_,
+      hw_flags
+  );
+  if (factory_divider > 0.1f) {
+    this->power_monitor_.set_calibrated_divider(factory_divider);
   }
 
   // Check for OTA firmware / major hardware profile mismatch

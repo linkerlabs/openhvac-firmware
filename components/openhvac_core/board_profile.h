@@ -93,8 +93,8 @@ static inline uint16_t calculate_identity_crc16(const SiliconIdentity &id) {
 }  // namespace openhvac_core
 }  // namespace esphome
 
-// Include the standalone Factory NVS hardware partition abstraction
-#include "factory_nvs.h"
+// Include the standalone Factory Data hardware partition abstraction
+#include "factory_data.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -141,9 +141,9 @@ class BoardResolver {
 
     uint8_t pcb_minor = 0;
     bool efuse_valid = false;
-    bool nvs_valid = false;
+    bool factory_data_valid = false;
     SiliconIdentity efuse_id{};
-    SiliconIdentity nvs_id{};
+    SiliconIdentity factory_data_id{};
 
 #ifdef USE_ESP32
     // 1. Read Silicon OTP eFuse (12 Bytes / 96 bits from EFUSE_BLK3)
@@ -155,19 +155,8 @@ class BoardResolver {
       }
     }
 
-    // 2. Read Factory NVS partition via FactoryNVS abstraction
-    nvs_valid = FactoryNVS::read_identity(nvs_id);
-
-    // 3. Auto-Healing: If eFuse is burned & valid, but NVS is missing or corrupted, auto-heal NVS!
-    if (efuse_valid && !nvs_valid) {
-      bool dummy_future = false;
-      const auto &prof = find_variant(efuse_id.pcb_major, efuse_id.pcb_minor, dummy_future);
-      if (FactoryNVS::auto_heal(efuse_id, prof)) {
-        is_auto_healed() = true;
-        nvs_valid = true;
-        nvs_id = efuse_id;
-      }
-    }
+    // 2. Read Factory Data partition (0x3FF000 C-Struct)
+    factory_data_valid = FactoryData::read_identity(factory_data_id);
 #endif
 
     // 4. Authority Resolution
@@ -176,23 +165,21 @@ class BoardResolver {
 
     if (efuse_valid) {
       get_identity() = efuse_id;
-      get_source() = is_auto_healed()
-          ? "eFuse OTP (Locked) [NVS Auto-Healed]"
-          : "eFuse OTP (Locked)";
+      get_source() = "eFuse OTP (Locked)";
       target_major = efuse_id.pcb_major;
       target_minor = efuse_id.pcb_minor;
       is_bench_mode() = false;
       is_unprovisioned() = false;
-    } else if (nvs_valid) {
-      // Bench Prototype Mode: eFuse is unburned, but valid NVS was flashed
-      get_identity() = nvs_id;
-      get_source() = "BENCH PROTOTYPE (eFuse Unburned | Using Factory NVS)";
-      target_major = nvs_id.pcb_major;
-      target_minor = nvs_id.pcb_minor;
+    } else if (factory_data_valid) {
+      // Bench Prototype Mode: eFuse is unburned, but valid Factory Data sector was flashed
+      get_identity() = factory_data_id;
+      get_source() = "BENCH PROTOTYPE (eFuse Unburned | Using Factory Data Sector)";
+      target_major = factory_data_id.pcb_major;
+      target_minor = factory_data_id.pcb_minor;
       is_bench_mode() = true;
       is_unprovisioned() = false;
     } else {
-      // Neither eFuse nor NVS is provisioned: Unprovisioned silicon
+      // Neither eFuse nor Factory Data is provisioned: Unprovisioned silicon
       is_unprovisioned() = true;
       is_bench_mode() = false;
       get_source() = "UNPROVISIONED SILICON (Halted)";

@@ -1,6 +1,5 @@
 #include "factory_calibration.h"
 #include "../openhvac_hal.h"
-#include "../factory_nvs.h"
 #include <cstdio>
 
 namespace esphome {
@@ -101,35 +100,28 @@ CalibrationResult FactoryCalibration::execute_self_calibration(const BoardProfil
   res.cal_divider_milli = static_cast<uint16_t>(div_milli);
   res.cal_divider = static_cast<float>(div_milli) / 1000.0f;
 
-  if (FactoryNVS::write_cal_divider(res.cal_divider_milli)) {
-    res.success = true;
-    res.status_msg = "Calibrated and committed to NVS";
-    char log_buf[140];
-    snprintf(log_buf, sizeof(log_buf),
-             "[CAL:PASS] Target=%u mV | MeasuredPin=%u mV | CalDivider=%.3f (Committed to factory_cal)\n",
-             static_cast<unsigned int>(res.target_voltage_mv),
-             static_cast<unsigned int>(res.measured_raw_mv),
-             res.cal_divider);
-    fputs(log_buf, stdout);
-    fflush(stdout);
+  res.success = true;
+  res.status_msg = "Calibrated in-memory";
+  char log_buf[140];
+  snprintf(log_buf, sizeof(log_buf),
+           "[CAL:PASS] Target=%u mV | MeasuredPin=%u mV | CalDivider=%.3f (Applied in-memory)\n",
+           static_cast<unsigned int>(res.target_voltage_mv),
+           static_cast<unsigned int>(res.measured_raw_mv),
+           res.cal_divider);
+  fputs(log_buf, stdout);
+  fflush(stdout);
 
-    // Visual Pass Indication: 3 rapid LED flashes then solid ON
-    if (status_led_pin >= 0) {
-      bool led_on = (hw != nullptr) ? !hw->led_inverted : true;
-      bool led_off = !led_on;
-      for (int i = 0; i < 3; i++) {
-        openhvac_gpio_write(status_led_pin, led_on);
-        openhvac_delay_ms(80);
-        openhvac_gpio_write(status_led_pin, led_off);
-        openhvac_delay_ms(80);
-      }
+  // Visual Pass Indication: 3 rapid LED flashes then solid ON
+  if (status_led_pin >= 0) {
+    bool led_on = (hw != nullptr) ? !hw->led_inverted : true;
+    bool led_off = !led_on;
+    for (int i = 0; i < 3; i++) {
       openhvac_gpio_write(status_led_pin, led_on);
+      openhvac_delay_ms(80);
+      openhvac_gpio_write(status_led_pin, led_off);
+      openhvac_delay_ms(80);
     }
-  } else {
-    res.success = false;
-    res.status_msg = "Failed to commit calibration to NVS partition";
-    fputs("[CAL:FAIL] Flash NVS write failed!\n", stdout);
-    fflush(stdout);
+    openhvac_gpio_write(status_led_pin, led_on);
   }
 
   return res;

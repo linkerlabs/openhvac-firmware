@@ -65,9 +65,9 @@ const char* reset_reason_str(uint8_t reason_code) {
 
 const char* hal_state_str(HalSyncState state) {
   switch (state) {
-    case HalSyncState::SYNCED_EFUSE_AND_NVS:  return "SYNCED (eFuse + NVS Match)";
+    case HalSyncState::SYNCED_EFUSE_AND_NVS:  return "LOCKED_EFUSE (Silicon OTP Active)";
     case HalSyncState::HEALED_NVS_FROM_EFUSE: return "HEALED (Auto-Repaired from eFuse)";
-    case HalSyncState::FALLBACK_NVS_ONLY:     return "BENCH_PROTOTYPE (eFuse Unburned | NVS Active)";
+    case HalSyncState::FALLBACK_NVS_ONLY:     return "BENCH_PROTOTYPE (eFuse Unburned | Factory Data Sector Active)";
     case HalSyncState::UNPROVISIONED_ERROR:   return "UNPROVISIONED_ERROR";
     default:                                  return "UNKNOWN";
   }

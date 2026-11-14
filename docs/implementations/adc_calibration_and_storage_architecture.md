@@ -99,13 +99,13 @@ The factory sector begins with a 96-byte packed C-struct, padded with `0xFF` to 
 
 ---
 
-## 5. Status of `FactoryNVS` (`factory_nvs.h`)
+## 5. Purge of `FactoryNVS` (`factory_nvs.h`)
 
-`FactoryNVS` is **retained for backward-compatible interface stability** but operates primarily as a facade over `FactoryData`:
+`FactoryNVS` has been **completely purged** from the codebase:
 
-1. **Read Delegation**: `FactoryNVS::read_identity()`, `read_calibration()`, and `read_auth_signature()` first query `FactoryData`. When valid factory data exists at `0x3FF000`, the methods return immediately.
-2. **Legacy NVS Fallback**: The secondary fallback inside `FactoryNVS` attempts to access partition `"factory_cal"`. Because `"factory_cal"` was replaced by `"factory_data"` in `partitions.csv`, these legacy NVS read/write paths (`write_cal_divider()`, `auto_heal()`) are effectively bypassed in production.
-3. **No Purge Required**: Leaving `FactoryNVS` in place preserves code cohesion without introducing breaking API changes to calling modules (`board_profile.h`, `openhvac_core.cpp`).
+1. **Direct `FactoryData` Adoption**: All hardware identity lookups in `board_profile.h` and calibration queries in `openhvac_core.cpp` interface directly with the high-performance C-struct `FactoryData` sector at `0x3FF000`.
+2. **Elimination of Dead Partition Logic**: Because the `"factory_cal"` partition is no longer present in `partitions.csv`, the 250+ lines of unused partition mounting, key fetching, and fallback code in `factory_nvs.h` were eliminated.
+3. **Clean Decoupling**: Removing `factory_nvs.h` completely severs factory hardware data from NVS, ensuring that user NVS (`0x9000`) is exclusively reserved for runtime dynamic configurations (`hvac_cfg`, Wi-Fi, and ESPHome preferences).
 
 ---
 
