@@ -157,6 +157,7 @@ OpenHVAC supports seamless wireless updates:
 
 For developers and makers, detailed technical guides are available in the [`docs/`](docs/) directory:
 
+* ⚙️ **[Firmware Architecture & Mechanics](docs/firmware.md)** — Architectural overview, TCP/UDP ports, supervisory subsystems, and runtime mechanics.
 * 🛠️ **[Community & DIY Guide](docs/diy-guide.md)** — Step-by-step DIY hardware build: BOM, level shifter schematic, and pinouts.
 * 🔌 **[Hardware Specification](docs/hardware.md)** — Pinouts, Rev 1.0 schematic notes, level shifting, ADC calibration, and RF antenna guidance.
 * 💻 **[Developer Guide](docs/development.md)** — Target composition, ESPHome environment, and CLI commands.
