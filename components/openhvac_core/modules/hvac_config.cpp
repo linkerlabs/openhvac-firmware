@@ -42,8 +42,8 @@ bool HvacConfigManager::load(HvacProtocolConfig &cfg) {
   cfg.unpack_flags(rec.flags);
 
   ESP_LOGI(TAG, "Loaded atomic HVAC recipe: '%s' (v%u) | baud=%u, parity=%u, stop=%u, inv_rx=%u, inv_tx=%u, poll=%ums",
-           cfg.recipe.c_str(), cfg.recipe_ver, cfg.baud, cfg.parity, cfg.stop_bits,
-           cfg.inv_rx, cfg.inv_tx, cfg.poll_ms);
+           cfg.recipe.c_str(), (unsigned) cfg.recipe_ver, (unsigned) cfg.baud, (unsigned) cfg.parity, (unsigned) cfg.stop_bits,
+           (unsigned) cfg.inv_rx, (unsigned) cfg.inv_tx, (unsigned) cfg.poll_ms);
   return true;
 #else
   return false;
@@ -75,7 +75,7 @@ bool HvacConfigManager::save(const HvacProtocolConfig &cfg) {
 
   if (err == ESP_OK) {
     ESP_LOGI(TAG, "Committed atomic HVAC recipe to NVS: '%s' (v%u, baud=%u, flags=0x%08X)",
-             rec.recipe, rec.recipe_ver, rec.baud, rec.flags);
+             rec.recipe, (unsigned) rec.recipe_ver, (unsigned) rec.baud, (unsigned) rec.flags);
     return true;
   }
   ESP_LOGE(TAG, "Failed to commit atomic HVAC recipe to NVS (err=%d)", err);
@@ -133,7 +133,7 @@ bool HvacConfigManager::apply_uart_hardware(int uart_port, const HvacProtocolCon
   uart_flush_input(port);
 
   ESP_LOGI(TAG, "Applied UART hardware config: port=%d, baud=%u, parity=%d, inv_rx=%d, inv_tx=%d",
-           uart_port, cfg.baud, parity, cfg.inv_rx, cfg.inv_tx);
+           uart_port, (unsigned) cfg.baud, parity, cfg.inv_rx, cfg.inv_tx);
   return true;
 #else
   return false;
