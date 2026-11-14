@@ -54,16 +54,15 @@ class TestFactoryDataGenerator(unittest.TestCase):
             self.assertEqual(struct_ver, FACTORY_STRUCT_V1)
             self.assertEqual(payload_len, FACTORY_PAYLOAD_LEN_V1)
 
-            # Unpack body: major(1), minor(1), var(1), yr(1), wk(1), key(1), sku(2), flags(4), div(4), reserved(8)
-            major, minor, var, yr, wk, key, sku, flags, div, reserved = struct.unpack(
-                "<BBBBBB2sII8s",
+            # Unpack body: major(1), minor(1), var(1), yr(1), wk(1), key(1), sku(2), flags(4), reserved(12)
+            major, minor, var, yr, wk, key, sku, flags, reserved = struct.unpack(
+                "<BBBBBB2sI12s",
                 raw[8:32],
             )
             self.assertEqual(major, 1)
             self.assertEqual(minor, 0)
             self.assertEqual(sku, b"OH")
-            self.assertEqual(div, 131072)  # 2.0 ratio
-            self.assertEqual(reserved, b"\x00" * 8)
+            self.assertEqual(reserved, b"\x00" * 12)
 
             # Signature sits at bytes [32..96]
             sig = raw[32:96]
@@ -77,7 +76,6 @@ class TestFactoryDataGenerator(unittest.TestCase):
             info = inspect_factory_data_sector(raw)
             self.assertEqual(info["board_rev"], "1.0")
             self.assertEqual(info["sku"], "OH")
-            self.assertAlmostEqual(info["cal_divider_ratio"], 2.0, places=4)
             self.assertEqual(info["struct_version"], 1)
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)

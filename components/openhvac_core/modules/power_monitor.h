@@ -11,7 +11,6 @@ class PowerMonitor {
   PowerMonitor() = default;
 
   void init(const BoardProfile *hw);
-  void set_calibrated_divider(float divider);
   float sample_voltage();
   float get_last_voltage() const { return this->last_voltage_; }
   const char *get_health_summary() const;
@@ -22,7 +21,6 @@ class PowerMonitor {
  private:
   const BoardProfile *hw_{nullptr};
   float last_voltage_{0.0f};
-  float calibrated_divider_{0.0f};
   float fallback_divider_{2.0f};
 };
 

@@ -35,7 +35,6 @@ class TestNVSGenerator(unittest.TestCase):
         self.assertIn("board_name", keys)
         self.assertIn("board_rev_major", keys)
         self.assertIn("board_rev_minor", keys)
-        self.assertIn("cal_divider", keys)
         self.assertIn("schema_version", keys)
 
         # Ensure board_rev string is NOT in NVS (strictly 2-byte major/minor integers)

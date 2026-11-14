@@ -83,8 +83,7 @@ The factory sector begins with a 96-byte packed C-struct, padded with `0xFF` to 
 │   • uint8_t  key_id (0 = Root Production Key)                          │
 │   • char     sku[2] ("OH")                                             │
 │   • uint32_t hw_flags (transceiver, RS485, antenna populated bitmask) │
-│   • uint32_t cal_divider_q16 (Q16.16 fixed-point hardware divider)    │
-│   • uint8_t  reserved[8]                                               │
+│   • uint8_t  reserved[12] (Reserved for future hardware expansion)     │
 ├────────────────────────────────────────────────────────────────────────┤
 │ Cryptographic Signature (64 Bytes)                                     │
 │   • Ed25519 digital signature over bytes [0 .. 31]                      │

@@ -130,8 +130,6 @@ def load_board_profile(board: str) -> tuple[dict[str, Any], dict[str, str], str]
     if "board_name" not in board_identity and "board_name" in substitutions:
         board_identity["board_name"] = substitutions["board_name"]
         board_identity["board_rev"] = substitutions.get("board_rev", "1.0")
-        if "cal_divider" in substitutions:
-            board_identity["cal_divider"] = parse_yaml_scalar(substitutions["cal_divider"])
         if "schema_version" in substitutions:
             board_identity["schema_version"] = parse_yaml_scalar(substitutions["schema_version"])
 

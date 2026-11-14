@@ -152,19 +152,14 @@ void OpenHVACCore::init_hardware_identity() {
   this->mfg_batch_ = std::string(bbuf);
   this->schema_version_ = id.schema_ver;
 
-  // 2. Read calibration & board identity via FactoryData abstraction
-  float factory_divider = 0.0f;
+  // 2. Read hardware metadata & auth signature via FactoryData abstraction
   uint32_t hw_flags = 0;
   FactoryData::read_calibration(
       this->board_name_,
-      factory_divider,
       this->mfg_batch_,
       this->auth_sig_,
       hw_flags
   );
-  if (factory_divider > 0.1f) {
-    this->power_monitor_.set_calibrated_divider(factory_divider);
-  }
 
   // Check for OTA firmware / major hardware profile mismatch
   if (this->board_name_ != this->compiled_board_name_ ||
@@ -200,9 +195,6 @@ void OpenHVACCore::setup() {
   // 3b. Execute autonomous self-calibration if triggered
   if (this->radio_mode_ == RadioMode::NO_RADIO_CAL) {
     this->cal_result_ = FactoryCalibration::execute_self_calibration(this->hw_, this->get_status_led_pin_int());
-    if (this->cal_result_.success) {
-      this->power_monitor_.set_calibrated_divider(this->cal_result_.cal_divider);
-    }
   }
 
   // 3c. Configure dynamic peripherals & power monitor from Rainbow Table
