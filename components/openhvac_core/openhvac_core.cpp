@@ -157,7 +157,6 @@ void OpenHVACCore::init_hardware_identity() {
   uint32_t hw_flags = 0;
   FactoryData::read_calibration(
       this->board_name_,
-      this->cal_vref_mv_,
       factory_divider,
       this->mfg_batch_,
       this->auth_sig_,
@@ -422,7 +421,6 @@ DiagnosticTelemetrySnapshot OpenHVACCore::sample_diagnostic_telemetry() {
   snap.v_cold_mv = g_boot_diag.v_cold_mv;
   snap.voltage_dip_mv = g_boot_diag.v_max_dip_mv;
   snap.adc_divider = this->power_monitor_.get_divider();
-  snap.cal_vref = this->cal_vref_mv_;
 #if defined(USE_ESP32_VARIANT_ESP32)
   uint8_t raw_temp = temprature_sens_read();
   if (raw_temp != 128) {

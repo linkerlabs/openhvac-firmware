@@ -8,7 +8,6 @@ substitutions:
   # Hardware Board Identity
   board_name: "diy_esp32"
   board_rev: "1.0"
-  cal_vref: "1100"
   cal_divider: "2000"
   schema_version: "1"
 

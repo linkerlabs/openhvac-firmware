@@ -36,7 +36,6 @@ size_t DiagnosticTelemetrySnapshot::to_json(char *buffer, size_t max_len) const 
       "\"v_cold_mv\":%u,"
       "\"voltage_dip_mv\":%d,"
       "\"adc_divider\":%.3f,"
-      "\"cal_vref\":%u,"
       "\"internal_temp_c\":%.1f,"
       "\"boot_count\":%u,"
       "\"brownouts\":%u,"
@@ -72,7 +71,6 @@ size_t DiagnosticTelemetrySnapshot::to_json(char *buffer, size_t max_len) const 
       static_cast<unsigned int>(this->v_cold_mv),
       static_cast<int>(this->voltage_dip_mv),
       this->adc_divider,
-      static_cast<unsigned int>(this->cal_vref),
       this->internal_temp_c,
       static_cast<unsigned int>(this->boot_count),
       static_cast<unsigned int>(this->brownouts),

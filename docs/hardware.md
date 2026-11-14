@@ -125,7 +125,6 @@ The OpenHVAC partition table allocates a dedicated 16 KB read-only calibration p
 | `board_name` | `string` | 8 B | `"openhvac"` | Model family identifier |
 | `board_rev_major` | `u8` | 1 B | `1` | Hardware major version |
 | `board_rev_minor` | `u8` | 1 B | `0` | Hardware minor version |
-| `cal_vref` | `u16` | 2 B | `1100` | Factory ADC reference voltage (mV) |
 | `cal_divider` | `u16` | 2 B | `2000` | Fixed-point divider ratio ($2.000\times$) |
 | `mfg_batch` | `string` | 7 B | `"2026-B1"` | Factory manufacturing lot code |
 | `schema_version` | `u8` | 1 B | `1` | NVS layout schema version |

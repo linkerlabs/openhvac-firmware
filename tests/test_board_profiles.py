@@ -41,7 +41,6 @@ class TestBoardProfiles(unittest.TestCase):
         self.assertEqual(nvs_data["board_rev_major"], 1)
         self.assertEqual(nvs_data["board_rev_minor"], 0)
         self.assertEqual(nvs_data["schema_version"], 1)
-        self.assertEqual(nvs_data["cal_vref"], 1100)
         self.assertEqual(nvs_data["cal_divider"], 2000)
 
         # Hardware Pinout Substitutions

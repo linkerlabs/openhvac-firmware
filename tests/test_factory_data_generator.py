@@ -54,16 +54,16 @@ class TestFactoryDataGenerator(unittest.TestCase):
             self.assertEqual(struct_ver, FACTORY_STRUCT_V1)
             self.assertEqual(payload_len, FACTORY_PAYLOAD_LEN_V1)
 
-            # Unpack body: major(1), minor(1), var(1), yr(1), wk(1), key(1), sku(2), flags(4), vref(2), div(4), reserved(6)
-            major, minor, var, yr, wk, key, sku, flags, vref, div, reserved = struct.unpack(
-                "<BBBBBB2sIHI6s",
+            # Unpack body: major(1), minor(1), var(1), yr(1), wk(1), key(1), sku(2), flags(4), div(4), reserved(8)
+            major, minor, var, yr, wk, key, sku, flags, div, reserved = struct.unpack(
+                "<BBBBBB2sII8s",
                 raw[8:32],
             )
             self.assertEqual(major, 1)
             self.assertEqual(minor, 0)
             self.assertEqual(sku, b"OH")
             self.assertEqual(div, 131072)  # 2.0 ratio
-            self.assertEqual(reserved, b"\x00" * 6)
+            self.assertEqual(reserved, b"\x00" * 8)
 
             # Signature sits at bytes [32..96]
             sig = raw[32:96]

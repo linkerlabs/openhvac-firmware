@@ -7,7 +7,6 @@ substitutions:
   # Hardware Board Identity & Calibration Constants
   board_name: "openhvac"
   board_rev: "1.0"
-  cal_vref: "1100"
   cal_divider: "2000"
   schema_version: "1"
 

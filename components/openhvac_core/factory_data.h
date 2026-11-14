@@ -47,9 +47,8 @@ struct __attribute__((packed)) OpenHVACFactoryV1Body {
   uint8_t  key_id;             // 0 = LinkerLabs Production Root Key v1
   char     sku[2];             // "OH"
   uint32_t hw_flags;           // Bitmask of populated hardware circuits (4 bytes)
-  uint16_t cal_vref_mv;        // Measured ADC bandgap Vref (mV, e.g. 1100, 2 bytes)
   uint32_t cal_divider_q16;    // Q16.16 fixed-point divider ratio (e.g. 131072 for 2.000x, 4 bytes)
-  uint8_t  reserved[6];        // Reserved for future trims (6 bytes)
+  uint8_t  reserved[8];        // Reserved for future trims (8 bytes)
 };
 
 // --- Complete Version 1 Block (96 Bytes total on flash) ---
@@ -124,7 +123,6 @@ class FactoryData {
   // Reads calibration trims and Ed25519 authentication signature
   static bool read_calibration(
       std::string &board_name,
-      uint16_t &vref,
       float &divider,
       std::string &batch,
       std::string &auth_sig,
@@ -136,9 +134,6 @@ class FactoryData {
     }
 
     board_name = "openhvac";
-    if (block.body.cal_vref_mv >= 900 && block.body.cal_vref_mv <= 1300) {
-      vref = block.body.cal_vref_mv;
-    }
 
     if (block.body.cal_divider_q16 >= 32768 && block.body.cal_divider_q16 <= 1638400) {
       divider = static_cast<float>(block.body.cal_divider_q16) / 65536.0f;

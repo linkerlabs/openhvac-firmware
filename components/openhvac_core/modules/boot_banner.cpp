@@ -181,8 +181,8 @@ R"(========================================================
   emit_kv("Silicon Identity", "%s [CRC: 0x%04X] | Batch: %s | Variant: %u | Schema: v%u",
           core.get_identity_source(), id.crc16, core.get_mfg_batch(), id.hw_variant, id.schema_ver);
   emit_kv("Authenticity Sig", "%s", core.get_auth_sig_short().c_str());
-  emit_kv("Factory Calib", "Vref=%u mV | Divider=%.2f",
-          core.get_cal_vref(), core.get_cal_divider());
+  emit_kv("Hardware Divider", "Ratio=%.2fx (eFuse ADC + Fixed Divider)",
+          core.get_cal_divider());
   emit_kv("Build Timestamp", "%s", __DATE__ " " __TIME__);
   emit_kv("Active Boot Slot", "%s", core.get_active_partition());
   emit_kv("Firmware Build SHA", "%s (%s)", core.get_short_sha().c_str(), core.get_elf_sha256().c_str());

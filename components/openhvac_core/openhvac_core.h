@@ -121,7 +121,6 @@ class OpenHVACCore : public Component {
     }
     return this->auth_sig_.substr(0, 8) + "... [Ed25519 Provisioned]";
   }
-  uint16_t get_cal_vref() const { return this->cal_vref_mv_; }
   bool is_profile_mismatch() const { return this->profile_mismatch_; }
   bool is_future_hardware() const { return BoardResolver::is_future_revision(); }
   const char *get_hw_sku() const { return this->hw_ ? this->hw_->hw_sku : "OH-ESP32-R10"; }
@@ -229,7 +228,6 @@ class OpenHVACCore : public Component {
   uint8_t board_rev_major_{1};
   uint8_t board_rev_minor_{0};
   std::string identity_source_{"Compiled Default (Fallback)"};
-  uint16_t cal_vref_mv_{1100};
   uint8_t schema_version_{1};
   std::string mfg_batch_{"unknown"};
   std::string auth_sig_{""};

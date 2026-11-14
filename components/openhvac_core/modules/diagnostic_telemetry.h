@@ -45,7 +45,6 @@ struct DiagnosticTelemetrySnapshot {
   uint32_t    v_cold_mv{3300};
   int16_t     voltage_dip_mv{0};
   float       adc_divider{2.000f};
-  uint16_t    cal_vref{1100};
   float       internal_temp_c{0.0f};
 
   // 5. Silicon Stability & Lifecycle
