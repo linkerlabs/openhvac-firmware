@@ -107,40 +107,56 @@ The factory sector begins with a 96-byte packed C-struct, padded with `0xFF` to 
 
 ---
 
-## 6. User NVS: Dynamic UART & Protocol Configuration (`hvac_cfg`)
+## 6. User NVS: Atomic Dongle Recipe & Protocol Configuration (`"hvac_cfg"`)
 
-The primary NVS partition (`0x9000`, 20 KB) is managed by standard ESP-IDF NVS drivers and is dedicated to **runtime configuration**.
+The primary NVS partition (`0x9000`, 20 KB) is managed by standard ESP-IDF wear-leveled NVS drivers and is dedicated to **runtime configuration**.
 
-### 6.1 The `"hvac_cfg"` NVS Namespace
-Managed by `HvacConfigManager` (`components/openhvac_core/modules/hvac_config.cpp`), this namespace persists dynamic protocol parameters:
+### 6.1 The 32-Byte Atomic Recipe Blob (`KEY_RECIPE = "recipe"`)
+Managed by `HvacConfigManager` (`components/openhvac_core/modules/hvac_config.h/.cpp`), the legacy 9 individual NVS keys (`driver`, `baud`, `parity`, `stop`, `inv_rx`, `inv_tx`, `poll_ms`, `slug`, `cfg_crc`) have been consolidated into a **single 32-byte atomic blob** stored under the key `"recipe"`.
 
-| NVS Key | Type | Description |
-| :--- | :--- | :--- |
-| **`"driver"`** | `string` | Target protocol driver name (e.g. `"mitsubishi"`, `"hisense"`). |
-| **`"baud"`** | `u32` | HVAC bus baud rate (e.g. `9600`, `2400`). |
-| **`"parity"`** | `u8` | Parity: `0` (None/8N1), `1` (Even/8E1), `2` (Odd/8O1). |
-| **`"stop"`** | `u8` | Stop bits (`1` or `2`). |
-| **`"inv_rx"`** | `u8` | Hardware UART RX line inversion (`0` or `1`). |
-| **`"inv_tx"`** | `u8` | Hardware UART TX line inversion (`0` or `1`). |
-| **`"poll_ms"`** | `u16` | Protocol polling cycle in milliseconds. |
-| **`"slug"`** | `string` | Specific AC unit profile slug (e.g. `"msz_gl"`). |
-| **`"cfg_crc"`** | `u32` | CRC32 verification checksum. |
+This struct occupies **exactly one 32-byte NVS entry slot**, eliminating flash write fragmentation, wear overhead, and partial-write corruption during unexpected power loss:
+
+```cpp
+struct __attribute__((packed)) HvacRecipeRecord {
+  uint8_t  magic;                              // 0x52 ('R' for Recipe, 1 byte)
+  uint8_t  recipe_ver;                         // Recipe schema version (1 byte)
+  uint16_t poll_ms;                            // Polling interval in ms (2 bytes)
+  uint32_t baud;                               // Physical UART baud rate (4 bytes)
+  uint32_t flags;                              // 32-bit aggregate bitfield (4 bytes)
+  char     recipe[MAX_RECIPE_NAME_LEN];        // Capped dongle variant recipe name (20 bytes)
+};
+static_assert(sizeof(HvacRecipeRecord) == 32, "HvacRecipeRecord must be exactly 32 bytes for 1 NVS slot");
+```
+
+#### 32-Bit Aggregate Protocol & Hardware Flags (`flags`)
+| Bit Offset | Name | Mask | Description |
+| :--- | :--- | :--- | :--- |
+| **`[0]`** | `inv_rx` | `0x00000001` | UART RX signal polarity (`0` = Normal, `1` = Inverted). |
+| **`[1]`** | `inv_tx` | `0x00000002` | UART TX signal polarity (`0` = Normal, `1` = Inverted). |
+| **`[2..3]`** | `parity` | `0x0000000C` | Parity mode (`0` = None/8N1, `1` = Even/8E1, `2` = Odd/8O1). |
+| **`[4]`** | `stop_bits` | `0x00000010` | Stop bits (`0` = 1 Stop Bit, `1` = 2 Stop Bits). |
+| **`[5..31]`** | `reserved` | `0xFFFFFFE0` | Reserved for future transceiver modes (RS-485 DE pin, hardware flow control). |
+
+#### Capped Dongle Variant Recipe Name (`recipe`)
+- **Capacity**: Strictly capped to `MAX_RECIPE_NAME_LEN = 20` bytes (19 ASCII characters + null terminator).
+- **Purpose**: Unifies brand and dongle profile variant (e.g. `"mitsubishi"`, `"hisense"`, `"daikin_s21"`, `"midea_dongle_v2"`).
+- **Safety**: `set_recipe_name()` truncates oversized input automatically, guaranteeing zero buffer overflows.
 
 ### 6.2 Key Runtime Workflows
 
 #### A. Startup Hardware Reconfiguration
-During `OpenHVACCore::setup()`, after attaching the physical UART component, the core loads `"hvac_cfg"` from user NVS. If custom settings exist, `HvacConfigManager::apply_uart_hardware()` reconfigures the ESP32 hardware UART registers on the fly.
+During `OpenHVACCore::setup()`, after attaching the physical UART component, the core loads `"recipe"` from user NVS. If a valid record exists (`magic == 0x52`), `HvacConfigManager::apply_uart_hardware()` unpacks the bitfield flags and reconfigures the ESP32 hardware UART registers on the fly.
 
 #### B. Autonomous Bus Polarity Self-Healing
 During runtime operation (`OpenHVACCore::loop()`):
 1. `BusMonitor` tracks physical UART framing errors.
 2. If excessive framing errors occur on an unverified bus, the system detects inverted line signaling (e.g. certain Hisense indoor units).
 3. The watchdog dynamically flips hardware line polarity via `HvacConfigManager::apply_inversion(port, true, true)`.
-4. It immediately commits `inv_rx = 1` and `inv_tx = 1` into `"hvac_cfg"` in User NVS.
+4. It immediately commits `inv_rx = 1` and `inv_tx = 1` atomically into `"recipe"` in User NVS.
 5. On all subsequent reboots, the device boots directly with the correct polarity.
 
 #### C. Home Assistant & Telemetry API Controls
-Runtime commands (`set_hvac_baud`, `set_hvac_polarity`, `reconfigure_hvac`, `reset_hvac_config`) update the live hardware registers and synchronize with user NVS.
+Runtime commands (`set_hvac_recipe`, `set_hvac_config`, `set_hvac_baud`, `set_hvac_polarity`, `reset_hvac_config`) update the live hardware registers and synchronize with user NVS via single atomic writes.
 
 ---
 

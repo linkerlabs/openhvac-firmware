@@ -15,48 +15,35 @@ bool HvacConfigManager::load(HvacProtocolConfig &cfg) {
     return false;
   }
 
-  char buf[64] = {0};
-  size_t len = sizeof(buf);
-  if (nvs_get_str(handle, "driver", buf, &len) == ESP_OK) {
-    cfg.driver = std::string(buf);
-  }
-
-  uint32_t val32 = 0;
-  if (nvs_get_u32(handle, "baud", &val32) == ESP_OK && val32 > 0) {
-    cfg.baud = val32;
-  }
-
-  uint8_t val8 = 0;
-  if (nvs_get_u8(handle, "parity", &val8) == ESP_OK) {
-    cfg.parity = val8;
-  }
-  if (nvs_get_u8(handle, "stop", &val8) == ESP_OK) {
-    cfg.stop_bits = val8;
-  }
-  if (nvs_get_u8(handle, "inv_rx", &val8) == ESP_OK) {
-    cfg.inv_rx = val8;
-  }
-  if (nvs_get_u8(handle, "inv_tx", &val8) == ESP_OK) {
-    cfg.inv_tx = val8;
-  }
-
-  uint16_t val16 = 0;
-  if (nvs_get_u16(handle, "poll_ms", &val16) == ESP_OK && val16 > 0) {
-    cfg.poll_ms = val16;
-  }
-
-  len = sizeof(buf);
-  if (nvs_get_str(handle, "slug", buf, &len) == ESP_OK) {
-    cfg.slug = std::string(buf);
-  }
-
-  if (nvs_get_u32(handle, "cfg_crc", &val32) == ESP_OK) {
-    cfg.cfg_crc = val32;
-  }
-
+  HvacRecipeRecord rec{};
+  size_t required_size = sizeof(rec);
+  esp_err_t err = nvs_get_blob(handle, KEY_RECIPE, &rec, &required_size);
   nvs_close(handle);
-  ESP_LOGI(TAG, "Loaded HVAC config: baud=%u, parity=%u, inv_rx=%u, inv_tx=%u, slug=%s, crc=0x%08X",
-           cfg.baud, cfg.parity, cfg.inv_rx, cfg.inv_tx, cfg.slug.c_str(), cfg.cfg_crc);
+
+  if (err != ESP_OK || required_size != sizeof(rec)) {
+    return false;
+  }
+
+  if (rec.magic != RECIPE_MAGIC) {
+    ESP_LOGW(TAG, "Invalid recipe record magic (0x%02X != 0x%02X)", rec.magic, RECIPE_MAGIC);
+    return false;
+  }
+
+  // Ensure strict null termination on capped recipe string
+  rec.recipe[MAX_RECIPE_NAME_LEN - 1] = '\0';
+  cfg.recipe = std::string(rec.recipe);
+  cfg.recipe_ver = rec.recipe_ver;
+  if (rec.baud >= 1200 && rec.baud <= 115200) {
+    cfg.baud = rec.baud;
+  }
+  if (rec.poll_ms > 0) {
+    cfg.poll_ms = rec.poll_ms;
+  }
+  cfg.unpack_flags(rec.flags);
+
+  ESP_LOGI(TAG, "Loaded atomic HVAC recipe: '%s' (v%u) | baud=%u, parity=%u, stop=%u, inv_rx=%u, inv_tx=%u, poll=%ums",
+           cfg.recipe.c_str(), cfg.recipe_ver, cfg.baud, cfg.parity, cfg.stop_bits,
+           cfg.inv_rx, cfg.inv_tx, cfg.poll_ms);
   return true;
 #else
   return false;
@@ -65,30 +52,33 @@ bool HvacConfigManager::load(HvacProtocolConfig &cfg) {
 
 bool HvacConfigManager::save(const HvacProtocolConfig &cfg) {
 #ifdef USE_ESP32
+  HvacRecipeRecord rec{};
+  rec.magic = RECIPE_MAGIC;
+  rec.recipe_ver = cfg.recipe_ver;
+  rec.poll_ms = cfg.poll_ms;
+  rec.baud = cfg.baud;
+  rec.flags = cfg.pack_flags();
+  snprintf(rec.recipe, sizeof(rec.recipe), "%s", cfg.recipe.c_str());
+
   nvs_handle_t handle;
   if (nvs_open(NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {
     ESP_LOGE(TAG, "Failed to open NVS namespace '%s' for writing", NAMESPACE);
     return false;
   }
 
-  nvs_set_str(handle, "driver", cfg.driver.c_str());
-  nvs_set_u32(handle, "baud", cfg.baud);
-  nvs_set_u8(handle, "parity", cfg.parity);
-  nvs_set_u8(handle, "stop", cfg.stop_bits);
-  nvs_set_u8(handle, "inv_rx", cfg.inv_rx);
-  nvs_set_u8(handle, "inv_tx", cfg.inv_tx);
-  nvs_set_u16(handle, "poll_ms", cfg.poll_ms);
-  nvs_set_str(handle, "slug", cfg.slug.c_str());
-  nvs_set_u32(handle, "cfg_crc", cfg.cfg_crc);
-
-  esp_err_t err = nvs_commit(handle);
+  // Single atomic write transaction (32 bytes = 1 NVS flash entry slot)
+  esp_err_t err = nvs_set_blob(handle, KEY_RECIPE, &rec, sizeof(rec));
+  if (err == ESP_OK) {
+    err = nvs_commit(handle);
+  }
   nvs_close(handle);
 
   if (err == ESP_OK) {
-    ESP_LOGI(TAG, "Committed HVAC config to NVS (slug=%s, crc=0x%08X)", cfg.slug.c_str(), cfg.cfg_crc);
+    ESP_LOGI(TAG, "Committed atomic HVAC recipe to NVS: '%s' (v%u, baud=%u, flags=0x%08X)",
+             rec.recipe, rec.recipe_ver, rec.baud, rec.flags);
     return true;
   }
-  ESP_LOGE(TAG, "Failed to commit HVAC config to NVS (err=%d)", err);
+  ESP_LOGE(TAG, "Failed to commit atomic HVAC recipe to NVS (err=%d)", err);
   return false;
 #else
   return false;

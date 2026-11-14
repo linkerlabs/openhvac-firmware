@@ -171,9 +171,12 @@ class OpenHVACCore : public Component {
   void set_hvac_baud(uint32_t baud);
   void set_hvac_polarity(bool inv_rx, bool inv_tx);
   void set_hvac_parity(uint8_t parity);
+  bool reconfigure_hvac(const std::string &recipe, uint8_t recipe_ver, uint32_t baud,
+                        uint8_t parity, uint8_t stop_bits, uint8_t inv_rx, uint8_t inv_tx,
+                        uint16_t poll_ms = 1000);
   bool reconfigure_hvac(const std::string &driver, uint32_t baud, uint8_t parity, uint8_t stop_bits,
                         uint8_t inv_rx, uint8_t inv_tx, uint16_t poll_ms,
-                        const std::string &slug, uint32_t cfg_crc);
+                        const std::string &slug, uint32_t cfg_crc = 0);
   void reset_hvac_config();
 
   // On-Demand Telemetry Event Dispatcher (Home Assistant Native API)

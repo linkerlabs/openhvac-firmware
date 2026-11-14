@@ -6,7 +6,6 @@
 esphome:
   name: ${name}
   name_add_mac_suffix: true
-  friendly_name: ${friendly_name}
   comment: "OpenHVAC Commercial Open-Source HVAC Controller"
   project:
     name: "linkerlabs.openhvac"
@@ -26,6 +25,19 @@ api:
     - service: request_telemetry
       then:
         - lambda: 'id(core_system)->send_telemetry_event();'
+    - service: set_hvac_recipe
+      variables:
+        recipe: string
+        recipe_ver: int
+        baud: int
+        parity: int
+        stop_bits: int
+        inv_rx: int
+        inv_tx: int
+        poll_ms: int
+      then:
+        - lambda: |-
+            id(core_system)->reconfigure_hvac(recipe, recipe_ver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms);
     - service: set_hvac_config
       variables:
         driver: string

@@ -486,22 +486,29 @@ void OpenHVACCore::set_hvac_parity(uint8_t parity) {
   HvacConfigManager::save(this->hvac_cfg_);
 }
 
-bool OpenHVACCore::reconfigure_hvac(const std::string &driver, uint32_t baud, uint8_t parity, uint8_t stop_bits,
-                                    uint8_t inv_rx, uint8_t inv_tx, uint16_t poll_ms,
-                                    const std::string &slug, uint32_t cfg_crc) {
-  this->hvac_cfg_.driver = driver;
+bool OpenHVACCore::reconfigure_hvac(const std::string &recipe, uint8_t recipe_ver, uint32_t baud,
+                                    uint8_t parity, uint8_t stop_bits, uint8_t inv_rx, uint8_t inv_tx,
+                                    uint16_t poll_ms) {
+  this->hvac_cfg_.set_recipe_name(recipe);
+  this->hvac_cfg_.recipe_ver = (recipe_ver != 0) ? recipe_ver : CURRENT_RECIPE_VER;
   this->hvac_cfg_.baud = baud;
   this->hvac_cfg_.parity = parity;
   this->hvac_cfg_.stop_bits = stop_bits;
   this->hvac_cfg_.inv_rx = inv_rx;
   this->hvac_cfg_.inv_tx = inv_tx;
   this->hvac_cfg_.poll_ms = poll_ms;
-  this->hvac_cfg_.slug = slug;
-  this->hvac_cfg_.cfg_crc = cfg_crc;
 
   bool ok = HvacConfigManager::apply_uart_hardware(this->get_uart_port(), this->hvac_cfg_);
   HvacConfigManager::save(this->hvac_cfg_);
   return ok;
+}
+
+bool OpenHVACCore::reconfigure_hvac(const std::string &driver, uint32_t baud, uint8_t parity, uint8_t stop_bits,
+                                    uint8_t inv_rx, uint8_t inv_tx, uint16_t poll_ms,
+                                    const std::string &slug, uint32_t cfg_crc) {
+  (void) cfg_crc;
+  std::string target_recipe = !slug.empty() ? slug : driver;
+  return this->reconfigure_hvac(target_recipe, CURRENT_RECIPE_VER, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms);
 }
 
 void OpenHVACCore::reset_hvac_config() {
