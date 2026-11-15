@@ -63,6 +63,25 @@ def get_git_tag(brand: str | None = None) -> str | None:
     return None
 
 
+def get_all_local_tags(repo_root: Path | None = None) -> list[str]:
+    """Returns sorted list of all Git tags present in the local repository."""
+    root = repo_root or REPO_ROOT
+    try:
+        res = subprocess.run(
+            ["git", "tag", "-l"],
+            cwd=root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode == 0:
+            return sorted([t.strip() for t in res.stdout.splitlines() if t.strip()])
+    except Exception:
+        pass
+    return []
+
+
 def get_git_commit_hash() -> str:
     """Returns short commit hash or 'unknown'."""
     try:

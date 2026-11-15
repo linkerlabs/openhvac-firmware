@@ -17,7 +17,7 @@ import zipfile
 from production.ops.artifacts import (
     create_release_archive,
     ensure_archive_gitignored,
-    write_global_release_manifest,
+    update_distribution_manifests,
 )
 from toolchain.composer import compose_target
 from toolchain.config import (
@@ -163,7 +163,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
             }
             channels_file.write_text(json.dumps(existing_channels, indent=2), encoding="utf-8")
 
-            # 2. Mock DIST_DIR temporarily to test write_global_release_manifest
+            # 2. Mock DIST_DIR temporarily to test update_distribution_manifests
             import production.ops.artifacts as artifacts_mod
             orig_dist = artifacts_mod.DIST_DIR
             artifacts_mod.DIST_DIR = temp_dir
@@ -192,8 +192,8 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 }
 
                 from unittest.mock import patch
-                with patch("toolchain.channels.get_git_tags", return_value=["hisense/v1.0.0"]):
-                    write_global_release_manifest([mitsu_manifest])
+                with patch("toolchain.channels.get_all_local_tags", return_value=["hisense/v1.0.0"]):
+                    update_distribution_manifests([mitsu_manifest])
 
                 # 4. Read back the merged channels.json
                 updated = json.loads(channels_file.read_text(encoding="utf-8"))
@@ -242,7 +242,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                         ],
                     },
                 }
-                write_global_release_manifest([mitsu_manifest])
+                update_distribution_manifests([mitsu_manifest])
 
                 # 2. Next build Daikin at 1.0.4
                 daikin_manifest = {
@@ -265,7 +265,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                         ],
                     },
                 }
-                write_global_release_manifest([daikin_manifest])
+                update_distribution_manifests([daikin_manifest])
 
                 # 3. Read back and verify both brands are preserved in channels.json!
                 channels_file = temp_dir / "channels.json"

@@ -33,6 +33,7 @@ from .brands import (
 
 # Git Repository Tracking & Build Info Generator
 from .git_tracker import (
+    get_all_local_tags,
     get_git_branch,
     get_git_commit_hash,
     get_git_tag,
@@ -62,8 +63,6 @@ ESPHOME_BUILD_ROOT = CONFIGS_DIR / ".esphome" / "build"
 VERSION_FILE = REPO_ROOT / "VERSION"
 LOCK_FILE = BUILD_DIR / "build.lock"
 TRACKING_FILE = BUILD_DIR / "last_action.json"
-RELEASE_MANIFEST_FILENAME = "release_manifest.json"
-RELEASE_MANIFEST_FILE = DIST_DIR / RELEASE_MANIFEST_FILENAME
 CHANNELS_MANIFEST_FILENAME = "channels.json"
 CHANNELS_MANIFEST_FILE = DIST_DIR / CHANNELS_MANIFEST_FILENAME
 CHANNELS_ROOT_FILE = REPO_ROOT / CHANNELS_MANIFEST_FILENAME
@@ -185,8 +184,6 @@ __all__ = [
     "VERSION_FILE",
     "LOCK_FILE",
     "TRACKING_FILE",
-    "RELEASE_MANIFEST_FILENAME",
-    "RELEASE_MANIFEST_FILE",
     "CHANNELS_MANIFEST_FILENAME",
     "CHANNELS_MANIFEST_FILE",
     "CHANNELS_ROOT_FILE",
@@ -229,6 +226,7 @@ __all__ = [
     "get_brand_display_metadata",
     "set_brand_version",
     # Git Tracker (re-exported)
+    "get_all_local_tags",
     "get_git_tag",
     "get_git_commit_hash",
     "is_git_dirty",

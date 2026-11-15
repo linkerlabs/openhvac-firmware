@@ -37,6 +37,7 @@ if __package__ is None or __package__ == "":
         MAX_PRERELEASE_HISTORY,
         MAX_STABLE_HISTORY,
         REPO_ROOT,
+        get_all_local_tags,
         get_available_brands,
         get_brand_display_metadata,
     )
@@ -50,6 +51,7 @@ else:
         MAX_PRERELEASE_HISTORY,
         MAX_STABLE_HISTORY,
         REPO_ROOT,
+        get_all_local_tags,
         get_available_brands,
         get_brand_display_metadata,
     )
@@ -147,21 +149,6 @@ def parse_tag(tag: str) -> Optional[Tuple[str, str, bool]]:
     return None
 
 
-def get_git_tags(repo_root: Optional[Path] = None) -> List[str]:
-    """Retrieves all local Git tags sorted."""
-    cwd = repo_root or REPO_ROOT
-    try:
-        proc = subprocess.run(
-            ["git", "tag", "-l"],
-            cwd=cwd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=True,
-        )
-        return [t.strip() for t in proc.stdout.splitlines() if t.strip()]
-    except Exception:
-        return []
 
 
 def build_release_entry(
@@ -211,7 +198,7 @@ def generate_channels_manifest(
     brand_entries: Dict[str, Dict[str, Dict[str, Any]]] = {b: {} for b in available_brands}
 
     # 1. Harvest releases from Git tags
-    tags = get_git_tags(repo_root)
+    tags = get_all_local_tags(repo_root)
     for t in tags:
         parsed = parse_tag(t)
         if not parsed:
@@ -256,14 +243,14 @@ def generate_channels_manifest(
                 )
 
     # 3. Seed / preserve metadata from existing channels.json catalog
-    # (Enriches tagged releases with historical sha256/size, and acts as fallback if Git tags are unavailable)
-    catalog_seed_path = None
-    if output_path and output_path.exists():
-        catalog_seed_path = output_path
-    elif CHANNELS_ROOT_FILE.exists():
-        catalog_seed_path = CHANNELS_ROOT_FILE
+    # (Enriches tagged releases with historical sha256/size, checking both root and target catalogs)
+    seed_paths = []
+    if CHANNELS_ROOT_FILE.exists():
+        seed_paths.append(CHANNELS_ROOT_FILE)
+    if output_path and output_path.exists() and output_path != CHANNELS_ROOT_FILE:
+        seed_paths.append(output_path)
 
-    if catalog_seed_path and catalog_seed_path.exists():
+    for catalog_seed_path in seed_paths:
         try:
             seed_data = json.loads(catalog_seed_path.read_text(encoding="utf-8"))
             for b_name, b_data in seed_data.get("brands", {}).items():
