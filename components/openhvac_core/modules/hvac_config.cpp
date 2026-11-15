@@ -15,31 +15,58 @@ bool HvacConfigManager::load(HvacProtocolConfig &cfg) {
     return false;
   }
 
+  // Defensive length query to handle downgrade/upgrade across versions
+  size_t stored_size = 0;
+  esp_err_t err = nvs_get_blob(handle, KEY_RECIPE, nullptr, &stored_size);
+  if (err != ESP_OK || stored_size == 0) {
+    nvs_close(handle);
+    return false;
+  }
+
   HvacRecipeRecord rec{};
-  size_t required_size = sizeof(rec);
-  esp_err_t err = nvs_get_blob(handle, KEY_RECIPE, &rec, &required_size);
+  size_t read_size = std::min(stored_size, sizeof(rec));
+  err = nvs_get_blob(handle, KEY_RECIPE, &rec, &read_size);
   nvs_close(handle);
 
-  if (err != ESP_OK || required_size != sizeof(rec)) {
+  if (err != ESP_OK || read_size < 12) {
+    ESP_LOGW(TAG, "NVS recipe record read failed or truncated (%zu bytes), using safe defaults", read_size);
     return false;
   }
 
   if (rec.magic != RECIPE_MAGIC) {
-    ESP_LOGW(TAG, "Invalid recipe record magic (0x%02X != 0x%02X)", rec.magic, RECIPE_MAGIC);
+    ESP_LOGW(TAG, "Invalid recipe record magic (0x%02X != 0x%02X), using safe defaults", rec.magic, RECIPE_MAGIC);
     return false;
   }
 
   // Ensure strict null termination on capped recipe string
   rec.recipe[MAX_RECIPE_NAME_LEN - 1] = '\0';
-  cfg.recipe = std::string(rec.recipe);
+  cfg.set_recipe_name(rec.recipe);
   cfg.recipe_ver = rec.recipe_ver;
-  if (rec.baud >= 1200 && rec.baud <= 115200) {
+
+  // Defensive baud validation: clamp to valid HVAC baud rates
+  if (rec.baud == 1200 || rec.baud == 2400 || rec.baud == 4800 || rec.baud == 9600 ||
+      rec.baud == 19200 || rec.baud == 38400 || rec.baud == 57600 || rec.baud == 115200) {
     cfg.baud = rec.baud;
+  } else {
+    ESP_LOGW(TAG, "NVS baud rate %u invalid/corrupt, falling back to safe default 9600", (unsigned) rec.baud);
+    cfg.baud = 9600;
   }
-  if (rec.poll_ms > 0) {
+
+  // Defensive poll interval validation
+  if (rec.poll_ms >= 50 && rec.poll_ms <= 60000) {
     cfg.poll_ms = rec.poll_ms;
+  } else {
+    cfg.poll_ms = 1000;
   }
+
+  // Unpack flags and defensively clamp
   cfg.unpack_flags(rec.flags);
+  if (cfg.parity > 2) {
+    cfg.parity = 0;
+  }
+  if (cfg.stop_bits != 1 && cfg.stop_bits != 2) {
+    cfg.stop_bits = 1;
+  }
 
   ESP_LOGI(TAG, "Loaded atomic HVAC recipe: '%s' (v%u) | baud=%u, parity=%u, stop=%u, inv_rx=%u, inv_tx=%u, poll=%ums",
            cfg.recipe.c_str(), (unsigned) cfg.recipe_ver, (unsigned) cfg.baud, (unsigned) cfg.parity, (unsigned) cfg.stop_bits,

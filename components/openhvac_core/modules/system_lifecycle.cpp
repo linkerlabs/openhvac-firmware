@@ -100,6 +100,14 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms) {
 #ifdef USE_ESP32
   if (!boot_marked_stable_ && (uptime_ms >= cal_constants::STABLE_RUNTIME_MS)) {
     boot_marked_stable_ = true;
+
+    // Commit boot partition in ESP-IDF otadata sector to permanently seal rollback
+    esp_err_t ota_err = esp_ota_mark_app_valid_cancel_rollback();
+    if (ota_err == ESP_OK) {
+      fputs("[SYSTEM] ESP-IDF OTA boot slot marked VALID and committed to otadata.\n", stdout);
+      fflush(stdout);
+    }
+
     if (s_rtc_store.unstable_reboot_count > 0) {
       s_rtc_store.unstable_reboot_count = 0;
       fputs("[SYSTEM] Stable runtime threshold reached (30s). Reboot failsafe counter reset.\n", stdout);

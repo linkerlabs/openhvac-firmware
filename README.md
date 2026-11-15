@@ -9,23 +9,27 @@
 [![ESPHome](https://img.shields.io/badge/ESPHome-stable-blue?logo=esphome)](https://esphome.io)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Auto--Discovery-brightgreen?logo=home-assistant)](https://www.home-assistant.io)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Hardware: LinkerLabs](https://img.shields.io/badge/Hardware-LinkerLabs%20Rev%201.0-orange)](#-get-the-hardware)
+[![Hardware: LinkerLabs](https://img.shields.io/badge/Hardware-LinkerLabs%20Rev%201.0%20%26%201.1-orange)](#-get-the-hardware)
 
 </div>
+
+---
 
 ## 🌟 Overview
 
 **OpenHVAC** turns your mini-split air conditioner or heat pump into a first-class, fully local smart climate device inside **Home Assistant**.
 
-Unlike vendor Wi-Fi modules that rely on sluggish cloud servers, subscription paywalls, or privacy-invasive telemetry, OpenHVAC communicates directly over your HVAC unit's native internal serial bus. Responses are instantaneous, reliable, and completely functional even if your internet connection goes down.
+Unlike vendor Wi-Fi adapters that rely on sluggish cloud servers, subscription paywalls, or privacy-invasive telemetry, OpenHVAC communicates directly over your HVAC unit's native internal serial bus. Responses are instantaneous, reliable, and completely functional even if your internet connection goes down.
 
 ### Why OpenHVAC?
 
 * **⚡ Zero Cloud & 100% Local**: Works locally over your LAN using ESPHome’s native API. No cloud outages, no vendor subscriptions.
 * **🏠 Seamless Home Assistant Integration**: Discovered automatically. Exposes rich climate controls, vane positions, fan modes, room temperature, and system diagnostics.
+* **🔄 Universal Multi-Revision Firmware**: A single universal binary runs on all physical PCB revisions (`Rev 1.0`, `Rev 1.1`, etc.). Pinouts and analog calibrations adapt at runtime.
+* **🛡️ Safe Updates & Rollback Freedom**: Complete freedom to upgrade or downgrade across releases without bricking. Built-in two-stage bootloader recovery reverts automatically if an update fails.
+* **🔒 Untouched NVS & Calibration**: Wi-Fi settings and pairing keys are **NEVER erased** on updates or downgrades. Factory hardware calibration is physically isolated at `0x3FF000`.
 * **📶 External U.FL Antenna**: Eliminates the Wi-Fi dropouts common with internal PCB antennas encased inside metal HVAC chassis or wall cutouts.
-* **🛡️ Production-Grade Hardware**: Features onboard bidirectional level shifting (3.3V $\leftrightarrow$ 5V) to protect your AC mainboard, plus active power rail monitoring.
-* **🔄 Two Paths to Enjoy**: Buy pre-assembled, factory-tested hardware from [**LinkerLabs**](https://github.com/LinkerLabs) or flash your own DIY hardware with our open-source toolchain.
+* **🔌 Hardware Protection**: Onboard bidirectional level shifting (3.3V $\leftrightarrow$ 5V) protects your AC mainboard, combined with active power rail voltage monitoring.
 
 ---
 
@@ -39,8 +43,86 @@ OpenHVAC ships with ready-to-use firmware builds for popular HVAC protocols:
 | **Daikin** | `S21` | Full climate control, target temp, fan speed, operation modes | ✅ Ready |
 | **Midea** *(Carrier, Pioneer, MrCool, Senville)* | `SmartPort` / `UART` | Native ESPHome Midea protocol, full HVAC mode & temperature control | ✅ Ready |
 | **Panasonic** | `CN-CNT` | Full climate control, swing modes, target temperature | ✅ Ready |
+| **Hisense** | `UART` | Lab qualification and protocol integration | 🧪 Testing |
 
 *Need support for another brand (Fujitsu, Toshiba, LG)? See our [Brand Contribution Guide](docs/adding-brands.md).*
+
+---
+
+## 🛡️ Universal Compatibility & Worry-Free Updates
+
+> **For Homeowners & End Users (High-Level Overview)**
+
+OpenHVAC is engineered with a **"buy once, update forever"** philosophy. You never have to worry about firmware compatibility, losing Wi-Fi settings, or bricking your device:
+
+1. **All PCB Revisions Work with All Firmware**:
+   Whether you own an early `Rev 1.0` board or a new `Rev 1.1` production unit, you flash the **exact same firmware binary**. The device senses its own hardware at boot and configures itself automatically. You never need to hunt for revision-specific firmware files.
+2. **Instant Downgrades & Full Rollback Freedom**:
+   You are never trapped on a firmware version. If an experimental beta or release candidate doesn't suit your setup, simply select an earlier stable version in Home Assistant and flash it. Rollbacks are fully supported and will never lock or brick your device.
+3. **Your Settings Are NEVER Erased**:
+   Firmware updates and rollbacks **never touch your Wi-Fi credentials or Home Assistant encryption keys**. You will never have to take out a ladder, disassemble your AC indoor unit, or reconnect to captive portal setup after flashing an update.
+4. **Autonomous Crash Recovery (Two-Stage Bootloader)**:
+   If an update gets interrupted or an experimental build fails to boot, the hardware bootloader detects the problem and **automatically reboots back into the previous working firmware slot**.
+
+---
+
+### 🔬 Deep-Dive: Architecture, Storage Safety & Rollback Mechanics
+
+> **For Engineers, Developers & Integrators (Technical Overview)**
+
+The OpenHVAC C++ platform supervisor (`components/openhvac_core`) enforces strict hardware decoupling, non-destructive persistent storage, and memory safety:
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│                   UNIVERSAL FIRMWARE & STORAGE MAP                     │
+└────────────────────────────────────────────────────────────────────────┘
+
+  FIRMWARE RUNTIME (Universal Binary via rev1_0 Profile)
+  ├── 1. BoardResolver::get()
+  │     ├── Priority 1: Reads Silicon OTP eFuse (EFUSE_BLK3, 12 Bytes + CRC-16)
+  │     └── Priority 2: Fallback to FactoryData Partition (0x3FF000)
+  └── 2. Rainbow Table (.rodata HARDWARE_VARIANTS lookup)
+        ├── Rev 1.0 (OH-ESP32-R10) ── ADC GPIO33, Divider 2.0x,  3.3V Rail Monitor
+        └── Rev 1.1 (OH-ESP32-R11) ── ADC GPIO36, Divider 15.7x, HVAC Bus Line Monitor
+
+  DUAL-OTA APPLICATION PARTITIONS (Flash Map)
+  ├── ota_0 (0x010000 - 0x200000): 1,984 KB App Slot A
+  ├── ota_1 (0x200000 - 0x3F0000): 1,984 KB App Slot B
+  └── reserved (0x3F0000 - 0x3FF000): 60 KB Physical Safety Buffer
+
+  PERSISTENT STORAGE & ISOLATION
+  ├── nvs (0x009000 - 0x00E000) ────── Wi-Fi, HA Keys & hvac_cfg (NEVER WIPED)
+  └── factory_data (0x3FF000) ──────── Read-Only Hardware Calibration (IMMUTABLE)
+```
+
+#### 1. Universal Multi-Revision C++ Engine (`BoardResolver`)
+Instead of fragmenting the codebase into separate binary builds for each PCB revision, `openhvac_core` embeds an immutable **Rainbow Table** (`components/openhvac_core/board_variants.h`):
+* **Two-Tier Authority**: `BoardResolver::get()` inspects the 12-byte silicon OTP eFuse (`EFUSE_BLK3`). If eFuse is unburned (e.g. on test jigs or bench prototypes), it falls back to the `factory_data` flash partition.
+* **Dynamic Pin & Peripheral Binding**: The resolved revision binds physical GPIO pins (e.g. GPIO33 for Rev 1.0 vs GPIO36 for Rev 1.1), analog resistor divider ratios (2.0× vs 15.7×), and power measurement algorithms at runtime.
+* **Dynamic mDNS Telemetry**: Rather than reporting static YAML strings, `yaml/services/common.yaml` queries `id(core_system)->get_board_rev()` dynamically, ensuring Home Assistant and factory jigs always see the real physical PCB revision (`"1.0"` vs `"1.1"`).
+
+#### 2. Two-Stage Bootloader Rollback & 30-Second Stability Latch
+* **No Anti-Rollback eFuse Burning**: OpenHVAC explicitly does not burn eFuse security counters (`enable_ota_downgrade_protection: false`), preserving complete user freedom to move back and forth across release channels.
+* **Guarded Boot Trial**: Every OTA flash writes to the inactive partition (`ota_0` or `ota_1`) and marks the image as `ESP_OTA_IMG_PENDING_VERIFY`.
+* **30-Second Commit Gate**: In `SystemLifecycle::poll_runtime()`, the supervisor monitors early system health. Only when the device achieves 30 seconds of stable runtime (`cal_constants::STABLE_RUNTIME_MS`) without panic or watchdog reset does it execute:
+  ```cpp
+  esp_ota_mark_app_valid_cancel_rollback();
+  ```
+  This permanently seals the partition in `otadata`. If a fatal crash occurs before 30 seconds, the hardware bootloader aborts and rolls back to the prior slot automatically.
+
+#### 3. Non-Destructive Storage Architecture (NVS is NEVER Erased)
+* **Zero Autonomous Erasing**: The supervisor never calls `nvs_flash_erase()`. Wi-Fi credentials, Home Assistant pairing encryption keys, and node identities remain permanently intact across upgrades and downgrades.
+* **Defensive Struct Reads (`HvacConfigManager::load`)**:
+  In `components/openhvac_core/modules/hvac_config.cpp`, application recipes in the `"hvac_cfg"` namespace are read defensively:
+  * Queries actual stored blob length first, reading `std::min(stored_size, sizeof(rec))` to gracefully handle older (smaller) or newer (larger) struct versions without buffer overflow or rejection.
+  * Validates magic byte `RECIPE_MAGIC` (`0x52`). If corrupted or unknown, it cleanly falls back to safe compiled defaults (`9600 baud`, `parity=None`, `poll_ms=1000`) without corrupting or wiping flash.
+  * Clamps baud rates and flags to standard, valid HVAC parameters.
+
+#### 4. Hardware Calibration Isolation (`factory_data` @ `0x3FF000`)
+* **Physical Isolation**: Calibration constants (ADC resistor divider trims, measured bandgap Vref, serial numbers, and Ed25519 authenticity signatures) live in a dedicated 4 KB partition at offset `0x3FF000`.
+* **Read-Only Flash Flag**: Declared `readonly` in `yaml/board/partitions.csv`.
+* **Buffer Safety**: Dual OTA application partitions terminate at `0x3F0000`, followed by a 60 KB reserved gap. It is physically impossible for an OTA update to overwrite or corrupt `0x3FF000`.
+* **No C++ Write Routines**: `components/openhvac_core/factory_data.h` contains only `read()`, `read_identity()`, and `read_calibration()`. Runtime firmware possesses zero write or erase access to calibration memory.
 
 ---
 
@@ -55,11 +137,11 @@ OpenHVAC ships with ready-to-use firmware builds for popular HVAC protocols:
 [LinkerLabs](https://github.com/LinkerLabs) manufactures ready-to-install, commercial-grade OpenHVAC controller boards:
 
 * **Pre-Flashed & Calibrated**: Shipped with firmware tailored to your brand, tested on real HVAC test fixtures.
-* **Plug & Play Harnesses**: Comes with the correct pre-terminated wiring harness for your AC internal port (CN105, S21, etc.).
+* **Plug & Play Harnesses**: Pre-terminated wiring harnesses for your AC internal port (CN105, S21, CN-CNT, etc.).
 * **External High-Gain Antenna**: Includes an external IPEX antenna to guarantee rock-solid Wi-Fi coverage through the AC indoor chassis.
 * **Onboard Power Rail Health**: Factory-calibrated voltage monitoring sensor reporting directly to Home Assistant.
 
-> 📦 **Where to Buy**: Visit [LinkerLabs](https://github.com/LinkerLabs) or contact LinkerLabs hardware distribution to order pre-assembled units.
+> 📦 **Where to Buy**: Visit [LinkerLabs](https://github.com/LinkerLabs) or contact LinkerLabs distribution to order pre-assembled units.
 
 ### 2. DIY & Self-Built
 
@@ -80,7 +162,7 @@ Pre-compiled `.factory.bin` images for every brand are available on our [GitHub 
 * **On DIY boards**: Connect via onboard micro-USB / USB-C.
 * Flash with standard `esptool`:
   ```bash
-  esptool.py --chip esp32 --port COM3 write_flash 0x0 openhvac-mitsubishi.factory.bin
+  esptool.py --chip esp32 --port COM3 write_flash 0x0 openhvac-mitsubishi-rev1_0-*.factory.bin
   ```
 
 ### Method 2: Local Compilation (Python CLI or ESPHome)
@@ -93,7 +175,7 @@ python build.py --list
 # Validate configuration syntax without compiling
 python build.py --brand mitsubishi -a config
 
-# Compile firmware for official LinkerLabs hardware
+# Compile universal firmware for official LinkerLabs hardware
 python build.py --brand mitsubishi
 
 # Compile firmware for generic DIY ESP32 hardware
@@ -135,20 +217,22 @@ Once added, OpenHVAC exposes rich controls and telemetry directly in your dashbo
 * **Climate Entity**: Target temperature (0.5 °C steps), Operation modes (Heat, Cool, Dry, Fan Only, Auto, Off), and Fan speeds.
 * **Vane & Airflow Controls**: Vertical and horizontal swing or vane position selectors.
 * **Diagnostic Telemetry**:
-  * **3.3V Rail Voltage**: Real-time voltage monitor from the onboard buck regulator.
+  * **Power Supply Voltage**: Real-time voltage monitor from the onboard regulator or HVAC bus.
   * **Wi-Fi Signal (RSSI)** and **Uptime**.
   * **Outdoor Ambient Temperature** and **Compressor Frequency** *(on supported models)*.
-  * **Firmware Version**, **Hardware Revision**, and **ESPHome Version**.
+  * **Firmware Version**, **Hardware Revision**, and **Active Boot Slot**.
+  * **Hardware Profile Mismatch Alarm**: Automatic safety alarm if an incorrect binary is flashed.
   * **Remote Restart** button.
 
 ---
 
-## 🔄 Firmware Updates
+## 🔄 Release Channels & Firmware Updates
 
-OpenHVAC supports seamless wireless updates:
+OpenHVAC supports deterministic, rate-limit-free updates:
 
-* **Home Assistant 1-Click Update**: Update directly from Home Assistant when new releases are published.
-* **ESPHome Dashboard**: Adopt OpenHVAC into your existing ESPHome dashboard for wireless over-the-air (OTA) updates.
+* **Home Assistant 1-Click Update**: Discovered automatically through our top-level channel index (`channels.json`), decoupling release discovery from GitHub API rate limits.
+* **Curated Release Tail (5 Stable + 10 Prereleases)**: Switch between the latest stable releases or beta test driver candidates directly from the Home Assistant dropdown.
+* **ESPHome Dashboard**: Adopt OpenHVAC into your existing ESPHome dashboard for wireless over-the-air (OTA) updates over Port 3232.
 * **Web Flasher (USB / Factory Jig)**: Flash `.factory.bin` images over USB or serial jig via modern Chromium browsers using ESP Web Tools or `build.py`.
 
 ---
@@ -176,5 +260,5 @@ For developers and makers, detailed technical guides are available in the [`docs
 
 ## 📄 License
 
-OpenHVAC is licensed under the [MIT License](LICENSE).
+OpenHVAC is licensed under the [MIT License](LICENSE).  
 Built with ❤️ for the open-source home automation community.

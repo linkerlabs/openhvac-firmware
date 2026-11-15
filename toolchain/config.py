@@ -64,6 +64,11 @@ LOCK_FILE = BUILD_DIR / "build.lock"
 TRACKING_FILE = BUILD_DIR / "last_action.json"
 RELEASE_MANIFEST_FILENAME = "release_manifest.json"
 RELEASE_MANIFEST_FILE = DIST_DIR / RELEASE_MANIFEST_FILENAME
+CHANNELS_MANIFEST_FILENAME = "channels.json"
+CHANNELS_MANIFEST_FILE = DIST_DIR / CHANNELS_MANIFEST_FILENAME
+CHANNELS_SCHEMA_VERSION = 1
+MAX_STABLE_HISTORY = 5
+MAX_PRERELEASE_HISTORY = 10
 
 # -----------------------------------------------------------------------------
 # Container & Build Cache Constants

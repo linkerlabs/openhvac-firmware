@@ -83,6 +83,6 @@ jobs:
           files: |
             dist/**/*.bin
             dist/**/manifest.json
-            dist/release_manifest.json
+            dist/channels.json
             dist/SHA256SUMS.txt
           fail_on_unmatched_files: false

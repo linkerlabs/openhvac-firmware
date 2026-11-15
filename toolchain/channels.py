@@ -1,0 +1,298 @@
+"""
+OpenHVAC Fleet Release Channels Manifest Generator
+---------------------------------------------------
+Generates the top-level channels.json index for Home Assistant (ha-openhvac).
+Decouples release discovery from binary asset storage, enforces the 5-stable +
+10-prerelease history window, and emits fast O(1) head pointers.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from datetime import (
+    datetime,
+    timezone,
+)
+from pathlib import Path
+from typing import (
+    Any,
+    Dict,
+    List,
+    Optional,
+    Tuple,
+)
+
+from .config import (
+    CHANNELS_MANIFEST_FILE,
+    CHANNELS_MANIFEST_FILENAME,
+    CHANNELS_SCHEMA_VERSION,
+    DIST_DIR,
+    MAX_PRERELEASE_HISTORY,
+    MAX_STABLE_HISTORY,
+    REPO_ROOT,
+    get_available_brands,
+    get_brand_display_metadata,
+)
+
+GITHUB_REPO_SLUG = "LinkerLabs/openhvac-firmware"
+GITHUB_BASE_URL = f"https://github.com/{GITHUB_REPO_SLUG}"
+
+
+def semver_sort_key(version_str: str) -> Tuple[int, int, int, int, int, int]:
+    """
+    Parses a SemVer string into a comparable tuple.
+    Order: 1.3.0 > 1.3.0-rc.2 > 1.3.0-rc.1 > 1.3.0-beta.1 > 1.3.0-alpha.1 > 1.2.0.
+    """
+    clean = version_str.strip().lstrip("v")
+    prerelease = ""
+    if "-" in clean:
+        core, prerelease = clean.split("-", 1)
+    else:
+        core = clean
+
+    parts = []
+    for p in core.split("."):
+        if p.isdigit():
+            parts.append(int(p))
+    while len(parts) < 3:
+        parts.append(0)
+
+    major, minor, patch = parts[:3]
+
+    # Stable releases rank higher than prereleases of the SAME core version (1 vs 0)
+    if not prerelease:
+        return (major, minor, patch, 1, 99, 0)
+
+    stage_weight = 0
+    num = 0
+    m = re.match(r"([a-zA-Z]+)\.?(\d+)?", prerelease)
+    if m:
+        stage = m.group(1).lower()
+        num = int(m.group(2)) if m.group(2) else 0
+        if "alpha" in stage:
+            stage_weight = 1
+        elif "beta" in stage:
+            stage_weight = 2
+        elif "rc" in stage:
+            stage_weight = 3
+        else:
+            stage_weight = 0
+
+    return (major, minor, patch, 0, stage_weight, num)
+
+
+def is_prerelease_version(version_str: str) -> bool:
+    """Returns True if the version string contains a prerelease indicator."""
+    clean = version_str.lstrip("v")
+    return "-" in clean or any(kw in clean.lower() for kw in ("alpha", "beta", "rc", "dev"))
+
+
+def parse_tag(tag: str) -> Optional[Tuple[str, str, bool]]:
+    """
+    Parses a Git tag into (brand, clean_version, is_prerelease).
+    Supports formats:
+      - mitsubishi/v1.2.0 -> ("mitsubishi", "1.2.0", False)
+      - mitsubishi-v1.3.0-rc.1 -> ("mitsubishi", "1.3.0-rc.1", True)
+      - v1.0.0 -> (None, "1.0.0", False)
+    """
+    tag_clean = tag.strip()
+    if "/" in tag_clean:
+        brand, ver_part = tag_clean.split("/", 1)
+        ver = ver_part.lstrip("v")
+        return (brand.lower(), ver, is_prerelease_version(ver))
+
+    m = re.match(r"^([a-zA-Z0-9_]+)[-_]v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$", tag_clean)
+    if m:
+        brand = m.group(1).lower()
+        ver = m.group(2)
+        return (brand, ver, is_prerelease_version(ver))
+
+    # Global fleet tag format: v1.0.0
+    m_global = re.match(r"^v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$", tag_clean)
+    if m_global:
+        ver = m_global.group(1)
+        return (None, ver, is_prerelease_version(ver))
+
+    return None
+
+
+def get_git_tags(repo_root: Optional[Path] = None) -> List[str]:
+    """Retrieves all local Git tags sorted."""
+    cwd = repo_root or REPO_ROOT
+    try:
+        proc = subprocess.run(
+            ["git", "tag", "-l"],
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=True,
+        )
+        return [t.strip() for t in proc.stdout.splitlines() if t.strip()]
+    except Exception:
+        return []
+
+
+def build_release_entry(
+    brand: str,
+    version: str,
+    tag: str,
+    ota_filename: Optional[str] = None,
+    sha256: Optional[str] = None,
+    size_bytes: Optional[int] = None,
+    published_at: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Constructs a single release descriptor object."""
+    filename = ota_filename or f"openhvac-{brand}-{version}.ota.bin"
+    is_pre = is_prerelease_version(version)
+    tag_ref = tag or f"{brand}/v{version}"
+
+    # Clean download URL for GitHub releases
+    download_url = f"{GITHUB_BASE_URL}/releases/download/{tag_ref}/{filename}"
+    release_url = f"{GITHUB_BASE_URL}/releases/tag/{tag_ref}"
+
+    entry: Dict[str, Any] = {
+        "version": version,
+        "channel": "prerelease" if is_pre else "stable",
+        "tag": tag_ref,
+        "release_url": release_url,
+        "ota_url": download_url,
+        "sha256": sha256 or "",
+        "size_bytes": size_bytes or 0,
+        "published_at": published_at or datetime.now(timezone.utc).isoformat(),
+    }
+    return entry
+
+
+def generate_channels_manifest(
+    output_path: Optional[Path] = None,
+    repo_root: Optional[Path] = None,
+    extra_brand_manifests: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    Builds the top-level channels.json index by scanning:
+      1. Git tags (<brand>/v* or <brand>-v*)
+      2. Local brand distribution manifests (dist/<brand>/manifest.json)
+      3. Provided extra_brand_manifests from the active build pipeline.
+    """
+    available_brands = get_available_brands()
+    brand_entries: Dict[str, Dict[str, Dict[str, Any]]] = {b: {} for b in available_brands}
+
+    # 1. Harvest releases from Git tags
+    tags = get_git_tags(repo_root)
+    for t in tags:
+        parsed = parse_tag(t)
+        if not parsed:
+            continue
+        tag_brand, ver, is_pre = parsed
+
+        if tag_brand:
+            if tag_brand in brand_entries:
+                brand_entries[tag_brand][ver] = build_release_entry(
+                    brand=tag_brand,
+                    version=ver,
+                    tag=t,
+                )
+        else:
+            # Fleet-wide release tag applies across all brands
+            for b in available_brands:
+                if ver not in brand_entries[b]:
+                    brand_entries[b][ver] = build_release_entry(
+                        brand=b,
+                        version=ver,
+                        tag=t,
+                    )
+
+    # 2. Augment from local dist/<brand>/manifest.json if present
+    for b in available_brands:
+        local_manifest_file = DIST_DIR / b / "manifest.json"
+        if local_manifest_file.exists():
+            try:
+                mdata = json.loads(local_manifest_file.read_text(encoding="utf-8"))
+                ver = mdata.get("firmware_version")
+                if ver:
+                    ota_info = mdata.get("home_assistant_ota") or {}
+                    tag = f"{b}/v{ver}"
+                    brand_entries[b][ver] = build_release_entry(
+                        brand=b,
+                        version=ver,
+                        tag=tag,
+                        ota_filename=ota_info.get("filename"),
+                        sha256=ota_info.get("sha256"),
+                        size_bytes=ota_info.get("size_bytes"),
+                        published_at=mdata.get("generated_at"),
+                    )
+            except Exception:
+                pass
+
+    # 3. Augment with in-memory pipeline manifests (for active release/build calls)
+    if extra_brand_manifests:
+        for m in extra_brand_manifests:
+            b = m.get("brand")
+            ver = m.get("firmware_version")
+            if b and ver and b in brand_entries:
+                ota_info = m.get("home_assistant_ota") or {}
+                tag = f"{b}/v{ver}"
+                brand_entries[b][ver] = build_release_entry(
+                    brand=b,
+                    version=ver,
+                    tag=tag,
+                    ota_filename=ota_info.get("filename"),
+                    sha256=ota_info.get("sha256"),
+                    size_bytes=ota_info.get("size_bytes"),
+                    published_at=m.get("generated_at"),
+                )
+
+    # 4. Construct brand channel views with head pointers and capped sliding windows
+    brands_output: Dict[str, Any] = {}
+
+    for b in sorted(available_brands):
+        meta = get_brand_display_metadata(b)
+        all_releases = list(brand_entries[b].values())
+
+        stables = [r for r in all_releases if not is_prerelease_version(r["version"])]
+        prereleases = [r for r in all_releases if is_prerelease_version(r["version"])]
+
+        # Sort strictly by SemVer (newest first)
+        stables.sort(key=lambda r: semver_sort_key(r["version"]), reverse=True)
+        prereleases.sort(key=lambda r: semver_sort_key(r["version"]), reverse=True)
+
+        # Apply strict sliding window capacity
+        curated_stables = stables[:MAX_STABLE_HISTORY]
+        curated_prereleases = prereleases[:MAX_PRERELEASE_HISTORY]
+
+        # Fast O(1) head pointers
+        stable_head = curated_stables[0] if curated_stables else None
+        prerelease_head = curated_prereleases[0] if curated_prereleases else None
+
+        # Merged history pool sorted newest first
+        history = sorted(
+            curated_stables + curated_prereleases,
+            key=lambda r: semver_sort_key(r["version"]),
+            reverse=True,
+        )
+
+        brands_output[b] = {
+            "brand": b,
+            "brand_name": meta["brand_name"],
+            "display_name": meta["display_name"],
+            "protocol_port": meta["protocol_port"],
+            "stable": stable_head,
+            "prerelease": prerelease_head,
+            "history": history,
+        }
+
+    manifest_doc: Dict[str, Any] = {
+        "schema_version": CHANNELS_SCHEMA_VERSION,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "brands": brands_output,
+    }
+
+    target_path = output_path or CHANNELS_MANIFEST_FILE
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(target_path, "w", encoding="utf-8") as f:
+        json.dump(manifest_doc, f, indent=2)
+
+    return manifest_doc

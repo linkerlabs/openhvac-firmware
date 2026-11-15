@@ -92,7 +92,7 @@ mdns:
         model: "openhvac"
         brand: "${brand}"
         version: "${firmware_version}"
-        hw_rev: "${board_rev}"
+        hw_rev: !lambda 'return id(core_system)->get_board_rev();'
         hw_sku: !lambda 'return id(core_system)->get_hw_sku();'
         slot: !lambda 'return id(core_system)->get_active_partition();'
         active_slot: !lambda 'return id(core_system)->get_active_partition();'

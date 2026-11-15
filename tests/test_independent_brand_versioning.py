@@ -204,8 +204,8 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
-    def test_manifest_multi_board_merging(self):
-        """Verify that building different boards for the same brand merges under 'boards'."""
+    def test_manifest_and_channels_merging(self):
+        """Verify that building different brands non-destructively merges into release_manifest and channels."""
         temp_dir = Path(tempfile.mkdtemp())
         try:
             import production.ops.artifacts as artifacts_mod
@@ -213,69 +213,57 @@ class TestIndependentBrandVersioning(unittest.TestCase):
             artifacts_mod.DIST_DIR = temp_dir
 
             try:
-                # 1. First build rev1_0 for Mitsubishi
-                mitsu_rev1_0 = {
+                # 1. First build Mitsubishi at 1.2.0
+                mitsu_manifest = {
                     "brand": "mitsubishi",
-                    "board": "rev1_0",
                     "firmware_version": "1.2.0",
-                    "boards": {
-                        "rev1_0": {
-                            "ota_image": {
-                                "filename": "openhvac-mitsubishi-rev1_0-1.2.0.ota.bin",
-                                "size_bytes": 900,
-                                "sha256": "rev1_0_sha",
-                            },
-                        },
-                    },
                     "factory_image": {
-                        "filename": "rev1_0.bin",
+                        "filename": "openhvac-mitsubishi-1.2.0.factory.bin",
                         "size_bytes": 1100,
-                        "sha256": "f_rev1_0_sha",
+                        "sha256": "f_mitsu_sha",
                     },
-                    "ota_image": {
-                        "filename": "rev1_0.ota.bin",
+                    "home_assistant_ota": {
+                        "filename": "openhvac-mitsubishi-1.2.0.ota.bin",
                         "size_bytes": 900,
-                        "sha256": "rev1_0_sha",
+                        "sha256": "mitsu_sha",
                     },
                 }
-                write_global_release_manifest([mitsu_rev1_0])
+                write_global_release_manifest([mitsu_manifest])
 
-                # 2. Next build rev1_1 for Mitsubishi
-                mitsu_rev1_1 = {
-                    "brand": "mitsubishi",
-                    "board": "rev1_1",
-                    "firmware_version": "1.2.0",
-                    "boards": {
-                        "rev1_1": {
-                            "ota_image": {
-                                "filename": "openhvac-mitsubishi-rev1_1-1.2.0.ota.bin",
-                                "size_bytes": 910,
-                                "sha256": "rev1_1_sha",
-                            },
-                        },
-                    },
+                # 2. Next build Daikin at 1.0.4
+                daikin_manifest = {
+                    "brand": "daikin",
+                    "firmware_version": "1.0.4",
                     "factory_image": {
-                        "filename": "rev1_1.bin",
-                        "size_bytes": 1110,
-                        "sha256": "f_rev1_1_sha",
+                        "filename": "openhvac-daikin-1.0.4.factory.bin",
+                        "size_bytes": 1050,
+                        "sha256": "f_daikin_sha",
                     },
-                    "ota_image": {
-                        "filename": "rev1_1.ota.bin",
-                        "size_bytes": 910,
-                        "sha256": "rev1_1_sha",
+                    "home_assistant_ota": {
+                        "filename": "openhvac-daikin-1.0.4.ota.bin",
+                        "size_bytes": 850,
+                        "sha256": "daikin_sha",
                     },
                 }
-                write_global_release_manifest([mitsu_rev1_1])
+                write_global_release_manifest([daikin_manifest])
 
-                # 3. Read back and verify both boards are preserved in the brand package!
+                # 3. Read back and verify both brands are preserved in the release manifest!
                 manifest_file = temp_dir / "release_manifest.json"
                 updated = json.loads(manifest_file.read_text(encoding="utf-8"))
-                boards = updated["brands"]["mitsubishi"]["boards"]
-                self.assertIn("rev1_0", boards)
-                self.assertIn("rev1_1", boards)
-                self.assertIn("rev1_0", updated["board_revisions"])
-                self.assertIn("rev1_1", updated["board_revisions"])
+                brands = updated["brands"]
+                self.assertIn("mitsubishi", brands)
+                self.assertIn("daikin", brands)
+                self.assertEqual(brands["mitsubishi"]["firmware_version"], "1.2.0")
+                self.assertEqual(brands["daikin"]["firmware_version"], "1.0.4")
                 self.assertIn("version", updated)
+
+                # 4. Verify channels.json was automatically generated with schema_version: 1
+                channels_file = temp_dir / "channels.json"
+                self.assertTrue(channels_file.exists())
+                channels_data = json.loads(channels_file.read_text(encoding="utf-8"))
+                self.assertEqual(channels_data["schema_version"], 1)
+                self.assertIn("mitsubishi", channels_data["brands"])
+                self.assertIn("daikin", channels_data["brands"])
 
             finally:
                 artifacts_mod.DIST_DIR = orig_dist
