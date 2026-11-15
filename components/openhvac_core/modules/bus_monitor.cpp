@@ -1,5 +1,7 @@
 #include "bus_monitor.h"
 #include "diag_stream.h"
+#include "hvac_config.h"
+#include "esphome/core/log.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -56,6 +58,24 @@ void BusMonitor::poll() {
   if (raw_flags & UART_INTR_RXFIFO_OVF) {
     this->fifo_overflows_++;
     uart_ll_clr_intsts_mask(hw, UART_INTR_RXFIFO_OVF);
+  }
+#endif
+}
+
+void BusMonitor::loop(uint32_t boot_time_ms, HvacProtocolConfig *cfg) {
+  this->poll();
+
+#ifdef USE_ESP32
+  // Dynamic polarity self-healing watchdog (autonomously solves inverted HVAC lines e.g. Hisense)
+  if (!this->auto_invert_tested_ && this->is_polarity_inverted(boot_time_ms)) {
+    this->auto_invert_tested_ = true;
+    ESP_LOGW("openhvac.bus", "AUTONOMOUS PROBE: Excessive framing errors detected on bus. Toggling UART polarity...");
+    HvacConfigManager::apply_inversion(static_cast<int>(this->uart_port_), true, true);
+    if (cfg != nullptr) {
+      cfg->inv_rx = 1;
+      cfg->inv_tx = 1;
+      HvacConfigManager::save(*cfg);
+    }
   }
 #endif
 }

@@ -258,21 +258,17 @@ class OpenHVACCore : public Component {
   char diag_tx_pin_str_[12]{""};
   char diag_rx_pin_str_[12]{""};
 
-  bool post_rf_sampled_{false};
   bool verbose_debug_{false};
-  uint32_t last_health_dump_ms_{0};
   uint32_t last_telemetry_req_ms_{0};
   uint32_t last_loop_iteration_ms_{0};
   uint32_t last_loop_time_ms_{0};
   uint32_t max_loop_time_ms_{0};
 
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
-  bool boot_marked_stable_{false};
   CalibrationResult cal_result_{};
 
   // Dynamic HVAC Protocol Configuration
   HvacProtocolConfig hvac_cfg_{};
-  bool auto_invert_tested_{false};
 };
 
 }  // namespace openhvac_core

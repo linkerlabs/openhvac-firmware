@@ -1,5 +1,6 @@
 #include "telemetry_streamer.h"
 #include "diag_stream.h"
+#include "boot_banner.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -97,6 +98,15 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
     }
 
     this->in_log_callback_ = false;
+  }
+}
+
+void TelemetryStreamer::loop(uint32_t now, const OpenHVACCore &core, DiagStream *stream, bool verbose_debug) {
+  if (verbose_debug) {
+    if (now - this->last_health_dump_ms_ >= timeouts::PERIODIC_HEALTH_DUMP_MS) {
+      this->last_health_dump_ms_ = now;
+      BootBanner::dump_health_telemetry(core, stream, true);
+    }
   }
 }
 

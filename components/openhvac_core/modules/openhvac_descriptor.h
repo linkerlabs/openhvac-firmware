@@ -15,9 +15,9 @@ struct __attribute__((packed, aligned(4))) OpenHvacBinaryDescriptor {
   uint16_t flags;                 // Reserved / feature flags
   char     brand[16];             // e.g. "mitsubishi", "daikin", "hisense", "midea", "panasonic"
   char     firmware_version[16];  // e.g. "0.1.0-alpha.1"
-  char     git_commit[10];        // e.g. "9a73e35"
+  char     git_commit[16];        // e.g. "a42e53f-dirty"
   char     build_date[12];        // e.g. "Nov 15 2026"
-  char     build_time[10];        // e.g. "21:59:00" (naturally 72-byte aligned)
+  char     build_time[12];        // e.g. "21:59:00" (naturally 80-byte aligned)
 };
 
 }  // namespace openhvac_core

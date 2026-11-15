@@ -1,5 +1,9 @@
 #include "system_lifecycle.h"
+#include "boot_banner.h"
+#include "boot_diagnostics.h"
+#include "../openhvac_core.h"
 #include "../openhvac_config.h"
+#include "esphome/components/wifi/wifi_component.h"
 #include <cstdio>
 
 #ifdef USE_ESP32
@@ -31,10 +35,12 @@ namespace esphome {
 namespace openhvac_core {
 
 bool SystemLifecycle::boot_marked_stable_{false};
+bool SystemLifecycle::wifi_rf_sampled_{false};
 std::string SystemLifecycle::reset_reason_str_{"Unknown"};
 
 void SystemLifecycle::init() {
   boot_marked_stable_ = false;
+  wifi_rf_sampled_ = false;
 
 #ifdef USE_ESP32
   if (s_rtc_store.magic != OPENHVAC_RTC_MAGIC) {
@@ -111,6 +117,28 @@ void SystemLifecycle::init() {
   }
 #else
   reset_reason_str_ = "Standard Boot";
+#endif
+}
+
+void SystemLifecycle::loop(uint32_t now, OpenHVACCore &core) {
+#ifdef USE_ESP32
+  // 1. Wi-Fi Association & RF Dip Measurement
+  if (!wifi_rf_sampled_ && wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
+    wifi_rf_sampled_ = true;
+    g_boot_diag.wifi_assoc_ms = static_cast<uint16_t>(now - core.get_boot_time());
+    g_boot_diag.initial_rssi = static_cast<int8_t>(wifi::global_wifi_component->wifi_rssi());
+    g_boot_diag.v_post_rf_mv = static_cast<uint16_t>(core.power().sample_voltage() * 1000.0f);
+    g_boot_diag.v_max_dip_mv = static_cast<int16_t>(g_boot_diag.v_cold_mv) - static_cast<int16_t>(g_boot_diag.v_post_rf_mv);
+
+    core.diag().init(ports::DIAG_STREAM);
+
+    // Proudly announce Wi-Fi connection and output machine-parseable marker on UART0
+    BootBanner::dump_wifi_connected(core, nullptr);
+  }
+
+  // 2. 30-Second Stability Rollback Qualification
+  bool is_hardware_safe = !core.is_profile_mismatch() && !core.power().is_fault();
+  poll_runtime(now - core.get_boot_time(), is_hardware_safe);
 #endif
 }
 

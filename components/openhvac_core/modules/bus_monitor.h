@@ -13,6 +13,7 @@ namespace esphome {
 namespace openhvac_core {
 
 class DiagStream;
+struct HvacProtocolConfig;
 
 enum class BusDirection : uint8_t {
   TX = 0,
@@ -35,6 +36,10 @@ class BusMonitor {
   uart_port_t get_uart_port() const { return this->uart_port_; }
 #endif
   void poll();
+  // Cooperative main loop tick: collects hardware flags and evaluates auto-inversion
+  void loop(uint32_t boot_time_ms, HvacProtocolConfig *cfg = nullptr);
+  bool is_auto_invert_tested() const { return this->auto_invert_tested_; }
+  void reset_auto_invert() { this->auto_invert_tested_ = false; }
 
   // Activity & Health
   void mark_activity();
@@ -66,6 +71,7 @@ class BusMonitor {
   uint32_t parity_errors_{0};
   uint32_t fifo_overflows_{0};
   uint32_t break_detects_{0};
+  bool auto_invert_tested_{false};
 
   // Fixed rolling buffer of sniffer frames (Flight Recorder)
   static constexpr size_t MAX_SNIFFER_FRAMES = 8;

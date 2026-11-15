@@ -1,4 +1,7 @@
 #include "diag_stream.h"
+#include "boot_banner.h"
+#include "bus_monitor.h"
+#include "telemetry_streamer.h"
 #include <cstdio>
 #include <cstring>
 #include "esphome/core/log.h"
@@ -127,6 +130,18 @@ void DiagStream::poll(const std::function<void(DiagStream &)> &on_connect_callba
     }
   }
 #endif
+}
+
+void DiagStream::loop(OpenHVACCore &core, BusMonitor &bus, TelemetryStreamer &telemetry) {
+  this->poll([&core, &bus, &telemetry](DiagStream &stream) {
+    BootBanner::dump(core, &stream);
+    telemetry.get_flight_log().dump_to(stream);
+    bus.dump_history_to(stream);
+  });
+
+  if (this->is_client_connected()) {
+    bus.drain_to(*this);
+  }
 }
 
 void DiagStream::kick_watchdog(uint32_t extension_ms) {

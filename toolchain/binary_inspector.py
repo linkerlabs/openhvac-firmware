@@ -73,10 +73,10 @@ def inspect_binary(filepath: Path) -> dict | None:
     desc_magic = struct.pack("<I", MAGIC_OPENHVAC_DESC)
     desc_offset = data.find(desc_magic)
     structured_desc = None
-    if desc_offset != -1 and len(data) >= desc_offset + 72:
+    if desc_offset != -1 and len(data) >= desc_offset + 80:
         try:
             d_magic, d_sver, d_hw, d_flags, d_brand, d_ver, d_git, d_date, d_time = struct.unpack(
-                "<IBBH16s16s10s12s10s", data[desc_offset : desc_offset + 72]
+                "<IBBH16s16s16s12s12s", data[desc_offset : desc_offset + 80]
             )
             if d_magic == MAGIC_OPENHVAC_DESC and d_sver == 1:
                 structured_desc = {

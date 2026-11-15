@@ -32,20 +32,6 @@
 #define OPENHVAC_BOARD_NAME "openhvac"
 #endif
 
-// Immutable binary inventory descriptor embedded directly in .rodata
-__attribute__((used, section(".rodata.openhvac_desc")))
-static const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR = {
-    .magic            = OPENHVAC_DESC_MAGIC,
-    .struct_version   = 1,
-    .hw_family        = 1,
-    .flags            = 0,
-    .brand            = OPENHVAC_BRAND,
-    .firmware_version = OPENHVAC_FIRMWARE_VERSION,
-    .git_commit       = OPENHVAC_GIT_COMMIT,
-    .build_date       = __DATE__,
-    .build_time       = __TIME__,
-};
-
 #if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
 #include "esphome/components/api/custom_api_device.h"
 #endif
@@ -60,6 +46,20 @@ namespace esphome {
 namespace openhvac_core {
 
 static const char *const TAG = "openhvac.core";
+
+// Immutable binary inventory descriptor embedded directly in .rodata
+__attribute__((used, section(".rodata.openhvac_desc")))
+static const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR = {
+    .magic            = OPENHVAC_DESC_MAGIC,
+    .struct_version   = 1,
+    .hw_family        = 1,
+    .flags            = 0,
+    .brand            = OPENHVAC_BRAND,
+    .firmware_version = OPENHVAC_FIRMWARE_VERSION,
+    .git_commit       = OPENHVAC_GIT_COMMIT,
+    .build_date       = __DATE__,
+    .build_time       = __TIME__,
+};
 
 void OpenHVACCore::set_uart_port(int port) {
 #ifdef USE_ESP32
@@ -310,56 +310,17 @@ void OpenHVACCore::loop() {
   this->last_loop_iteration_ms_ = now;
 
 #ifdef USE_ESP32
-  // Check Wi-Fi state for RF voltage dip capture and diagnostic TCP server startup
-  if (!this->post_rf_sampled_ && wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
-    this->post_rf_sampled_ = true;
-    g_boot_diag.wifi_assoc_ms = static_cast<uint16_t>(millis() - this->boot_time_);
-    g_boot_diag.initial_rssi = static_cast<int8_t>(wifi::global_wifi_component->wifi_rssi());
-    g_boot_diag.v_post_rf_mv = static_cast<uint16_t>(this->power_monitor_.sample_voltage() * 1000.0f);
-    g_boot_diag.v_max_dip_mv = static_cast<int16_t>(g_boot_diag.v_cold_mv) - static_cast<int16_t>(g_boot_diag.v_post_rf_mv);
+  // 1. Executive Lifecycle: Network association, RF voltage dip, 30s stability rollback commit
+  SystemLifecycle::loop(now, *this);
 
-    this->diag_stream_.init(ports::DIAG_STREAM);
+  // 2. Physical HVAC Comm Bus: UART statistics & autonomous polarity self-healing
+  this->bus_monitor_.loop(this->boot_time_, &this->hvac_cfg_);
 
-    // Proudly announce Wi-Fi connection and output machine-parseable marker on UART0
-    BootBanner::dump_wifi_connected(*this, nullptr);
-  }
+  // 3. Out-of-band Diagnostic Server: Socket polling, client handshake, sniffer draining
+  this->diag_stream_.loop(*this, this->bus_monitor_, this->telemetry_);
 
-  this->diag_stream_.poll([this](DiagStream &stream) {
-    BootBanner::dump(*this, &stream);
-    this->telemetry_.get_flight_log().dump_to(stream);
-    this->bus_monitor_.dump_history_to(stream);
-  });
-
-  // Stream live bus sniffer packets to active client
-  if (this->diag_stream_.is_client_connected()) {
-    this->bus_monitor_.drain_to(this->diag_stream_);
-  }
-
-  // Periodic Silicon Health Telemetry (Heap, Stack, Rails)
-  // Only emitted when Verbose Debug Logging is enabled in Home Assistant
-  if (this->verbose_debug_) {
-    if (now - this->last_health_dump_ms_ >= timeouts::PERIODIC_HEALTH_DUMP_MS) {
-      this->last_health_dump_ms_ = now;
-      BootBanner::dump_health_telemetry(*this, &this->diag_stream_, true);
-    }
-  }
-
-  // Poll runtime to mark boot as stable after 30 seconds of uptime and reset unstable reboot counter
-  // Image is only marked valid if there are no profile mismatches or active power rail faults
-  bool is_hardware_safe = !this->is_profile_mismatch() && !this->power_monitor_.is_fault();
-  SystemLifecycle::poll_runtime(millis() - this->boot_time_, is_hardware_safe);
-
-  // Dynamic polarity self-healing watchdog (autonomously solves inverted HVAC lines e.g. Hisense)
-  if (!this->auto_invert_tested_ && this->bus_monitor_.is_polarity_inverted(this->boot_time_)) {
-    this->auto_invert_tested_ = true;
-    ESP_LOGW(TAG, "AUTONOMOUS PROBE: Excessive framing errors detected on bus. Toggling UART polarity...");
-    HvacConfigManager::apply_inversion(this->get_uart_port(), true, true);
-    this->hvac_cfg_.inv_rx = 1;
-    this->hvac_cfg_.inv_tx = 1;
-    HvacConfigManager::save(this->hvac_cfg_);
-  }
-
-  this->bus_monitor_.poll();
+  // 4. Observability: Periodic 10s health telemetry (emitted when verbose debug is active)
+  this->telemetry_.loop(now, *this, &this->diag_stream_, this->verbose_debug_);
 #endif
 }
 

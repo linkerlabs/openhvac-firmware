@@ -10,6 +10,7 @@
 namespace esphome {
 namespace openhvac_core {
 
+class OpenHVACCore;
 class DiagStream;
 
 class TelemetryStreamer {
@@ -28,10 +29,14 @@ class TelemetryStreamer {
                              DiagStream &stream, bool verbose_debug);
   void log_uart_frame(const char *direction, const uint8_t *data, size_t len);
 
+  // Periodic telemetry loop (10s health telemetry when verbose_debug is true)
+  void loop(uint32_t now, const OpenHVACCore &core, DiagStream *stream, bool verbose_debug);
+
  private:
   DiagnosticTagFilter tag_filter_;
   FlightLogBuffer flight_log_;
   bool in_log_callback_{false};
+  uint32_t last_health_dump_ms_{0};
 };
 
 }  // namespace openhvac_core

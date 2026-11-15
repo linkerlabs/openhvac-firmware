@@ -8,6 +8,10 @@
 namespace esphome {
 namespace openhvac_core {
 
+class OpenHVACCore;
+class BusMonitor;
+class TelemetryStreamer;
+
 class DiagStream {
  public:
   DiagStream() = default;
@@ -18,6 +22,9 @@ class DiagStream {
 
   // Poll loop: non-blocking accept, client I/O, and inactivity watchdog
   void poll(const std::function<void(DiagStream &)> &on_connect_callback);
+
+  // Cooperative main loop tick: polls server socket, fires banner/history on connect, and drains sniffer
+  void loop(OpenHVACCore &core, BusMonitor &bus, TelemetryStreamer &telemetry);
 
   // Send helpers with non-blocking backpressure protection
   void send(const char *msg);
@@ -40,6 +47,8 @@ class DiagStream {
   uint32_t watchdog_deadline_ms_{0};
   uint32_t dropped_bytes_{0};
 };
+
+using DiagServer = DiagStream;
 
 }  // namespace openhvac_core
 }  // namespace esphome
