@@ -7,14 +7,14 @@
 namespace esphome {
 namespace openhvac_core {
 
-class DiagStream;
+class DiagServer;
 
 class FlightLogBuffer {
  public:
   FlightLogBuffer() = default;
 
   void record(uint32_t timestamp_ms, const char *tag, const char *message, size_t message_len);
-  void dump_to(DiagStream &stream);
+  void dump_to(DiagServer &stream);
   void clear();
 
   size_t get_boot_bytes_used() const { return this->boot_len_; }

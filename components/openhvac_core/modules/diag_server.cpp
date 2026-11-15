@@ -1,4 +1,4 @@
-#include "diag_stream.h"
+#include "diag_server.h"
 #include "boot_banner.h"
 #include "bus_monitor.h"
 #include "telemetry_streamer.h"
@@ -18,9 +18,19 @@
 namespace esphome {
 namespace openhvac_core {
 
-static const char *const TAG = "openhvac.diag_tcp";
+static const char *const TAG = "openhvac.diag_server";
 
-DiagStream::~DiagStream() {
+const char *DiagServer::get_state_name() const {
+  switch (this->state_) {
+    case DiagServerState::INACTIVE:         return "Inactive";
+    case DiagServerState::LISTENING:        return "Listening";
+    case DiagServerState::CLIENT_CONNECTED: return "Client Connected";
+    case DiagServerState::CLOSING:          return "Closing";
+    default:                                return "Unknown";
+  }
+}
+
+DiagServer::~DiagServer() {
   this->close_client("Destroyed");
 #ifdef USE_ESP32
   if (this->server_fd_ >= 0) {
@@ -28,9 +38,10 @@ DiagStream::~DiagStream() {
     this->server_fd_ = -1;
   }
 #endif
+  this->state_ = DiagServerState::INACTIVE;
 }
 
-void DiagStream::init(uint16_t port) {
+void DiagServer::init(uint16_t port) {
 #ifdef USE_ESP32
   if (this->server_fd_ >= 0) {
     return;
@@ -40,6 +51,7 @@ void DiagStream::init(uint16_t port) {
   this->server_fd_ = socket(AF_INET, SOCK_STREAM, 0);
   if (this->server_fd_ < 0) {
     ESP_LOGW(TAG, "Failed to create diagnostic TCP socket on port %u", port);
+    this->state_ = DiagServerState::INACTIVE;
     return;
   }
 
@@ -56,6 +68,7 @@ void DiagStream::init(uint16_t port) {
     ESP_LOGW(TAG, "Failed to bind diagnostic TCP socket to port %u", port);
     close(this->server_fd_);
     this->server_fd_ = -1;
+    this->state_ = DiagServerState::INACTIVE;
     return;
   }
 
@@ -63,14 +76,16 @@ void DiagStream::init(uint16_t port) {
     ESP_LOGW(TAG, "Failed to listen on diagnostic TCP socket (port %u)", port);
     close(this->server_fd_);
     this->server_fd_ = -1;
+    this->state_ = DiagServerState::INACTIVE;
     return;
   }
 
+  this->state_ = DiagServerState::LISTENING;
   ESP_LOGI(TAG, "Diagnostic TCP Server active on port %u (10s session watchdog)", port);
 #endif
 }
 
-void DiagStream::poll(const std::function<void(DiagStream &)> &on_connect_callback) {
+void DiagServer::poll(const std::function<void(DiagServer &)> &on_connect_callback) {
 #ifdef USE_ESP32
   if (this->server_fd_ < 0) {
     return;
@@ -85,13 +100,14 @@ void DiagStream::poll(const std::function<void(DiagStream &)> &on_connect_callba
       this->close_client("Superseded by new incoming connection");
     }
     this->client_fd_ = new_client;
+    this->state_ = DiagServerState::CLIENT_CONNECTED;
     fcntl(this->client_fd_, F_SETFL, O_NONBLOCK);
     int nodelay = 1;
     setsockopt(this->client_fd_, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
     ESP_LOGI(TAG, "Diagnostic client connected from %s on port %u", inet_ntoa(client_addr.sin_addr), this->port_);
 
     // Initialize inactivity watchdog
-    this->kick_watchdog(timeouts::DIAG_STREAM_WATCHDOG_MS);
+    this->kick_watchdog(timeouts::DIAG_SERVER_WATCHDOG_MS);
 
     // Stream initial snapshot
     if (on_connect_callback) {
@@ -107,7 +123,7 @@ void DiagStream::poll(const std::function<void(DiagStream &)> &on_connect_callba
     int n = recv(this->client_fd_, rx_buf, sizeof(rx_buf) - 1, MSG_DONTWAIT);
     if (n > 0) {
       // Keystroke / input received: refresh watchdog
-      this->kick_watchdog(timeouts::DIAG_STREAM_WATCHDOG_MS);
+      this->kick_watchdog(timeouts::DIAG_SERVER_WATCHDOG_MS);
       rx_buf[n] = '\0';
       if (rx_buf[0] == 'q' || rx_buf[0] == 'Q' || rx_buf[0] == 0x03 || rx_buf[0] == 0x04) {
         this->close_client("User requested quit (q/Ctrl+C)");
@@ -132,8 +148,8 @@ void DiagStream::poll(const std::function<void(DiagStream &)> &on_connect_callba
 #endif
 }
 
-void DiagStream::loop(OpenHVACCore &core, BusMonitor &bus, TelemetryStreamer &telemetry) {
-  this->poll([&core, &bus, &telemetry](DiagStream &stream) {
+void DiagServer::loop(OpenHVACCore &core, BusMonitor &bus, TelemetryStreamer &telemetry) {
+  this->poll([&core, &bus, &telemetry](DiagServer &stream) {
     BootBanner::dump(core, &stream);
     telemetry.get_flight_log().dump_to(stream);
     bus.dump_history_to(stream);
@@ -144,13 +160,14 @@ void DiagStream::loop(OpenHVACCore &core, BusMonitor &bus, TelemetryStreamer &te
   }
 }
 
-void DiagStream::kick_watchdog(uint32_t extension_ms) {
+void DiagServer::kick_watchdog(uint32_t extension_ms) {
   this->watchdog_deadline_ms_ = millis() + extension_ms;
 }
 
-void DiagStream::close_client(const char *reason) {
+void DiagServer::close_client(const char *reason) {
 #ifdef USE_ESP32
   if (this->client_fd_ >= 0) {
+    this->state_ = DiagServerState::CLOSING;
     if (reason != nullptr) {
       ESP_LOGI(TAG, "Closing diagnostic client: %s", reason);
     }
@@ -158,17 +175,18 @@ void DiagStream::close_client(const char *reason) {
     shutdown(this->client_fd_, SHUT_RDWR);
     close(this->client_fd_);
     this->client_fd_ = -1;
+    this->state_ = (this->server_fd_ >= 0) ? DiagServerState::LISTENING : DiagServerState::INACTIVE;
   }
 #endif
 }
 
-void DiagStream::send(const char *msg) {
+void DiagServer::send(const char *msg) {
   if (msg != nullptr) {
     this->send(reinterpret_cast<const uint8_t *>(msg), strlen(msg));
   }
 }
 
-void DiagStream::send(const uint8_t *data, size_t len) {
+void DiagServer::send(const uint8_t *data, size_t len) {
 #ifdef USE_ESP32
   if (this->client_fd_ < 0 || data == nullptr || len == 0) {
     return;
@@ -198,7 +216,7 @@ void DiagStream::send(const uint8_t *data, size_t len) {
 #endif
 }
 
-void DiagStream::send_line(const char *key, const char *val) {
+void DiagServer::send_line(const char *key, const char *val) {
   char line[320];
   snprintf(line, sizeof(line), " %-17s: %s\r\n", key, val);
   this->send(line);

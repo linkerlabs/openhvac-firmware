@@ -12,12 +12,19 @@
 namespace esphome {
 namespace openhvac_core {
 
-class DiagStream;
+class DiagServer;
 struct HvacProtocolConfig;
 
 enum class BusDirection : uint8_t {
   TX = 0,
   RX = 1
+};
+
+enum class BusState : uint8_t {
+  BOOT_GRACE = 0,
+  SYNCED_ACTIVE,
+  AUTO_HEALING_POLARITY,
+  CABLE_DISCONNECTED
 };
 
 struct BusFrame {
@@ -48,8 +55,8 @@ class BusMonitor {
 
   // Sniffer API
   void record_frame(BusDirection dir, const uint8_t *data, size_t len);
-  void drain_to(DiagStream &stream);
-  void dump_history_to(DiagStream &stream);
+  void drain_to(DiagServer &stream);
+  void dump_history_to(DiagServer &stream);
 
   // Hardware counters
   uint32_t get_framing_errors() const { return this->framing_errors_; }
@@ -58,6 +65,9 @@ class BusMonitor {
   uint32_t get_break_detects() const { return this->break_detects_; }
   uint32_t get_activity_count() const { return this->activity_count_; }
   uint32_t get_last_bus_activity() const { return this->last_bus_activity_; }
+
+  BusState get_state() const { return this->state_; }
+  const char *get_state_name() const;
 
  private:
 #ifdef USE_ESP32
@@ -72,6 +82,7 @@ class BusMonitor {
   uint32_t fifo_overflows_{0};
   uint32_t break_detects_{0};
   bool auto_invert_tested_{false};
+  BusState state_{BusState::BOOT_GRACE};
 
   // Fixed rolling buffer of sniffer frames (Flight Recorder)
   static constexpr size_t MAX_SNIFFER_FRAMES = 8;

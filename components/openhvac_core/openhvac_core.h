@@ -10,7 +10,7 @@
 #include "modules/boot_diagnostics.h"
 #include "modules/power_monitor.h"
 #include "modules/bus_monitor.h"
-#include "modules/diag_stream.h"
+#include "modules/diag_server.h"
 #include "modules/telemetry_streamer.h"
 #include "modules/factory_calibration.h"
 #include "modules/system_lifecycle.h"
@@ -133,7 +133,7 @@ class OpenHVACCore : public Component {
   std::string get_ip_address() const { return system_info::get_ip_address(); }
   std::string get_wifi_ssid() const { return system_info::get_wifi_ssid(); }
   int8_t get_wifi_rssi() const { return system_info::get_wifi_rssi(); }
-  bool is_sniffer_active() const { return this->verbose_debug_ || this->diag_stream_.is_client_connected(); }
+  bool is_sniffer_active() const { return this->verbose_debug_ || this->diag_server_.is_client_connected(); }
   bool is_uart_snoop_active() const { return this->verbose_debug_; }
   void set_verbose_debug(bool enable);
   bool is_verbose_debug() const { return this->verbose_debug_; }
@@ -188,8 +188,10 @@ class OpenHVACCore : public Component {
   const PowerMonitor &power() const { return this->power_monitor_; }
   BusMonitor &bus() { return this->bus_monitor_; }
   const BusMonitor &bus() const { return this->bus_monitor_; }
-  DiagStream &diag() { return this->diag_stream_; }
-  const DiagStream &diag() const { return this->diag_stream_; }
+  DiagServer &diag() { return this->diag_server_; }
+  const DiagServer &diag() const { return this->diag_server_; }
+  DiagServer &diag_server() { return this->diag_server_; }
+  const DiagServer &diag_server() const { return this->diag_server_; }
   TelemetryStreamer &telemetry() { return this->telemetry_; }
   const TelemetryStreamer &telemetry() const { return this->telemetry_; }
   OtaSlotManager &ota() { return this->ota_manager_; }
@@ -200,14 +202,13 @@ class OpenHVACCore : public Component {
 
   // Backward-compatible subsystem accessors
   BusMonitor &get_bus_monitor() { return this->bus_monitor_; }
-  DiagStream &get_diag_stream() { return this->diag_stream_; }
   PowerMonitor &get_power_monitor() { return this->power_monitor_; }
 
  private:
   // Subsystems
   PowerMonitor power_monitor_;
   BusMonitor bus_monitor_;
-  DiagStream diag_stream_;
+  DiagServer diag_server_;
   TelemetryStreamer telemetry_;
   OtaSlotManager ota_manager_;
 

@@ -1,7 +1,7 @@
 #include "boot_banner.h"
 #include "../openhvac_core.h"
 #include "../openhvac_config.h"
-#include "diag_stream.h"
+#include "diag_server.h"
 #include "boot_diagnostics.h"
 #include "../board_profile.h"
 
@@ -29,7 +29,7 @@ static const char SEP_SINGLE[] = "----------------------------------------------
 static const char SEP_STAR[]   = "**********************************************************************";
 static const char SEP_PLUS[]   = "++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++";
 
-void BootBanner::dump(const OpenHVACCore &core, DiagStream *tcp_stream) {
+void BootBanner::dump(const OpenHVACCore &core, DiagServer *tcp_stream) {
   const bool is_tcp = (tcp_stream != nullptr);
 
   auto emit_raw = [tcp_stream, is_tcp](const char *str) {
@@ -255,7 +255,7 @@ R"(========================================================
   emit_sep(SEP_DOUBLE);
 }
 
-void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_stream) {
+void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagServer *tcp_stream) {
   const bool is_tcp = (tcp_stream != nullptr);
 
   char machine_token[buffers::MACHINE_TOKEN_LEN];
@@ -266,7 +266,7 @@ void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_s
            core.get_wifi_ssid().c_str(),
            static_cast<unsigned int>(g_boot_diag.wifi_assoc_ms),
            static_cast<int>(g_boot_diag.v_max_dip_mv),
-           ports::DIAG_STREAM);
+           ports::DIAG_SERVER);
 
   if (is_tcp) {
     tcp_stream->send(machine_token);
@@ -309,7 +309,7 @@ void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_s
            static_cast<unsigned int>(g_boot_diag.v_cold_mv),
            static_cast<unsigned int>(g_boot_diag.v_post_rf_mv),
            static_cast<int>(g_boot_diag.v_max_dip_mv));
-  emit_fmt(" Out-of-Band Diag : Active TCP Stream [Port %u]", ports::DIAG_STREAM);
+  emit_fmt(" Out-of-Band Diag : Active TCP Stream [Port %u]", ports::DIAG_SERVER);
   emit_fmt(" Connect Command  : python build.py --sniff %s", core.get_ip_address().c_str());
   emit_line(SEP_DOUBLE);
   if (!is_tcp) {
@@ -320,7 +320,7 @@ void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagStream *tcp_s
   }
 }
 
-void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagStream *tcp_stream) {
+void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagServer *tcp_stream) {
   const bool is_tcp = (tcp_stream != nullptr);
 
   char machine_token[buffers::MACHINE_TOKEN_LEN];
@@ -381,7 +381,7 @@ void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagStream *tcp_s
   }
 }
 
-void BootBanner::dump_health_telemetry(const OpenHVACCore &core, DiagStream *tcp_stream, bool emit_log) {
+void BootBanner::dump_health_telemetry(const OpenHVACCore &core, DiagServer *tcp_stream, bool emit_log) {
 #ifdef USE_ESP32
   uint32_t free_heap = esp_get_free_heap_size();
   uint32_t min_heap = esp_get_minimum_free_heap_size();

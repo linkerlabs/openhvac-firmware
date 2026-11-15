@@ -11,7 +11,7 @@ namespace esphome {
 namespace openhvac_core {
 
 class OpenHVACCore;
-class DiagStream;
+class DiagServer;
 
 class TelemetryStreamer {
  public:
@@ -24,13 +24,13 @@ class TelemetryStreamer {
   FlightLogBuffer &get_flight_log() { return this->flight_log_; }
   const FlightLogBuffer &get_flight_log() const { return this->flight_log_; }
 
-  void format_climate_state(climate::Climate &c, DiagStream &stream, bool verbose_debug);
+  void format_climate_state(climate::Climate &c, DiagServer &stream, bool verbose_debug);
   void intercept_log_message(uint8_t level, const char *tag, const char *message, size_t message_len,
-                             DiagStream &stream, bool verbose_debug);
+                             DiagServer &stream, bool verbose_debug);
   void log_uart_frame(const char *direction, const uint8_t *data, size_t len);
 
   // Periodic telemetry loop (10s health telemetry when verbose_debug is true)
-  void loop(uint32_t now, const OpenHVACCore &core, DiagStream *stream, bool verbose_debug);
+  void loop(uint32_t now, const OpenHVACCore &core, DiagServer *stream, bool verbose_debug);
 
  private:
   DiagnosticTagFilter tag_filter_;

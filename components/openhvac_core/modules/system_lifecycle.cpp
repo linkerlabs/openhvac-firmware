@@ -36,11 +36,27 @@ namespace openhvac_core {
 
 bool SystemLifecycle::boot_marked_stable_{false};
 bool SystemLifecycle::wifi_rf_sampled_{false};
+LifecycleState SystemLifecycle::state_{LifecycleState::BOOT_INIT};
 std::string SystemLifecycle::reset_reason_str_{"Unknown"};
+
+const char *SystemLifecycle::get_state_name() {
+  switch (state_) {
+    case LifecycleState::BOOT_INIT:          return "Boot Init";
+    case LifecycleState::PROVISIONING_CHECK: return "Provisioning Check";
+    case LifecycleState::WIFI_CONNECTING:    return "Wi-Fi Connecting";
+    case LifecycleState::HVAC_DISCOVERY:     return "HVAC Discovery";
+    case LifecycleState::TRIAL_QUALIFYING:   return "Trial Qualifying";
+    case LifecycleState::COMMITTED_STABLE:   return "Committed Stable";
+    case LifecycleState::DEGRADED_OPERATION: return "Degraded (Fault/Mismatch)";
+    case LifecycleState::ROLLBACK_TRIGGERED: return "Rollback Triggered";
+    default:                                 return "Unknown";
+  }
+}
 
 void SystemLifecycle::init() {
   boot_marked_stable_ = false;
   wifi_rf_sampled_ = false;
+  state_ = LifecycleState::BOOT_INIT;
 
 #ifdef USE_ESP32
   if (s_rtc_store.magic != OPENHVAC_RTC_MAGIC) {
@@ -71,6 +87,7 @@ void SystemLifecycle::init() {
 
     s_rtc_store.trial_active = 0;
     s_rtc_store.unstable_reboot_count = 0;
+    state_ = LifecycleState::ROLLBACK_TRIGGERED;
 
     // 1. Permanently condemn failing image in otadata and trigger rollback
     esp_ota_mark_app_invalid_rollback_and_reboot();
@@ -130,7 +147,7 @@ void SystemLifecycle::loop(uint32_t now, OpenHVACCore &core) {
     g_boot_diag.v_post_rf_mv = static_cast<uint16_t>(core.power().sample_voltage() * 1000.0f);
     g_boot_diag.v_max_dip_mv = static_cast<int16_t>(g_boot_diag.v_cold_mv) - static_cast<int16_t>(g_boot_diag.v_post_rf_mv);
 
-    core.diag().init(ports::DIAG_STREAM);
+    core.diag_server().init(ports::DIAG_SERVER);
 
     // Proudly announce Wi-Fi connection and output machine-parseable marker on UART0
     BootBanner::dump_wifi_connected(core, nullptr);
@@ -139,6 +156,19 @@ void SystemLifecycle::loop(uint32_t now, OpenHVACCore &core) {
   // 2. 30-Second Stability Rollback Qualification
   bool is_hardware_safe = !core.is_profile_mismatch() && !core.power().is_fault();
   poll_runtime(now - core.get_boot_time(), is_hardware_safe);
+
+  // 3. Update formal Lifecycle State
+  if (wifi::global_wifi_component == nullptr || !wifi::global_wifi_component->is_connected()) {
+    state_ = LifecycleState::WIFI_CONNECTING;
+  } else if (!g_boot_diag.ac_bus_detected) {
+    state_ = LifecycleState::HVAC_DISCOVERY;
+  } else if (!boot_marked_stable_) {
+    state_ = LifecycleState::TRIAL_QUALIFYING;
+  } else if (!is_hardware_safe) {
+    state_ = LifecycleState::DEGRADED_OPERATION;
+  } else {
+    state_ = LifecycleState::COMMITTED_STABLE;
+  }
 #endif
 }
 

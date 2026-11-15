@@ -12,16 +12,23 @@ class OpenHVACCore;
 class BusMonitor;
 class TelemetryStreamer;
 
-class DiagStream {
- public:
-  DiagStream() = default;
-  ~DiagStream();
+enum class DiagServerState : uint8_t {
+  INACTIVE = 0,
+  LISTENING,
+  CLIENT_CONNECTED,
+  CLOSING
+};
 
-  // Initialize TCP server (default port: ports::DIAG_STREAM)
-  void init(uint16_t port = ports::DIAG_STREAM);
+class DiagServer {
+ public:
+  DiagServer() = default;
+  ~DiagServer();
+
+  // Initialize TCP server (default port: ports::DIAG_SERVER)
+  void init(uint16_t port = ports::DIAG_SERVER);
 
   // Poll loop: non-blocking accept, client I/O, and inactivity watchdog
-  void poll(const std::function<void(DiagStream &)> &on_connect_callback);
+  void poll(const std::function<void(DiagServer &)> &on_connect_callback);
 
   // Cooperative main loop tick: polls server socket, fires banner/history on connect, and drains sniffer
   void loop(OpenHVACCore &core, BusMonitor &bus, TelemetryStreamer &telemetry);
@@ -34,21 +41,23 @@ class DiagStream {
   // Session & watchdog management
   bool is_active() const { return this->server_fd_ >= 0; }
   bool is_client_connected() const { return this->client_fd_ >= 0; }
-  void kick_watchdog(uint32_t extension_ms = timeouts::DIAG_STREAM_WATCHDOG_MS);
+  void kick_watchdog(uint32_t extension_ms = timeouts::DIAG_SERVER_WATCHDOG_MS);
   void close_client(const char *reason = nullptr);
 
   uint16_t get_port() const { return this->port_; }
   uint32_t get_dropped_bytes() const { return this->dropped_bytes_; }
 
+  DiagServerState get_state() const { return this->state_; }
+  const char *get_state_name() const;
+
  private:
   int server_fd_{-1};
   int client_fd_{-1};
-  uint16_t port_{ports::DIAG_STREAM};
+  uint16_t port_{ports::DIAG_SERVER};
   uint32_t watchdog_deadline_ms_{0};
   uint32_t dropped_bytes_{0};
+  DiagServerState state_{DiagServerState::INACTIVE};
 };
-
-using DiagServer = DiagStream;
 
 }  // namespace openhvac_core
 }  // namespace esphome

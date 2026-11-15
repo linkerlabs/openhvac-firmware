@@ -1,5 +1,5 @@
 #include "bus_monitor.h"
-#include "diag_stream.h"
+#include "diag_server.h"
 #include "hvac_config.h"
 #include "esphome/core/log.h"
 #include <cstdio>
@@ -62,6 +62,16 @@ void BusMonitor::poll() {
 #endif
 }
 
+const char *BusMonitor::get_state_name() const {
+  switch (this->state_) {
+    case BusState::BOOT_GRACE:             return "Boot Grace";
+    case BusState::SYNCED_ACTIVE:          return "Synchronized Active";
+    case BusState::AUTO_HEALING_POLARITY:  return "Auto-Healing Polarity";
+    case BusState::CABLE_DISCONNECTED:     return "Cable Disconnected";
+    default:                               return "Unknown";
+  }
+}
+
 void BusMonitor::loop(uint32_t boot_time_ms, HvacProtocolConfig *cfg) {
   this->poll();
 
@@ -69,6 +79,7 @@ void BusMonitor::loop(uint32_t boot_time_ms, HvacProtocolConfig *cfg) {
   // Dynamic polarity self-healing watchdog (autonomously solves inverted HVAC lines e.g. Hisense)
   if (!this->auto_invert_tested_ && this->is_polarity_inverted(boot_time_ms)) {
     this->auto_invert_tested_ = true;
+    this->state_ = BusState::AUTO_HEALING_POLARITY;
     ESP_LOGW("openhvac.bus", "AUTONOMOUS PROBE: Excessive framing errors detected on bus. Toggling UART polarity...");
     HvacConfigManager::apply_inversion(static_cast<int>(this->uart_port_), true, true);
     if (cfg != nullptr) {
@@ -76,8 +87,17 @@ void BusMonitor::loop(uint32_t boot_time_ms, HvacProtocolConfig *cfg) {
       cfg->inv_tx = 1;
       HvacConfigManager::save(*cfg);
     }
+    return;
   }
 #endif
+
+  if (this->activity_count_ > 0 && !this->is_bus_silent()) {
+    this->state_ = BusState::SYNCED_ACTIVE;
+  } else if (this->is_bus_silent()) {
+    this->state_ = BusState::CABLE_DISCONNECTED;
+  } else {
+    this->state_ = BusState::BOOT_GRACE;
+  }
 }
 
 void BusMonitor::mark_activity() {
@@ -162,7 +182,7 @@ static void format_frame(const BusFrame &f, char *dest, size_t max_len) {
   }
 }
 
-void BusMonitor::drain_to(DiagStream &stream) {
+void BusMonitor::drain_to(DiagServer &stream) {
   if (!stream.is_client_connected() || this->pending_count_ == 0) {
     return;
   }
@@ -181,7 +201,7 @@ void BusMonitor::drain_to(DiagStream &stream) {
   }
 }
 
-void BusMonitor::dump_history_to(DiagStream &stream) {
+void BusMonitor::dump_history_to(DiagServer &stream) {
   if (!stream.is_client_connected() || this->history_count_ == 0) {
     return;
   }

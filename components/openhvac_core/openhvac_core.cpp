@@ -287,13 +287,13 @@ void OpenHVACCore::notify_ac_bus_detected() {
     g_boot_diag.ac_bus_detected = true;
     g_boot_diag.ac_response_ms = static_cast<uint16_t>(millis() - this->boot_time_);
     finalize_boot_diagnostics();
-    BootBanner::dump_hvac_connected(*this, this->diag_stream_.is_client_connected() ? &this->diag_stream_ : nullptr);
+    BootBanner::dump_hvac_connected(*this, this->diag_server_.is_client_connected() ? &this->diag_server_ : nullptr);
   }
 }
 
 void OpenHVACCore::dump_boot_banner(bool is_tcp) {
   if (is_tcp) {
-    BootBanner::dump(*this, &this->diag_stream_);
+    BootBanner::dump(*this, &this->diag_server_);
   } else {
     BootBanner::dump(*this, nullptr);
   }
@@ -317,10 +317,10 @@ void OpenHVACCore::loop() {
   this->bus_monitor_.loop(this->boot_time_, &this->hvac_cfg_);
 
   // 3. Out-of-band Diagnostic Server: Socket polling, client handshake, sniffer draining
-  this->diag_stream_.loop(*this, this->bus_monitor_, this->telemetry_);
+  this->diag_server_.loop(*this, this->bus_monitor_, this->telemetry_);
 
   // 4. Observability: Periodic 10s health telemetry (emitted when verbose debug is active)
-  this->telemetry_.loop(now, *this, &this->diag_stream_, this->verbose_debug_);
+  this->telemetry_.loop(now, *this, &this->diag_server_, this->verbose_debug_);
 #endif
 }
 
@@ -339,8 +339,8 @@ void OpenHVACCore::set_verbose_debug(bool enable) {
 
   fputs(buf, stdout);
   fflush(stdout);
-  if (this->diag_stream_.is_client_connected()) {
-    this->diag_stream_.send(buf);
+  if (this->diag_server_.is_client_connected()) {
+    this->diag_server_.send(buf);
   }
 }
 
@@ -360,11 +360,11 @@ void OpenHVACCore::snoop_rx(const uint8_t *data, size_t len) {
 }
 
 void OpenHVACCore::on_climate_state_change(climate::Climate &c) {
-  this->telemetry_.format_climate_state(c, this->diag_stream_, this->verbose_debug_);
+  this->telemetry_.format_climate_state(c, this->diag_server_, this->verbose_debug_);
 }
 
 void OpenHVACCore::on_log_message(uint8_t level, const char *tag, const char *message, size_t message_len) {
-  this->telemetry_.intercept_log_message(level, tag, message, message_len, this->diag_stream_, this->verbose_debug_);
+  this->telemetry_.intercept_log_message(level, tag, message, message_len, this->diag_server_, this->verbose_debug_);
 }
 
 DiagnosticTelemetrySnapshot OpenHVACCore::sample_diagnostic_telemetry() {

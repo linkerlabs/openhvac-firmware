@@ -1,5 +1,5 @@
 #include "telemetry_streamer.h"
-#include "diag_stream.h"
+#include "diag_server.h"
 #include "boot_banner.h"
 #include <cstdio>
 #include <cstring>
@@ -24,7 +24,7 @@ void TelemetryStreamer::log_uart_frame(const char *direction, const uint8_t *dat
   ESP_LOGD("openhvac.uart", "%s [%zuB]: %s", direction, len, hex_buf);
 }
 
-void TelemetryStreamer::format_climate_state(climate::Climate &c, DiagStream &stream, bool verbose_debug) {
+void TelemetryStreamer::format_climate_state(climate::Climate &c, DiagServer &stream, bool verbose_debug) {
   char cur_temp[16];
   if (!std::isnan(c.current_temperature)) {
     snprintf(cur_temp, sizeof(cur_temp), "%.1f°C", c.current_temperature);
@@ -63,7 +63,7 @@ void TelemetryStreamer::format_climate_state(climate::Climate &c, DiagStream &st
 }
 
 void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, const char *message, size_t message_len,
-                                              DiagStream &stream, bool verbose_debug) {
+                                              DiagServer &stream, bool verbose_debug) {
   // 1. Fast early-outs
   if (tag == nullptr || message == nullptr || message_len == 0) {
     return;
@@ -101,7 +101,7 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
   }
 }
 
-void TelemetryStreamer::loop(uint32_t now, const OpenHVACCore &core, DiagStream *stream, bool verbose_debug) {
+void TelemetryStreamer::loop(uint32_t now, const OpenHVACCore &core, DiagServer *stream, bool verbose_debug) {
   if (verbose_debug) {
     if (now - this->last_health_dump_ms_ >= timeouts::PERIODIC_HEALTH_DUMP_MS) {
       this->last_health_dump_ms_ = now;

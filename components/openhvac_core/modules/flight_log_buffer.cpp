@@ -1,5 +1,5 @@
 #include "flight_log_buffer.h"
-#include "diag_stream.h"
+#include "diag_server.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -99,7 +99,7 @@ void FlightLogBuffer::record(uint32_t timestamp_ms, const char *tag, const char 
   this->append_rolling_record(line_buf, len);
 }
 
-void FlightLogBuffer::dump_to(DiagStream &stream) {
+void FlightLogBuffer::dump_to(DiagServer &stream) {
   if (!stream.is_client_connected()) {
     return;
   }
@@ -155,7 +155,7 @@ void FlightLogBuffer::clear() {
 #else  // OPENHVAC_ENABLE_FLIGHT_LOG == 0
 
 void FlightLogBuffer::record(uint32_t, const char *, const char *, size_t) {}
-void FlightLogBuffer::dump_to(DiagStream &) {}
+void FlightLogBuffer::dump_to(DiagServer &) {}
 void FlightLogBuffer::clear() {}
 
 #endif
