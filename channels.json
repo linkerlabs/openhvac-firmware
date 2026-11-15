@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-15T11:32:21.268477+00:00",
+  "brands": {
+    "daikin": {
+      "brand": "daikin",
+      "brand_name": "Daikin",
+      "display_name": "Daikin (S21)",
+      "protocol_port": "S21",
+      "stable": null,
+      "prerelease": null,
+      "history": []
+    },
+    "hisense": {
+      "brand": "hisense",
+      "brand_name": "Hisense",
+      "display_name": "Hisense (AEH-W4 (RS-485))",
+      "protocol_port": "AEH-W4 (RS-485)",
+      "stable": null,
+      "prerelease": null,
+      "history": []
+    },
+    "midea": {
+      "brand": "midea",
+      "brand_name": "Midea",
+      "display_name": "Midea (UART SmartPort)",
+      "protocol_port": "UART SmartPort",
+      "stable": null,
+      "prerelease": null,
+      "history": []
+    },
+    "mitsubishi": {
+      "brand": "mitsubishi",
+      "brand_name": "Mitsubishi Electric",
+      "display_name": "Mitsubishi Electric (CN105)",
+      "protocol_port": "CN105",
+      "stable": null,
+      "prerelease": {
+        "version": "0.1.0-alpha.7",
+        "channel": "prerelease",
+        "tag": "mitsubishi/v0.1.0-alpha.7",
+        "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.7",
+        "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.7/openhvac-mitsubishi-0.1.0-alpha.7.ota.bin",
+        "sha256": "06cc33fbe840d6cf3ac3037210147affcfadf7c7a910a3586f3717fe8eccb351",
+        "size_bytes": 1015168,
+        "published_at": "2026-11-15T10:38:39.787370+00:00"
+      },
+      "history": [
+        {
+          "version": "0.1.0-alpha.7",
+          "channel": "prerelease",
+          "tag": "mitsubishi/v0.1.0-alpha.7",
+          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.7",
+          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.7/openhvac-mitsubishi-0.1.0-alpha.7.ota.bin",
+          "sha256": "06cc33fbe840d6cf3ac3037210147affcfadf7c7a910a3586f3717fe8eccb351",
+          "size_bytes": 1015168,
+          "published_at": "2026-11-15T10:38:39.787370+00:00"
+        }
+      ]
+    },
+    "panasonic": {
+      "brand": "panasonic",
+      "brand_name": "Panasonic",
+      "display_name": "Panasonic (CN-CNT)",
+      "protocol_port": "CN-CNT",
+      "stable": null,
+      "prerelease": null,
+      "history": []
+    }
+  }
+}

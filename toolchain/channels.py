@@ -24,17 +24,35 @@ from typing import (
     Tuple,
 )
 
-from .config import (
-    CHANNELS_MANIFEST_FILE,
-    CHANNELS_MANIFEST_FILENAME,
-    CHANNELS_SCHEMA_VERSION,
-    DIST_DIR,
-    MAX_PRERELEASE_HISTORY,
-    MAX_STABLE_HISTORY,
-    REPO_ROOT,
-    get_available_brands,
-    get_brand_display_metadata,
-)
+import sys
+
+if __package__ is None or __package__ == "":
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from toolchain.config import (
+        CHANNELS_MANIFEST_FILE,
+        CHANNELS_MANIFEST_FILENAME,
+        CHANNELS_ROOT_FILE,
+        CHANNELS_SCHEMA_VERSION,
+        DIST_DIR,
+        MAX_PRERELEASE_HISTORY,
+        MAX_STABLE_HISTORY,
+        REPO_ROOT,
+        get_available_brands,
+        get_brand_display_metadata,
+    )
+else:
+    from .config import (
+        CHANNELS_MANIFEST_FILE,
+        CHANNELS_MANIFEST_FILENAME,
+        CHANNELS_ROOT_FILE,
+        CHANNELS_SCHEMA_VERSION,
+        DIST_DIR,
+        MAX_PRERELEASE_HISTORY,
+        MAX_STABLE_HISTORY,
+        REPO_ROOT,
+        get_available_brands,
+        get_brand_display_metadata,
+    )
 
 GITHUB_REPO_SLUG = "LinkerLabs/openhvac-firmware"
 GITHUB_BASE_URL = f"https://github.com/{GITHUB_REPO_SLUG}"
@@ -87,6 +105,17 @@ def is_prerelease_version(version_str: str) -> bool:
     """Returns True if the version string contains a prerelease indicator."""
     clean = version_str.lstrip("v")
     return "-" in clean or any(kw in clean.lower() for kw in ("alpha", "beta", "rc", "dev"))
+
+
+def is_valid_release_version(version_str: str) -> bool:
+    """
+    Returns True if version is a valid, publishable release version.
+    The unreleased genesis baseline ('0.0.0') is strictly excluded.
+    """
+    clean = version_str.strip().lstrip("v")
+    if not clean or clean == "0.0.0":
+        return False
+    return bool(re.match(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$", clean))
 
 
 def parse_tag(tag: str) -> Optional[Tuple[str, str, bool]]:
@@ -172,10 +201,11 @@ def generate_channels_manifest(
     extra_brand_manifests: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
-    Builds the top-level channels.json index by scanning:
-      1. Git tags (<brand>/v* or <brand>-v*)
-      2. Local brand distribution manifests (dist/<brand>/manifest.json)
-      3. Provided extra_brand_manifests from the active build pipeline.
+    Builds the top-level channels.json index by reconciling:
+      1. Git tags (<brand>/v* or <brand>-v*) as the primary source of published releases.
+      2. In-flight release manifests (extra_brand_manifests) from active build/release workflows.
+      3. Existing channels.json catalog to preserve historical metadata and fallback when Git is absent.
+      4. Local brand distribution manifests (dist/<brand>/manifest.json) to enrich known releases with binary hashes.
     """
     available_brands = get_available_brands()
     brand_entries: Dict[str, Dict[str, Dict[str, Any]]] = {b: {} for b in available_brands}
@@ -187,6 +217,8 @@ def generate_channels_manifest(
         if not parsed:
             continue
         tag_brand, ver, is_pre = parsed
+        if not is_valid_release_version(ver):
+            continue
 
         if tag_brand:
             if tag_brand in brand_entries:
@@ -205,34 +237,12 @@ def generate_channels_manifest(
                         tag=t,
                     )
 
-    # 2. Augment from local dist/<brand>/manifest.json if present
-    for b in available_brands:
-        local_manifest_file = DIST_DIR / b / "manifest.json"
-        if local_manifest_file.exists():
-            try:
-                mdata = json.loads(local_manifest_file.read_text(encoding="utf-8"))
-                ver = mdata.get("firmware_version")
-                if ver:
-                    ota_info = mdata.get("home_assistant_ota") or {}
-                    tag = f"{b}/v{ver}"
-                    brand_entries[b][ver] = build_release_entry(
-                        brand=b,
-                        version=ver,
-                        tag=tag,
-                        ota_filename=ota_info.get("filename"),
-                        sha256=ota_info.get("sha256"),
-                        size_bytes=ota_info.get("size_bytes"),
-                        published_at=mdata.get("generated_at"),
-                    )
-            except Exception:
-                pass
-
-    # 3. Augment with in-memory pipeline manifests (for active release/build calls)
+    # 2. Ingest active in-memory pipeline manifests (for active build/release workflows and test suites)
     if extra_brand_manifests:
         for m in extra_brand_manifests:
             b = m.get("brand")
             ver = m.get("firmware_version")
-            if b and ver and b in brand_entries:
+            if b and ver and b in brand_entries and is_valid_release_version(ver):
                 ota_info = m.get("home_assistant_ota") or {}
                 tag = f"{b}/v{ver}"
                 brand_entries[b][ver] = build_release_entry(
@@ -245,7 +255,61 @@ def generate_channels_manifest(
                     published_at=m.get("generated_at"),
                 )
 
-    # 4. Construct brand channel views with head pointers and capped sliding windows
+    # 3. Seed / preserve metadata from existing channels.json catalog
+    # (Enriches tagged releases with historical sha256/size, and acts as fallback if Git tags are unavailable)
+    catalog_seed_path = None
+    if output_path and output_path.exists():
+        catalog_seed_path = output_path
+    elif CHANNELS_ROOT_FILE.exists():
+        catalog_seed_path = CHANNELS_ROOT_FILE
+
+    if catalog_seed_path and catalog_seed_path.exists():
+        try:
+            seed_data = json.loads(catalog_seed_path.read_text(encoding="utf-8"))
+            for b_name, b_data in seed_data.get("brands", {}).items():
+                if b_name not in brand_entries:
+                    continue
+                for rel in b_data.get("history", []):
+                    r_ver = rel.get("version")
+                    if not r_ver or not is_valid_release_version(r_ver):
+                        continue
+                    # If we have tags, only preserve known tags; if tags are empty (e.g. shallow clone), trust catalog
+                    if (not tags) or (r_ver in brand_entries[b_name]):
+                        if r_ver not in brand_entries[b_name]:
+                            brand_entries[b_name][r_ver] = dict(rel)
+                        else:
+                            # Enrich missing sha256 or size from historical catalog
+                            existing = brand_entries[b_name][r_ver]
+                            if not existing.get("sha256") and rel.get("sha256"):
+                                existing["sha256"] = rel["sha256"]
+                            if not existing.get("size_bytes") and rel.get("size_bytes"):
+                                existing["size_bytes"] = rel["size_bytes"]
+                            if rel.get("published_at"):
+                                existing["published_at"] = rel["published_at"]
+        except Exception:
+            pass
+
+    # 4. Augment known releases with local dist/<brand>/manifest.json metadata if available
+    for b in available_brands:
+        local_manifest_file = DIST_DIR / b / "manifest.json"
+        if local_manifest_file.exists():
+            try:
+                mdata = json.loads(local_manifest_file.read_text(encoding="utf-8"))
+                ver = mdata.get("firmware_version")
+                # Strict guardrail: Only enrich already recognized releases, NEVER invent phantom unreleased entries!
+                if ver and b in brand_entries and ver in brand_entries[b] and is_valid_release_version(ver):
+                    ota_info = mdata.get("home_assistant_ota") or {}
+                    existing_entry = brand_entries[b][ver]
+                    if not existing_entry.get("sha256") and ota_info.get("sha256"):
+                        existing_entry["sha256"] = ota_info["sha256"]
+                    if not existing_entry.get("size_bytes") and ota_info.get("size_bytes"):
+                        existing_entry["size_bytes"] = ota_info["size_bytes"]
+                    if ota_info.get("filename"):
+                        existing_entry["ota_url"] = f"{GITHUB_BASE_URL}/releases/download/{existing_entry['tag']}/{ota_info['filename']}"
+            except Exception:
+                pass
+
+    # 5. Construct brand channel views with head pointers and capped sliding windows
     brands_output: Dict[str, Any] = {}
 
     for b in sorted(available_brands):
@@ -290,9 +354,22 @@ def generate_channels_manifest(
         "brands": brands_output,
     }
 
-    target_path = output_path or CHANNELS_MANIFEST_FILE
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(target_path, "w", encoding="utf-8") as f:
-        json.dump(manifest_doc, f, indent=2)
+    target_paths: List[Path] = []
+    if output_path is not None:
+        target_paths.append(output_path)
+    else:
+        # Dual-emit: dist/channels.json for release attachments and ./channels.json in repo root
+        target_paths.append(CHANNELS_MANIFEST_FILE)
+        target_paths.append(CHANNELS_ROOT_FILE)
+
+    for p in target_paths:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(manifest_doc, f, indent=2)
 
     return manifest_doc
+
+
+if __name__ == "__main__":
+    doc = generate_channels_manifest()
+    print(f"Generated channels.json (Schema v{doc['schema_version']}) for {len(doc['brands'])} brands.")

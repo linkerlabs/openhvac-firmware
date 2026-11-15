@@ -6,14 +6,32 @@ from pathlib import Path
 
 MAGIC_ESP_APP_DESC = 0xABCD5432
 
-# Canonical brand definitions and protocol ports embedded in OpenHVAC firmware
-BRAND_PROFILES = [
-    ("mitsubishi", "Mitsubishi Electric", "CN105"),
-    ("daikin", "Daikin", "S21"),
-    ("panasonic", "Panasonic", "CN-CNT"),
-    ("hisense", "Hisense", "AEH-W4 (RS-485)"),
-    ("midea", "Midea", "UART SmartPort"),
-]
+try:
+    from .brands import (
+        get_available_brands,
+        get_brand_display_metadata,
+    )
+except ImportError:
+    from toolchain.brands import (
+        get_available_brands,
+        get_brand_display_metadata,
+    )
+
+
+def get_brand_profiles() -> list[tuple[str, str, str]]:
+    """Dynamically resolves brand keys, names, and protocol ports from brand YAML definitions."""
+    profiles = []
+    try:
+        for b in get_available_brands():
+            meta = get_brand_display_metadata(b)
+            profiles.append((b, meta["brand_name"], meta["protocol_port"]))
+    except Exception:
+        pass
+    return profiles
+
+
+# Dynamic brand profiles derived from YAML definitions
+BRAND_PROFILES = get_brand_profiles()
 
 
 def inspect_binary(filepath: Path) -> dict | None:
@@ -54,7 +72,7 @@ def inspect_binary(filepath: Path) -> dict | None:
     brand_key = "unknown"
     brand_name = "Unknown"
     protocol_port = "Unknown"
-    for b_key, b_name, b_port in BRAND_PROFILES:
+    for b_key, b_name, b_port in get_brand_profiles():
         if b_name.encode() in data or b_port.encode() in data or f"openhvac-{b_key}".encode() in data:
             brand_key = b_key
             brand_name = b_name

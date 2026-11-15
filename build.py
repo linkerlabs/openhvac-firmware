@@ -41,6 +41,7 @@ from toolchain.config import (
     DIST_DIR,
     REPO_ROOT,
     format_duration,
+    get_app_name,
     get_brand_binary_dir,
     get_build_timestamp,
     resolve_firmware_version,
@@ -273,6 +274,25 @@ Examples:
                     dist_brand_dir = DIST_DIR / target
                     if dist_brand_dir.exists():
                         generate_memory_map_file(mem_analysis, dist_brand_dir / "memory_map.txt")
+
+                    # Flashing instructions for developer / end-user
+                    app_name = get_app_name(target)
+                    factory_candidates = [
+                        bin_dir / "firmware.factory.bin",
+                        bin_dir / f"{app_name}.factory.bin",
+                        bin_dir / "openhvac.factory.bin",
+                    ]
+                    factory_bin = max((c for c in factory_candidates if c.exists()), key=lambda p: p.stat().st_mtime, default=None)
+                    if factory_bin and factory_bin.exists():
+                        try:
+                            rel_bin = str(factory_bin.relative_to(REPO_ROOT)).replace("\\", "/")
+                        except ValueError:
+                            rel_bin = str(factory_bin).replace("\\", "/")
+                        print()
+                        print(f"{Colors.BOLD}{Colors.CYAN}--- Firmware Flashing Guide ---{Colors.RESET}")
+                        print(f"  • Factory Binary : {Colors.GREEN}{rel_bin}{Colors.RESET}")
+                        print(f"  • Flash via USB  : {Colors.YELLOW}esptool.py --chip esp32 write_flash 0x0 {rel_bin}{Colors.RESET}")
+                        print()
                 except Exception as e:
                     log_warn(f"Memory analysis checker skipped: {e}")
 
