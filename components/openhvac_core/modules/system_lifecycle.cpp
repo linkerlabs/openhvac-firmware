@@ -8,6 +8,14 @@
 #include <esp_partition.h>
 #include <esp_ota_ops.h>
 
+#if defined(USE_ARDUINO) && defined(CONFIG_APP_ROLLBACK_ENABLE)
+// Defer Arduino's automatic early-boot rollback cancellation.
+// Guarantees OpenHVAC's 30-second stable runtime supervisor qualifies the update.
+extern "C" bool verifyRollbackLater() {
+  return true;
+}
+#endif
+
 // Survives software reboots, task watchdogs, and brief supply dips without flash wear
 RTC_NOINIT_ATTR static struct {
   uint32_t magic;
@@ -40,41 +48,51 @@ void SystemLifecycle::init() {
   s_rtc_store.boot_count++;
   s_rtc_store.unstable_reboot_count++;
 
-  // Check if previous boot was an active trial that failed to reach stable runtime
-  if (s_rtc_store.trial_active == 1 && s_rtc_store.unstable_reboot_count >= 2) {
+  // Check if current boot is an active trial or unverified OTA that failed to reach stable runtime
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  esp_ota_img_states_t ota_state = ESP_OTA_IMG_UNDEFINED;
+  bool is_pending_verify = (running != nullptr &&
+                            esp_ota_get_state_partition(running, &ota_state) == ESP_OK &&
+                            (ota_state == ESP_OTA_IMG_PENDING_VERIFY || ota_state == ESP_OTA_IMG_NEW));
+
+  if ((s_rtc_store.trial_active == 1 || is_pending_verify) && s_rtc_store.unstable_reboot_count >= 2) {
     fputs("\n======================================================================\n"
-          " [SAFETY CRITICAL] SLOT TRIAL BOOTLOOP / CRASH DETECTED!\n"
-          " Unstable reboot threshold exceeded during slot trial.\n"
+          " [SAFETY CRITICAL] OTA TRIAL BOOTLOOP / CRASH DETECTED!\n"
+          " Unstable reboot threshold exceeded during trial / verification.\n"
           " Automatically rolling back to fallback boot slot...\n"
           "======================================================================\n\n", stdout);
     fflush(stdout);
 
-    esp_partition_iterator_t it = esp_partition_find(
-        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, nullptr);
-    const esp_partition_t *fallback_part = nullptr;
-    while (it != nullptr) {
-      const esp_partition_t *p = esp_partition_get(it);
-      if (p != nullptr && p->address == s_rtc_store.fallback_address) {
-        fallback_part = p;
-        break;
-      }
-      it = esp_partition_next(it);
-    }
-    esp_partition_iterator_release(it);
+    s_rtc_store.trial_active = 0;
+    s_rtc_store.unstable_reboot_count = 0;
 
-    if (fallback_part != nullptr) {
-      s_rtc_store.trial_active = 0;
+    // 1. Permanently condemn failing image in otadata and trigger rollback
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+
+    // 2. Fallback to manual partition swap if mark_app_invalid did not reboot
+    if (s_rtc_store.fallback_address != 0) {
+      esp_partition_iterator_t it = esp_partition_find(
+          ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, nullptr);
+      const esp_partition_t *fallback_part = nullptr;
+      while (it != nullptr) {
+        const esp_partition_t *p = esp_partition_get(it);
+        if (p != nullptr && p->address == s_rtc_store.fallback_address) {
+          fallback_part = p;
+          break;
+        }
+        it = esp_partition_next(it);
+      }
+      esp_partition_iterator_release(it);
+
       s_rtc_store.fallback_address = 0;
-      s_rtc_store.unstable_reboot_count = 0;
-      esp_ota_set_boot_partition(fallback_part);
-      esp_restart();
-    } else {
-      fputs("[ERROR] Fallback partition address not found! Disarming trial.\n", stdout);
-      fflush(stdout);
-      s_rtc_store.trial_active = 0;
+      if (fallback_part != nullptr) {
+        esp_ota_set_boot_partition(fallback_part);
+        esp_restart();
+      }
     }
-  } else if (s_rtc_store.trial_active == 1) {
-    fputs("[SYSTEM] Booting in Slot Trial mode. Awaiting 30s stable runtime threshold...\n", stdout);
+    s_rtc_store.fallback_address = 0;
+  } else if (s_rtc_store.trial_active == 1 || is_pending_verify) {
+    fputs("[SYSTEM] Booting in OTA Trial / Pending Verification mode. Awaiting 30s stable runtime threshold...\n", stdout);
     fflush(stdout);
   }
 
@@ -96,9 +114,14 @@ void SystemLifecycle::init() {
 #endif
 }
 
-void SystemLifecycle::poll_runtime(uint32_t uptime_ms) {
+void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe) {
 #ifdef USE_ESP32
   if (!boot_marked_stable_ && (uptime_ms >= cal_constants::STABLE_RUNTIME_MS)) {
+    if (!is_hardware_safe) {
+      // Defer validation while critical hardware faults or profile mismatches persist
+      return;
+    }
+
     boot_marked_stable_ = true;
 
     // Commit boot partition in ESP-IDF otadata sector to permanently seal rollback

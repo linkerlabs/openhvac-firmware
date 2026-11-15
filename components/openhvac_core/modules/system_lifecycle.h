@@ -14,7 +14,8 @@ class SystemLifecycle {
   static void init();
 
   // Polls uptime in main loop to mark boot stable (> 30s) and clear failsafe counter
-  static void poll_runtime(uint32_t uptime_ms);
+  // Image is only marked valid if is_hardware_safe is true (no profile mismatch or power fault)
+  static void poll_runtime(uint32_t uptime_ms, bool is_hardware_safe = true);
 
   // Status & Telemetry accessors
   static uint32_t get_boot_count();

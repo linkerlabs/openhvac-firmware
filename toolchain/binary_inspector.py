@@ -5,6 +5,7 @@ import struct
 from pathlib import Path
 
 MAGIC_ESP_APP_DESC = 0xABCD5432
+MAGIC_OPENHVAC_DESC = 0x4F485643  # "OHVC" in ASCII
 
 try:
     from .brands import (
@@ -68,40 +69,73 @@ def inspect_binary(filepath: Path) -> dict | None:
     sha_str = elf_sha.hex()
     short_sha = sha_str[:8]
 
+    # Check for structured OpenHVAC binary descriptor in .rodata
+    desc_magic = struct.pack("<I", MAGIC_OPENHVAC_DESC)
+    desc_offset = data.find(desc_magic)
+    structured_desc = None
+    if desc_offset != -1 and len(data) >= desc_offset + 72:
+        try:
+            d_magic, d_sver, d_hw, d_flags, d_brand, d_ver, d_git, d_date, d_time = struct.unpack(
+                "<IBBH16s16s10s12s10s", data[desc_offset : desc_offset + 72]
+            )
+            if d_magic == MAGIC_OPENHVAC_DESC and d_sver == 1:
+                structured_desc = {
+                    "brand": clean_str(d_brand),
+                    "version": clean_str(d_ver),
+                    "git_commit": clean_str(d_git),
+                    "timestamp": f"{clean_str(d_date)} {clean_str(d_time)}".strip(),
+                }
+        except Exception:
+            pass
+
     # 1. Resolve HVAC Brand Target & Protocol Port from .rodata
     brand_key = "unknown"
     brand_name = "Unknown"
     protocol_port = "Unknown"
-    for b_key, b_name, b_port in get_brand_profiles():
-        if b_name.encode() in data or b_port.encode() in data or f"openhvac-{b_key}".encode() in data:
-            brand_key = b_key
-            brand_name = b_name
-            protocol_port = b_port
-            break
-
-    # 2. Extract Firmware Version from ESPHome project declaration in .rodata
-    m_ver = re.search(rb"Project\s+[a-z0-9_.]+\s+version\s+([0-9]+\.[0-9]+\.[0-9]+[^\x00\r\n]*)", data)
-    if m_ver:
-        fw_ver = m_ver.group(1).decode("utf-8", "replace").strip()
+    if structured_desc and structured_desc["brand"] and structured_desc["brand"] != "unknown":
+        brand_key = structured_desc["brand"]
+        for b_key, b_name, b_port in get_brand_profiles():
+            if b_key == brand_key:
+                brand_name = b_name
+                protocol_port = b_port
+                break
     else:
-        m_fw_fallback = re.search(rb"(?:openhvac|version)[\s:]+([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)\b", data)
-        if m_fw_fallback:
-            fw_ver = m_fw_fallback.group(1).decode("utf-8", "replace").strip()
+        for b_key, b_name, b_port in get_brand_profiles():
+            if b_name.encode() in data or b_port.encode() in data or f"openhvac-{b_key}".encode() in data:
+                brand_key = b_key
+                brand_name = b_name
+                protocol_port = b_port
+                break
+
+    # 2. Extract Firmware Version
+    if structured_desc and structured_desc["version"] and structured_desc["version"] != "unknown":
+        fw_ver = structured_desc["version"]
+    else:
+        m_ver = re.search(rb"Project\s+[a-z0-9_.]+\s+version\s+([0-9]+\.[0-9]+\.[0-9]+[^\x00\r\n]*)", data)
+        if m_ver:
+            fw_ver = m_ver.group(1).decode("utf-8", "replace").strip()
         else:
-            m_semver = re.search(rb"\x00([0-9]+\.[0-9]+\.[0-9]+)\x00", data)
-            fw_ver = m_semver.group(1).decode("utf-8", "replace").strip() if m_semver else "unknown"
+            m_fw_fallback = re.search(rb"(?:openhvac|version)[\s:]+([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9_\.]+)?)\b", data)
+            if m_fw_fallback:
+                fw_ver = m_fw_fallback.group(1).decode("utf-8", "replace").strip()
+            else:
+                m_semver = re.search(rb"\x00([0-9]+\.[0-9]+\.[0-9]+)\x00", data)
+                fw_ver = m_semver.group(1).decode("utf-8", "replace").strip() if m_semver else "unknown"
 
-    # 3. Extract Compile / Build Timestamp from .rodata (__DATE__ __TIME__)
-    m_build_time = re.search(
-        rb"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+[0-9]{1,2}\s+[0-9]{4}\s+[0-9]{2}:[0-9]{2}:[0-9]{2}\b",
-        data,
-    )
-    if m_build_time:
-        build_timestamp = m_build_time.group(0).decode("utf-8", "replace").strip()
+    # 3. Extract Compile / Build Timestamp from .rodata
+    if structured_desc and structured_desc["timestamp"]:
+        build_timestamp = structured_desc["timestamp"]
     else:
-        desc_date = clean_str(c_date)
-        desc_time = clean_str(c_time)
-        build_timestamp = f"{desc_date} {desc_time}".strip() or "unknown"
+        m_build_time = re.search(
+            rb"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+[0-9]{1,2}\s+[0-9]{4}\s+[0-9]{2}:[0-9]{2}:[0-9]{2}\b",
+            data,
+        )
+        if m_build_time:
+            build_timestamp = m_build_time.group(0).decode("utf-8", "replace").strip()
+        else:
+            desc_date = clean_str(c_date)
+            desc_time = clean_str(c_time)
+            build_timestamp = f"{desc_date} {desc_time}".strip() or "unknown"
 
     # 4. Search for board hardware revision (Rainbow Table SKUs from board_variants.h)
     skus = re.findall(rb"OH-ESP32-R[0-9]+", data)
@@ -112,9 +146,12 @@ def inspect_binary(filepath: Path) -> dict | None:
         m_rev = re.search(rb"openhvac\x00([0-9]+\.[0-9]+)\x00", data)
         board_rev = f"Rev {m_rev.group(1).decode('utf-8', 'replace')}" if m_rev else "unknown"
 
-    # 5. Extract Git Commit & dirty tracking from .rodata
-    m_commit = re.search(rb"\x00([0-9a-f]{7,10}(?:-[a-z0-9_]+)?)\x00", data)
-    git_commit = m_commit.group(1).decode("utf-8", "replace").strip() if m_commit else None
+    # 5. Extract Git Commit & dirty tracking
+    if structured_desc and structured_desc["git_commit"] and structured_desc["git_commit"] != "unknown":
+        git_commit = structured_desc["git_commit"]
+    else:
+        m_commit = re.search(rb"\x00([0-9a-f]{7,10}(?:-[a-z0-9_]+)?)\x00", data)
+        git_commit = m_commit.group(1).decode("utf-8", "replace").strip() if m_commit else None
 
     return {
         "file": str(filepath.name),

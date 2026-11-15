@@ -1,5 +1,6 @@
 #include "ota_slot_manager.h"
 #include "system_lifecycle.h"
+#include "openhvac_descriptor.h"
 #include "../openhvac_config.h"
 #include <cstdio>
 #include <cstring>
@@ -103,37 +104,64 @@ SlotInspectionResult OtaSlotManager::inspect_inactive_slot() const {
   }
   res.short_sha = sha_buf;
 
-  // 4. Project integrity validation
-  if (res.project_name != "linkerlabs.openhvac") {
+  // 4. Project integrity validation (direct CMake project name check)
+  if (res.project_name != identity::CANONICAL_PROJECT_NAME &&
+      res.project_name != identity::LEGACY_PROJECT_NAME) {
     res.rejection_reason = "Foreign project binary (" + res.project_name + ")";
     this->cached_inspection_ = res;
     this->last_inspection_ms_ = now;
     return res;
   }
 
-  // 5. Cross-brand protocol protection
+  // 5. Cross-brand protocol protection via structured descriptor or backward-compatible scan
   bool brand_ok = true;
   if (!this->brand_.empty() && this->brand_ != "unknown") {
-    std::string brand_tag = "openhvac-" + this->brand_;
-    const size_t chunk_size = 4096;
-    const size_t scan_limit = 131072;
-    uint8_t buffer[chunk_size + 64];
-    bool found_brand = false;
+    bool descriptor_found = false;
+    bool brand_matched = false;
+
+    // Small stack buffer (256 + 96 bytes) to protect FreeRTOS task stack from overflow
+    // Overlap (96 bytes) strictly exceeds sizeof(OpenHvacBinaryDescriptor) (72 bytes) to prevent boundary clipping
+    const size_t chunk_size = 256;
+    const size_t overlap_size = 96;
+    const size_t scan_limit = 65536;  // Search within first 64KB (rodata)
+    uint8_t buffer[chunk_size + overlap_size];
 
     for (size_t offset = 0; offset < scan_limit; offset += chunk_size) {
-      size_t read_len = std::min(chunk_size + 32, static_cast<size_t>(next->size - offset));
+      size_t read_len = std::min(chunk_size + overlap_size, static_cast<size_t>(next->size - offset));
       if (esp_partition_read(next, offset, buffer, read_len) == ESP_OK) {
+        // Scan for OPENHVAC_DESC_MAGIC (0x4F485643)
+        for (size_t i = 0; i + sizeof(OpenHvacBinaryDescriptor) <= read_len; i += 4) {
+          const auto *desc = reinterpret_cast<const OpenHvacBinaryDescriptor *>(&buffer[i]);
+          if (desc->magic == OPENHVAC_DESC_MAGIC && desc->struct_version == 1) {
+            descriptor_found = true;
+            res.version = std::string(desc->firmware_version);
+            res.compile_date = std::string(desc->build_date) + " " + desc->build_time;
+            res.short_sha = std::string(desc->git_commit);
+            if (this->brand_ == desc->brand) {
+              brand_matched = true;
+            }
+            break;
+          }
+        }
+        if (descriptor_found) break;
+
+        // Fallback heuristic for legacy binaries without structured descriptor
         std::string chunk(reinterpret_cast<char *>(buffer), read_len);
-        if (chunk.find(brand_tag) != std::string::npos) {
-          found_brand = true;
-          break;
+        if (chunk.find(this->brand_) != std::string::npos ||
+            chunk.find("openhvac-" + this->brand_) != std::string::npos) {
+          brand_matched = true;
         }
       }
     }
 
-    if (!found_brand) {
+    if (descriptor_found) {
+      brand_ok = brand_matched;
+      if (!brand_ok) {
+        res.rejection_reason = "Brand mismatch: target slot does not match current brand (" + this->brand_ + ")";
+      }
+    } else if (!brand_matched) {
       brand_ok = false;
-      res.rejection_reason = "Brand mismatch: target slot does not match " + brand_tag;
+      res.rejection_reason = "Brand mismatch: target slot brand signature not recognized for " + this->brand_;
     }
   }
   res.brand_compatible = brand_ok;
@@ -171,6 +199,12 @@ bool OtaSlotManager::execute_safe_slot_swap() {
   }
 
   const esp_partition_t *running = esp_ota_get_running_partition();
+  if (running == nullptr) {
+    fputs("[ERROR] Cannot identify running partition!\n", stdout);
+    fflush(stdout);
+    return false;
+  }
+
   const esp_partition_t *next = nullptr;
   if (strcmp(running->label, "ota_0") == 0) {
     next = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr);
@@ -178,8 +212,8 @@ bool OtaSlotManager::execute_safe_slot_swap() {
     next = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr);
   }
 
-  if (running == nullptr || next == nullptr) {
-    fputs("[ERROR] Failed to resolve running or target partition!\n", stdout);
+  if (next == nullptr) {
+    fputs("[ERROR] Failed to resolve target partition!\n", stdout);
     fflush(stdout);
     return false;
   }

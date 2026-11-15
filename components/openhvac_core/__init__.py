@@ -91,6 +91,10 @@ async def to_code(config):
         climate_comp = await cg.get_variable(config[CONF_CLIMATE_ID])
         cg.add(var.set_climate(climate_comp))
 
+    cg.add_define("OPENHVAC_BRAND", config[CONF_BRAND])
+    cg.add_define("OPENHVAC_FIRMWARE_VERSION", config[CONF_FIRMWARE_VERSION])
+    cg.add_define("OPENHVAC_BOARD_NAME", config[CONF_BOARD_NAME])
+
     cg.add(var.set_firmware_version(config[CONF_FIRMWARE_VERSION]))
     cg.add(var.set_brand(config[CONF_BRAND]))
     board_rev = config.get(CONF_BOARD_REV) or config.get("board_version", "1.0")

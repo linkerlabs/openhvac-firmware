@@ -7,6 +7,14 @@ namespace esphome {
 namespace openhvac_core {
 
 // ==============================================================================
+// Project & Binary Identity Constants
+// ==============================================================================
+namespace identity {
+static constexpr const char *CANONICAL_PROJECT_NAME = "openhvac";
+static constexpr const char *LEGACY_PROJECT_NAME    = "linkerlabs.openhvac";
+}  // namespace identity
+
+// ==============================================================================
 // Network & Protocol Port Definitions
 // ==============================================================================
 namespace ports {

@@ -20,6 +20,31 @@
 #include "modules/boot_banner.h"
 #include "factory_data.h"
 #include "modules/hvac_config.h"
+#include "modules/openhvac_descriptor.h"
+
+#ifndef OPENHVAC_BRAND
+#define OPENHVAC_BRAND "unknown"
+#endif
+#ifndef OPENHVAC_FIRMWARE_VERSION
+#define OPENHVAC_FIRMWARE_VERSION "unknown"
+#endif
+#ifndef OPENHVAC_BOARD_NAME
+#define OPENHVAC_BOARD_NAME "openhvac"
+#endif
+
+// Immutable binary inventory descriptor embedded directly in .rodata
+__attribute__((used, section(".rodata.openhvac_desc")))
+static const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR = {
+    .magic            = OPENHVAC_DESC_MAGIC,
+    .struct_version   = 1,
+    .hw_family        = 1,
+    .flags            = 0,
+    .brand            = OPENHVAC_BRAND,
+    .firmware_version = OPENHVAC_FIRMWARE_VERSION,
+    .git_commit       = OPENHVAC_GIT_COMMIT,
+    .build_date       = __DATE__,
+    .build_time       = __TIME__,
+};
 
 #if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
 #include "esphome/components/api/custom_api_device.h"
@@ -161,13 +186,16 @@ void OpenHVACCore::init_hardware_identity() {
       hw_flags
   );
 
-  // Check for OTA firmware / major hardware profile mismatch
-  if (this->board_name_ != this->compiled_board_name_ ||
-      this->board_rev_major_ != this->compiled_rev_major_) {
+  // 3. Evaluate true universal hardware compatibility:
+  // In a Universal Firmware architecture, the binary supports all board spins in the Rainbow Table.
+  // A mismatch only occurs if the physical board revision is newer than the Rainbow Table (future hardware)
+  // or outside safe compatibility boundaries.
+  if (BoardResolver::is_future_revision()) {
     this->profile_mismatch_ = true;
-    ESP_LOGE(TAG, "CRITICAL: Firmware target (%s Rev %u.x) does NOT match physical board (%s Rev %u.x)!",
-             this->compiled_board_name_.c_str(), this->compiled_rev_major_,
-             this->board_name_.c_str(), this->board_rev_major_);
+    ESP_LOGW(TAG, "Hardware revision (%u.%u) is newer than firmware Rainbow Table. Update firmware!",
+             this->board_rev_major_, this->board_rev_minor_);
+  } else {
+    this->profile_mismatch_ = false;
   }
 #endif
 }
@@ -317,7 +345,9 @@ void OpenHVACCore::loop() {
   }
 
   // Poll runtime to mark boot as stable after 30 seconds of uptime and reset unstable reboot counter
-  SystemLifecycle::poll_runtime(millis() - this->boot_time_);
+  // Image is only marked valid if there are no profile mismatches or active power rail faults
+  bool is_hardware_safe = !this->is_profile_mismatch() && !this->power_monitor_.is_fault();
+  SystemLifecycle::poll_runtime(millis() - this->boot_time_, is_hardware_safe);
 
   // Dynamic polarity self-healing watchdog (autonomously solves inverted HVAC lines e.g. Hisense)
   if (!this->auto_invert_tested_ && this->bus_monitor_.is_polarity_inverted(this->boot_time_)) {
