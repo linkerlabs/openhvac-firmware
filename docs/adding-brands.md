@@ -80,7 +80,7 @@ python build.py --brand fujitsu --release 1.0.0
 What happens automatically:
 1. **Target Isolation**: Only `fujitsu` is compiled and verified.
 2. **Git Tagging**: Creates annotated tag `fujitsu/v1.0.0`.
-3. **Non-Destructive Manifest Insertion**: `fujitsu` is added to `dist/release_manifest.json`:
+3. **Non-Destructive Manifest Insertion**: `fujitsu` is added to `channels.json`:
    ```json
    {
      "brands": {

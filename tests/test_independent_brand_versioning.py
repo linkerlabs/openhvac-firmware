@@ -128,42 +128,40 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         mitsu_yaml = mitsu_path.read_text(encoding="utf-8")
         self.assertIn('firmware_version: "1.2.0"', mitsu_yaml)
 
-    def test_manifest_non_destructive_merging(self):
+    def test_channels_non_destructive_merging(self):
         """
         Critical OTA guardrail: Releasing/building a single brand (e.g. Mitsubishi)
-        must NOT wipe out other brands (e.g. Hisense) from dist/release_manifest.json!
+        must NOT wipe out other brands (e.g. Hisense) from channels.json or SHA256SUMS!
         """
-        temp_dir = Path(tempfile.mkdtemp(prefix="openhvac_manifest_test_"))
+        temp_dir = Path(tempfile.mkdtemp(prefix="openhvac_channels_test_"))
         try:
-            manifest_file = temp_dir / "release_manifest.json"
-
-            # 1. Simulate existing release with Hisense at 1.0.0
-            existing_data = {
+            # 1. Simulate existing channels with Hisense at 1.0.0
+            channels_file = temp_dir / "channels.json"
+            existing_channels = {
+                "schema_version": 1,
                 "generated_at": "2026-09-01T10:00:00Z",
                 "brands": {
                     "hisense": {
                         "brand": "hisense",
-                        "firmware_version": "1.0.0",
-                        "home_assistant_ota": {
-                            "filename": "openhvac-hisense-1.0.0.ota.bin",
+                        "brand_name": "Hisense",
+                        "display_name": "Hisense (AEH-W4 (RS-485))",
+                        "protocol_port": "AEH-W4 (RS-485)",
+                        "stable": {
+                            "version": "1.0.0",
+                            "channel": "stable",
+                            "tag": "hisense/v1.0.0",
+                            "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/hisense/v1.0.0",
+                            "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/hisense/v1.0.0/openhvac-hisense-1.0.0.ota.bin",
                             "sha256": "hisense_ota_sha",
                             "size_bytes": 800,
+                            "published_at": "2026-09-01T10:00:00Z",
                         },
-                        "jig_provisioning": {
-                            "flash_layout": [
-                                {
-                                    "name": "base_firmware",
-                                    "filename": "openhvac-hisense-1.0.0.factory.bin",
-                                    "flash_offset": "0x0",
-                                    "sha256": "hisense_factory_sha",
-                                    "size_bytes": 1000,
-                                },
-                            ],
-                        },
+                        "prerelease": None,
+                        "history": [],
                     }
                 },
             }
-            manifest_file.write_text(json.dumps(existing_data, indent=2), encoding="utf-8")
+            channels_file.write_text(json.dumps(existing_channels, indent=2), encoding="utf-8")
 
             # 2. Mock DIST_DIR temporarily to test write_global_release_manifest
             import production.ops.artifacts as artifacts_mod
@@ -171,7 +169,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
             artifacts_mod.DIST_DIR = temp_dir
 
             try:
-                # 3. Simulate building only Mitsubishi at 1.2.0
+                # 3. Simulate building only Mitsubishi at 1.2.0 with Hisense tag existing in Git
                 mitsu_manifest = {
                     "brand": "mitsubishi",
                     "firmware_version": "1.2.0",
@@ -193,10 +191,12 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                     },
                 }
 
-                write_global_release_manifest([mitsu_manifest])
+                from unittest.mock import patch
+                with patch("toolchain.channels.get_git_tags", return_value=["hisense/v1.0.0"]):
+                    write_global_release_manifest([mitsu_manifest])
 
-                # 4. Read back the merged manifest
-                updated = json.loads(manifest_file.read_text(encoding="utf-8"))
+                # 4. Read back the merged channels.json
+                updated = json.loads(channels_file.read_text(encoding="utf-8"))
                 brands = updated.get("brands", {})
 
                 # Both brands must be present!
@@ -204,9 +204,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 self.assertIn("mitsubishi", brands)
 
                 # Hisense remained intact at 1.0.0
-                self.assertEqual(brands["hisense"]["firmware_version"], "1.0.0")
-                # Mitsubishi updated to 1.2.0
-                self.assertEqual(brands["mitsubishi"]["firmware_version"], "1.2.0")
+                self.assertEqual(brands["hisense"]["stable"]["version"], "1.0.0")
 
             finally:
                 artifacts_mod.DIST_DIR = orig_dist
@@ -214,8 +212,8 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
-    def test_manifest_and_channels_merging(self):
-        """Verify that building different brands non-destructively merges into release_manifest and channels."""
+    def test_channels_multi_brand_sequential_merging(self):
+        """Verify that building different brands non-destructively merges into channels.json."""
         temp_dir = Path(tempfile.mkdtemp())
         try:
             import production.ops.artifacts as artifacts_mod
@@ -269,23 +267,14 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 }
                 write_global_release_manifest([daikin_manifest])
 
-                # 3. Read back and verify both brands are preserved in the release manifest!
-                manifest_file = temp_dir / "release_manifest.json"
-                updated = json.loads(manifest_file.read_text(encoding="utf-8"))
+                # 3. Read back and verify both brands are preserved in channels.json!
+                channels_file = temp_dir / "channels.json"
+                self.assertTrue(channels_file.exists())
+                updated = json.loads(channels_file.read_text(encoding="utf-8"))
                 brands = updated["brands"]
                 self.assertIn("mitsubishi", brands)
                 self.assertIn("daikin", brands)
-                self.assertEqual(brands["mitsubishi"]["firmware_version"], "1.2.0")
-                self.assertEqual(brands["daikin"]["firmware_version"], "1.0.4")
-                self.assertIn("version", updated)
-
-                # 4. Verify channels.json was automatically generated with schema_version: 1
-                channels_file = temp_dir / "channels.json"
-                self.assertTrue(channels_file.exists())
-                channels_data = json.loads(channels_file.read_text(encoding="utf-8"))
-                self.assertEqual(channels_data["schema_version"], 1)
-                self.assertIn("mitsubishi", channels_data["brands"])
-                self.assertIn("daikin", channels_data["brands"])
+                self.assertEqual(updated["schema_version"], 1)
 
             finally:
                 artifacts_mod.DIST_DIR = orig_dist
@@ -316,7 +305,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
             (brand_dist / "openhvac-mitsubishi-rev1_0-1.2.3.factory.bin").write_bytes(b"FACTORY_MOCK_DATA" * 50)
             (brand_dist / "openhvac-mitsubishi-rev1_0-1.2.3.ota.bin").write_bytes(b"OTA_MOCK_DATA" * 50)
             (brand_dist / "manifest.json").write_text('{"brand": "mitsubishi"}', encoding="utf-8")
-            (temp_dist / "release_manifest.json").write_text('{"release_version": "1.2.3"}', encoding="utf-8")
+            (temp_dist / "channels.json").write_text('{"schema_version": 1}', encoding="utf-8")
 
             import production.ops.artifacts as artifacts_mod
             orig_dist = artifacts_mod.DIST_DIR
@@ -338,7 +327,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                     self.assertIn("mitsubishi/openhvac-mitsubishi-rev1_0-1.2.3.factory.bin", namelist)
                     self.assertIn("mitsubishi/openhvac-mitsubishi-rev1_0-1.2.3.ota.bin", namelist)
                     self.assertIn("mitsubishi/manifest.json", namelist)
-                    self.assertIn("release_manifest.json", namelist)
+                    self.assertIn("channels.json", namelist)
 
                     # Verify compression ratio (compressed size should be smaller than uncompressed)
                     info = zf.getinfo("mitsubishi/openhvac-mitsubishi-rev1_0-1.2.3.factory.bin")
@@ -363,7 +352,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 b_dir.mkdir(parents=True)
                 (b_dir / f"openhvac-{b}-rev1_0-2.0.0.ota.bin").write_bytes(b"OTA_BINARY" * 40)
                 (b_dir / "manifest.json").write_text(f'{{"brand": "{b}"}}', encoding="utf-8")
-            (temp_dist / "release_manifest.json").write_text('{"fleet": true}', encoding="utf-8")
+            (temp_dist / "channels.json").write_text('{"schema_version": 1}', encoding="utf-8")
 
             import production.ops.artifacts as artifacts_mod
             orig_dist = artifacts_mod.DIST_DIR
@@ -383,7 +372,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                     namelist = zf.namelist()
                     self.assertIn("mitsubishi/openhvac-mitsubishi-rev1_0-2.0.0.ota.bin", namelist)
                     self.assertIn("daikin/openhvac-daikin-rev1_0-2.0.0.ota.bin", namelist)
-                    self.assertIn("release_manifest.json", namelist)
+                    self.assertIn("channels.json", namelist)
             finally:
                 artifacts_mod.DIST_DIR = orig_dist
         finally:

@@ -12,11 +12,11 @@ if _PROD.exists() and str(_PROD) not in sys.path:
     sys.path.insert(0, str(_PROD))
 
 from toolchain.config import (
+    CHANNELS_MANIFEST_FILENAME,
     HA_CUSTOM_COMPONENTS_DIR,
     HA_DIR_ENV_VAR,
     HA_INTEGRATION_DOMAIN,
     HA_RELEASES_DIR,
-    RELEASE_MANIFEST_FILENAME,
 )
 from production.ops.sync_ha import (
     find_ha_integration_dir,
@@ -47,21 +47,16 @@ class TestSyncHA(unittest.TestCase):
             ota_file = brand_dir / "openhvac-mitsubishi-rev1_0-1.0.0.ota.bin"
             ota_file.write_bytes(b"dummy_ota_payload")
 
-            manifest = {
-                "schema_version": "1.0",
-                "brands": {
-                    "mitsubishi": {
-                        "version": "1.0.0",
-                        "home_assistant_ota": {
-                            "file": "openhvac-mitsubishi-rev1_0-1.0.0.ota.bin",
-                            "path": "dist/mitsubishi/openhvac-mitsubishi-rev1_0-1.0.0.ota.bin",
-                            "sha256": "abc123",
-                        },
-                    }
+            brand_manifest = {
+                "brand": "mitsubishi",
+                "home_assistant_ota": {
+                    "filename": "openhvac-mitsubishi-rev1_0-1.0.0.ota.bin",
+                    "sha256": "abc123",
                 },
             }
-            manifest_file = dist_dir / RELEASE_MANIFEST_FILENAME
-            manifest_file.write_text(json.dumps(manifest), encoding="utf-8")
+            (brand_dir / "manifest.json").write_text(json.dumps(brand_manifest), encoding="utf-8")
+            channels_file = dist_dir / CHANNELS_MANIFEST_FILENAME
+            channels_file.write_text('{"schema_version": 1}', encoding="utf-8")
 
             with patch("production.ops.sync_ha.find_ha_integration_dir", return_value=ha_comp), \
                  patch("production.ops.sync_ha.DIST_DIR", dist_dir):
@@ -71,8 +66,8 @@ class TestSyncHA(unittest.TestCase):
                 target_release_dir = ha_comp / HA_RELEASES_DIR / "v1.0.0"
                 self.assertTrue(target_release_dir.exists())
                 self.assertTrue((target_release_dir / "openhvac-mitsubishi-rev1_0-1.0.0.ota.bin").exists())
-                self.assertTrue((target_release_dir / RELEASE_MANIFEST_FILENAME).exists())
-                self.assertTrue((ha_comp / RELEASE_MANIFEST_FILENAME).exists())
+                self.assertTrue((target_release_dir / CHANNELS_MANIFEST_FILENAME).exists())
+                self.assertTrue((ha_comp / CHANNELS_MANIFEST_FILENAME).exists())
 
 
 if __name__ == "__main__":
