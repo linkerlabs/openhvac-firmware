@@ -61,7 +61,10 @@ void BootBanner::dump(const OpenHVACCore &core, DiagStream *tcp_stream) {
     if (is_tcp) {
       tcp_stream->send_line(key, val);
     } else {
-      ESP_LOGI(TAG, "%-17s: %s", key, val);
+      char line[320];
+      snprintf(line, sizeof(line), "[I][%s]: %-17s: %s\r\n", TAG, key, val);
+      fputs(line, stdout);
+      fflush(stdout);
     }
   };
 
@@ -70,7 +73,10 @@ void BootBanner::dump(const OpenHVACCore &core, DiagStream *tcp_stream) {
       tcp_stream->send(sep);
       tcp_stream->send("\r\n");
     } else {
-      ESP_LOGI(TAG, "%s", sep);
+      char line[128];
+      snprintf(line, sizeof(line), "[I][%s]: %s\r\n", TAG, sep);
+      fputs(line, stdout);
+      fflush(stdout);
     }
   };
 
@@ -172,8 +178,11 @@ R"(========================================================
       tcp_stream->send(core.get_compiled_board_name());
       tcp_stream->send("!\r\n");
     } else {
-      ESP_LOGE(TAG, "MISMATCH ALERT   : Binary compiled for %s Rev %u.x!",
-               core.get_compiled_board_name(), core.get_compiled_rev_major());
+      char alert[160];
+      snprintf(alert, sizeof(alert), "[E][%s]: MISMATCH ALERT   : Binary compiled for %s Rev %u.x!\r\n",
+               TAG, core.get_compiled_board_name(), core.get_compiled_rev_major());
+      fputs(alert, stdout);
+      fflush(stdout);
     }
   }
 
@@ -185,7 +194,15 @@ R"(========================================================
           core.get_cal_divider());
   emit_kv("Build Timestamp", "%s", __DATE__ " " __TIME__);
   emit_kv("Active Boot Slot", "%s", core.get_active_partition());
-  emit_kv("Firmware Build SHA", "%s (%s)", core.get_short_sha().c_str(), core.get_elf_sha256().c_str());
+  {
+    std::string short_sha = core.get_short_sha();
+    std::string full_sha = core.get_elf_sha256();
+    if (!full_sha.empty() && full_sha.length() > 8) {
+      emit_kv("Firmware Build SHA", "%s (%s...)", short_sha.c_str(), full_sha.substr(0, 16).c_str());
+    } else {
+      emit_kv("Firmware Build SHA", "%s", short_sha.c_str());
+    }
+  }
 #ifdef USE_ESP32
   emit_kv("ESP-IDF Core", "%s", esp_get_idf_version());
   emit_kv("Flash Silicon", "%u MB (%u KB)", static_cast<unsigned int>(flash_size / (1024 * 1024)), static_cast<unsigned int>(flash_size / 1024));
@@ -200,11 +217,15 @@ R"(========================================================
   }
   emit_sep(SEP_SINGLE);
   emit_kv("Reset Reason", "%s", reset_reason_str(g_boot_diag.reset_reason_code));
-  emit_kv("Boot Cycle Count", "%u (Brownouts: %" PRIu32 " | Unstable: %" PRIu32 " | Prev Uptime: %u sec)",
-          static_cast<unsigned int>(g_boot_diag.boot_count),
-          core.get_brownout_count(),
-          core.get_unstable_reboot_count(),
-          static_cast<unsigned int>(g_boot_diag.prev_uptime_sec));
+  {
+    uint32_t raw_unstable = core.get_unstable_reboot_count();
+    uint32_t prior_unstable = (raw_unstable > 0) ? (raw_unstable - 1) : 0;
+    emit_kv("Boot Cycle Count", "%u (Brownouts: %" PRIu32 " | Unstable: %" PRIu32 " | Prev Uptime: %u sec)",
+            static_cast<unsigned int>(g_boot_diag.boot_count),
+            core.get_brownout_count(),
+            prior_unstable,
+            static_cast<unsigned int>(g_boot_diag.prev_uptime_sec));
+  }
   emit_kv("Power Rail Sag", "Cold: %u mV | Post-RF: %u mV (Dip: %d mV)",
           static_cast<unsigned int>(g_boot_diag.v_cold_mv),
           static_cast<unsigned int>(g_boot_diag.v_post_rf_mv),

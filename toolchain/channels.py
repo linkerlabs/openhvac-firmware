@@ -331,12 +331,6 @@ def generate_channels_manifest(
             "history": history,
         }
 
-    manifest_doc: Dict[str, Any] = {
-        "schema_version": CHANNELS_SCHEMA_VERSION,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "brands": brands_output,
-    }
-
     target_paths: List[Path] = []
     if output_path is not None:
         target_paths.append(output_path)
@@ -345,10 +339,40 @@ def generate_channels_manifest(
         target_paths.append(CHANNELS_MANIFEST_FILE)
         target_paths.append(CHANNELS_ROOT_FILE)
 
+    # Preserve generated_at timestamp if catalog content (brands, versions, hashes) is identical
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for check_p in target_paths:
+        if check_p.exists():
+            try:
+                with open(check_p, "r", encoding="utf-8") as f:
+                    existing_doc = json.load(f)
+                if (
+                    existing_doc.get("schema_version") == CHANNELS_SCHEMA_VERSION
+                    and existing_doc.get("brands") == brands_output
+                ):
+                    now_iso = existing_doc.get("generated_at", now_iso)
+                    break
+            except Exception:
+                pass
+
+    manifest_doc: Dict[str, Any] = {
+        "schema_version": CHANNELS_SCHEMA_VERSION,
+        "generated_at": now_iso,
+        "brands": brands_output,
+    }
+
+    manifest_json_str = json.dumps(manifest_doc, indent=2) + "\n"
+
     for p in target_paths:
         p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(manifest_doc, f, indent=2)
+        # Avoid rewriting file if content is identical (preserves file mtime and git status)
+        if p.exists():
+            try:
+                if p.read_text(encoding="utf-8") == manifest_json_str:
+                    continue
+            except Exception:
+                pass
+        p.write_text(manifest_json_str, encoding="utf-8")
 
     return manifest_doc
 

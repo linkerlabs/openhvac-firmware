@@ -101,7 +101,10 @@ def get_git_commit_hash() -> str:
 
 
 def is_git_dirty() -> bool:
-    """Returns True if the git working tree has uncommitted modifications."""
+    """
+    Returns True if firmware source code has uncommitted modifications.
+    Filters out transient build outputs and distribution catalog index (channels.json).
+    """
     try:
         res = subprocess.run(
             ["git", "status", "--porcelain"],
@@ -111,7 +114,21 @@ def is_git_dirty() -> bool:
             text=True,
             timeout=2,
         )
-        return bool(res.stdout.strip())
+        if res.returncode != 0:
+            return False
+        for raw_line in res.stdout.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            parts = line.split(maxsplit=1)
+            if len(parts) < 2:
+                continue
+            fpath = parts[1].replace("\\", "/").strip('"')
+            # Ignore fleet distribution catalogs, generated dist artifacts, and temporary configs
+            if fpath in ("channels.json", "dist") or fpath.startswith(("dist/", ".build/")):
+                continue
+            return True
+        return False
     except Exception:
         return False
 

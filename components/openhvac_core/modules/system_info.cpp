@@ -17,9 +17,19 @@ namespace system_info {
 
 std::string get_elf_sha256() {
 #ifdef USE_ESP32
-  char sha_buf[buffers::SHA256_HEX_LEN] = {0};
-  if (esp_app_get_elf_sha256(sha_buf, sizeof(sha_buf)) > 0) {
+  const esp_app_desc_t *app_desc = esp_app_get_description();
+  if (app_desc != nullptr) {
+    char sha_buf[65] = {0};
+    for (size_t i = 0; i < 32; ++i) {
+      snprintf(&sha_buf[i * 2], 3, "%02x", app_desc->app_elf_sha256[i]);
+    }
+    sha_buf[64] = '\0';
     return std::string(sha_buf);
+  }
+  // Fallback to minimal retrieval API if app_desc is unavailable
+  char sha_fallback[buffers::SHA256_HEX_LEN] = {0};
+  if (esp_app_get_elf_sha256(sha_fallback, sizeof(sha_fallback)) > 0) {
+    return std::string(sha_fallback);
   }
 #endif
   return "";
