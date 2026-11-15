@@ -273,19 +273,15 @@ def generate_channels_manifest(
                     r_ver = rel.get("version")
                     if not r_ver or not is_valid_release_version(r_ver):
                         continue
-                    # If we have tags, only preserve known tags; if tags are empty (e.g. shallow clone), trust catalog
-                    if (not tags) or (r_ver in brand_entries[b_name]):
-                        if r_ver not in brand_entries[b_name]:
-                            brand_entries[b_name][r_ver] = dict(rel)
-                        else:
-                            # Enrich missing sha256 or size from historical catalog
-                            existing = brand_entries[b_name][r_ver]
-                            if not existing.get("sha256") and rel.get("sha256"):
-                                existing["sha256"] = rel["sha256"]
-                            if not existing.get("size_bytes") and rel.get("size_bytes"):
-                                existing["size_bytes"] = rel["size_bytes"]
-                            if rel.get("published_at"):
-                                existing["published_at"] = rel["published_at"]
+                    # Only enrich releases that are actively recognized from Git tags or in-flight manifests
+                    if r_ver in brand_entries[b_name]:
+                        existing = brand_entries[b_name][r_ver]
+                        if not existing.get("sha256") and rel.get("sha256"):
+                            existing["sha256"] = rel["sha256"]
+                        if not existing.get("size_bytes") and rel.get("size_bytes"):
+                            existing["size_bytes"] = rel["size_bytes"]
+                        if rel.get("published_at"):
+                            existing["published_at"] = rel["published_at"]
         except Exception:
             pass
 
