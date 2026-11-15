@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-15T11:53:28.288717+00:00",
+  "generated_at": "2026-11-15T12:10:31.608168+00:00",
   "brands": {
     "daikin": {
       "brand": "daikin",
@@ -35,8 +35,28 @@
       "display_name": "Mitsubishi Electric (CN105)",
       "protocol_port": "CN105",
       "stable": null,
-      "prerelease": null,
-      "history": []
+      "prerelease": {
+        "version": "0.1.0-alpha.1",
+        "channel": "prerelease",
+        "tag": "mitsubishi/v0.1.0-alpha.1",
+        "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.1",
+        "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.1/openhvac-mitsubishi-0.1.0-alpha.1.ota.bin",
+        "sha256": "53e2162e6fbf65a6dbd685e1c499c0b35d73334e2ff17ea9a3c869a1911f6805",
+        "size_bytes": 1015168,
+        "published_at": "2026-11-15T12:10:31.470710+00:00"
+      },
+      "history": [
+        {
+          "version": "0.1.0-alpha.1",
+          "channel": "prerelease",
+          "tag": "mitsubishi/v0.1.0-alpha.1",
+          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.1",
+          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.1/openhvac-mitsubishi-0.1.0-alpha.1.ota.bin",
+          "sha256": "53e2162e6fbf65a6dbd685e1c499c0b35d73334e2ff17ea9a3c869a1911f6805",
+          "size_bytes": 1015168,
+          "published_at": "2026-11-15T12:10:31.470710+00:00"
+        }
+      ]
     },
     "panasonic": {
       "brand": "panasonic",
