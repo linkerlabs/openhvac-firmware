@@ -143,17 +143,22 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 "brands": {
                     "hisense": {
                         "brand": "hisense",
-                        "board": "rev1_0",
                         "firmware_version": "1.0.0",
-                        "factory_image": {
-                            "filename": "openhvac-hisense-rev1_0-1.0.0.factory.bin",
-                            "sha256": "hisense_factory_sha",
-                            "size_bytes": 1000,
-                        },
-                        "ota_image": {
-                            "filename": "openhvac-hisense-rev1_0-1.0.0.ota.bin",
+                        "home_assistant_ota": {
+                            "filename": "openhvac-hisense-1.0.0.ota.bin",
                             "sha256": "hisense_ota_sha",
                             "size_bytes": 800,
+                        },
+                        "jig_provisioning": {
+                            "flash_layout": [
+                                {
+                                    "name": "base_firmware",
+                                    "filename": "openhvac-hisense-1.0.0.factory.bin",
+                                    "flash_offset": "0x0",
+                                    "sha256": "hisense_factory_sha",
+                                    "size_bytes": 1000,
+                                },
+                            ],
                         },
                     }
                 },
@@ -169,17 +174,22 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 # 3. Simulate building only Mitsubishi at 1.2.0
                 mitsu_manifest = {
                     "brand": "mitsubishi",
-                    "board": "rev1_0",
                     "firmware_version": "1.2.0",
-                    "factory_image": {
-                        "filename": "openhvac-mitsubishi-rev1_0-1.2.0.factory.bin",
-                        "sha256": "mitsu_factory_sha",
-                        "size_bytes": 1100,
-                    },
-                    "ota_image": {
-                        "filename": "openhvac-mitsubishi-rev1_0-1.2.0.ota.bin",
+                    "home_assistant_ota": {
+                        "filename": "openhvac-mitsubishi-1.2.0.ota.bin",
                         "sha256": "mitsu_ota_sha",
                         "size_bytes": 900,
+                    },
+                    "jig_provisioning": {
+                        "flash_layout": [
+                            {
+                                "name": "base_firmware",
+                                "filename": "openhvac-mitsubishi-1.2.0.factory.bin",
+                                "flash_offset": "0x0",
+                                "sha256": "mitsu_factory_sha",
+                                "size_bytes": 1100,
+                            },
+                        ],
                     },
                 }
 
@@ -217,15 +227,21 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 mitsu_manifest = {
                     "brand": "mitsubishi",
                     "firmware_version": "1.2.0",
-                    "factory_image": {
-                        "filename": "openhvac-mitsubishi-1.2.0.factory.bin",
-                        "size_bytes": 1100,
-                        "sha256": "f_mitsu_sha",
-                    },
                     "home_assistant_ota": {
                         "filename": "openhvac-mitsubishi-1.2.0.ota.bin",
                         "size_bytes": 900,
                         "sha256": "mitsu_sha",
+                    },
+                    "jig_provisioning": {
+                        "flash_layout": [
+                            {
+                                "name": "base_firmware",
+                                "filename": "openhvac-mitsubishi-1.2.0.factory.bin",
+                                "flash_offset": "0x0",
+                                "size_bytes": 1100,
+                                "sha256": "f_mitsu_sha",
+                            },
+                        ],
                     },
                 }
                 write_global_release_manifest([mitsu_manifest])
@@ -234,15 +250,21 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                 daikin_manifest = {
                     "brand": "daikin",
                     "firmware_version": "1.0.4",
-                    "factory_image": {
-                        "filename": "openhvac-daikin-1.0.4.factory.bin",
-                        "size_bytes": 1050,
-                        "sha256": "f_daikin_sha",
-                    },
                     "home_assistant_ota": {
                         "filename": "openhvac-daikin-1.0.4.ota.bin",
                         "size_bytes": 850,
                         "sha256": "daikin_sha",
+                    },
+                    "jig_provisioning": {
+                        "flash_layout": [
+                            {
+                                "name": "base_firmware",
+                                "filename": "openhvac-daikin-1.0.4.factory.bin",
+                                "flash_offset": "0x0",
+                                "size_bytes": 1050,
+                                "sha256": "f_daikin_sha",
+                            },
+                        ],
                     },
                 }
                 write_global_release_manifest([daikin_manifest])
