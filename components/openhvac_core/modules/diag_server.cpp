@@ -1,7 +1,4 @@
 #include "diag_server.h"
-#include "boot_banner.h"
-#include "bus_monitor.h"
-#include "telemetry_streamer.h"
 #include <cstdio>
 #include <cstring>
 #include "esphome/core/log.h"
@@ -85,7 +82,7 @@ void DiagServer::init(uint16_t port) {
 #endif
 }
 
-void DiagServer::poll(const std::function<void(DiagServer &)> &on_connect_callback) {
+void DiagServer::poll(const DiagConnectCallback &on_connect_callback) {
 #ifdef USE_ESP32
   if (this->server_fd_ < 0) {
     return;
@@ -148,16 +145,8 @@ void DiagServer::poll(const std::function<void(DiagServer &)> &on_connect_callba
 #endif
 }
 
-void DiagServer::loop(OpenHVACCore &core, BusMonitor &bus, TelemetryStreamer &telemetry) {
-  this->poll([&core, &bus, &telemetry](DiagServer &stream) {
-    BootBanner::dump(core, &stream);
-    telemetry.get_flight_log().dump_to(stream);
-    bus.dump_history_to(stream);
-  });
-
-  if (this->is_client_connected()) {
-    bus.drain_to(*this);
-  }
+void DiagServer::loop() {
+  this->poll(this->on_connect_);
 }
 
 void DiagServer::kick_watchdog(uint32_t extension_ms) {

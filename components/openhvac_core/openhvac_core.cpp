@@ -71,6 +71,13 @@ void OpenHVACCore::setup() {
   });
 
   this->bus_monitor_.setup();
+
+  // 4b. Out-of-band Diagnostic Server on-connect snapshot
+  this->diag_server_.set_on_connect([this](DiagServer &stream) {
+    BootBanner::dump(*this, &stream);
+    this->telemetry_.get_flight_log().dump_to(stream);
+    this->bus_monitor_.dump_history_to(stream);
+  });
 #endif
 
   // 5. Observability: Climate State & Driver Logger Interceptors
@@ -91,7 +98,10 @@ void OpenHVACCore::loop() {
   this->bus_monitor_.loop(this->lifecycle_.get_boot_time());
 
   // 3. Out-of-band Diagnostic Server: Socket polling, client handshake, sniffer draining
-  this->diag_server_.loop(*this, this->bus_monitor_, this->telemetry_);
+  this->diag_server_.loop();
+  if (this->diag_server_.is_client_connected()) {
+    this->bus_monitor_.drain_to(this->diag_server_);
+  }
 
   // 4. Observability: Periodic 10s health telemetry (emitted when verbose debug is active)
   this->telemetry_.loop(now, *this);
