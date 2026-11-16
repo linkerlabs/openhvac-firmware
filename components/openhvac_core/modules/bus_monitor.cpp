@@ -1,5 +1,7 @@
 #include "bus_monitor.h"
 #include "diag_server.h"
+#include "boot_banner.h"
+#include "boot_diagnostics.h"
 #include "hvac_config.h"
 #include "../openhvac_core.h"
 #include "esphome/core/log.h"
@@ -182,8 +184,15 @@ void BusMonitor::mark_activity() {
 }
 
 void BusMonitor::mark_rx_activity() {
-  if (this->core_ != nullptr) {
-    this->core_->notify_ac_bus_detected();
+  if (!g_boot_diag.ac_bus_detected) {
+    if (record_ac_bus_detected(SystemLifecycle::get_boot_time())) {
+      DiagServer *diag = (this->core_ != nullptr && this->core_->diag().is_client_connected())
+                             ? &this->core_->diag()
+                             : nullptr;
+      if (this->core_ != nullptr) {
+        BootBanner::dump_hvac_connected(*this->core_, diag);
+      }
+    }
   }
   this->mark_activity();
 }

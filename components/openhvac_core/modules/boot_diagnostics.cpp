@@ -1,4 +1,5 @@
 #include "boot_diagnostics.h"
+#include "esphome/core/hal.h"
 #include <cstdio>
 #include <cstring>
 
@@ -45,6 +46,16 @@ void finalize_boot_diagnostics() {
 #ifdef USE_ESP32
   s_rtc_prev_uptime = static_cast<uint32_t>(esp_timer_get_time() / 1000000ULL);
 #endif
+}
+
+bool record_ac_bus_detected(uint32_t boot_time_ms) {
+  if (!g_boot_diag.ac_bus_detected) {
+    g_boot_diag.ac_bus_detected = true;
+    g_boot_diag.ac_response_ms = static_cast<uint16_t>(millis() - boot_time_ms);
+    finalize_boot_diagnostics();
+    return true;
+  }
+  return false;
 }
 
 const char* reset_reason_str(uint8_t reason_code) {

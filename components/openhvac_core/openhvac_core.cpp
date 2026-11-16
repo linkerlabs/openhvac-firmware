@@ -82,15 +82,6 @@ void OpenHVACCore::setup() {
   BootBanner::dump(*this, nullptr);
 }
 
-void OpenHVACCore::notify_ac_bus_detected() {
-  if (!g_boot_diag.ac_bus_detected) {
-    g_boot_diag.ac_bus_detected = true;
-    g_boot_diag.ac_response_ms = static_cast<uint16_t>(millis() - SystemLifecycle::get_boot_time());
-    finalize_boot_diagnostics();
-    BootBanner::dump_hvac_connected(*this, this->diag_server_.is_client_connected() ? &this->diag_server_ : nullptr);
-  }
-}
-
 void OpenHVACCore::loop() {
   uint32_t now = millis();
 

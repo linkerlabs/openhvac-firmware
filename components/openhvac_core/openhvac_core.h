@@ -86,9 +86,6 @@ class OpenHVACCore : public Component {
   bool is_no_radio_mode() const { return SystemLifecycle::is_no_radio_mode(); }
   bool is_recovery_override() const { return SystemLifecycle::is_recovery_override(); }
 
-  // 8. System-Wide Event Sinks
-  void notify_ac_bus_detected();
-
  private:
   // Subsystems
   PowerMonitor power_monitor_;

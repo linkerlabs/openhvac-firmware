@@ -51,6 +51,7 @@ extern BootDiagnostics g_boot_diag;
 
 void init_boot_diagnostics_early();
 void finalize_boot_diagnostics();
+bool record_ac_bus_detected(uint32_t boot_time_ms);
 const char *reset_reason_str(uint8_t reason_code);
 const char *hal_state_str(HalSyncState state);
 

@@ -1,6 +1,7 @@
 #include "telemetry_streamer.h"
 #include "diag_server.h"
 #include "boot_banner.h"
+#include "boot_diagnostics.h"
 #include "diagnostic_telemetry.h"
 #include "../openhvac_core.h"
 #include <cstdio>
@@ -26,7 +27,10 @@ void TelemetryStreamer::setup(climate::Climate *climate, OpenHVACCore &core) {
   this->diag_ = &core.diag();
   if (climate != nullptr) {
     climate->add_on_state_callback([this, &core](climate::Climate &c) {
-      core.notify_ac_bus_detected();
+      if (!g_boot_diag.ac_bus_detected && record_ac_bus_detected(SystemLifecycle::get_boot_time())) {
+        DiagServer *diag = core.diag().is_client_connected() ? &core.diag() : nullptr;
+        BootBanner::dump_hvac_connected(core, diag);
+      }
       core.bus().mark_activity();
       this->format_climate_state(c);
     });
