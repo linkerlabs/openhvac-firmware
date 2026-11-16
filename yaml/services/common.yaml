@@ -92,8 +92,8 @@ mdns:
         model: "openhvac"
         brand: "${brand}"
         version: "${firmware_version}"
-        hw_rev: !lambda 'return id(core_system)->get_board_rev();'
-        hw_sku: !lambda 'return id(core_system)->get_hw_sku();'
+        hw_rev: !lambda 'return id(core_system)->identity().get_board_rev();'
+        hw_sku: !lambda 'return id(core_system)->identity().get_hw_sku();'
         slot: !lambda 'return id(core_system)->ota().get_running_partition_name();'
         active_slot: !lambda 'return id(core_system)->ota().get_running_partition_name();'
         sha: !lambda 'return openhvac_core::system_info::get_short_sha();'

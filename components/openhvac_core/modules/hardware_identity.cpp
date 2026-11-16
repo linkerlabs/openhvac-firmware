@@ -11,13 +11,14 @@ namespace openhvac_core {
 static const char *const TAG = "openhvac.id";
 
 const char *HardwareIdentity::get_hw_sku(const BoardProfile *hw) const {
-  return hw != nullptr ? hw->hw_sku : "OH-ESP32-R10";
+  if (hw != nullptr) return hw->hw_sku;
+  return this->profile_ != nullptr ? this->profile_->hw_sku : "OH-ESP32-R10";
 }
 
-void HardwareIdentity::resolve(const BoardProfile *&hw) {
+void HardwareIdentity::resolve() {
 #ifdef USE_ESP32
   // 1. Resolve active hardware profile from immutable Rainbow Table & Silicon Resolver
-  hw = &BoardResolver::get();
+  this->profile_ = &BoardResolver::get();
   this->source = BoardResolver::get_source();
 
   // If silicon is completely unprovisioned, return immediately to let setup() stall safely
@@ -25,8 +26,8 @@ void HardwareIdentity::resolve(const BoardProfile *&hw) {
     return;
   }
 
-  this->rev_major = hw->rev_major;
-  this->rev_minor = hw->rev_minor;
+  this->rev_major = this->profile_->rev_major;
+  this->rev_minor = this->profile_->rev_minor;
 
   const auto &id = BoardResolver::get_identity();
   char bbuf[16];

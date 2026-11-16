@@ -24,10 +24,15 @@ struct HardwareIdentity {
   uint8_t compiled_rev_major{1};
   uint8_t compiled_rev_minor{0};
 
+  const BoardProfile *profile_{nullptr};
+
+  const BoardProfile *get_profile() const { return this->profile_; }
+  bool is_profile_mismatch() const { return this->profile_mismatch; }
+
   std::string get_board_rev() const {
     return std::to_string(this->rev_major) + "." + std::to_string(this->rev_minor);
   }
-  const char *get_hw_sku(const BoardProfile *hw) const;
+  const char *get_hw_sku(const BoardProfile *hw = nullptr) const;
   bool is_hardware_signed() const {
     return !this->auth_sig.empty();
   }
@@ -38,7 +43,7 @@ struct HardwareIdentity {
     return this->auth_sig.substr(0, 8) + "... [Ed25519 Provisioned]";
   }
 
-  void resolve(const BoardProfile *&hw);
+  void resolve();
   void set_compiled_profile(const std::string &name, const std::string &rev);
 };
 

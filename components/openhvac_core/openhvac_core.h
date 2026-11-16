@@ -50,13 +50,7 @@ class OpenHVACCore : public Component {
   SystemLifecycle &lifecycle() { return this->lifecycle_; }
   const SystemLifecycle &lifecycle() const { return this->lifecycle_; }
 
-  // 3. Hardware Profile & Identity Facades
-  const BoardProfile *get_hardware_profile() const { return this->hw_; }
-  bool is_profile_mismatch() const { return this->identity_.profile_mismatch; }
-  std::string get_board_rev() const { return this->identity_.get_board_rev(); }
-  const char *get_hw_sku() const { return this->identity_.get_hw_sku(this->hw_); }
-
-  // 4. Metadata Accessors
+  // 3. Metadata Accessors
   const char *get_firmware_version() const { return system_info::get_firmware_version(); }
   const char *get_brand() const { return system_info::get_brand(); }
   std::string get_build_summary() const { return system_info::get_build_summary(); }
@@ -70,9 +64,6 @@ class OpenHVACCore : public Component {
   OtaSlotManager ota_manager_;
   HardwareIdentity identity_{};
   SystemLifecycle lifecycle_{};
-
-  // Hardware Profile
-  const BoardProfile *hw_{nullptr};
 };
 
 }  // namespace openhvac_core

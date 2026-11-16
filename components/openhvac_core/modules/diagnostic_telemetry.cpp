@@ -34,8 +34,8 @@ DiagnosticTelemetrySnapshot DiagnosticTelemetrySnapshot::capture(const OpenHVACC
   snprintf(snap.identity_crc, sizeof(snap.identity_crc), "0x%04X", id.crc16);
 
   snap.board_name = core.identity().board_name.c_str();
-  snprintf(snap.board_rev, sizeof(snap.board_rev), "%s", core.get_board_rev().c_str());
-  snap.hw_sku = core.get_hw_sku();
+  snprintf(snap.board_rev, sizeof(snap.board_rev), "%s", core.identity().get_board_rev().c_str());
+  snap.hw_sku = core.identity().get_hw_sku();
 
   // 2. Firmware Build & Git Versioning
   snap.firmware_version = core.get_firmware_version();
@@ -45,7 +45,7 @@ DiagnosticTelemetrySnapshot DiagnosticTelemetrySnapshot::capture(const OpenHVACC
   snprintf(snap.driver_lib, sizeof(snap.driver_lib), "%s", system_info::get_hvac_lib_summary().c_str());
 
   // 3. Physical HVAC Comm Bus
-  const BoardProfile *hw = core.get_hardware_profile();
+  const BoardProfile *hw = core.identity().get_profile();
   snap.protocol_port = hw ? hw->rev_name : "";
   snap.cable_disconnected = core.bus().is_bus_silent();
   snap.polarity_reversed = core.bus().is_polarity_inverted(core.lifecycle().get_boot_time());
@@ -70,7 +70,7 @@ DiagnosticTelemetrySnapshot DiagnosticTelemetrySnapshot::capture(const OpenHVACC
   snap.brownouts = SystemLifecycle::get_brownout_count();
   snap.unstable_boots = SystemLifecycle::get_unstable_reboot_count();
   snap.reset_reason = core.lifecycle().get_reset_reason();
-  snap.profile_mismatch = core.is_profile_mismatch();
+  snap.profile_mismatch = core.identity().is_profile_mismatch();
 
   // 6. Network & System Headroom
 #ifdef USE_ESP32

@@ -171,7 +171,7 @@ void SystemLifecycle::loop(uint32_t now, OpenHVACCore &core) {
   }
 
   // 2. 30-Second Stability Rollback Qualification
-  bool is_hardware_safe = !core.is_profile_mismatch() && !core.power().is_fault();
+  bool is_hardware_safe = !core.identity().is_profile_mismatch() && !core.power().is_fault();
   poll_runtime(now - boot_time_, is_hardware_safe);
 
   // 3. Update formal Lifecycle State

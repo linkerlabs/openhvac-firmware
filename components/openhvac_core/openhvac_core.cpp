@@ -43,21 +43,19 @@ void OpenHVACCore::setup() {
   this->lifecycle_.setup(OPENHVAC_PIN_STATUS_LED, RadioMode::NORMAL_WIFI);
 
   // 2. Hardware Identity & Silicon Provisioning Verification
-  this->identity_.resolve(this->hw_);
-  if (this->hw_ == nullptr) {
-    this->hw_ = &BoardResolver::get();
-  }
+  this->identity_.resolve();
+  const BoardProfile *hw = this->identity_.get_profile();
 
   // 2a. Stall gate for unprovisioned silicon (halts immediately to protect physical hardware)
   ProvisioningGuard::halt_if_unprovisioned(OPENHVAC_PIN_STATUS_LED);
 
   // 2b. Execute autonomous self-calibration if triggered
   if (this->lifecycle_.is_no_radio_mode()) {
-    FactoryCalibration::execute_self_calibration(this->hw_, OPENHVAC_PIN_STATUS_LED);
+    FactoryCalibration::execute_self_calibration(hw, OPENHVAC_PIN_STATUS_LED);
   }
 
   // 3. Power Rail Monitor & Level-Shifter Hardware
-  this->power_monitor_.setup(this->hw_);
+  this->power_monitor_.setup(hw);
 
   // 4. Physical HVAC UART Bus & NVS Protocol Recipe
   this->bus_monitor_.setup(this);

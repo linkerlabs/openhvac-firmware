@@ -159,7 +159,7 @@ R"(========================================================
 
   if (BoardResolver::is_future_revision()) {
     char notice[384];
-    const BoardProfile *hw = core.get_hardware_profile();
+    const BoardProfile *hw = core.identity().get_profile();
     snprintf(notice, sizeof(notice),
              "\n%s\n"
              "*** NOTICE: FUTURE HARDWARE REVISION DETECTED (Rev %u.%u)           ***\n"
@@ -173,7 +173,7 @@ R"(========================================================
     emit_raw(notice);
   }
 
-  const BoardProfile *hw = core.get_hardware_profile();
+  const BoardProfile *hw = core.identity().get_profile();
   if (hw != nullptr) {
     emit_kv("Hardware Variant", "%s [%s] (ADC: GPIO%u | Divider: %.2f)",
             hw->rev_name, hw->hw_sku, hw->adc_pin, hw->divider_ratio);
@@ -184,7 +184,7 @@ R"(========================================================
             core.identity().board_name.c_str(), core.identity().rev_major, core.identity().rev_minor, core.identity().source.c_str());
   }
 
-  if (core.is_profile_mismatch()) {
+  if (core.identity().is_profile_mismatch()) {
     if (is_tcp) {
       tcp_stream->send(" ! MISMATCH ALERT  : Binary compiled for ");
       tcp_stream->send(core.identity().compiled_name.c_str());

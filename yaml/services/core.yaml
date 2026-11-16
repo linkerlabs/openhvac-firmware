@@ -67,7 +67,7 @@ binary_sensor:
     device_class: problem
     entity_category: diagnostic
     icon: "mdi:alert-octagon"
-    lambda: 'return id(core_system)->is_profile_mismatch();'
+    lambda: 'return id(core_system)->identity().is_profile_mismatch();'
 
 # ==============================================================================
 # 3. SYSTEM CONTROLS & DIAGNOSTIC SWITCHES
