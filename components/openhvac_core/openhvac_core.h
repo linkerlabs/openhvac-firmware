@@ -124,12 +124,11 @@ class OpenHVACCore : public Component {
   bool is_profile_mismatch() const { return this->profile_mismatch_; }
   bool is_future_hardware() const { return BoardResolver::is_future_revision(); }
   const char *get_hw_sku() const { return this->hw_ ? this->hw_->hw_sku : "OH-ESP32-R10"; }
-  const char *get_active_partition() const;
+  const char *get_active_partition() const { return this->ota_manager_.get_running_partition_name(); }
   std::string get_elf_sha256() const { return system_info::get_elf_sha256(); }
   std::string get_short_sha() const { return system_info::get_short_sha(); }
 
   std::string get_hvac_lib_summary() const;
-  std::string get_hardware_summary() const;
   std::string get_ip_address() const { return system_info::get_ip_address(); }
   std::string get_wifi_ssid() const { return system_info::get_wifi_ssid(); }
   int8_t get_wifi_rssi() const { return system_info::get_wifi_rssi(); }
@@ -138,8 +137,12 @@ class OpenHVACCore : public Component {
   void set_verbose_debug(bool enable);
   bool is_verbose_debug() const { return this->verbose_debug_; }
 
-  void on_climate_state_change(climate::Climate &c);
-  void on_log_message(uint8_t level, const char *tag, const char *message, size_t message_len);
+  void on_climate_state_change(climate::Climate &c) {
+    this->telemetry_.format_climate_state(c, this->diag_server_, this->verbose_debug_);
+  }
+  void on_log_message(uint8_t level, const char *tag, const char *message, size_t message_len) {
+    this->telemetry_.intercept_log_message(level, tag, message, message_len, this->diag_server_, this->verbose_debug_);
+  }
 
   // Banner & inspect helpers
   const char *get_firmware_version() const { return this->firmware_version_.c_str(); }
@@ -147,7 +150,7 @@ class OpenHVACCore : public Component {
   const char *get_compiled_board_name() const { return this->compiled_board_name_.c_str(); }
   uint8_t get_compiled_rev_major() const { return this->compiled_rev_major_; }
   const BoardProfile *get_hardware_profile() const { return this->hw_; }
-  int get_uart_port() const;
+  int get_uart_port() const { return static_cast<int>(this->bus_monitor_.get_uart_port()); }
   const char *get_hvac_tx_pin() const { return this->hvac_tx_pin_str_; }
   const char *get_hvac_rx_pin() const { return this->hvac_rx_pin_str_; }
   const char *get_status_led_pin() const { return this->status_led_pin_str_; }
@@ -217,7 +220,6 @@ class OpenHVACCore : public Component {
   climate::Climate *climate_{nullptr};
 
   uint32_t boot_time_{0};
-  std::string reset_reason_str_{"Unknown"};
 
   // Compiled defaults
   std::string firmware_version_{"unknown"};

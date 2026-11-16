@@ -250,13 +250,17 @@ bool OtaSlotManager::execute_safe_slot_swap() {
 #endif
 }
 
-std::string OtaSlotManager::get_active_slot_name() const {
+const char *OtaSlotManager::get_running_partition_name() const {
 #ifdef USE_ESP32
   const esp_partition_t *running = esp_ota_get_running_partition();
   return running != nullptr ? running->label : "ota_0";
 #else
   return "ota_0";
 #endif
+}
+
+std::string OtaSlotManager::get_active_slot_name() const {
+  return this->get_running_partition_name();
 }
 
 std::string OtaSlotManager::get_inactive_slot_name() const {

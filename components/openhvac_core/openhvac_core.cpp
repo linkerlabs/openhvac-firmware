@@ -1,25 +1,10 @@
 #include "openhvac_core.h"
 #include "openhvac_config.h"
 #include <cstdio>
-#include <array>
-#include <cmath>
+#include <cctype>
 #include "esphome/core/log.h"
-#include "esphome/components/wifi/wifi_component.h"
-#include "esphome/components/network/util.h"
-#include "esphome/components/climate/climate_mode.h"
-#include "esphome/components/logger/logger.h"
-
-#ifdef USE_ESP32
-#include "esphome/components/uart/uart_component_esp_idf.h"
-#include <esp_netif.h>
-#include <esp_ota_ops.h>
-#include <esp_app_desc.h>
-#endif
-
-#include "openhvac_hal.h"
 #include "modules/boot_banner.h"
 #include "factory_data.h"
-#include "modules/hvac_config.h"
 #include "modules/openhvac_descriptor.h"
 
 #ifndef OPENHVAC_BRAND
@@ -27,9 +12,6 @@
 #endif
 #ifndef OPENHVAC_FIRMWARE_VERSION
 #define OPENHVAC_FIRMWARE_VERSION "unknown"
-#endif
-#ifndef OPENHVAC_BOARD_NAME
-#define OPENHVAC_BOARD_NAME "openhvac"
 #endif
 
 namespace esphome {
@@ -114,37 +96,8 @@ std::string OpenHVACCore::get_hvac_lib_summary() const {
   return this->hvac_integration_ + " @" + this->hvac_lib_version_;
 }
 
-std::string OpenHVACCore::get_hardware_summary() const {
-  if (this->hw_ != nullptr) {
-    if (BoardResolver::is_future_revision()) {
-      return this->board_name_ + " Rev " + std::to_string(this->board_rev_major_) + "." +
-             std::to_string(this->board_rev_minor_) + " [Compat: " + this->hw_->rev_name + " Profile] (" +
-             this->identity_source_ + ")";
-    }
-    return std::string(this->board_name_) + " " + this->hw_->rev_name + " [" + this->hw_->hw_sku + "] (" + this->identity_source_ + ")";
-  }
-  return this->board_name_ + " Rev " + std::to_string(this->board_rev_major_) + "." + std::to_string(this->board_rev_minor_) + " (" + this->identity_source_ + ")";
-}
-
 std::string OpenHVACCore::get_board_rev() const {
   return std::to_string(this->board_rev_major_) + "." + std::to_string(this->board_rev_minor_);
-}
-
-const char *OpenHVACCore::get_active_partition() const {
-#ifdef USE_ESP32
-  const esp_partition_t *running = esp_ota_get_running_partition();
-  return running != nullptr ? running->label : "ota_0";
-#else
-  return "ota_0";
-#endif
-}
-
-int OpenHVACCore::get_uart_port() const {
-#ifdef USE_ESP32
-  return static_cast<int>(this->bus_monitor_.get_uart_port());
-#else
-  return 1;
-#endif
 }
 
 void OpenHVACCore::init_hardware_identity() {
@@ -176,16 +129,26 @@ void OpenHVACCore::init_hardware_identity() {
       hw_flags
   );
 
-  // 3. Evaluate true universal hardware compatibility:
-  // In a Universal Firmware architecture, the binary supports all board spins in the Rainbow Table.
-  // A mismatch only occurs if the physical board revision is newer than the Rainbow Table (future hardware)
-  // or outside safe compatibility boundaries.
+  // 3. Evaluate true universal hardware compatibility
   if (BoardResolver::is_future_revision()) {
     this->profile_mismatch_ = true;
     ESP_LOGW(TAG, "Hardware revision (%u.%u) is newer than firmware Rainbow Table. Update firmware!",
              this->board_rev_major_, this->board_rev_minor_);
   } else {
     this->profile_mismatch_ = false;
+  }
+
+  // 4. Record hardware identity attributes into boot diagnostics
+  g_boot_diag.pcb_major = this->board_rev_major_;
+  g_boot_diag.pcb_minor = this->board_rev_minor_;
+  g_boot_diag.hw_variant = id.hw_variant;
+  g_boot_diag.identity_crc = id.crc16;
+  if (BoardResolver::is_auto_healed()) {
+    g_boot_diag.hal_state = HalSyncState::HEALED_NVS_FROM_EFUSE;
+  } else if (BoardResolver::is_bench_mode()) {
+    g_boot_diag.hal_state = HalSyncState::FALLBACK_NVS_ONLY;
+  } else {
+    g_boot_diag.hal_state = HalSyncState::SYNCED_EFUSE_AND_NVS;
   }
 #endif
 }
@@ -213,19 +176,6 @@ void OpenHVACCore::setup() {
 
   // 3. Power Rail Monitor & Level-Shifter Hardware
   this->power_monitor_.setup(this->hw_);
-
-  // Record boot diagnostics hardware attributes
-  g_boot_diag.pcb_major = this->board_rev_major_;
-  g_boot_diag.pcb_minor = this->board_rev_minor_;
-  g_boot_diag.hw_variant = BoardResolver::get_identity().hw_variant;
-  g_boot_diag.identity_crc = BoardResolver::get_identity().crc16;
-  if (BoardResolver::is_auto_healed()) {
-    g_boot_diag.hal_state = HalSyncState::HEALED_NVS_FROM_EFUSE;
-  } else if (BoardResolver::is_bench_mode()) {
-    g_boot_diag.hal_state = HalSyncState::FALLBACK_NVS_ONLY;
-  } else {
-    g_boot_diag.hal_state = HalSyncState::SYNCED_EFUSE_AND_NVS;
-  }
 
   // 4. Physical HVAC UART Bus & NVS Protocol Recipe
   this->bus_monitor_.setup(this->uart_, this->hvac_cfg_);
@@ -313,14 +263,6 @@ void OpenHVACCore::snoop_rx(const uint8_t *data, size_t len) {
   if (this->verbose_debug_) {
     this->telemetry_.log_uart_frame("RX <-", data, len);
   }
-}
-
-void OpenHVACCore::on_climate_state_change(climate::Climate &c) {
-  this->telemetry_.format_climate_state(c, this->diag_server_, this->verbose_debug_);
-}
-
-void OpenHVACCore::on_log_message(uint8_t level, const char *tag, const char *message, size_t message_len) {
-  this->telemetry_.intercept_log_message(level, tag, message, message_len, this->diag_server_, this->verbose_debug_);
 }
 
 DiagnosticTelemetrySnapshot OpenHVACCore::sample_diagnostic_telemetry() {

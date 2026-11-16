@@ -41,6 +41,7 @@ class OtaSlotManager {
   bool execute_safe_slot_swap();
 
   // Status accessors for Home Assistant sensors
+  const char *get_running_partition_name() const;
   std::string get_active_slot_name() const;
   std::string get_inactive_slot_name() const;
   std::string get_inactive_slot_version() const;
