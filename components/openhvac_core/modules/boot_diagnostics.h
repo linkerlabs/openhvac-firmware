@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstddef>
+#include "hardware_identity.h"
 
 #ifdef USE_ESP32
 #include <esp_system.h>
@@ -9,13 +10,6 @@
 
 namespace esphome {
 namespace openhvac_core {
-
-enum class HalSyncState : uint8_t {
-  SYNCED_EFUSE_AND_NVS  = 0,
-  HEALED_NVS_FROM_EFUSE = 1,
-  FALLBACK_NVS_ONLY     = 2,
-  UNPROVISIONED_ERROR   = 3
-};
 
 #pragma pack(push, 1)
 struct BootDiagnostics {

@@ -1,5 +1,4 @@
 #include "power_monitor.h"
-#include "boot_diagnostics.h"
 #include "../openhvac_hal.h"
 #include "esphome/core/hal.h"
 
@@ -22,7 +21,12 @@ void PowerMonitor::setup(const BoardProfile *hw) {
   }
 #endif
   float v_cold = this->sample_voltage();
-  g_boot_diag.v_cold_mv = static_cast<uint16_t>(v_cold * 1000.0f);
+  this->v_cold_mv_ = static_cast<uint16_t>(v_cold * 1000.0f);
+}
+
+void PowerMonitor::record_post_rf_voltage(float v_post_rf) {
+  this->v_post_rf_mv_ = static_cast<uint16_t>(v_post_rf * 1000.0f);
+  this->v_max_dip_mv_ = static_cast<int16_t>(this->v_cold_mv_) - static_cast<int16_t>(this->v_post_rf_mv_);
 }
 
 float PowerMonitor::sample_voltage() {

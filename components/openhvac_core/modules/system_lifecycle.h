@@ -38,11 +38,16 @@ class SystemLifecycle {
   const char *get_state_name() const;
   void poll_runtime(uint32_t uptime_ms, bool is_hardware_safe = true);
   const char *get_reset_reason() const;
+  uint8_t get_reset_reason_code() const { return this->reset_reason_code_; }
+  uint16_t get_wifi_assoc_ms() const { return this->wifi_assoc_ms_; }
+  int8_t get_initial_rssi() const { return this->initial_rssi_; }
+  void record_wifi_connected(uint16_t assoc_ms, int8_t rssi);
 
   // Silicon RTC Crash & Reboot Counters (survives soft reboots)
   static uint32_t get_boot_count();
   static uint32_t get_brownout_count();
   static uint32_t get_unstable_reboot_count();
+  static uint32_t get_prev_uptime_sec();
 
   // Execution timings & profiling
   uint32_t get_boot_time() const { return this->boot_time_; }
@@ -60,6 +65,9 @@ class SystemLifecycle {
   LifecycleState state_{LifecycleState::BOOT_INIT};
   bool boot_marked_stable_{false};
   std::string reset_reason_str_{"Unknown"};
+  uint8_t reset_reason_code_{0};
+  uint16_t wifi_assoc_ms_{0};
+  int8_t initial_rssi_{0};
   uint32_t boot_time_{0};
   uint32_t last_loop_iteration_ms_{0};
   uint32_t last_loop_time_ms_{0};

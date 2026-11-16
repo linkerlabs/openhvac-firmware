@@ -83,6 +83,10 @@ class BusMonitor {
   uint32_t get_break_detects() const { return this->break_detects_; }
   uint32_t get_activity_count() const { return this->activity_count_; }
   uint32_t get_last_bus_activity() const { return this->last_bus_activity_; }
+  bool is_hvac_online() const { return this->hvac_online_; }
+  uint16_t get_response_latency_ms() const { return this->response_latency_ms_; }
+  uint8_t get_sync_byte() const { return this->sync_byte_; }
+  void set_sync_byte(uint8_t byte) { this->sync_byte_ = byte; }
 
   BusState get_state() const { return this->state_; }
   const char *get_state_name() const;
@@ -92,6 +96,9 @@ class BusMonitor {
   BusFrameCallback frame_callback_{nullptr};
   HvacOnlineCallback hvac_online_callback_{nullptr};
   uint32_t init_time_ms_{0};
+  bool hvac_online_{false};
+  uint16_t response_latency_ms_{0};
+  uint8_t sync_byte_{0};
 
 #ifdef USE_ESP32
   uart_port_t uart_port_{UART_NUM_1};

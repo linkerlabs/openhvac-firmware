@@ -1,6 +1,6 @@
 #include "hardware_identity.h"
 #include "../board_profile.h"
-#include "boot_diagnostics.h"
+#include "../factory_data.h"
 #include "esphome/core/log.h"
 #include <cstdio>
 #include <cctype>
@@ -53,17 +53,15 @@ void HardwareIdentity::resolve() {
     this->profile_mismatch = false;
   }
 
-  // 4. Record hardware identity attributes into boot diagnostics
-  g_boot_diag.pcb_major = this->rev_major;
-  g_boot_diag.pcb_minor = this->rev_minor;
-  g_boot_diag.hw_variant = id.hw_variant;
-  g_boot_diag.identity_crc = id.crc16;
+  // 4. Record hardware identity attributes
+  this->hw_variant = id.hw_variant;
+  this->identity_crc = id.crc16;
   if (BoardResolver::is_auto_healed()) {
-    g_boot_diag.hal_state = HalSyncState::HEALED_NVS_FROM_EFUSE;
+    this->hal_state = HalSyncState::HEALED_NVS_FROM_EFUSE;
   } else if (BoardResolver::is_bench_mode()) {
-    g_boot_diag.hal_state = HalSyncState::FALLBACK_NVS_ONLY;
+    this->hal_state = HalSyncState::FALLBACK_NVS_ONLY;
   } else {
-    g_boot_diag.hal_state = HalSyncState::SYNCED_EFUSE_AND_NVS;
+    this->hal_state = HalSyncState::SYNCED_EFUSE_AND_NVS;
   }
 #endif
 }

@@ -113,11 +113,11 @@ R"(========================================================
            get_mac_address_pretty().c_str(),
            core.identity().rev_major,
            core.identity().rev_minor,
-           BoardResolver::get_identity().hw_variant,
+           core.identity().get_hw_variant(),
            core.identity().mfg_batch.c_str(),
-           BoardResolver::get_identity().crc16,
+           core.identity().get_identity_crc(),
            core.identity().is_hardware_signed() ? 1 : 0,
-           reset_reason_str(g_boot_diag.reset_reason_code),
+           reset_reason_str(core.lifecycle().get_reset_reason_code()),
            core.ota().get_running_partition_name(),
            system_info::get_short_sha().c_str(),
 #ifdef USE_ESP32
@@ -228,26 +228,26 @@ R"(========================================================
     emit_kv("Radio Status", "%s", "Enabled (Normal Operation)");
   }
   emit_sep(SEP_SINGLE);
-  emit_kv("Reset Reason", "%s", reset_reason_str(g_boot_diag.reset_reason_code));
+  emit_kv("Reset Reason", "%s", reset_reason_str(core.lifecycle().get_reset_reason_code()));
   {
     uint32_t raw_unstable = SystemLifecycle::get_unstable_reboot_count();
     uint32_t prior_unstable = (raw_unstable > 0) ? (raw_unstable - 1) : 0;
     emit_kv("Boot Cycle Count", "%u (Brownouts: %" PRIu32 " | Unstable: %" PRIu32 " | Prev Uptime: %u sec)",
-            static_cast<unsigned int>(g_boot_diag.boot_count),
+            static_cast<unsigned int>(SystemLifecycle::get_boot_count()),
             SystemLifecycle::get_brownout_count(),
             prior_unstable,
-            static_cast<unsigned int>(g_boot_diag.prev_uptime_sec));
+            static_cast<unsigned int>(SystemLifecycle::get_prev_uptime_sec()));
   }
   emit_kv("Power Rail Sag", "Cold: %u mV | Post-RF: %u mV (Dip: %d mV)",
-          static_cast<unsigned int>(g_boot_diag.v_cold_mv),
-          static_cast<unsigned int>(g_boot_diag.v_post_rf_mv),
-          static_cast<int>(g_boot_diag.v_max_dip_mv));
+          static_cast<unsigned int>(core.power().get_cold_voltage_mv()),
+          static_cast<unsigned int>(core.power().get_post_rf_voltage_mv()),
+          static_cast<int>(core.power().get_max_dip_mv()));
   emit_kv("HVAC Bus Comms", "%s (%u ms response)",
-          g_boot_diag.ac_bus_detected ? "ONLINE (Active)" : "WAITING / TIMEOUT",
-          static_cast<unsigned int>(g_boot_diag.ac_response_ms));
+          core.bus().is_hvac_online() ? "ONLINE (Active)" : "WAITING / TIMEOUT",
+          static_cast<unsigned int>(core.bus().get_response_latency_ms()));
   emit_kv("Network Link", "Associated in %u ms | Initial RSSI: %d dBm",
-          static_cast<unsigned int>(g_boot_diag.wifi_assoc_ms),
-          static_cast<int>(g_boot_diag.initial_rssi));
+          static_cast<unsigned int>(core.lifecycle().get_wifi_assoc_ms()),
+          static_cast<int>(core.lifecycle().get_initial_rssi()));
 #ifdef USE_ESP32
   uint32_t free_heap = esp_get_free_heap_size();
   uint32_t min_heap = esp_get_minimum_free_heap_size();
@@ -276,8 +276,8 @@ void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagServer *tcp_s
            system_info::get_ip_address().c_str(),
            system_info::get_wifi_rssi(),
            system_info::get_wifi_ssid().c_str(),
-           static_cast<unsigned int>(g_boot_diag.wifi_assoc_ms),
-           static_cast<int>(g_boot_diag.v_max_dip_mv),
+           static_cast<unsigned int>(core.lifecycle().get_wifi_assoc_ms()),
+           static_cast<int>(core.power().get_max_dip_mv()),
            ports::DIAG_SERVER);
 
   if (is_tcp) {
@@ -316,11 +316,11 @@ void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagServer *tcp_s
   emit_line(SEP_SINGLE);
   emit_fmt(" Assigned IPv4    : %s", system_info::get_ip_address().c_str());
   emit_fmt(" Connected SSID   : %s (RSSI: %d dBm)", system_info::get_wifi_ssid().c_str(), system_info::get_wifi_rssi());
-  emit_fmt(" Assoc Latency    : %u ms", static_cast<unsigned int>(g_boot_diag.wifi_assoc_ms));
+  emit_fmt(" Assoc Latency    : %u ms", static_cast<unsigned int>(core.lifecycle().get_wifi_assoc_ms()));
   emit_fmt(" Power Rail Sag   : Cold: %u mV | Post-RF: %u mV (Dip: %d mV)",
-           static_cast<unsigned int>(g_boot_diag.v_cold_mv),
-           static_cast<unsigned int>(g_boot_diag.v_post_rf_mv),
-           static_cast<int>(g_boot_diag.v_max_dip_mv));
+           static_cast<unsigned int>(core.power().get_cold_voltage_mv()),
+           static_cast<unsigned int>(core.power().get_post_rf_voltage_mv()),
+           static_cast<int>(core.power().get_max_dip_mv()));
   emit_fmt(" Out-of-Band Diag : Active TCP Stream [Port %u]", ports::DIAG_SERVER);
   emit_fmt(" Connect Command  : python build.py --sniff %s", system_info::get_ip_address().c_str());
   emit_line(SEP_DOUBLE);
@@ -342,7 +342,7 @@ void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagServer *tcp_s
            static_cast<int>(core.bus().get_uart_port()),
            OPENHVAC_PIN_HVAC_TX,
            OPENHVAC_PIN_HVAC_RX,
-           static_cast<unsigned int>(g_boot_diag.ac_response_ms));
+           static_cast<unsigned int>(core.bus().get_response_latency_ms()));
 
   if (is_tcp) {
     tcp_stream->send(machine_token);
@@ -382,7 +382,7 @@ void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagServer *tcp_s
   emit_fmt(" HVAC Integration : %s", system_info::get_hvac_lib_summary().c_str());
   emit_fmt(" UART Physical    : Port %d (TX=GPIO%u | RX=GPIO%u)",
            static_cast<int>(core.bus().get_uart_port()), OPENHVAC_PIN_HVAC_TX, OPENHVAC_PIN_HVAC_RX);
-  emit_fmt(" Response Latency : %u ms", static_cast<unsigned int>(g_boot_diag.ac_response_ms));
+  emit_fmt(" Response Latency : %u ms", static_cast<unsigned int>(core.bus().get_response_latency_ms()));
   emit_line(" Level Shifter    : VERIFIED OK");
   emit_line(SEP_DOUBLE);
   if (!is_tcp) {

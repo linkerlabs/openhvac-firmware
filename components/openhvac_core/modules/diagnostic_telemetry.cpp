@@ -1,6 +1,5 @@
 #include "diagnostic_telemetry.h"
 #include "../openhvac_core.h"
-#include "boot_diagnostics.h"
 #include "system_lifecycle.h"
 #include "system_info.h"
 #include "../board_profile.h"
@@ -55,8 +54,8 @@ DiagnosticTelemetrySnapshot DiagnosticTelemetrySnapshot::capture(const OpenHVACC
   // 4. Power & Analog Health
   snap.supply_voltage = core.power().get_last_voltage();
   snap.power_fault = core.power().is_fault();
-  snap.v_cold_mv = g_boot_diag.v_cold_mv;
-  snap.voltage_dip_mv = g_boot_diag.v_max_dip_mv;
+  snap.v_cold_mv = core.power().get_cold_voltage_mv();
+  snap.voltage_dip_mv = core.power().get_max_dip_mv();
   snap.adc_divider = core.power().get_divider();
 #if defined(USE_ESP32_VARIANT_ESP32)
   uint8_t raw_temp = temprature_sens_read();

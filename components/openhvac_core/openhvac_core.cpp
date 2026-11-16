@@ -1,7 +1,6 @@
 #include "openhvac_core.h"
 #include "openhvac_config.h"
 #include "modules/boot_banner.h"
-#include "modules/boot_diagnostics.h"
 #include "modules/provisioning_guard.h"
 #include "modules/factory_calibration.h"
 #include "modules/system_lifecycle.h"
@@ -100,10 +99,12 @@ void OpenHVACCore::loop() {
   // 2. Wi-Fi Association & RF Rail Dip Measurement
   if (!this->wifi_rf_sampled_ && wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
     this->wifi_rf_sampled_ = true;
-    g_boot_diag.wifi_assoc_ms = static_cast<uint16_t>(now - this->lifecycle_.get_boot_time());
-    g_boot_diag.initial_rssi = static_cast<int8_t>(wifi::global_wifi_component->wifi_rssi());
-    g_boot_diag.v_post_rf_mv = static_cast<uint16_t>(this->power_monitor_.sample_voltage() * 1000.0f);
-    g_boot_diag.v_max_dip_mv = static_cast<int16_t>(g_boot_diag.v_cold_mv) - static_cast<int16_t>(g_boot_diag.v_post_rf_mv);
+    uint16_t assoc_ms = static_cast<uint16_t>(now - this->lifecycle_.get_boot_time());
+    int8_t rssi = static_cast<int8_t>(wifi::global_wifi_component->wifi_rssi());
+    this->lifecycle_.record_wifi_connected(assoc_ms, rssi);
+
+    float v_post_rf = this->power_monitor_.sample_voltage();
+    this->power_monitor_.record_post_rf_voltage(v_post_rf);
 
     this->diag_server_.init(ports::DIAG_SERVER);
 

@@ -8,6 +8,13 @@ namespace openhvac_core {
 
 struct BoardProfile;
 
+enum class HalSyncState : uint8_t {
+  SYNCED_EFUSE_AND_NVS  = 0,
+  HEALED_NVS_FROM_EFUSE = 1,
+  FALLBACK_NVS_ONLY     = 2,
+  UNPROVISIONED_ERROR   = 3
+};
+
 struct HardwareIdentity {
   std::string board_name{"openhvac"};
   uint8_t rev_major{1};
@@ -17,6 +24,9 @@ struct HardwareIdentity {
   std::string mfg_batch{"unknown"};
   std::string auth_sig{""};
   bool profile_mismatch{false};
+  uint8_t hw_variant{0};
+  uint16_t identity_crc{0};
+  HalSyncState hal_state{HalSyncState::FALLBACK_NVS_ONLY};
 
   // Compiled defaults
   std::string compiled_name{"openhvac"};
@@ -28,6 +38,9 @@ struct HardwareIdentity {
 
   const BoardProfile *get_profile() const { return this->profile_; }
   bool is_profile_mismatch() const { return this->profile_mismatch; }
+  HalSyncState get_hal_sync_state() const { return this->hal_state; }
+  uint8_t get_hw_variant() const { return this->hw_variant; }
+  uint16_t get_identity_crc() const { return this->identity_crc; }
 
   std::string get_board_rev() const {
     return std::to_string(this->rev_major) + "." + std::to_string(this->rev_minor);

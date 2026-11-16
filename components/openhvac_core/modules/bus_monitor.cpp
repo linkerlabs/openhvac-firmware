@@ -1,6 +1,5 @@
 #include "bus_monitor.h"
 #include "diag_server.h"
-#include "boot_diagnostics.h"
 #include "hvac_config.h"
 #include "esphome/core/log.h"
 #include <cstdio>
@@ -178,16 +177,16 @@ void BusMonitor::mark_activity() {
 }
 
 void BusMonitor::mark_rx_activity() {
-  if (!g_boot_diag.ac_bus_detected) {
-    if (record_ac_bus_detected(this->init_time_ms_)) {
-      if (this->hvac_online_callback_) {
-        HvacOnlineEvent ev{
-            .boot_latency_ms = g_boot_diag.ac_response_ms,
-            .uart_port = static_cast<int>(this->uart_port_),
-            .sync_byte = g_boot_diag.ac_sync_byte,
-        };
-        this->hvac_online_callback_(ev);
-      }
+  if (!this->hvac_online_) {
+    this->hvac_online_ = true;
+    this->response_latency_ms_ = static_cast<uint16_t>(millis() - this->init_time_ms_);
+    if (this->hvac_online_callback_) {
+      HvacOnlineEvent ev{
+          .boot_latency_ms = this->response_latency_ms_,
+          .uart_port = static_cast<int>(this->uart_port_),
+          .sync_byte = this->sync_byte_,
+      };
+      this->hvac_online_callback_(ev);
     }
   }
   this->mark_activity();

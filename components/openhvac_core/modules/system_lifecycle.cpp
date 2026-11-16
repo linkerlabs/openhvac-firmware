@@ -1,7 +1,7 @@
 #include "system_lifecycle.h"
 #include "ota_slot_manager.h"
-#include "boot_diagnostics.h"
 #include "../openhvac_config.h"
+#include "esphome/core/hal.h"
 #include <cstdio>
 
 #ifdef USE_ESP32
@@ -14,6 +14,7 @@ RTC_NOINIT_ATTR static struct {
   uint32_t brownout_count;
   uint32_t boot_count;
   uint32_t unstable_reboot_count;
+  uint32_t prev_uptime_sec;
 } s_rtc_store;
 #endif
 
@@ -23,7 +24,6 @@ namespace openhvac_core {
 RadioMode SystemLifecycle::setup(int status_led_pin, RadioMode current_mode) {
   this->boot_time_ = millis();
 #ifdef USE_ESP32
-  init_boot_diagnostics_early();
   this->init();
   this->radio_mode_ = ProvisioningGuard::evaluate_boot_window(status_led_pin, current_mode);
   return this->radio_mode_;
@@ -57,6 +57,7 @@ void SystemLifecycle::init() {
     s_rtc_store.brownout_count = 0;
     s_rtc_store.boot_count = 0;
     s_rtc_store.unstable_reboot_count = 0;
+    s_rtc_store.prev_uptime_sec = 0;
   }
   s_rtc_store.boot_count++;
   s_rtc_store.unstable_reboot_count++;
@@ -68,6 +69,7 @@ void SystemLifecycle::init() {
   }
 
   esp_reset_reason_t reason = esp_reset_reason();
+  reset_reason_code_ = static_cast<uint8_t>(reason);
   switch (reason) {
     case ESP_RST_POWERON:   reset_reason_str_ = "Power On"; break;
     case ESP_RST_BROWNOUT:  
@@ -171,8 +173,21 @@ uint32_t SystemLifecycle::get_unstable_reboot_count() {
 #endif
 }
 
+uint32_t SystemLifecycle::get_prev_uptime_sec() {
+#ifdef USE_ESP32
+  return s_rtc_store.prev_uptime_sec;
+#else
+  return 0;
+#endif
+}
+
 const char *SystemLifecycle::get_reset_reason() const {
   return this->reset_reason_str_.c_str();
+}
+
+void SystemLifecycle::record_wifi_connected(uint16_t assoc_ms, int8_t rssi) {
+  this->wifi_assoc_ms_ = assoc_ms;
+  this->initial_rssi_ = rssi;
 }
 
 }  // namespace openhvac_core
