@@ -1,171 +1,181 @@
 # OpenHVAC Core Architecture Audit & Refactoring Roadmap
 
-> **Status:** Temporary reference document for incremental decoupling and cleanup.  
-> **Target:** Transform `OpenHVACCore` from a cluttered pass-through middleman into a pristine, decoupled **Mediator & Orchestrator (~50 lines)**.
+> **Status:** Active working roadmap for progressive decoupling and architecture cleanup.  
+> **Part I:** `OpenHVACCore` Mediator & Orchestrator Transformation (**100% COMPLETED**).  
+> **Part II:** Subsystem Domain Boundary Decoupling & Isolation (**READY TO TACKLE ONE BY ONE**).
 
 ---
 
-## 1. Architectural Vision: The Pure Orchestrator
+# Part I: Core Mediator & Orchestrator Transformation (Completed)
 
-In Clean Architecture and ESPHome component design, the **Core component** has only two legitimate jobs:
-1. **Orchestrator**: Coordinates subsystem initialization order in `setup()` and periodic ticks in `loop()`.
-2. **Mediator**: Holds references to subsystem instances and exposes clean, typed accessors for YAML lambdas and peer subsystems (`core.power()`, `core.bus()`, `core.diag()`, `core.telemetry()`, `core.ota()`, `core.identity()`, `core.lifecycle()`).
+All 7 items from the initial audit of `OpenHVACCore` have been resolved. `OpenHVACCore` is down to **65 lines** of pure Mediator & Lifecycle Orchestrator.
 
-### Anti-Patterns Currently Being Eradicated
-- ❌ **No Pass-Through Glue Code**: Core should not have setters that merely forward arguments to another subsystem.
-- ❌ **No Zombie / No-Op Functions**: Core should not have empty functions to placate legacy code generators.
-- ❌ **No Pointer Caching**: Core should not cache raw component pointers (`uart_`, `climate_`) as permanent class members if it never uses them itself.
-- ❌ **No Global Diagnostic Poking**: Core should not directly mutate global diagnostic structs (`g_boot_diag`).
-- ❌ **No Redundant Facades**: Core should not have 1-line forwarding methods duplicating what subsystem accessors already expose.
-
----
-
-## 2. Full Audit of Misplaced Responsibilities
-
-### Item 1: `notify_ac_bus_detected()` & Direct Mutation of Global State — ✅ COMPLETED
-- **Status**: **RESOLVED** (Option A).
-- **Actions Completed**:
-  - Implemented `record_ac_bus_detected(uint32_t boot_time_ms)` in `modules/boot_diagnostics.cpp`.
-  - Moved HVAC connection detection directly into `BusMonitor::mark_rx_activity()`.
-  - Completely purged `notify_ac_bus_detected()` from `OpenHVACCore`.
+| Item | Problem Eradicated | Resolution Summary | Status |
+| :--- | :--- | :--- | :---: |
+| **Item 1** | Direct global state mutation (`notify_ac_bus_detected`) | Autonomously triggered via `record_ac_bus_detected()` in `bus_monitor.cpp` | ✅ COMPLETED |
+| **Item 2** | External component references (`set_uart`, `set_climate`) | `CONF_UART_ID` deleted; climate wired to `telemetry()` in `__init__.py`; raw member pointers purged | ✅ COMPLETED |
+| **Item 3** | Pass-through setters & zombie functions | Purged `set_firmware_version()`, `set_brand()`, `set_board_profile()`, `set_diagnostic_tags()`, and heap strings; driver summary moved to `system_info` | ✅ COMPLETED |
+| **Item 4** | Subsystem mediators & dummy `lifecycle()` object | Instantiated `SystemLifecycle lifecycle_{}` on `OpenHVACCore` with standard `core.lifecycle()` mediator | ✅ COMPLETED |
+| **Item 5** | Redundant hardware identity facades | `profile_{nullptr}` moved to `HardwareIdentity`; callers use `core.identity().*`; 4 facades purged | ✅ COMPLETED |
+| **Item 6** | Static metadata wrappers | Relocated to `namespace esphome::openhvac_core::system_info`; forwarding wrappers purged from Core | ✅ COMPLETED |
+| **Item 7** | 7 redundant lifecycle delegators | Callers updated to `core.lifecycle().*`; 7 delegators purged from Core | ✅ COMPLETED |
 
 ---
 
-### Item 2: External Component References (`set_uart`, `set_climate`) — ✅ COMPLETED
+# Part II: Subsystem Domain Boundary Decoupling (In Progress)
+
+The comprehensive C++ code audit identified 7 concrete domain boundary smells across the subsystem modules. These will be tackled sequentially, one by one.
+
+---
+
+### Item 8: Decouple `BusMonitor` from `OpenHVACCore` (Inverted Dependency) — ✅ COMPLETED
 - **Status**: **RESOLVED**.
 - **Actions Completed**:
-  - Eradicated dead `CONF_UART_ID` codegen and `set_uart()` method.
-  - Rewired `climate` reference directly into `TelemetryStreamer` via `cg.add(var.telemetry().set_climate(climate_comp))`.
-  - Purged `uart_{nullptr}` and `climate_{nullptr}` member pointers from `OpenHVACCore`.
-  - Removed `#include "esphome/components/uart/uart_component.h"` and `#include "esphome/components/climate/climate.h"` from `openhvac_core.h`.
-  - Tested: 47/47 unit tests pass, compilation successful.
+  - Created `modules/openhvac_events.h` declaring `BusDirection`, `BusFrameEvent`, `HvacOnlineEvent`, and callback signatures.
+  - Completely purged `core_{nullptr}` pointer member and `core` parameter from `BusMonitor::setup()`.
+  - Added typed event callbacks `set_frame_callback()` and `set_hvac_online_callback()` to `BusMonitor`.
+  - Removed direct dependencies from `BusMonitor` to `OpenHVACCore`, `DiagServer`, `BootBanner`, and `TelemetryStreamer`.
+  - Wired callbacks cleanly in `OpenHVACCore::setup()` (8 lines of declarative bindings).
+  - Tested: 49/49 unit tests pass, config valid, full ESP32 firmware compilation succeeded cleanly.
 
 ---
 
-### Item 3: Pass-Through Configuration Setters & Zombie Functions — ✅ COMPLETED
+### Item 9: Decouple `DiagServer` Transport from Peer Subsystems — ✅ COMPLETED
 - **Status**: **RESOLVED**.
 - **Actions Completed**:
-  - Purged zombie function `set_firmware_version(const std::string &) {}` and its codegen call.
-  - Purged pass-through `set_brand(const std::string &b)` and directed `OtaSlotManager` to default from compile-time `OPENHVAC_BRAND`.
-  - Rewired `set_board_profile` directly to `var.identity().set_compiled_profile(...)` in `__init__.py`.
-  - Rewired `set_diagnostic_tags` directly to `var.telemetry().set_diagnostic_tags(...)` in `__init__.py`.
-  - Moved HVAC driver metadata formatting (`OPENHVAC_HVAC_INTEGRATION`, `OPENHVAC_HVAC_LIB_VERSION`) out of `OpenHVACCore` and into `modules/system_info.h` / `system_info.cpp` as `system_info::get_hvac_lib_summary()`.
-  - Eradicated all 5 configuration setters and heap string members (`hvac_integration_`, `hvac_lib_version_`) from `OpenHVACCore`.
-  - Cleaned up submodules: encapsulated `PowerMonitor::init()`, deleted unused `TelemetryStreamer::add_diagnostic_tag()`, `TelemetryStreamer::is_sniffer_active()`, and `BusMonitor::is_auto_invert_tested()` / `reset_auto_invert()`.
-  - Tested: 47/47 unit tests pass, compilation succeeded cleanly.
+  - Removed all forward declarations of `OpenHVACCore`, `BusMonitor`, and `TelemetryStreamer` from `diag_server.h`.
+  - Removed `#include "boot_banner.h"`, `#include "bus_monitor.h"`, and `#include "telemetry_streamer.h"` from `diag_server.cpp`.
+  - Simplified `DiagServer::loop()` to take zero arguments, managing only non-blocking TCP socket states and watchdogs.
+  - Added `set_on_connect()` callback hook to `DiagServer`.
+  - Moved client on-connect snapshot orchestration into `OpenHVACCore::setup()` and sniffer frame draining into `OpenHVACCore::loop()`.
+  - Tested: 49/49 unit tests pass, config valid, full firmware compilation succeeded in 28.8s.
 
 ---
 
-### Item 4: Subsystem Mediators & The Dummy `lifecycle()` Object — ✅ COMPLETED
-- **Status**: **RESOLVED** (Option A).
-- **Actions Completed**:
-  - Converted runtime lifecycle and execution state (`state_`, `boot_time_`, `last_loop_time_ms_`, `max_loop_time_ms_`, `radio_mode_`, etc.) into instance members on `SystemLifecycle`.
-  - Purged all 9 static variable definitions from `system_lifecycle.cpp`.
-  - Transformed `core.lifecycle()` into real reference accessors:
-    ```cpp
-    SystemLifecycle &lifecycle() { return this->lifecycle_; }
-    const SystemLifecycle &lifecycle() const { return this->lifecycle_; }
-    ```
-  - Added `SystemLifecycle lifecycle_{}` as an instantiated private member of `OpenHVACCore`.
-  - All 7 subsystems in `OpenHVACCore` now share identical mediator architecture.
-  - Tested: 47/47 unit tests pass, compilation succeeded cleanly.
-
----
-
-### Item 7: Seven Redundant Lifecycle Forwarding Methods — ✅ COMPLETED
+### Item 10: Deduplicate HVAC Bus Connection Detection & Domain Event — ✅ COMPLETED
 - **Status**: **RESOLVED**.
 - **Actions Completed**:
-  - Deleted all 7 forwarding wrappers from `OpenHVACCore` (`get_boot_time()`, `get_loop_time_ms()`, `get_max_loop_time_ms()`, `reset_max_loop_time()`, `get_radio_mode()`, `is_no_radio_mode()`, `is_recovery_override()`).
-  - Updated all callers in `boot_banner.cpp`, `diagnostic_telemetry.cpp`, `telemetry_streamer.cpp`, and `bus_monitor.cpp` to call `core.lifecycle().*` directly.
-  - Disambiguated static RTC reboot check (`SystemLifecycle::is_rtc_recovery_override()`) for early boot evaluation from instance recovery override status.
-  - Tested: 47/47 unit tests pass, compilation succeeded cleanly.
+  - Established `BusMonitor::mark_rx_activity()` as the single, canonical point of HVAC bus online detection.
+  - Purged duplicate bus detection check, `record_ac_bus_detected()`, and `BootBanner::dump_hvac_connected()` from `TelemetryStreamer`'s climate state callback.
+  - Purged `#include "boot_diagnostics.h"` from `telemetry_streamer.cpp`.
+  - Transformed `TelemetryStreamer::setup()` to take `DiagServer *diag` instead of `OpenHVACCore &core`.
+  - Tested: 49/49 unit tests pass, config valid, full firmware compilation succeeded in 26.4s.
 
 ---
 
-### Item 5: Redundant Hardware Identity Facades — ✅ COMPLETED
+### Item 11: Unify Dual-OTA Flash Partitions & Trial Rollback into `OtaSlotManager` — ✅ COMPLETED
 - **Status**: **RESOLVED**.
 - **Actions Completed**:
-  - Moved hardware profile pointer ownership (`profile_{nullptr}`) into `HardwareIdentity`.
-  - Added native `get_profile()`, `is_profile_mismatch()`, and `get_hw_sku()` methods to `HardwareIdentity`.
-  - Deleted facades `get_hardware_profile()`, `is_profile_mismatch()`, `get_board_rev()`, and `get_hw_sku()` from `OpenHVACCore`.
-  - Purged `hw_{nullptr}` pointer member from `OpenHVACCore`.
-  - Updated callers in `boot_banner.cpp`, `diagnostic_telemetry.cpp`, and `system_lifecycle.cpp` to use `core.identity().*`.
-  - Updated `core.yaml` and `common.yaml` to use `id(core_system)->identity().is_profile_mismatch()`, `get_board_rev()`, and `get_hw_sku()`.
-  - Updated `test_board_profiles.py` to assert the clean subsystem accessor pattern.
-  - Tested: 47/47 unit tests pass, compilation succeeded cleanly.
+  - Moved RTC trial latching (`arm_trial_rollback`, `cancel_trial_rollback`, `is_trial_active`, `get_fallback_address`) and `s_ota_rtc` entirely into `OtaSlotManager`.
+  - Moved ESP-IDF partition commitment (`commit_stable_slot()` calling `esp_ota_mark_app_valid_cancel_rollback()`) and partition rollback condemnation (`evaluate_trial_boot()` calling `esp_ota_mark_app_invalid_rollback_and_reboot()`) into `OtaSlotManager`.
+  - Added `verifyRollbackLater() { return true; }` weak symbol override in `ota_slot_manager.cpp` to prevent Arduino-ESP32 from cancelling rollback at 0ms.
+  - Purged all `esp_ota_*` API dependencies and static trial methods from `SystemLifecycle`.
+  - Tested: 49/49 unit tests pass, config valid, full firmware compilation succeeded in 27.7s.
 
 ---
 
-### Item 6: Metadata Accessors — ✅ COMPLETED
-- **Status**: **RESOLVED**.
-- **Actions Completed**:
-  - Moved static/compiled metadata lookups (`get_firmware_version()`, `get_brand()`, `get_build_summary()`, `get_hvac_lib_summary()`) completely into `modules/system_info.h` / `system_info.cpp` (`namespace esphome::openhvac_core::system_info`).
-  - Purged redundant forwarding accessors `get_firmware_version()`, `get_brand()`, and `get_build_summary()` from `OpenHVACCore`.
-  - Updated all diagnostic consumers in `boot_banner.cpp` and `diagnostic_telemetry.cpp` to query `system_info::*` directly.
-  - Reduced `openhvac_core.h` to exactly 65 lines of pristine Mediator & Orchestrator code.
-  - Tested: 47/47 unit tests pass, compilation succeeded cleanly.
+### Item 12: Decouple Wi-Fi Association & Network Handling from `SystemLifecycle`
+- **Files**: `components/openhvac_core/modules/system_lifecycle.cpp`, `openhvac_core.cpp`
+- **The Problem**:
+  Inside `SystemLifecycle::loop()`, when Wi-Fi connects, it samples rail voltage, initializes `core.diag().init(ports::DIAG_SERVER)`, and invokes `BootBanner::dump_wifi_connected()`. A CPU profiling class is managing network services and TCP server startup.
+- **Target Architecture**:
+  1. Move network service initialization (starting `DiagServer` on port 8888) out of `SystemLifecycle` and into the Orchestrator or a dedicated network state handler.
+  2. Keep `SystemLifecycle` purely focused on cooperative loop time profiling and stability qualification.
+- **Status**: ⏳ **PENDING**
 
 ---
 
-## 3. The Target: Minimalist `OpenHVACCore` Class Declaration
+### Item 13: Encapsulate Metrics & Eliminate Global `g_boot_diag` God-Struct
+- **Files**: `components/openhvac_core/modules/boot_diagnostics.h`, `boot_diagnostics.cpp`, `power_monitor.cpp`, `hardware_identity.cpp`, `system_lifecycle.cpp`
+- **The Problem**:
+  `extern BootDiagnostics g_boot_diag;` is a raw global struct written to arbitrarily by 5 distinct modules.
+- **Target Architecture**:
+  1. Encapsulate rail voltages (`v_cold_mv`, `v_post_rf_mv`, `v_max_dip_mv`) inside `PowerMonitor`.
+  2. Encapsulate PCB identity and HAL sync state inside `HardwareIdentity`.
+  3. Encapsulate bus response time and sync byte inside `BusMonitor`.
+  4. Encapsulate Wi-Fi association latency inside `SystemLifecycle`.
+  5. `DiagnosticTelemetrySnapshot` queries these metrics via getter methods without reading any shared global struct.
+- **Status**: ⏳ **PENDING**
 
-```cpp
-#pragma once
+---
 
-#include "esphome/core/component.h"
-#include "modules/power_monitor.h"
-#include "modules/bus_monitor.h"
-#include "modules/diag_server.h"
-#include "modules/telemetry_streamer.h"
-#include "modules/ota_slot_manager.h"
-#include "modules/hardware_identity.h"
-#include "modules/system_lifecycle.h"
+### Item 14: Decouple `board_profile.h` Header Clutter & Inlined `BoardResolver`
+- **Files**: `components/openhvac_core/board_profile.h`, `components/openhvac_core/modules/board_resolver.h`, `board_resolver.cpp`
+- **The Problem**:
+  `board_profile.h` includes other headers halfway through inside namespaces and inlines 7 static methods holding static mutable references (`identity`, `unprovisioned`, `bench_mode`), plus `force_variant()` using `const_cast`.
+- **Target Architecture**:
+  1. Keep `board_profile.h` purely as a lightweight struct contract declaring `struct BoardProfile` and `struct SiliconIdentity`.
+  2. Move `BoardResolver` implementation, eFuse reading, and test helpers into `modules/board_resolver.cpp`.
+- **Status**: ⏳ **PENDING**
 
-namespace esphome {
-namespace openhvac_core {
+---
 
-class OpenHVACCore : public Component {
- public:
-  OpenHVACCore() = default;
+## Target Subsystem Topology (After Part II)
 
-  float get_setup_priority() const override { return setup_priority::HARDWARE; }
+```mermaid
+graph TD
+    subgraph Orchestrator ["Pure Orchestrator (Zero Logic)"]
+        Core["OpenHVACCore"]
+    end
 
-  // 1. Core Component Lifecycle (Pure Orchestrator)
-  void setup() override;
-  void loop() override;
+    subgraph SiliconContext ["Silicon & Hardware Subsystems (No Cross-Dependencies)"]
+        HID["HardwareIdentity<br/>(Reads eFuse & Factory Data)"]
+        PWR["PowerMonitor<br/>(Samples Rail & Owns Voltages)"]
+        OTA["OtaSlotManager<br/>(Owns Partitions & RTC Trial Latch)"]
+        LC["SystemLifecycle<br/>(Owns Loop Profiling & CPU Reset Reasons)"]
+    end
 
-  // 2. Subsystem Mediators (Direct references to subsystem singletons)
-  PowerMonitor      &power()     { return this->power_monitor_; }
-  BusMonitor        &bus()       { return this->bus_monitor_; }
-  DiagServer        &diag()      { return this->diag_server_; }
-  TelemetryStreamer &telemetry() { return this->telemetry_; }
-  OtaSlotManager    &ota()       { return this->ota_manager_; }
-  HardwareIdentity  &identity()  { return this->identity_; }
-  SystemLifecycle   &lifecycle() { return this->lifecycle_; }
+    subgraph BusContext ["Physical Comm Subsystem"]
+        BUS["BusMonitor<br/>(Pure UART Driver & Hardware Error Polling)<br/>*Zero knowledge of Core or DiagServer*"]
+    end
 
- private:
-  PowerMonitor power_monitor_;
-  BusMonitor bus_monitor_;
-  DiagServer diag_server_;
-  TelemetryStreamer telemetry_;
-  OtaSlotManager ota_manager_;
-  HardwareIdentity identity_;
-  SystemLifecycle lifecycle_;
-};
+    subgraph ObservabilityContext ["Observability Subsystem"]
+        DIAG["DiagServer<br/>(Pure TCP Socket Transport)<br/>*Zero knowledge of Bus or FlightLog*"]
+        TELEM["TelemetryStreamer<br/>(Subscribes to Bus Frames & Climate State)<br/>*Owns FlightLog & Dispatches HA Events*"]
+    end
 
-}  // namespace openhvac_core
-}  // namespace esphome
+    Core --> HID
+    Core --> PWR
+    Core --> OTA
+    Core --> LC
+    Core --> BUS
+    Core --> DIAG
+    Core --> TELEM
+
+    BUS -.->|Frame Callback| TELEM
+    Core -->|Pipes Sniffer & FlightLog| DIAG
 ```
 
 ---
 
-## 4. Step-by-Step Execution Checklist
+## Step-by-Step Execution Checklist
 
-- [x] **Step 1**: Add `record_ac_bus_detected(uint32_t boot_time_ms)` to `boot_diagnostics` and completely eradicate `notify_ac_bus_detected()` from `OpenHVACCore`.
-- [x] **Step 2**: Move `hw_` pointer and SKU/revision helpers completely into `HardwareIdentity`.
-- [x] **Step 3**: Consolidate `get_build_summary()`, `get_brand()`, `get_firmware_version()`, and `get_hvac_lib_summary()` into `system_info::`.
-- [x] **Step 4**: Update callers in `boot_banner.cpp` and `diagnostic_telemetry.cpp` to use `core.lifecycle().*` and `system_info::*` directly.
-- [x] **Step 5**: Delete the 7 lifecycle forwarders and 4 identity facades from `OpenHVACCore`.
-- [x] **Step 6**: Update `__init__.py` to wire `uart` and `climate` directly to `bus()` and `telemetry()`, eliminating raw pointer storage and zombie setters.
-- [x] **Step 7**: Verify full compilation (`python build.py --brand mitsubishi`) and test suite (`python production/build_production.py --test`).
-- [x] **Step 8**: Complete full architecture decoupling & mediator transformation. All 7 items resolved.
+### Part I: Core Mediator (Complete)
+- [x] **Item 1**: Purge `notify_ac_bus_detected()` from Core.
+- [x] **Item 2**: Remove raw `uart_` and `climate_` member pointers from Core.
+- [x] **Item 3**: Purge 5 pass-through configuration setters & zombie functions.
+- [x] **Item 4**: Transform `lifecycle()` into an instantiated member reference.
+- [x] **Item 5**: Delete 4 hardware identity facades from Core.
+- [x] **Item 6**: Relocate metadata accessors to `system_info::`.
+- [x] **Item 7**: Delete 7 redundant lifecycle delegators from Core.
+
+### Part II: Subsystem Decoupling (To Tackle One by One)
+- [x] **Item 8**: Decouple `BusMonitor` from `OpenHVACCore` (remove `core_` pointer & replace with callback).
+- [x] **Item 9**: Decouple `DiagServer` transport from peer subsystems (`bus` & `telemetry`).
+- [x] **Item 10**: Deduplicate HVAC bus online detection & domain event.
+- [x] **Item 11**: Unify dual-OTA flash partitions & trial rollback into `OtaSlotManager`.
+- [x] **Item 12**: Decouple Wi-Fi association handling from `SystemLifecycle`.
+- [x] **Item 13**: Encapsulate metrics and eliminate global `g_boot_diag` God-Struct.
+- [x] **Item 14**: Clean `board_profile.h` header by moving `BoardResolver` to `.cpp`.
+
+### Part III: Cohesive Variable Struct Grouping (POD Encapsulation)
+- [x] **Batch A: Core Telemetry & Diagnostics**
+  - Group loose UART error counters into `struct UartErrorCounters` in `BusMonitor`.
+  - Group loose voltage sag metrics into `struct RfTransientSag` in `PowerMonitor`.
+  - Group loose cooperative loop profiling into `struct LoopProfile` in `SystemLifecycle`.
+- [x] **Batch B: Buffers & Networking**
+  - Group boot log & rolling log zones into `struct BootLogZone` and `struct RollingLogZone` in `FlightLogBuffer`.
+  - Group loose circular history & FIFO state into generic `struct CircularHistory<T, N>` and `struct FifoQueue<T, N>` in `BusMonitor`.
+  - Group client socket fd and watchdog timer into `struct ClientSession` in `DiagServer`.
+- [x] **Batch C: Hardware Identity Fallbacks**
+  - Group compiled profile fallback fields into `struct CompiledProfileFallback` in `HardwareIdentity`.
