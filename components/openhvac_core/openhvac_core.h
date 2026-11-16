@@ -260,7 +260,6 @@ class OpenHVACCore : public Component {
   char diag_rx_pin_str_[12]{""};
 
   bool verbose_debug_{false};
-  uint32_t last_telemetry_req_ms_{0};
   uint32_t last_loop_iteration_ms_{0};
   uint32_t last_loop_time_ms_{0};
   uint32_t max_loop_time_ms_{0};

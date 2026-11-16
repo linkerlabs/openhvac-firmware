@@ -80,6 +80,9 @@ class TestBoardProfiles(unittest.TestCase):
         core_yaml = (SERVICES_DIR / "core.yaml").read_text(encoding="utf-8")
         common_yaml = (SERVICES_DIR / "common.yaml").read_text(encoding="utf-8")
         core_cpp = (REPO_ROOT / "components" / "openhvac_core" / "openhvac_core.cpp").read_text(encoding="utf-8")
+        telemetry_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry_streamer.cpp").read_text(encoding="utf-8")
+        diag_telemetry_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "diagnostic_telemetry.cpp").read_text(encoding="utf-8")
+        core_subsystem_sources = core_cpp + telemetry_cpp + diag_telemetry_cpp
 
         # Subsystem accessor pattern in core.yaml
         self.assertIn("id(core_system)->power().sample_voltage()", core_yaml)
@@ -91,9 +94,9 @@ class TestBoardProfiles(unittest.TestCase):
         self.assertIn("service: request_telemetry", common_yaml)
         self.assertIn("id(core_system)->send_telemetry_event()", common_yaml)
         self.assertIn("send_telemetry_event()", core_cpp)
-        self.assertIn("openhvac_telemetry_event", core_cpp)
-        self.assertIn("SystemLifecycle::get_boot_count()", core_cpp)
-        self.assertIn("bus_monitor_.get_framing_errors()", core_cpp)
+        self.assertIn("openhvac_telemetry_event", core_subsystem_sources)
+        self.assertIn("SystemLifecycle::get_boot_count()", core_subsystem_sources)
+        self.assertIn("bus().get_framing_errors()", core_subsystem_sources)
 
     def test_modules_directory_structure(self):
         """Verify that openhvac_core separates root coordinator from modules/ subcomponents."""

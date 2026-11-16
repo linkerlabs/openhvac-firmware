@@ -1,8 +1,87 @@
 #include "diagnostic_telemetry.h"
+#include "../openhvac_core.h"
+#include "boot_diagnostics.h"
+#include "system_lifecycle.h"
+#include "system_info.h"
+#include "../board_profile.h"
+#include "../openhvac_config.h"
 #include <cstdio>
+
+#ifdef USE_ESP32
+#include <esp_system.h>
+#endif
+
+#if defined(USE_ESP32_VARIANT_ESP32)
+extern "C" {
+uint8_t temprature_sens_read();
+}
+#endif
 
 namespace esphome {
 namespace openhvac_core {
+
+DiagnosticTelemetrySnapshot DiagnosticTelemetrySnapshot::capture(const OpenHVACCore &core) {
+  DiagnosticTelemetrySnapshot snap;
+
+  // 1. Silicon Identity & Factory NVS
+  snap.auth_sig = core.get_auth_sig().c_str();
+  snap.is_signed = !core.get_auth_sig().empty();
+  snap.identity_source = core.get_identity_source();
+  snap.mfg_batch = core.get_mfg_batch();
+
+  const SiliconIdentity &id = BoardResolver::get_identity();
+  snprintf(snap.mfg_year_week, sizeof(snap.mfg_year_week), "20%02u-W%02u", id.mfg_year, id.mfg_week);
+  snprintf(snap.identity_crc, sizeof(snap.identity_crc), "0x%04X", id.crc16);
+
+  snap.board_name = core.get_board_name();
+  snprintf(snap.board_rev, sizeof(snap.board_rev), "%s", core.get_board_rev().c_str());
+  snap.hw_sku = core.get_hw_sku();
+
+  // 2. Firmware Build & Git Versioning
+  snap.firmware_version = core.get_firmware_version();
+  snprintf(snap.commit, sizeof(snap.commit), "%s", core.get_short_sha().c_str());
+  snap.branch = OPENHVAC_GIT_BRANCH;
+  snap.active_slot = core.get_active_partition();
+  snprintf(snap.driver_lib, sizeof(snap.driver_lib), "%s", core.get_hvac_lib_summary().c_str());
+
+  // 3. Physical HVAC Comm Bus
+  const BoardProfile *hw = core.get_hardware_profile();
+  snap.protocol_port = hw ? hw->rev_name : "";
+  snap.cable_disconnected = core.bus().is_bus_silent();
+  snap.polarity_reversed = core.bus().is_polarity_inverted(core.get_boot_time());
+  snap.framing_errors = core.bus().get_framing_errors();
+  snap.parity_errors = core.bus().get_parity_errors();
+
+  // 4. Power & Analog Health
+  snap.supply_voltage = core.get_last_voltage();
+  snap.power_fault = core.power().is_fault();
+  snap.v_cold_mv = g_boot_diag.v_cold_mv;
+  snap.voltage_dip_mv = g_boot_diag.v_max_dip_mv;
+  snap.adc_divider = core.power().get_divider();
+#if defined(USE_ESP32_VARIANT_ESP32)
+  uint8_t raw_temp = temprature_sens_read();
+  if (raw_temp != 128) {
+    snap.internal_temp_c = (raw_temp - 32) / 1.8f;
+  }
+#endif
+
+  // 5. Silicon Stability & Lifecycle
+  snap.boot_count = SystemLifecycle::get_boot_count();
+  snap.brownouts = SystemLifecycle::get_brownout_count();
+  snap.unstable_boots = SystemLifecycle::get_unstable_reboot_count();
+  snap.reset_reason = SystemLifecycle::get_reset_reason();
+  snap.profile_mismatch = core.is_profile_mismatch();
+
+  // 6. Network & System Headroom
+#ifdef USE_ESP32
+  snap.free_heap_kb = esp_get_free_heap_size() / 1024.0f;
+  snap.min_heap_kb = esp_get_minimum_free_heap_size() / 1024.0f;
+#endif
+  snap.wifi_rssi = system_info::get_wifi_rssi();
+  snap.uptime_s = millis() / 1000;
+
+  return snap;
+}
 
 size_t DiagnosticTelemetrySnapshot::to_json(char *buffer, size_t max_len) const {
   if (buffer == nullptr || max_len == 0) {

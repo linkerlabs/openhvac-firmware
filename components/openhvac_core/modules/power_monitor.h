@@ -11,6 +11,7 @@ class PowerMonitor {
   PowerMonitor() = default;
 
   void init(const BoardProfile *hw);
+  void setup(const BoardProfile *hw);
   float sample_voltage();
   float get_last_voltage() const { return this->last_voltage_; }
   const char *get_health_summary() const;

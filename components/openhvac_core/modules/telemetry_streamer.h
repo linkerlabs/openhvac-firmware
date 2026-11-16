@@ -24,6 +24,9 @@ class TelemetryStreamer {
   FlightLogBuffer &get_flight_log() { return this->flight_log_; }
   const FlightLogBuffer &get_flight_log() const { return this->flight_log_; }
 
+  void setup(climate::Climate *climate, OpenHVACCore &core);
+  void send_telemetry_event(OpenHVACCore &core);
+
   void format_climate_state(climate::Climate &c, DiagServer &stream, bool verbose_debug);
   void intercept_log_message(uint8_t level, const char *tag, const char *message, size_t message_len,
                              DiagServer &stream, bool verbose_debug);
@@ -37,6 +40,7 @@ class TelemetryStreamer {
   FlightLogBuffer flight_log_;
   bool in_log_callback_{false};
   uint32_t last_health_dump_ms_{0};
+  uint32_t last_telemetry_req_ms_{0};
 };
 
 }  // namespace openhvac_core

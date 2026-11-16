@@ -10,6 +10,7 @@
 #include <esp_attr.h>
 #include <soc/uart_struct.h>
 #include <hal/uart_ll.h>
+#include "esphome/components/uart/uart_component_esp_idf.h"
 #endif
 
 namespace esphome {
@@ -27,6 +28,81 @@ void BusMonitor::init(uart_port_t port) {
   }
 }
 #endif
+
+void BusMonitor::setup(uart::UARTComponent *uart, HvacProtocolConfig &cfg) {
+#ifdef USE_ESP32
+  if (uart != nullptr) {
+    auto *idf_uart = static_cast<uart::IDFUARTComponent *>(uart);
+    this->init(static_cast<uart_port_t>(idf_uart->get_hw_serial_number()));
+
+    if (HvacConfigManager::load(cfg)) {
+      HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), cfg);
+    }
+  }
+#endif
+}
+
+void BusMonitor::set_baud(HvacProtocolConfig &cfg, uint32_t baud) {
+#ifdef USE_ESP32
+  cfg.baud = baud;
+  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), cfg);
+  HvacConfigManager::save(cfg);
+#endif
+}
+
+void BusMonitor::set_polarity(HvacProtocolConfig &cfg, bool inv_rx, bool inv_tx) {
+#ifdef USE_ESP32
+  cfg.inv_rx = inv_rx ? 1 : 0;
+  cfg.inv_tx = inv_tx ? 1 : 0;
+  HvacConfigManager::apply_inversion(static_cast<int>(this->uart_port_), inv_rx, inv_tx);
+  HvacConfigManager::save(cfg);
+#endif
+}
+
+void BusMonitor::set_parity(HvacProtocolConfig &cfg, uint8_t parity) {
+#ifdef USE_ESP32
+  cfg.parity = parity;
+  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), cfg);
+  HvacConfigManager::save(cfg);
+#endif
+}
+
+bool BusMonitor::reconfigure(HvacProtocolConfig &cfg, const std::string &recipe, uint8_t recipe_ver,
+                             uint32_t baud, uint8_t parity, uint8_t stop_bits, uint8_t inv_rx,
+                             uint8_t inv_tx, uint16_t poll_ms) {
+  cfg.set_recipe_name(recipe);
+  cfg.recipe_ver = (recipe_ver != 0) ? recipe_ver : CURRENT_RECIPE_VER;
+  cfg.baud = baud;
+  cfg.parity = parity;
+  cfg.stop_bits = stop_bits;
+  cfg.inv_rx = inv_rx;
+  cfg.inv_tx = inv_tx;
+  cfg.poll_ms = poll_ms;
+
+#ifdef USE_ESP32
+  bool ok = HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), cfg);
+  HvacConfigManager::save(cfg);
+  return ok;
+#else
+  return true;
+#endif
+}
+
+bool BusMonitor::reconfigure(HvacProtocolConfig &cfg, const std::string &driver, uint32_t baud,
+                             uint8_t parity, uint8_t stop_bits, uint8_t inv_rx, uint8_t inv_tx,
+                             uint16_t poll_ms, const std::string &slug, uint32_t cfg_crc) {
+  (void) cfg_crc;
+  std::string target_recipe = !slug.empty() ? slug : driver;
+  return this->reconfigure(cfg, target_recipe, CURRENT_RECIPE_VER, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms);
+}
+
+void BusMonitor::reset_config(HvacProtocolConfig &cfg) {
+  HvacConfigManager::reset_defaults();
+  cfg = HvacProtocolConfig{};
+#ifdef USE_ESP32
+  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), cfg);
+#endif
+}
 
 void BusMonitor::poll() {
 #ifdef USE_ESP32

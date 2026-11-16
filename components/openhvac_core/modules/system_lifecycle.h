@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include "provisioning_guard.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -23,6 +24,9 @@ enum class LifecycleState : uint8_t {
 
 class SystemLifecycle {
  public:
+  // Early boot supervisor: initializes diagnostics, decodes reset reason, and evaluates boot-pin window
+  static RadioMode setup(int status_led_pin, RadioMode current_mode);
+
   // Initializes RTC memory, decodes reset reason, and tracks consecutive boots
   static void init();
 

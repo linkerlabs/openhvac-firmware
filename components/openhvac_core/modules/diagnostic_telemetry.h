@@ -6,6 +6,8 @@
 namespace esphome {
 namespace openhvac_core {
 
+class OpenHVACCore;
+
 /**
  * DiagnosticTelemetrySnapshot captures full device identity, factory NVS authenticity,
  * firmware build metadata, and live operational diagnostic metrics.
@@ -59,6 +61,11 @@ struct DiagnosticTelemetrySnapshot {
   float       min_heap_kb{0.0f};
   int8_t      wifi_rssi{-127};
   uint32_t    uptime_s{0};
+
+  /**
+   * Captures the full diagnostic snapshot from RAM buffers and subsystem accessors.
+   */
+  static DiagnosticTelemetrySnapshot capture(const OpenHVACCore &core);
 
   /**
    * Serializes the telemetry snapshot to a compact, standards-compliant JSON string.

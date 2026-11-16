@@ -32,16 +32,6 @@
 #define OPENHVAC_BOARD_NAME "openhvac"
 #endif
 
-#if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
-#include "esphome/components/api/custom_api_device.h"
-#endif
-
-#if defined(USE_ESP32_VARIANT_ESP32)
-extern "C" {
-uint8_t temprature_sens_read();
-}
-#endif
-
 namespace esphome {
 namespace openhvac_core {
 
@@ -204,37 +194,27 @@ void OpenHVACCore::setup() {
   this->boot_time_ = millis();
 
 #ifdef USE_ESP32
-  // 1. Initialize boot diagnostics and silicon lifecycle
-  init_boot_diagnostics_early();
-  SystemLifecycle::init();
+  // 1. Silicon Lifecycle & Failsafe Boot Window (RTC reset reason & BOOT-pin hold)
+  this->radio_mode_ = SystemLifecycle::setup(this->get_status_led_pin_int(), this->radio_mode_);
 
-  // 1a. Evaluate failsafe recovery override and autonomous calibration BOOT-pin window
-  this->radio_mode_ = ProvisioningGuard::evaluate_boot_window(this->get_status_led_pin_int(), this->radio_mode_);
-
-  // 2. Resolve hardware identity from isolated factory partition (or fallback)
+  // 2. Hardware Identity & Silicon Provisioning Verification
   this->init_hardware_identity();
   if (this->hw_ == nullptr) {
     this->hw_ = &BoardResolver::get();
   }
 
-  // 3a. Stall gate for unprovisioned silicon (halts immediately to protect physical hardware)
+  // 2a. Stall gate for unprovisioned silicon (halts immediately to protect physical hardware)
   ProvisioningGuard::halt_if_unprovisioned(this->get_status_led_pin_int());
 
-  // 3b. Execute autonomous self-calibration if triggered
+  // 2b. Execute autonomous self-calibration if triggered
   if (this->radio_mode_ == RadioMode::NO_RADIO_CAL) {
     this->cal_result_ = FactoryCalibration::execute_self_calibration(this->hw_, this->get_status_led_pin_int());
   }
 
-  // 3c. Configure dynamic peripherals & power monitor from Rainbow Table
-  this->power_monitor_.init(this->hw_);
-  if (this->hw_->shifter_en_pin >= 0) {
-    openhvac_gpio_set_output(this->hw_->shifter_en_pin);
-    openhvac_gpio_write(this->hw_->shifter_en_pin, true);
-  }
-  float v_cold = this->power_monitor_.sample_voltage();
+  // 3. Power Rail Monitor & Level-Shifter Hardware
+  this->power_monitor_.setup(this->hw_);
 
-  // Record cold rail voltage before Wi-Fi radio activates
-  g_boot_diag.v_cold_mv = static_cast<uint16_t>(v_cold * 1000.0f);
+  // Record boot diagnostics hardware attributes
   g_boot_diag.pcb_major = this->board_rev_major_;
   g_boot_diag.pcb_minor = this->board_rev_minor_;
   g_boot_diag.hw_variant = BoardResolver::get_identity().hw_variant;
@@ -247,38 +227,14 @@ void OpenHVACCore::setup() {
     g_boot_diag.hal_state = HalSyncState::SYNCED_EFUSE_AND_NVS;
   }
 
-  // 4. Resolve hardware UART port dynamically from the ESPHome UART component
-  if (this->uart_ != nullptr) {
-    auto *idf_uart = static_cast<uart::IDFUARTComponent *>(this->uart_);
-    this->bus_monitor_.init(static_cast<uart_port_t>(idf_uart->get_hw_serial_number()));
-
-    // 4a. Load dynamic protocol configuration from user NVS ("hvac_cfg")
-    if (HvacConfigManager::load(this->hvac_cfg_)) {
-      HvacConfigManager::apply_uart_hardware(this->get_uart_port(), this->hvac_cfg_);
-    }
-  }
+  // 4. Physical HVAC UART Bus & NVS Protocol Recipe
+  this->bus_monitor_.setup(this->uart_, this->hvac_cfg_);
 #endif
 
-  // 5. Hook climate state callback for passive bus activity detection & decoded telemetry
-  if (this->climate_ != nullptr) {
-    this->climate_->add_on_state_callback([this](climate::Climate &c) {
-      this->notify_ac_bus_detected();
-      this->mark_activity();
-      this->on_climate_state_change(c);
-    });
-  }
+  // 5. Observability: Climate State & Driver Logger Interceptors
+  this->telemetry_.setup(this->climate_, *this);
 
-#ifdef USE_LOG_LISTENERS
-  // 6. Register log callback to mirror HVAC driver library logs when verbose debug is ON
-  if (logger::global_logger != nullptr) {
-    logger::global_logger->add_log_callback(
-        this, [](void *self, uint8_t level, const char *tag, const char *message, size_t message_len) {
-          static_cast<OpenHVACCore *>(self)->on_log_message(level, tag, message, message_len);
-        });
-  }
-#endif
-
-  // 7. Print unified OpenHVAC Diagnostic & Identity Banner
+  // 6. Announce Unified Diagnostic & Identity Banner
   this->dump_boot_banner(false);
 }
 
@@ -368,144 +324,39 @@ void OpenHVACCore::on_log_message(uint8_t level, const char *tag, const char *me
 }
 
 DiagnosticTelemetrySnapshot OpenHVACCore::sample_diagnostic_telemetry() {
-  DiagnosticTelemetrySnapshot snap;
-
-  // 1. Silicon Identity & Factory NVS
-  snap.auth_sig = this->auth_sig_.c_str();
-  snap.is_signed = !this->auth_sig_.empty();
-  snap.identity_source = this->identity_source_.c_str();
-  snap.mfg_batch = this->mfg_batch_.c_str();
-
-  const SiliconIdentity &id = BoardResolver::get_identity();
-  snprintf(snap.mfg_year_week, sizeof(snap.mfg_year_week), "20%02u-W%02u", id.mfg_year, id.mfg_week);
-  snprintf(snap.identity_crc, sizeof(snap.identity_crc), "0x%04X", id.crc16);
-
-  snap.board_name = this->board_name_.c_str();
-  snprintf(snap.board_rev, sizeof(snap.board_rev), "%s", this->get_board_rev().c_str());
-  snap.hw_sku = this->get_hw_sku();
-
-  // 2. Firmware Build & Git Versioning
-  snap.firmware_version = this->firmware_version_.c_str();
-  snprintf(snap.commit, sizeof(snap.commit), "%s", this->get_short_sha().c_str());
-  snap.branch = OPENHVAC_GIT_BRANCH;
-  snap.active_slot = this->get_active_partition();
-  snprintf(snap.driver_lib, sizeof(snap.driver_lib), "%s", this->get_hvac_lib_summary().c_str());
-
-  // 3. Physical HVAC Comm Bus
-  snap.protocol_port = this->hw_ ? this->hw_->rev_name : "";
-  snap.cable_disconnected = this->bus_monitor_.is_bus_silent();
-  snap.polarity_reversed = this->bus_monitor_.is_polarity_inverted(this->boot_time_);
-  snap.framing_errors = this->bus_monitor_.get_framing_errors();
-  snap.parity_errors = this->bus_monitor_.get_parity_errors();
-
-  // 4. Power & Analog Health
-  snap.supply_voltage = this->power_monitor_.sample_voltage();
-  snap.power_fault = this->power_monitor_.is_fault();
-  snap.v_cold_mv = g_boot_diag.v_cold_mv;
-  snap.voltage_dip_mv = g_boot_diag.v_max_dip_mv;
-  snap.adc_divider = this->power_monitor_.get_divider();
-#if defined(USE_ESP32_VARIANT_ESP32)
-  uint8_t raw_temp = temprature_sens_read();
-  if (raw_temp != 128) {
-    snap.internal_temp_c = (raw_temp - 32) / 1.8f;
-  }
-#endif
-
-  // 5. Silicon Stability & Lifecycle
-  snap.boot_count = SystemLifecycle::get_boot_count();
-  snap.brownouts = SystemLifecycle::get_brownout_count();
-  snap.unstable_boots = SystemLifecycle::get_unstable_reboot_count();
-  snap.reset_reason = SystemLifecycle::get_reset_reason();
-  snap.profile_mismatch = this->is_profile_mismatch();
-
-  // 6. Network & System Headroom
-#ifdef USE_ESP32
-  snap.free_heap_kb = esp_get_free_heap_size() / 1024.0f;
-  snap.min_heap_kb = esp_get_minimum_free_heap_size() / 1024.0f;
-#endif
-  snap.wifi_rssi = system_info::get_wifi_rssi();
-  snap.uptime_s = millis() / 1000;
-
-  return snap;
+  return DiagnosticTelemetrySnapshot::capture(*this);
 }
 
 void OpenHVACCore::send_telemetry_event() {
-#if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
-  if (api::global_api_server == nullptr || !api::global_api_server->is_connected()) {
-    return;
-  }
-
-  uint32_t now = millis();
-  if (now - this->last_telemetry_req_ms_ < 1000) {
-    return;  // Rate-limiting: ignore duplicate requests faster than 1 second
-  }
-  this->last_telemetry_req_ms_ = now;
-
-  DiagnosticTelemetrySnapshot snap = this->sample_diagnostic_telemetry();
-  char json_buf[1024];
-  if (snap.to_json(json_buf, sizeof(json_buf)) == 0) {
-    ESP_LOGE(TAG, "Failed to serialize telemetry JSON buffer");
-    return;
-  }
-
-  api::CustomAPIDevice capi;
-  capi.fire_homeassistant_event("esphome.openhvac_telemetry_event", {
-    {"mac", get_mac_address_pretty()},
-    {"data", json_buf}
-  });
-
-  ESP_LOGI(TAG, "Dispatched compact telemetry event to Home Assistant");
-#endif
+  this->telemetry_.send_telemetry_event(*this);
 }
 
 void OpenHVACCore::set_hvac_baud(uint32_t baud) {
-  this->hvac_cfg_.baud = baud;
-  HvacConfigManager::apply_uart_hardware(this->get_uart_port(), this->hvac_cfg_);
-  HvacConfigManager::save(this->hvac_cfg_);
+  this->bus_monitor_.set_baud(this->hvac_cfg_, baud);
 }
 
 void OpenHVACCore::set_hvac_polarity(bool inv_rx, bool inv_tx) {
-  this->hvac_cfg_.inv_rx = inv_rx ? 1 : 0;
-  this->hvac_cfg_.inv_tx = inv_tx ? 1 : 0;
-  HvacConfigManager::apply_inversion(this->get_uart_port(), inv_rx, inv_tx);
-  HvacConfigManager::save(this->hvac_cfg_);
+  this->bus_monitor_.set_polarity(this->hvac_cfg_, inv_rx, inv_tx);
 }
 
 void OpenHVACCore::set_hvac_parity(uint8_t parity) {
-  this->hvac_cfg_.parity = parity;
-  HvacConfigManager::apply_uart_hardware(this->get_uart_port(), this->hvac_cfg_);
-  HvacConfigManager::save(this->hvac_cfg_);
+  this->bus_monitor_.set_parity(this->hvac_cfg_, parity);
 }
 
 bool OpenHVACCore::reconfigure_hvac(const std::string &recipe, uint8_t recipe_ver, uint32_t baud,
                                     uint8_t parity, uint8_t stop_bits, uint8_t inv_rx, uint8_t inv_tx,
                                     uint16_t poll_ms) {
-  this->hvac_cfg_.set_recipe_name(recipe);
-  this->hvac_cfg_.recipe_ver = (recipe_ver != 0) ? recipe_ver : CURRENT_RECIPE_VER;
-  this->hvac_cfg_.baud = baud;
-  this->hvac_cfg_.parity = parity;
-  this->hvac_cfg_.stop_bits = stop_bits;
-  this->hvac_cfg_.inv_rx = inv_rx;
-  this->hvac_cfg_.inv_tx = inv_tx;
-  this->hvac_cfg_.poll_ms = poll_ms;
-
-  bool ok = HvacConfigManager::apply_uart_hardware(this->get_uart_port(), this->hvac_cfg_);
-  HvacConfigManager::save(this->hvac_cfg_);
-  return ok;
+  return this->bus_monitor_.reconfigure(this->hvac_cfg_, recipe, recipe_ver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms);
 }
 
 bool OpenHVACCore::reconfigure_hvac(const std::string &driver, uint32_t baud, uint8_t parity, uint8_t stop_bits,
                                     uint8_t inv_rx, uint8_t inv_tx, uint16_t poll_ms,
                                     const std::string &slug, uint32_t cfg_crc) {
-  (void) cfg_crc;
-  std::string target_recipe = !slug.empty() ? slug : driver;
-  return this->reconfigure_hvac(target_recipe, CURRENT_RECIPE_VER, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms);
+  return this->bus_monitor_.reconfigure(this->hvac_cfg_, driver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms, slug, cfg_crc);
 }
 
 void OpenHVACCore::reset_hvac_config() {
-  HvacConfigManager::reset_defaults();
-  this->hvac_cfg_ = HvacProtocolConfig{};
-  HvacConfigManager::apply_uart_hardware(this->get_uart_port(), this->hvac_cfg_);
+  this->bus_monitor_.reset_config(this->hvac_cfg_);
 }
 
 }  // namespace openhvac_core

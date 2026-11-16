@@ -39,6 +39,16 @@ bool SystemLifecycle::wifi_rf_sampled_{false};
 LifecycleState SystemLifecycle::state_{LifecycleState::BOOT_INIT};
 std::string SystemLifecycle::reset_reason_str_{"Unknown"};
 
+RadioMode SystemLifecycle::setup(int status_led_pin, RadioMode current_mode) {
+#ifdef USE_ESP32
+  init_boot_diagnostics_early();
+  SystemLifecycle::init();
+  return ProvisioningGuard::evaluate_boot_window(status_led_pin, current_mode);
+#else
+  return current_mode;
+#endif
+}
+
 const char *SystemLifecycle::get_state_name() {
   switch (state_) {
     case LifecycleState::BOOT_INIT:          return "Boot Init";

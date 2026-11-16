@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstddef>
+#include <string>
 #include "esphome/core/hal.h"
 #include "../openhvac_config.h"
 
@@ -10,6 +11,11 @@
 #endif
 
 namespace esphome {
+
+namespace uart {
+class UARTComponent;
+}
+
 namespace openhvac_core {
 
 class DiagServer;
@@ -42,11 +48,24 @@ class BusMonitor {
   void init(uart_port_t port);
   uart_port_t get_uart_port() const { return this->uart_port_; }
 #endif
+  void setup(uart::UARTComponent *uart, HvacProtocolConfig &cfg);
   void poll();
   // Cooperative main loop tick: collects hardware flags and evaluates auto-inversion
   void loop(uint32_t boot_time_ms, HvacProtocolConfig *cfg = nullptr);
   bool is_auto_invert_tested() const { return this->auto_invert_tested_; }
   void reset_auto_invert() { this->auto_invert_tested_ = false; }
+
+  // Dynamic Protocol Configuration
+  void set_baud(HvacProtocolConfig &cfg, uint32_t baud);
+  void set_polarity(HvacProtocolConfig &cfg, bool inv_rx, bool inv_tx);
+  void set_parity(HvacProtocolConfig &cfg, uint8_t parity);
+  bool reconfigure(HvacProtocolConfig &cfg, const std::string &recipe, uint8_t recipe_ver,
+                   uint32_t baud, uint8_t parity, uint8_t stop_bits, uint8_t inv_rx,
+                   uint8_t inv_tx, uint16_t poll_ms = 1000);
+  bool reconfigure(HvacProtocolConfig &cfg, const std::string &driver, uint32_t baud,
+                   uint8_t parity, uint8_t stop_bits, uint8_t inv_rx, uint8_t inv_tx,
+                   uint16_t poll_ms, const std::string &slug, uint32_t cfg_crc = 0);
+  void reset_config(HvacProtocolConfig &cfg);
 
   // Activity & Health
   void mark_activity();

@@ -1,6 +1,8 @@
 #include "telemetry_streamer.h"
 #include "diag_server.h"
 #include "boot_banner.h"
+#include "diagnostic_telemetry.h"
+#include "../openhvac_core.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -8,11 +10,65 @@
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include "esphome/components/climate/climate_mode.h"
+#include "esphome/components/logger/logger.h"
+#include "esphome/components/network/util.h"
+
+#if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
+#include "esphome/components/api/custom_api_device.h"
+#endif
 
 namespace esphome {
 namespace openhvac_core {
 
 static const char *const TAG = "openhvac.telemetry";
+
+void TelemetryStreamer::setup(climate::Climate *climate, OpenHVACCore &core) {
+  if (climate != nullptr) {
+    climate->add_on_state_callback([&core](climate::Climate &c) {
+      core.notify_ac_bus_detected();
+      core.mark_activity();
+      core.on_climate_state_change(c);
+    });
+  }
+
+#ifdef USE_LOG_LISTENERS
+  if (logger::global_logger != nullptr) {
+    logger::global_logger->add_log_callback(
+        &core, [](void *self, uint8_t level, const char *tag, const char *message, size_t message_len) {
+          static_cast<OpenHVACCore *>(self)->on_log_message(level, tag, message, message_len);
+        });
+  }
+#endif
+}
+
+void TelemetryStreamer::send_telemetry_event(OpenHVACCore &core) {
+#if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
+  if (api::global_api_server == nullptr || !api::global_api_server->is_connected()) {
+    return;
+  }
+
+  uint32_t now = millis();
+  if (now - this->last_telemetry_req_ms_ < 1000) {
+    return;  // Rate-limiting: ignore duplicate requests faster than 1 second
+  }
+  this->last_telemetry_req_ms_ = now;
+
+  DiagnosticTelemetrySnapshot snap = core.sample_diagnostic_telemetry();
+  char json_buf[1024];
+  if (snap.to_json(json_buf, sizeof(json_buf)) == 0) {
+    ESP_LOGE(TAG, "Failed to serialize telemetry JSON buffer");
+    return;
+  }
+
+  api::CustomAPIDevice capi;
+  capi.fire_homeassistant_event("esphome.openhvac_telemetry_event", {
+    {"mac", get_mac_address_pretty()},
+    {"data", json_buf}
+  });
+
+  ESP_LOGI(TAG, "Dispatched compact telemetry event to Home Assistant");
+#endif
+}
 
 void TelemetryStreamer::log_uart_frame(const char *direction, const uint8_t *data, size_t len) {
   if (data == nullptr || len == 0) return;

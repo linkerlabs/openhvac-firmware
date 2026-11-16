@@ -1,4 +1,5 @@
 #include "power_monitor.h"
+#include "boot_diagnostics.h"
 #include "../openhvac_hal.h"
 #include "esphome/core/hal.h"
 
@@ -10,6 +11,18 @@ void PowerMonitor::init(const BoardProfile *hw) {
   if (this->hw_ != nullptr && this->hw_->adc_pin != 0xFF) {
     openhvac_gpio_set_input(this->hw_->adc_pin);
   }
+}
+
+void PowerMonitor::setup(const BoardProfile *hw) {
+  this->init(hw);
+#ifdef USE_ESP32
+  if (this->hw_ != nullptr && this->hw_->shifter_en_pin >= 0) {
+    openhvac_gpio_set_output(this->hw_->shifter_en_pin);
+    openhvac_gpio_write(this->hw_->shifter_en_pin, true);
+  }
+#endif
+  float v_cold = this->sample_voltage();
+  g_boot_diag.v_cold_mv = static_cast<uint16_t>(v_cold * 1000.0f);
 }
 
 float PowerMonitor::sample_voltage() {
