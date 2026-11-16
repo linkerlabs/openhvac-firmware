@@ -7,6 +7,31 @@
 #include "system_lifecycle.h"
 #include "../board_profile.h"
 
+#if __has_include("../build_info.h")
+#include "../build_info.h"
+#elif __has_include("build_info.h")
+#include "build_info.h"
+#endif
+
+#ifndef OPENHVAC_PIN_HVAC_TX
+#define OPENHVAC_PIN_HVAC_TX 17
+#endif
+#ifndef OPENHVAC_PIN_HVAC_RX
+#define OPENHVAC_PIN_HVAC_RX 16
+#endif
+#ifndef OPENHVAC_PIN_STATUS_LED
+#define OPENHVAC_PIN_STATUS_LED 2
+#endif
+#ifndef OPENHVAC_PIN_BUCK_ADC
+#define OPENHVAC_PIN_BUCK_ADC 33
+#endif
+#ifndef OPENHVAC_PIN_DIAG_TX
+#define OPENHVAC_PIN_DIAG_TX 1
+#endif
+#ifndef OPENHVAC_PIN_DIAG_RX
+#define OPENHVAC_PIN_DIAG_RX 3
+#endif
+
 #include <cstdarg>
 #include <cstdio>
 #include <cinttypes>
@@ -248,12 +273,12 @@ R"(========================================================
   emit_kv("Task Stack", "Loop Task Headroom: %u bytes free", static_cast<unsigned int>(stack_free));
 #endif
   emit_sep(SEP_SINGLE);
-  emit_kv("HVAC UART Bus", "Port %d (TX=%s | RX=%s)",
-          static_cast<int>(core.bus().get_uart_port()), core.pins().hvac_tx_str, core.pins().hvac_rx_str);
-  emit_kv("Status Indicator", "LED=%s", core.pins().status_led_str);
-  emit_kv("Rail Monitor ADC", "ADC=%s", core.pins().rail_adc_str);
-  emit_kv("Factory Diag Port", "TX=%s | RX=%s (115200 baud)",
-          core.pins().diag_tx_str, core.pins().diag_rx_str);
+  emit_kv("HVAC UART Bus", "Port %d (TX=GPIO%u | RX=GPIO%u)",
+          static_cast<int>(core.bus().get_uart_port()), OPENHVAC_PIN_HVAC_TX, OPENHVAC_PIN_HVAC_RX);
+  emit_kv("Status Indicator", "LED=GPIO%u", OPENHVAC_PIN_STATUS_LED);
+  emit_kv("Rail Monitor ADC", "ADC=GPIO%u", OPENHVAC_PIN_BUCK_ADC);
+  emit_kv("Factory Diag Port", "TX=GPIO%u | RX=GPIO%u (115200 baud)",
+          OPENHVAC_PIN_DIAG_TX, OPENHVAC_PIN_DIAG_RX);
   emit_sep(SEP_DOUBLE);
 }
 
@@ -327,11 +352,11 @@ void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagServer *tcp_s
 
   char machine_token[buffers::MACHINE_TOKEN_LEN];
   snprintf(machine_token, sizeof(machine_token),
-           "\r\n[OPENHVAC:HVAC_ONLINE] brand=%s port=%d tx_pin=%s rx_pin=%s latency_ms=%u\r\n",
+           "\r\n[OPENHVAC:HVAC_ONLINE] brand=%s port=%d tx_pin=GPIO%u rx_pin=GPIO%u latency_ms=%u\r\n",
            core.get_brand(),
            static_cast<int>(core.bus().get_uart_port()),
-           core.pins().hvac_tx_str,
-           core.pins().hvac_rx_str,
+           OPENHVAC_PIN_HVAC_TX,
+           OPENHVAC_PIN_HVAC_RX,
            static_cast<unsigned int>(g_boot_diag.ac_response_ms));
 
   if (is_tcp) {
@@ -370,8 +395,8 @@ void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagServer *tcp_s
   emit_line(SEP_SINGLE);
   emit_fmt(" Brand Target     : %s", core.get_brand());
   emit_fmt(" HVAC Integration : %s", core.get_hvac_lib_summary().c_str());
-  emit_fmt(" UART Physical    : Port %d (TX=%s | RX=%s)",
-           static_cast<int>(core.bus().get_uart_port()), core.pins().hvac_tx_str, core.pins().hvac_rx_str);
+  emit_fmt(" UART Physical    : Port %d (TX=GPIO%u | RX=GPIO%u)",
+           static_cast<int>(core.bus().get_uart_port()), OPENHVAC_PIN_HVAC_TX, OPENHVAC_PIN_HVAC_RX);
   emit_fmt(" Response Latency : %u ms", static_cast<unsigned int>(g_boot_diag.ac_response_ms));
   emit_line(" Level Shifter    : VERIFIED OK");
   emit_line(SEP_DOUBLE);

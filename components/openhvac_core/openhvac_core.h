@@ -7,18 +7,14 @@
 #include "esphome/components/climate/climate.h"
 
 #include "board_profile.h"
-#include "modules/boot_diagnostics.h"
 #include "modules/power_monitor.h"
 #include "modules/bus_monitor.h"
 #include "modules/diag_server.h"
 #include "modules/telemetry_streamer.h"
 #include "modules/factory_calibration.h"
 #include "modules/system_lifecycle.h"
-#include "modules/system_info.h"
 #include "modules/ota_slot_manager.h"
-#include "modules/diagnostic_telemetry.h"
-#include "modules/provisioning_guard.h"
-#include "modules/hvac_config.h"
+#include "modules/hardware_identity.h"
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -33,58 +29,12 @@
 #ifndef OPENHVAC_IS_DIRTY
 #define OPENHVAC_IS_DIRTY 0
 #endif
+#ifndef OPENHVAC_PIN_STATUS_LED
+#define OPENHVAC_PIN_STATUS_LED 2
+#endif
 
 namespace esphome {
 namespace openhvac_core {
-
-struct HardwarePins {
-  int8_t hvac_tx{-1};
-  int8_t hvac_rx{-1};
-  int8_t status_led{-1};
-  int8_t rail_adc{-1};
-  int8_t diag_tx{-1};
-  int8_t diag_rx{-1};
-
-  char hvac_tx_str[12]{""};
-  char hvac_rx_str[12]{""};
-  char status_led_str[12]{""};
-  char rail_adc_str[12]{""};
-  char diag_tx_str[12]{""};
-  char diag_rx_str[12]{""};
-};
-
-struct HardwareIdentity {
-  std::string board_name{"openhvac"};
-  uint8_t rev_major{1};
-  uint8_t rev_minor{0};
-  std::string source{"Compiled Default (Fallback)"};
-  uint8_t schema_version{1};
-  std::string mfg_batch{"unknown"};
-  std::string auth_sig{""};
-  bool profile_mismatch{false};
-
-  // Compiled defaults
-  std::string compiled_name{"openhvac"};
-  std::string compiled_rev{"1.0"};
-  uint8_t compiled_rev_major{1};
-  uint8_t compiled_rev_minor{0};
-
-  std::string get_board_rev() const {
-    return std::to_string(this->rev_major) + "." + std::to_string(this->rev_minor);
-  }
-  const char *get_hw_sku(const BoardProfile *hw) const {
-    return hw != nullptr ? hw->hw_sku : "OH-ESP32-R10";
-  }
-  bool is_hardware_signed() const {
-    return !this->auth_sig.empty();
-  }
-  std::string get_auth_sig_short() const {
-    if (this->auth_sig.length() < 16) {
-      return "[None / Unverified Hardware]";
-    }
-    return this->auth_sig.substr(0, 8) + "... [Ed25519 Provisioned]";
-  }
-};
 
 class OpenHVACCore : public Component {
  public:
@@ -110,9 +60,6 @@ class OpenHVACCore : public Component {
   void set_board_profile(const std::string &name, const std::string &rev);
   void set_hvac_library(const std::string &integration, const std::string &ver);
   void set_diagnostic_tags(const std::string &tags);
-  void set_hardware_pins(const std::string &tx, const std::string &rx,
-                         const std::string &led, const std::string &adc,
-                         const std::string &diag_tx, const std::string &diag_rx);
 
   // Subsystem Accessors (Mediator Pattern)
   PowerMonitor &power() { return this->power_monitor_; }
@@ -130,9 +77,7 @@ class OpenHVACCore : public Component {
   // Hardware Identity & Profile
   const HardwareIdentity &identity() const { return this->identity_; }
   HardwareIdentity &identity() { return this->identity_; }
-  const HardwarePins &pins() const { return this->pins_; }
   const BoardProfile *get_hardware_profile() const { return this->hw_; }
-  int get_status_led_pin_int() const;
   bool is_profile_mismatch() const { return this->identity_.profile_mismatch; }
   std::string get_board_rev() const { return this->identity_.get_board_rev(); }
   const char *get_hw_sku() const { return this->identity_.get_hw_sku(this->hw_); }
@@ -174,7 +119,6 @@ class OpenHVACCore : public Component {
   climate::Climate *climate_{nullptr};
 
   // Hardware description
-  HardwarePins pins_{};
   HardwareIdentity identity_{};
   const BoardProfile *hw_{nullptr};
 

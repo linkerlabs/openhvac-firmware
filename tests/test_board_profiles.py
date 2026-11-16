@@ -119,6 +119,8 @@ class TestBoardProfiles(unittest.TestCase):
             "factory_calibration.h",
             "flight_log_buffer.cpp",
             "flight_log_buffer.h",
+            "hardware_identity.cpp",
+            "hardware_identity.h",
             "power_monitor.cpp",
             "power_monitor.h",
             "provisioning_guard.cpp",

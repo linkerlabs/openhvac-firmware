@@ -151,15 +151,37 @@ def get_git_branch() -> str:
     return "main"
 
 
-def sync_build_info_header() -> Path:
+def _parse_pin(val: str | None, default: int) -> int:
+    if not val:
+        return default
+    digits = "".join(c for c in str(val) if c.isdigit())
+    return int(digits) if digits else default
+
+
+def sync_build_info_header(board: str | None = None) -> Path:
     """
     Generates transient components/openhvac_core/build_info.h.
+    Extracts hardware pin definitions directly from yaml/board/<board>.yaml.
     Only writes to disk if content has changed to preserve Ninja compiler cache mtime.
     """
     commit = get_git_commit_hash()
     dirty_flag = is_git_dirty()
     dirty_suffix = "-dirty" if dirty_flag else ""
     branch = get_git_branch()
+
+    pin_tx, pin_rx, pin_led, pin_adc, pin_diag_tx, pin_diag_rx = 17, 16, 2, 33, 1, 3
+    board_target = board or "rev1_0"
+    try:
+        from .boards import load_board_profile
+        _, subs, _ = load_board_profile(board_target)
+        pin_tx = _parse_pin(subs.get("hvac_tx_pin"), 17)
+        pin_rx = _parse_pin(subs.get("hvac_rx_pin"), 16)
+        pin_led = _parse_pin(subs.get("status_led_pin"), 2)
+        pin_adc = _parse_pin(subs.get("buck_adc_pin"), 33)
+        pin_diag_tx = _parse_pin(subs.get("diag_tx_pin"), 1)
+        pin_diag_rx = _parse_pin(subs.get("diag_rx_pin"), 3)
+    except Exception:
+        pass
 
     header_path = REPO_ROOT / "components" / "openhvac_core" / "build_info.h"
     content = f"""// Auto-generated build tracking header - DO NOT EDIT MANUALLY
@@ -168,6 +190,14 @@ def sync_build_info_header() -> Path:
 #define OPENHVAC_GIT_COMMIT "{commit}{dirty_suffix}"
 #define OPENHVAC_GIT_BRANCH "{branch}"
 #define OPENHVAC_IS_DIRTY   {1 if dirty_flag else 0}
+
+// Hardware Pinout Definitions extracted from yaml/board/{board_target}.yaml
+#define OPENHVAC_PIN_HVAC_TX    {pin_tx}
+#define OPENHVAC_PIN_HVAC_RX    {pin_rx}
+#define OPENHVAC_PIN_STATUS_LED {pin_led}
+#define OPENHVAC_PIN_BUCK_ADC   {pin_adc}
+#define OPENHVAC_PIN_DIAG_TX    {pin_diag_tx}
+#define OPENHVAC_PIN_DIAG_RX    {pin_diag_rx}
 """
     if header_path.exists():
         try:

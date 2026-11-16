@@ -14,12 +14,6 @@ openhvac_core:
   hvac_integration: "${hvac_integration}"
   hvac_lib_version: "${hvac_lib_version}"
   diagnostic_tags: "${hvac_diagnostic_tags}"
-  hvac_tx_pin: "${hvac_tx_pin}"
-  hvac_rx_pin: "${hvac_rx_pin}"
-  status_led_pin: "${status_led_pin}"
-  rail_adc_pin: "${buck_adc_pin}"
-  diag_tx_pin: "${diag_tx_pin}"
-  diag_rx_pin: "${diag_rx_pin}"
 
 # ==============================================================================
 # 1. PRIMARY NUMERIC SENSORS

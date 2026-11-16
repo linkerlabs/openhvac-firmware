@@ -32,12 +32,6 @@ CONF_BOARD_NAME = "board_name"
 CONF_BOARD_REV = "board_rev"
 CONF_HVAC_INTEGRATION = "hvac_integration"
 CONF_HVAC_LIB_VERSION = "hvac_lib_version"
-CONF_HVAC_TX_PIN = "hvac_tx_pin"
-CONF_HVAC_RX_PIN = "hvac_rx_pin"
-CONF_STATUS_LED_PIN = "status_led_pin"
-CONF_RAIL_ADC_PIN = "rail_adc_pin"
-CONF_DIAG_TX_PIN = "diag_tx_pin"
-CONF_DIAG_RX_PIN = "diag_rx_pin"
 CONF_DIAGNOSTIC_TAGS = "diagnostic_tags"
 
 CONFIG_SCHEMA = cv.Schema(
@@ -54,12 +48,6 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_HVAC_INTEGRATION, default="generic"): cv.string,
         cv.Optional(CONF_HVAC_LIB_VERSION, default=""): cv.string,
         cv.Optional(CONF_DIAGNOSTIC_TAGS, default=""): cv.string,
-        cv.Optional(CONF_HVAC_TX_PIN, default=""): cv.string,
-        cv.Optional(CONF_HVAC_RX_PIN, default=""): cv.string,
-        cv.Optional(CONF_STATUS_LED_PIN, default=""): cv.string,
-        cv.Optional(CONF_RAIL_ADC_PIN, default=""): cv.string,
-        cv.Optional(CONF_DIAG_TX_PIN, default=""): cv.string,
-        cv.Optional(CONF_DIAG_RX_PIN, default=""): cv.string,
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -102,13 +90,3 @@ async def to_code(config):
     cg.add(var.set_hvac_library(config[CONF_HVAC_INTEGRATION], config[CONF_HVAC_LIB_VERSION]))
     if CONF_DIAGNOSTIC_TAGS in config and config[CONF_DIAGNOSTIC_TAGS]:
         cg.add(var.set_diagnostic_tags(config[CONF_DIAGNOSTIC_TAGS]))
-    cg.add(
-        var.set_hardware_pins(
-            config[CONF_HVAC_TX_PIN],
-            config[CONF_HVAC_RX_PIN],
-            config[CONF_STATUS_LED_PIN],
-            config[CONF_RAIL_ADC_PIN],
-            config[CONF_DIAG_TX_PIN],
-            config[CONF_DIAG_RX_PIN],
-        )
-    )

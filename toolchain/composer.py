@@ -35,7 +35,7 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
 
     # Ensure custom captive portal assets and transient build tracking header are up to date
     ensure_captive_portal_packed()
-    sync_build_info_header()
+    sync_build_info_header(board)
 
     CONFIGS_DIR.mkdir(parents=True, exist_ok=True)
     nvs_data, _, sanitized_board_yaml = load_board_profile(board)

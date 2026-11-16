@@ -69,38 +69,6 @@ void OpenHVACCore::set_diagnostic_tags(const std::string &tags) {
   this->telemetry_.set_diagnostic_tags(tags);
 }
 
-static inline int8_t parse_pin_num(const char *str) {
-  if (str == nullptr || *str == '\0') return -1;
-  while (*str && !isdigit(static_cast<unsigned char>(*str)) && *str != '-') str++;
-  if (*str) return static_cast<int8_t>(atoi(str));
-  return -1;
-}
-
-void OpenHVACCore::set_hardware_pins(const std::string &tx, const std::string &rx,
-                                     const std::string &led, const std::string &adc,
-                                     const std::string &diag_tx, const std::string &diag_rx) {
-  snprintf(this->pins_.hvac_tx_str, sizeof(this->pins_.hvac_tx_str), "%s", tx.c_str());
-  snprintf(this->pins_.hvac_rx_str, sizeof(this->pins_.hvac_rx_str), "%s", rx.c_str());
-  snprintf(this->pins_.status_led_str, sizeof(this->pins_.status_led_str), "%s", led.c_str());
-  snprintf(this->pins_.rail_adc_str, sizeof(this->pins_.rail_adc_str), "%s", adc.c_str());
-  snprintf(this->pins_.diag_tx_str, sizeof(this->pins_.diag_tx_str), "%s", diag_tx.c_str());
-  snprintf(this->pins_.diag_rx_str, sizeof(this->pins_.diag_rx_str), "%s", diag_rx.c_str());
-
-  this->pins_.hvac_tx = parse_pin_num(this->pins_.hvac_tx_str);
-  this->pins_.hvac_rx = parse_pin_num(this->pins_.hvac_rx_str);
-  this->pins_.status_led = parse_pin_num(this->pins_.status_led_str);
-  this->pins_.rail_adc = parse_pin_num(this->pins_.rail_adc_str);
-  this->pins_.diag_tx = parse_pin_num(this->pins_.diag_tx_str);
-  this->pins_.diag_rx = parse_pin_num(this->pins_.diag_rx_str);
-}
-
-int OpenHVACCore::get_status_led_pin_int() const {
-  if (this->pins_.status_led >= 0) {
-    return this->pins_.status_led;
-  }
-  return this->hw_ != nullptr ? this->hw_->status_led_pin : 2;
-}
-
 std::string OpenHVACCore::get_hvac_lib_summary() const {
   if (this->hvac_lib_version_.empty() || this->hvac_lib_version_ == "native") {
     return this->hvac_integration_ + " (native)";
@@ -109,56 +77,7 @@ std::string OpenHVACCore::get_hvac_lib_summary() const {
 }
 
 void OpenHVACCore::init_hardware_identity() {
-#ifdef USE_ESP32
-  // 1. Resolve active hardware profile from immutable Rainbow Table & Silicon Resolver
-  this->hw_ = &BoardResolver::get();
-  this->identity_.source = BoardResolver::get_source();
-
-  // If silicon is completely unprovisioned, return immediately to let setup() stall safely
-  if (BoardResolver::is_unprovisioned()) {
-    return;
-  }
-
-  this->identity_.rev_major = this->hw_->rev_major;
-  this->identity_.rev_minor = this->hw_->rev_minor;
-
-  const auto &id = BoardResolver::get_identity();
-  char bbuf[16];
-  snprintf(bbuf, sizeof(bbuf), "20%02u-W%02u", id.mfg_year, id.mfg_week);
-  this->identity_.mfg_batch = std::string(bbuf);
-  this->identity_.schema_version = id.schema_ver;
-
-  // 2. Read hardware metadata & auth signature via FactoryData abstraction
-  uint32_t hw_flags = 0;
-  FactoryData::read_calibration(
-      this->identity_.board_name,
-      this->identity_.mfg_batch,
-      this->identity_.auth_sig,
-      hw_flags
-  );
-
-  // 3. Evaluate true universal hardware compatibility
-  if (BoardResolver::is_future_revision()) {
-    this->identity_.profile_mismatch = true;
-    ESP_LOGW(TAG, "Hardware revision (%u.%u) is newer than firmware Rainbow Table. Update firmware!",
-             this->identity_.rev_major, this->identity_.rev_minor);
-  } else {
-    this->identity_.profile_mismatch = false;
-  }
-
-  // 4. Record hardware identity attributes into boot diagnostics
-  g_boot_diag.pcb_major = this->identity_.rev_major;
-  g_boot_diag.pcb_minor = this->identity_.rev_minor;
-  g_boot_diag.hw_variant = id.hw_variant;
-  g_boot_diag.identity_crc = id.crc16;
-  if (BoardResolver::is_auto_healed()) {
-    g_boot_diag.hal_state = HalSyncState::HEALED_NVS_FROM_EFUSE;
-  } else if (BoardResolver::is_bench_mode()) {
-    g_boot_diag.hal_state = HalSyncState::FALLBACK_NVS_ONLY;
-  } else {
-    g_boot_diag.hal_state = HalSyncState::SYNCED_EFUSE_AND_NVS;
-  }
-#endif
+  this->identity_.resolve(this->hw_);
 }
 
 void OpenHVACCore::setup() {
@@ -166,7 +85,7 @@ void OpenHVACCore::setup() {
 
 #ifdef USE_ESP32
   // 1. Silicon Lifecycle & Failsafe Boot Window (RTC reset reason & BOOT-pin hold)
-  this->radio_mode_ = SystemLifecycle::setup(this->get_status_led_pin_int(), this->radio_mode_);
+  this->radio_mode_ = SystemLifecycle::setup(OPENHVAC_PIN_STATUS_LED, this->radio_mode_);
 
   // 2. Hardware Identity & Silicon Provisioning Verification
   this->init_hardware_identity();
@@ -175,11 +94,11 @@ void OpenHVACCore::setup() {
   }
 
   // 2a. Stall gate for unprovisioned silicon (halts immediately to protect physical hardware)
-  ProvisioningGuard::halt_if_unprovisioned(this->get_status_led_pin_int());
+  ProvisioningGuard::halt_if_unprovisioned(OPENHVAC_PIN_STATUS_LED);
 
   // 2b. Execute autonomous self-calibration if triggered
   if (this->radio_mode_ == RadioMode::NO_RADIO_CAL) {
-    this->cal_result_ = FactoryCalibration::execute_self_calibration(this->hw_, this->get_status_led_pin_int());
+    this->cal_result_ = FactoryCalibration::execute_self_calibration(this->hw_, OPENHVAC_PIN_STATUS_LED);
   }
 
   // 3. Power Rail Monitor & Level-Shifter Hardware
