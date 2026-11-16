@@ -193,7 +193,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
 
                 from unittest.mock import patch
                 with patch("toolchain.channels.get_all_local_tags", return_value=["hisense/v1.0.0"]):
-                    update_distribution_manifests([mitsu_manifest])
+                    update_distribution_manifests([mitsu_manifest], is_release=True, catalog_path=channels_file)
 
                 # 4. Read back the merged channels.json
                 updated = json.loads(channels_file.read_text(encoding="utf-8"))
@@ -219,6 +219,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
             import production.ops.artifacts as artifacts_mod
             orig_dist = artifacts_mod.DIST_DIR
             artifacts_mod.DIST_DIR = temp_dir
+            channels_file = temp_dir / "channels.json"
 
             try:
                 # 1. First build Mitsubishi at 1.2.0
@@ -242,7 +243,7 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                         ],
                     },
                 }
-                update_distribution_manifests([mitsu_manifest])
+                update_distribution_manifests([mitsu_manifest], is_release=True, catalog_path=channels_file)
 
                 # 2. Next build Daikin at 1.0.4
                 daikin_manifest = {
@@ -265,10 +266,9 @@ class TestIndependentBrandVersioning(unittest.TestCase):
                         ],
                     },
                 }
-                update_distribution_manifests([daikin_manifest])
+                update_distribution_manifests([daikin_manifest], is_release=True, catalog_path=channels_file)
 
                 # 3. Read back and verify both brands are preserved in channels.json!
-                channels_file = temp_dir / "channels.json"
                 self.assertTrue(channels_file.exists())
                 updated = json.loads(channels_file.read_text(encoding="utf-8"))
                 brands = updated["brands"]

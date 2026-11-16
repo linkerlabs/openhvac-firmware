@@ -159,6 +159,101 @@ class TestChannelsManifest(unittest.TestCase):
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
+    def test_channels_preserved_without_git_tags(self):
+        """
+        Verify that existing published releases in channels.json are 100% preserved
+        even when local Git has 0 tags (shallow clone, missing tags, or local dev build).
+        """
+        temp_dir = Path(tempfile.mkdtemp())
+        try:
+            output_file = temp_dir / "channels.json"
+            initial_catalog = {
+                "schema_version": CHANNELS_SCHEMA_VERSION,
+                "generated_at": "2026-11-15T12:00:00Z",
+                "brands": {
+                    "mitsubishi": {
+                        "brand": "mitsubishi",
+                        "brand_name": "Mitsubishi Electric",
+                        "display_name": "Mitsubishi Electric (CN105)",
+                        "protocol_port": "CN105",
+                        "stable": None,
+                        "prerelease": {
+                            "version": "0.1.0-alpha.1",
+                            "channel": "prerelease",
+                            "tag": "mitsubishi/v0.1.0-alpha.1",
+                            "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.1",
+                            "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.1/openhvac-mitsubishi-0.1.0-alpha.1.ota.bin",
+                            "sha256": "53e2162e6fbf65a6dbd685e1c499c0b35d73334e2ff17ea9a3c869a1911f6805",
+                            "size_bytes": 1015168,
+                            "published_at": "2026-11-15T12:00:00Z",
+                        },
+                        "history": [
+                            {
+                                "version": "0.1.0-alpha.1",
+                                "channel": "prerelease",
+                                "tag": "mitsubishi/v0.1.0-alpha.1",
+                                "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.1",
+                                "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.1/openhvac-mitsubishi-0.1.0-alpha.1.ota.bin",
+                                "sha256": "53e2162e6fbf65a6dbd685e1c499c0b35d73334e2ff17ea9a3c869a1911f6805",
+                                "size_bytes": 1015168,
+                                "published_at": "2026-11-15T12:00:00Z",
+                            }
+                        ],
+                    }
+                },
+            }
+            output_file.write_text(json.dumps(initial_catalog, indent=2), encoding="utf-8")
+
+            from unittest.mock import patch
+            # Simulate 0 local Git tags
+            with patch("toolchain.channels.get_all_local_tags", return_value=[]):
+                manifest = generate_channels_manifest(output_path=output_file)
+
+            mitsu = manifest["brands"]["mitsubishi"]
+            # Prerelease must NOT be wiped out!
+            self.assertIsNotNone(mitsu["prerelease"])
+            self.assertEqual(mitsu["prerelease"]["version"], "0.1.0-alpha.1")
+            self.assertEqual(len(mitsu["history"]), 1)
+            self.assertEqual(mitsu["history"][0]["version"], "0.1.0-alpha.1")
+
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    def test_normal_build_does_not_touch_channels(self):
+        """
+        Verify that update_distribution_manifests() with is_release=False (normal build)
+        never modifies or generates channels.json.
+        """
+        temp_dir = Path(tempfile.mkdtemp())
+        try:
+            import production.ops.artifacts as artifacts_mod
+            orig_dist = artifacts_mod.DIST_DIR
+            artifacts_mod.DIST_DIR = temp_dir
+
+            try:
+                mitsu_manifest = {
+                    "brand": "mitsubishi",
+                    "firmware_version": "0.0.0",
+                    "home_assistant_ota": {
+                        "filename": "openhvac-mitsubishi-0.0.0.ota.bin",
+                        "sha256": "dummy_sha",
+                        "size_bytes": 500,
+                    },
+                }
+
+                # Normal build
+                artifacts_mod.update_distribution_manifests([mitsu_manifest], is_release=False)
+
+                # channels.json must NOT exist in temp_dir!
+                self.assertFalse((temp_dir / "channels.json").exists())
+                # But SHA256SUMS.txt must exist!
+                self.assertTrue((temp_dir / "SHA256SUMS.txt").exists())
+
+            finally:
+                artifacts_mod.DIST_DIR = orig_dist
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

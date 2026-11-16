@@ -186,20 +186,61 @@ def generate_channels_manifest(
     output_path: Optional[Path] = None,
     repo_root: Optional[Path] = None,
     extra_brand_manifests: Optional[List[Dict[str, Any]]] = None,
+    prune_tags: Optional[Collection[str]] = None,
 ) -> Dict[str, Any]:
     """
-    Builds the top-level channels.json index by reconciling:
-      1. Git tags (<brand>/v* or <brand>-v*) as the primary source of published releases.
-      2. In-flight release manifests (extra_brand_manifests) from active build/release workflows.
-      3. Existing channels.json catalog to preserve historical metadata and fallback when Git is absent.
-      4. Local brand distribution manifests (dist/<brand>/manifest.json) to enrich known releases with binary hashes.
+    Builds the channels.json release index by reconciling:
+      1. Existing channels.json catalog as persistent historical truth.
+      2. Git tags (<brand>/v* or <brand>-v*) for newly tagged releases.
+      3. In-flight release manifests (extra_brand_manifests) from active release workflows.
+      4. Local brand distribution manifests (dist/<brand>/manifest.json) for binary hashes.
+    Releases are NEVER purged on casual builds or missing local tags; only --sync-git
+    with explicit prune_tags may prune orphaned releases deleted on remote.
     """
     available_brands = get_available_brands()
     brand_entries: Dict[str, Dict[str, Dict[str, Any]]] = {b: {} for b in available_brands}
 
-    # 1. Harvest releases from Git tags
+    # 1. Seed existing releases from existing channels.json catalog (Historical Truth)
+    seed_paths = []
+    if output_path and output_path.exists():
+        seed_paths.append(output_path)
+    elif CHANNELS_ROOT_FILE.exists():
+        seed_paths.append(CHANNELS_ROOT_FILE)
+
+    for catalog_seed_path in seed_paths:
+        try:
+            seed_data = json.loads(catalog_seed_path.read_text(encoding="utf-8"))
+            for b_name, b_data in seed_data.get("brands", {}).items():
+                if b_name not in brand_entries:
+                    continue
+                seed_releases = list(b_data.get("history", []))
+                for head_key in ("stable", "prerelease"):
+                    head_val = b_data.get(head_key)
+                    if isinstance(head_val, dict) and head_val not in seed_releases:
+                        seed_releases.append(head_val)
+
+                for rel in seed_releases:
+                    r_ver = rel.get("version")
+                    if not r_ver or not is_valid_release_version(r_ver):
+                        continue
+                    # Check if this release was explicitly marked for deletion (pruning)
+                    if prune_tags is not None and rel.get("tag") not in prune_tags:
+                        continue
+                    if r_ver not in brand_entries[b_name]:
+                        brand_entries[b_name][r_ver] = dict(rel)
+                    else:
+                        existing = brand_entries[b_name][r_ver]
+                        for field in ("sha256", "size_bytes", "published_at", "ota_url", "release_url"):
+                            if not existing.get(field) and rel.get(field):
+                                existing[field] = rel[field]
+        except Exception:
+            pass
+
+    # 2. Harvest additional releases from Git tags
     tags = get_all_local_tags(repo_root)
     for t in tags:
+        if prune_tags is not None and t not in prune_tags:
+            continue
         parsed = parse_tag(t)
         if not parsed:
             continue
@@ -209,11 +250,12 @@ def generate_channels_manifest(
 
         if tag_brand:
             if tag_brand in brand_entries:
-                brand_entries[tag_brand][ver] = build_release_entry(
-                    brand=tag_brand,
-                    version=ver,
-                    tag=t,
-                )
+                if ver not in brand_entries[tag_brand]:
+                    brand_entries[tag_brand][ver] = build_release_entry(
+                        brand=tag_brand,
+                        version=ver,
+                        tag=t,
+                    )
         else:
             # Fleet-wide release tag applies across all brands
             for b in available_brands:
@@ -224,7 +266,7 @@ def generate_channels_manifest(
                         tag=t,
                     )
 
-    # 2. Ingest active in-memory pipeline manifests (for active build/release workflows and test suites)
+    # 3. Ingest active in-memory pipeline manifests (for active release workflows and test suites)
     if extra_brand_manifests:
         for m in extra_brand_manifests:
             b = m.get("brand")
@@ -241,36 +283,6 @@ def generate_channels_manifest(
                     size_bytes=ota_info.get("size_bytes"),
                     published_at=m.get("generated_at"),
                 )
-
-    # 3. Seed / preserve metadata from existing channels.json catalog
-    # (Enriches tagged releases with historical sha256/size, checking both root and target catalogs)
-    seed_paths = []
-    if CHANNELS_ROOT_FILE.exists():
-        seed_paths.append(CHANNELS_ROOT_FILE)
-    if output_path and output_path.exists() and output_path != CHANNELS_ROOT_FILE:
-        seed_paths.append(output_path)
-
-    for catalog_seed_path in seed_paths:
-        try:
-            seed_data = json.loads(catalog_seed_path.read_text(encoding="utf-8"))
-            for b_name, b_data in seed_data.get("brands", {}).items():
-                if b_name not in brand_entries:
-                    continue
-                for rel in b_data.get("history", []):
-                    r_ver = rel.get("version")
-                    if not r_ver or not is_valid_release_version(r_ver):
-                        continue
-                    # Only enrich releases that are actively recognized from Git tags or in-flight manifests
-                    if r_ver in brand_entries[b_name]:
-                        existing = brand_entries[b_name][r_ver]
-                        if not existing.get("sha256") and rel.get("sha256"):
-                            existing["sha256"] = rel["sha256"]
-                        if not existing.get("size_bytes") and rel.get("size_bytes"):
-                            existing["size_bytes"] = rel["size_bytes"]
-                        if rel.get("published_at"):
-                            existing["published_at"] = rel["published_at"]
-        except Exception:
-            pass
 
     # 4. Augment known releases with local dist/<brand>/manifest.json metadata if available
     for b in available_brands:
@@ -335,8 +347,6 @@ def generate_channels_manifest(
     if output_path is not None:
         target_paths.append(output_path)
     else:
-        # Dual-emit: dist/channels.json for release attachments and ./channels.json in repo root
-        target_paths.append(CHANNELS_MANIFEST_FILE)
         target_paths.append(CHANNELS_ROOT_FILE)
 
     # Preserve generated_at timestamp if catalog content (brands, versions, hashes) is identical
