@@ -157,7 +157,7 @@ void SystemLifecycle::loop(uint32_t now, OpenHVACCore &core) {
     g_boot_diag.v_post_rf_mv = static_cast<uint16_t>(core.power().sample_voltage() * 1000.0f);
     g_boot_diag.v_max_dip_mv = static_cast<int16_t>(g_boot_diag.v_cold_mv) - static_cast<int16_t>(g_boot_diag.v_post_rf_mv);
 
-    core.diag_server().init(ports::DIAG_SERVER);
+    core.diag().init(ports::DIAG_SERVER);
 
     // Proudly announce Wi-Fi connection and output machine-parseable marker on UART0
     BootBanner::dump_wifi_connected(core, nullptr);

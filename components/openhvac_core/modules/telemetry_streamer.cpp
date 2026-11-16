@@ -23,22 +23,47 @@ namespace openhvac_core {
 static const char *const TAG = "openhvac.telemetry";
 
 void TelemetryStreamer::setup(climate::Climate *climate, OpenHVACCore &core) {
+  this->diag_ = &core.diag();
   if (climate != nullptr) {
-    climate->add_on_state_callback([&core](climate::Climate &c) {
+    climate->add_on_state_callback([this, &core](climate::Climate &c) {
       core.notify_ac_bus_detected();
-      core.mark_activity();
-      core.on_climate_state_change(c);
+      core.bus().mark_activity();
+      this->format_climate_state(c);
     });
   }
 
 #ifdef USE_LOG_LISTENERS
   if (logger::global_logger != nullptr) {
     logger::global_logger->add_log_callback(
-        &core, [](void *self, uint8_t level, const char *tag, const char *message, size_t message_len) {
-          static_cast<OpenHVACCore *>(self)->on_log_message(level, tag, message, message_len);
+        this, [](void *self, uint8_t level, const char *tag, const char *message, size_t message_len) {
+          static_cast<TelemetryStreamer *>(self)->intercept_log_message(level, tag, message, message_len);
         });
   }
 #endif
+}
+
+bool TelemetryStreamer::is_sniffer_active() const {
+  return this->verbose_debug_ || (this->diag_ != nullptr && this->diag_->is_client_connected());
+}
+
+void TelemetryStreamer::set_verbose_debug(bool enable) {
+  if (this->verbose_debug_ == enable) {
+    return;
+  }
+  this->verbose_debug_ = enable;
+
+  char buf[128];
+  snprintf(buf, sizeof(buf),
+           "\r\n[OPENHVAC:DEBUG] state=%s logger=%s telemetry=%s\r\n",
+           enable ? "ON" : "OFF",
+           enable ? "DEBUG" : "INFO",
+           enable ? "10s" : "DISABLED");
+
+  fputs(buf, stdout);
+  fflush(stdout);
+  if (this->diag_ != nullptr && this->diag_->is_client_connected()) {
+    this->diag_->send(buf);
+  }
 }
 
 void TelemetryStreamer::send_telemetry_event(OpenHVACCore &core) {
@@ -53,7 +78,7 @@ void TelemetryStreamer::send_telemetry_event(OpenHVACCore &core) {
   }
   this->last_telemetry_req_ms_ = now;
 
-  DiagnosticTelemetrySnapshot snap = core.sample_diagnostic_telemetry();
+  DiagnosticTelemetrySnapshot snap = DiagnosticTelemetrySnapshot::capture(core);
   char json_buf[1024];
   if (snap.to_json(json_buf, sizeof(json_buf)) == 0) {
     ESP_LOGE(TAG, "Failed to serialize telemetry JSON buffer");
@@ -80,7 +105,7 @@ void TelemetryStreamer::log_uart_frame(const char *direction, const uint8_t *dat
   ESP_LOGD("openhvac.uart", "%s [%zuB]: %s", direction, len, hex_buf);
 }
 
-void TelemetryStreamer::format_climate_state(climate::Climate &c, DiagServer &stream, bool verbose_debug) {
+void TelemetryStreamer::format_climate_state(climate::Climate &c) {
   char cur_temp[16];
   if (!std::isnan(c.current_temperature)) {
     snprintf(cur_temp, sizeof(cur_temp), "%.1f°C", c.current_temperature);
@@ -109,17 +134,16 @@ void TelemetryStreamer::format_climate_state(climate::Climate &c, DiagServer &st
            fan_str,
            LOG_STR_ARG(climate::climate_swing_mode_to_string(c.swing_mode)));
 
-  if (stream.is_client_connected()) {
-    stream.send(buf);
+  if (this->diag_ != nullptr && this->diag_->is_client_connected()) {
+    this->diag_->send(buf);
   }
 
-  if (verbose_debug) {
+  if (this->verbose_debug_) {
     ESP_LOGD("openhvac.climate", "%s", buf + 11);
   }
 }
 
-void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, const char *message, size_t message_len,
-                                              DiagServer &stream, bool verbose_debug) {
+void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, const char *message, size_t message_len) {
   // 1. Fast early-outs
   if (tag == nullptr || message == nullptr || message_len == 0) {
     return;
@@ -138,7 +162,7 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
     this->flight_log_.record(millis(), tag, message, message_len);
 
     // B. If a live telnet client is currently connected, stream the log immediately in real-time
-    if (stream.is_client_connected()) {
+    if (this->diag_ != nullptr && this->diag_->is_client_connected()) {
       char buf[320];
       int len = snprintf(buf, sizeof(buf), "[+%06.3fs] [HVAC-LIB] (%s) %.*s\r\n",
                          millis() / 1000.0f, tag, static_cast<int>(std::min(message_len, sizeof(buf) - 64)), message);
@@ -149,7 +173,7 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
           buf[safe_len - 2] = '\r';
           buf[safe_len - 1] = '\n';
         }
-        stream.send(reinterpret_cast<const uint8_t *>(buf), safe_len);
+        this->diag_->send(reinterpret_cast<const uint8_t *>(buf), safe_len);
       }
     }
 
@@ -157,11 +181,11 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
   }
 }
 
-void TelemetryStreamer::loop(uint32_t now, const OpenHVACCore &core, DiagServer *stream, bool verbose_debug) {
-  if (verbose_debug) {
+void TelemetryStreamer::loop(uint32_t now, const OpenHVACCore &core) {
+  if (this->verbose_debug_) {
     if (now - this->last_health_dump_ms_ >= timeouts::PERIODIC_HEALTH_DUMP_MS) {
       this->last_health_dump_ms_ = now;
-      BootBanner::dump_health_telemetry(core, stream, true);
+      BootBanner::dump_health_telemetry(core, this->diag_, true);
     }
   }
 }

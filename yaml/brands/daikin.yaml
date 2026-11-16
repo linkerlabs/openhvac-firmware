@@ -34,13 +34,13 @@ uart:
     sequence:
       - lambda: |-
           if (direction == uart::UART_DIRECTION_RX) {
-            id(core_system)->mark_rx_activity();
+            id(core_system)->bus().mark_rx_activity();
           }
-          if (!id(core_system)->is_uart_snoop_active()) return;
+          if (!id(core_system)->telemetry().is_verbose_debug()) return;
           if (direction == uart::UART_DIRECTION_RX) {
-            id(core_system)->snoop_rx(bytes.data(), bytes.size());
+            id(core_system)->bus().snoop_rx(bytes.data(), bytes.size());
           } else {
-            id(core_system)->snoop_tx(bytes.data(), bytes.size());
+            id(core_system)->bus().snoop_tx(bytes.data(), bytes.size());
           }
 
 daikin_s21:

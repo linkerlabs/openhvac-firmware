@@ -24,7 +24,7 @@ api:
   services:
     - service: request_telemetry
       then:
-        - lambda: 'id(core_system)->send_telemetry_event();'
+        - lambda: 'id(core_system)->telemetry().send_telemetry_event(*id(core_system));'
     - service: set_hvac_recipe
       variables:
         recipe: string
@@ -37,7 +37,7 @@ api:
         poll_ms: int
       then:
         - lambda: |-
-            id(core_system)->reconfigure_hvac(recipe, recipe_ver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms);
+            id(core_system)->bus().reconfigure(recipe, recipe_ver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms);
     - service: set_hvac_config
       variables:
         driver: string
@@ -51,16 +51,16 @@ api:
         cfg_crc: int
       then:
         - lambda: |-
-            id(core_system)->reconfigure_hvac(driver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms, slug, cfg_crc);
+            id(core_system)->bus().reconfigure(driver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms, slug, cfg_crc);
     - service: reset_hvac_config
       then:
-        - lambda: 'id(core_system)->reset_hvac_config();'
+        - lambda: 'id(core_system)->bus().reset_config();'
     - service: set_hvac_polarity
       variables:
         inv_rx: bool
         inv_tx: bool
       then:
-        - lambda: 'id(core_system)->set_hvac_polarity(inv_rx, inv_tx);'
+        - lambda: 'id(core_system)->bus().set_polarity(inv_rx, inv_tx);'
 
 # Secure Over-The-Air firmware updates (Port 3232: ESPHome Native OTA v2)
 ota:
@@ -94,10 +94,10 @@ mdns:
         version: "${firmware_version}"
         hw_rev: !lambda 'return id(core_system)->get_board_rev();'
         hw_sku: !lambda 'return id(core_system)->get_hw_sku();'
-        slot: !lambda 'return id(core_system)->get_active_partition();'
-        active_slot: !lambda 'return id(core_system)->get_active_partition();'
-        sha: !lambda 'return id(core_system)->get_short_sha();'
-        auth_sig: !lambda 'return id(core_system)->get_auth_sig();'
+        slot: !lambda 'return id(core_system)->ota().get_running_partition_name();'
+        active_slot: !lambda 'return id(core_system)->ota().get_running_partition_name();'
+        sha: !lambda 'return openhvac_core::system_info::get_short_sha();'
+        auth_sig: !lambda 'return id(core_system)->identity().auth_sig;'
         api_port: "6053"
         diag_port: "8888"
 

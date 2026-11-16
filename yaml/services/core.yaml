@@ -86,13 +86,13 @@ switch:
     entity_category: config
     icon: "mdi:bug"
     optimistic: true
-    lambda: 'return id(core_system)->is_verbose_debug();'
+    lambda: 'return id(core_system)->telemetry().is_verbose_debug();'
     turn_on_action:
       - logger.set_level: DEBUG
-      - lambda: 'id(core_system)->set_verbose_debug(true);'
+      - lambda: 'id(core_system)->telemetry().set_verbose_debug(true);'
     turn_off_action:
       - logger.set_level: INFO
-      - lambda: 'id(core_system)->set_verbose_debug(false);'
+      - lambda: 'id(core_system)->telemetry().set_verbose_debug(false);'
 
 # ==============================================================================
 # 4. SYSTEM ACTIONS & MAINTENANCE BUTTONS
@@ -121,9 +121,9 @@ button:
     icon: "mdi:swap-horizontal"
     on_press:
       - lambda: |-
-          bool cur_rx = id(core_system)->get_hvac_config().inv_rx != 0;
-          bool cur_tx = id(core_system)->get_hvac_config().inv_tx != 0;
-          id(core_system)->set_hvac_polarity(!cur_rx, !cur_tx);
+          bool cur_rx = id(core_system)->bus().get_config().inv_rx != 0;
+          bool cur_tx = id(core_system)->bus().get_config().inv_tx != 0;
+          id(core_system)->bus().set_polarity(!cur_rx, !cur_tx);
 
   - platform: template
     name: "Reset HVAC Config to Defaults"
@@ -132,4 +132,4 @@ button:
     icon: "mdi:restore"
     on_press:
       - lambda: |-
-          id(core_system)->reset_hvac_config();
+          id(core_system)->bus().reset_config();

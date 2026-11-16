@@ -1,6 +1,7 @@
 #include "bus_monitor.h"
 #include "diag_server.h"
 #include "hvac_config.h"
+#include "../openhvac_core.h"
 #include "esphome/core/log.h"
 #include <cstdio>
 #include <cstring>
@@ -29,78 +30,79 @@ void BusMonitor::init(uart_port_t port) {
 }
 #endif
 
-void BusMonitor::setup(uart::UARTComponent *uart, HvacProtocolConfig &cfg) {
+void BusMonitor::setup(uart::UARTComponent *uart, OpenHVACCore *core) {
+  this->core_ = core;
 #ifdef USE_ESP32
   if (uart != nullptr) {
     auto *idf_uart = static_cast<uart::IDFUARTComponent *>(uart);
     this->init(static_cast<uart_port_t>(idf_uart->get_hw_serial_number()));
 
-    if (HvacConfigManager::load(cfg)) {
-      HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), cfg);
+    if (HvacConfigManager::load(this->hvac_cfg_)) {
+      HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
     }
   }
 #endif
 }
 
-void BusMonitor::set_baud(HvacProtocolConfig &cfg, uint32_t baud) {
+void BusMonitor::set_baud(uint32_t baud) {
 #ifdef USE_ESP32
-  cfg.baud = baud;
-  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), cfg);
-  HvacConfigManager::save(cfg);
+  this->hvac_cfg_.baud = baud;
+  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
+  HvacConfigManager::save(this->hvac_cfg_);
 #endif
 }
 
-void BusMonitor::set_polarity(HvacProtocolConfig &cfg, bool inv_rx, bool inv_tx) {
+void BusMonitor::set_polarity(bool inv_rx, bool inv_tx) {
 #ifdef USE_ESP32
-  cfg.inv_rx = inv_rx ? 1 : 0;
-  cfg.inv_tx = inv_tx ? 1 : 0;
+  this->hvac_cfg_.inv_rx = inv_rx ? 1 : 0;
+  this->hvac_cfg_.inv_tx = inv_tx ? 1 : 0;
   HvacConfigManager::apply_inversion(static_cast<int>(this->uart_port_), inv_rx, inv_tx);
-  HvacConfigManager::save(cfg);
+  HvacConfigManager::save(this->hvac_cfg_);
 #endif
 }
 
-void BusMonitor::set_parity(HvacProtocolConfig &cfg, uint8_t parity) {
+void BusMonitor::set_parity(uint8_t parity) {
 #ifdef USE_ESP32
-  cfg.parity = parity;
-  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), cfg);
-  HvacConfigManager::save(cfg);
+  this->hvac_cfg_.parity = parity;
+  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
+  HvacConfigManager::save(this->hvac_cfg_);
 #endif
 }
 
-bool BusMonitor::reconfigure(HvacProtocolConfig &cfg, const std::string &recipe, uint8_t recipe_ver,
+bool BusMonitor::reconfigure(const std::string &recipe, uint8_t recipe_ver,
                              uint32_t baud, uint8_t parity, uint8_t stop_bits, uint8_t inv_rx,
                              uint8_t inv_tx, uint16_t poll_ms) {
-  cfg.set_recipe_name(recipe);
-  cfg.recipe_ver = (recipe_ver != 0) ? recipe_ver : CURRENT_RECIPE_VER;
-  cfg.baud = baud;
-  cfg.parity = parity;
-  cfg.stop_bits = stop_bits;
-  cfg.inv_rx = inv_rx;
-  cfg.inv_tx = inv_tx;
-  cfg.poll_ms = poll_ms;
+  this->hvac_cfg_.set_recipe_name(recipe);
+  this->hvac_cfg_.recipe_ver = (recipe_ver != 0) ? recipe_ver : CURRENT_RECIPE_VER;
+  this->hvac_cfg_.baud = baud;
+  this->hvac_cfg_.parity = parity;
+  this->hvac_cfg_.stop_bits = stop_bits;
+  this->hvac_cfg_.inv_rx = inv_rx;
+  this->hvac_cfg_.inv_tx = inv_tx;
+  this->hvac_cfg_.poll_ms = poll_ms;
 
 #ifdef USE_ESP32
-  bool ok = HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), cfg);
-  HvacConfigManager::save(cfg);
+  bool ok = HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
+  HvacConfigManager::save(this->hvac_cfg_);
   return ok;
 #else
   return true;
 #endif
 }
 
-bool BusMonitor::reconfigure(HvacProtocolConfig &cfg, const std::string &driver, uint32_t baud,
+bool BusMonitor::reconfigure(const std::string &driver, uint32_t baud,
                              uint8_t parity, uint8_t stop_bits, uint8_t inv_rx, uint8_t inv_tx,
                              uint16_t poll_ms, const std::string &slug, uint32_t cfg_crc) {
   (void) cfg_crc;
   std::string target_recipe = !slug.empty() ? slug : driver;
-  return this->reconfigure(cfg, target_recipe, CURRENT_RECIPE_VER, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms);
+  return this->reconfigure(target_recipe, CURRENT_RECIPE_VER, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms);
 }
 
-void BusMonitor::reset_config(HvacProtocolConfig &cfg) {
+void BusMonitor::reset_config() {
   HvacConfigManager::reset_defaults();
-  cfg = HvacProtocolConfig{};
+  this->hvac_cfg_ = HvacProtocolConfig{};
 #ifdef USE_ESP32
-  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), cfg);
+  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
 #endif
 }
 
@@ -148,7 +150,7 @@ const char *BusMonitor::get_state_name() const {
   }
 }
 
-void BusMonitor::loop(uint32_t boot_time_ms, HvacProtocolConfig *cfg) {
+void BusMonitor::loop(uint32_t boot_time_ms) {
   this->poll();
 
 #ifdef USE_ESP32
@@ -158,11 +160,9 @@ void BusMonitor::loop(uint32_t boot_time_ms, HvacProtocolConfig *cfg) {
     this->state_ = BusState::AUTO_HEALING_POLARITY;
     ESP_LOGW("openhvac.bus", "AUTONOMOUS PROBE: Excessive framing errors detected on bus. Toggling UART polarity...");
     HvacConfigManager::apply_inversion(static_cast<int>(this->uart_port_), true, true);
-    if (cfg != nullptr) {
-      cfg->inv_rx = 1;
-      cfg->inv_tx = 1;
-      HvacConfigManager::save(*cfg);
-    }
+    this->hvac_cfg_.inv_rx = 1;
+    this->hvac_cfg_.inv_tx = 1;
+    HvacConfigManager::save(this->hvac_cfg_);
     return;
   }
 #endif
@@ -179,6 +179,28 @@ void BusMonitor::loop(uint32_t boot_time_ms, HvacProtocolConfig *cfg) {
 void BusMonitor::mark_activity() {
   this->last_bus_activity_ = millis();
   this->activity_count_++;
+}
+
+void BusMonitor::mark_rx_activity() {
+  if (this->core_ != nullptr) {
+    this->core_->notify_ac_bus_detected();
+  }
+  this->mark_activity();
+}
+
+void BusMonitor::snoop_tx(const uint8_t *data, size_t len) {
+  this->record_frame(BusDirection::TX, data, len);
+  if (this->core_ != nullptr && this->core_->telemetry().is_verbose_debug()) {
+    this->core_->telemetry().log_uart_frame("TX ->", data, len);
+  }
+}
+
+void BusMonitor::snoop_rx(const uint8_t *data, size_t len) {
+  this->mark_rx_activity();
+  this->record_frame(BusDirection::RX, data, len);
+  if (this->core_ != nullptr && this->core_->telemetry().is_verbose_debug()) {
+    this->core_->telemetry().log_uart_frame("RX <-", data, len);
+  }
 }
 
 bool BusMonitor::is_bus_silent(uint32_t timeout_ms) const {

@@ -5,6 +5,7 @@
 #include <string>
 #include "esphome/core/hal.h"
 #include "../openhvac_config.h"
+#include "hvac_config.h"
 
 #ifdef USE_ESP32
 #include <driver/uart.h>
@@ -18,8 +19,8 @@ class UARTComponent;
 
 namespace openhvac_core {
 
+class OpenHVACCore;
 class DiagServer;
-struct HvacProtocolConfig;
 
 enum class BusDirection : uint8_t {
   TX = 0,
@@ -48,31 +49,36 @@ class BusMonitor {
   void init(uart_port_t port);
   uart_port_t get_uart_port() const { return this->uart_port_; }
 #endif
-  void setup(uart::UARTComponent *uart, HvacProtocolConfig &cfg);
+  void setup(uart::UARTComponent *uart, OpenHVACCore *core = nullptr);
   void poll();
   // Cooperative main loop tick: collects hardware flags and evaluates auto-inversion
-  void loop(uint32_t boot_time_ms, HvacProtocolConfig *cfg = nullptr);
+  void loop(uint32_t boot_time_ms);
   bool is_auto_invert_tested() const { return this->auto_invert_tested_; }
   void reset_auto_invert() { this->auto_invert_tested_ = false; }
 
   // Dynamic Protocol Configuration
-  void set_baud(HvacProtocolConfig &cfg, uint32_t baud);
-  void set_polarity(HvacProtocolConfig &cfg, bool inv_rx, bool inv_tx);
-  void set_parity(HvacProtocolConfig &cfg, uint8_t parity);
-  bool reconfigure(HvacProtocolConfig &cfg, const std::string &recipe, uint8_t recipe_ver,
+  const HvacProtocolConfig &get_config() const { return this->hvac_cfg_; }
+  HvacProtocolConfig &get_config() { return this->hvac_cfg_; }
+  void set_baud(uint32_t baud);
+  void set_polarity(bool inv_rx, bool inv_tx);
+  void set_parity(uint8_t parity);
+  bool reconfigure(const std::string &recipe, uint8_t recipe_ver,
                    uint32_t baud, uint8_t parity, uint8_t stop_bits, uint8_t inv_rx,
                    uint8_t inv_tx, uint16_t poll_ms = 1000);
-  bool reconfigure(HvacProtocolConfig &cfg, const std::string &driver, uint32_t baud,
+  bool reconfigure(const std::string &driver, uint32_t baud,
                    uint8_t parity, uint8_t stop_bits, uint8_t inv_rx, uint8_t inv_tx,
                    uint16_t poll_ms, const std::string &slug, uint32_t cfg_crc = 0);
-  void reset_config(HvacProtocolConfig &cfg);
+  void reset_config();
 
   // Activity & Health
   void mark_activity();
+  void mark_rx_activity();
   bool is_bus_silent(uint32_t timeout_ms = timeouts::BUS_SILENT_THRESHOLD_MS) const;
   bool is_polarity_inverted(uint32_t boot_time_ms, uint32_t grace_period_ms = timeouts::POLARITY_GRACE_PERIOD_MS) const;
 
-  // Sniffer API
+  // Sniffer & Snoop API
+  void snoop_tx(const uint8_t *data, size_t len);
+  void snoop_rx(const uint8_t *data, size_t len);
   void record_frame(BusDirection dir, const uint8_t *data, size_t len);
   void drain_to(DiagServer &stream);
   void dump_history_to(DiagServer &stream);
@@ -89,6 +95,9 @@ class BusMonitor {
   const char *get_state_name() const;
 
  private:
+  OpenHVACCore *core_{nullptr};
+  HvacProtocolConfig hvac_cfg_{};
+
 #ifdef USE_ESP32
   uart_port_t uart_port_{UART_NUM_1};
 #endif

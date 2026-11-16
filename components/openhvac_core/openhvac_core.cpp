@@ -1,18 +1,23 @@
 #include "openhvac_core.h"
-#include "openhvac_config.h"
+#include "modules/boot_banner.h"
+#include "modules/boot_diagnostics.h"
+#include "modules/provisioning_guard.h"
+#include "modules/factory_calibration.h"
+#include "modules/system_lifecycle.h"
+#include "modules/system_info.h"
+#include "modules/power_monitor.h"
+#include "modules/bus_monitor.h"
+#include "modules/diag_server.h"
+#include "modules/telemetry_streamer.h"
+#include "modules/ota_slot_manager.h"
+#include "modules/openhvac_descriptor.h"
+#include "modules/hvac_config.h"
+
 #include <cstdio>
+#include <cstring>
 #include <cctype>
 #include "esphome/core/log.h"
-#include "modules/boot_banner.h"
-#include "factory_data.h"
-#include "modules/openhvac_descriptor.h"
-
-#ifndef OPENHVAC_BRAND
-#define OPENHVAC_BRAND "unknown"
-#endif
-#ifndef OPENHVAC_FIRMWARE_VERSION
-#define OPENHVAC_FIRMWARE_VERSION "unknown"
-#endif
+#include "esphome/core/hal.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -40,18 +45,18 @@ void OpenHVACCore::set_uart_port(int port) {
 }
 
 void OpenHVACCore::set_board_profile(const std::string &name, const std::string &rev) {
-  this->compiled_board_name_ = name;
-  this->compiled_board_rev_ = rev;
-  this->board_name_ = name;
+  this->identity_.compiled_name = name;
+  this->identity_.compiled_rev = rev;
+  this->identity_.board_name = name;
 
   int maj = 1, min = 0;
   const char *p = rev.c_str();
   while (*p && !isdigit((unsigned char)*p)) p++;
   if (*p && sscanf(p, "%d.%d", &maj, &min) >= 1) {
-    this->compiled_rev_major_ = static_cast<uint8_t>(maj);
-    this->compiled_rev_minor_ = static_cast<uint8_t>(min);
-    this->board_rev_major_ = static_cast<uint8_t>(maj);
-    this->board_rev_minor_ = static_cast<uint8_t>(min);
+    this->identity_.compiled_rev_major = static_cast<uint8_t>(maj);
+    this->identity_.compiled_rev_minor = static_cast<uint8_t>(min);
+    this->identity_.rev_major = static_cast<uint8_t>(maj);
+    this->identity_.rev_minor = static_cast<uint8_t>(min);
   }
 }
 
@@ -74,19 +79,26 @@ static inline int8_t parse_pin_num(const char *str) {
 void OpenHVACCore::set_hardware_pins(const std::string &tx, const std::string &rx,
                                      const std::string &led, const std::string &adc,
                                      const std::string &diag_tx, const std::string &diag_rx) {
-  snprintf(this->hvac_tx_pin_str_, sizeof(this->hvac_tx_pin_str_), "%s", tx.c_str());
-  snprintf(this->hvac_rx_pin_str_, sizeof(this->hvac_rx_pin_str_), "%s", rx.c_str());
-  snprintf(this->status_led_pin_str_, sizeof(this->status_led_pin_str_), "%s", led.c_str());
-  snprintf(this->rail_adc_pin_str_, sizeof(this->rail_adc_pin_str_), "%s", adc.c_str());
-  snprintf(this->diag_tx_pin_str_, sizeof(this->diag_tx_pin_str_), "%s", diag_tx.c_str());
-  snprintf(this->diag_rx_pin_str_, sizeof(this->diag_rx_pin_str_), "%s", diag_rx.c_str());
+  snprintf(this->pins_.hvac_tx_str, sizeof(this->pins_.hvac_tx_str), "%s", tx.c_str());
+  snprintf(this->pins_.hvac_rx_str, sizeof(this->pins_.hvac_rx_str), "%s", rx.c_str());
+  snprintf(this->pins_.status_led_str, sizeof(this->pins_.status_led_str), "%s", led.c_str());
+  snprintf(this->pins_.rail_adc_str, sizeof(this->pins_.rail_adc_str), "%s", adc.c_str());
+  snprintf(this->pins_.diag_tx_str, sizeof(this->pins_.diag_tx_str), "%s", diag_tx.c_str());
+  snprintf(this->pins_.diag_rx_str, sizeof(this->pins_.diag_rx_str), "%s", diag_rx.c_str());
 
-  this->hvac_tx_pin_ = parse_pin_num(this->hvac_tx_pin_str_);
-  this->hvac_rx_pin_ = parse_pin_num(this->hvac_rx_pin_str_);
-  this->status_led_pin_ = parse_pin_num(this->status_led_pin_str_);
-  this->rail_adc_pin_ = parse_pin_num(this->rail_adc_pin_str_);
-  this->diag_tx_pin_ = parse_pin_num(this->diag_tx_pin_str_);
-  this->diag_rx_pin_ = parse_pin_num(this->diag_rx_pin_str_);
+  this->pins_.hvac_tx = parse_pin_num(this->pins_.hvac_tx_str);
+  this->pins_.hvac_rx = parse_pin_num(this->pins_.hvac_rx_str);
+  this->pins_.status_led = parse_pin_num(this->pins_.status_led_str);
+  this->pins_.rail_adc = parse_pin_num(this->pins_.rail_adc_str);
+  this->pins_.diag_tx = parse_pin_num(this->pins_.diag_tx_str);
+  this->pins_.diag_rx = parse_pin_num(this->pins_.diag_rx_str);
+}
+
+int OpenHVACCore::get_status_led_pin_int() const {
+  if (this->pins_.status_led >= 0) {
+    return this->pins_.status_led;
+  }
+  return this->hw_ != nullptr ? this->hw_->status_led_pin : 2;
 }
 
 std::string OpenHVACCore::get_hvac_lib_summary() const {
@@ -96,51 +108,47 @@ std::string OpenHVACCore::get_hvac_lib_summary() const {
   return this->hvac_integration_ + " @" + this->hvac_lib_version_;
 }
 
-std::string OpenHVACCore::get_board_rev() const {
-  return std::to_string(this->board_rev_major_) + "." + std::to_string(this->board_rev_minor_);
-}
-
 void OpenHVACCore::init_hardware_identity() {
 #ifdef USE_ESP32
   // 1. Resolve active hardware profile from immutable Rainbow Table & Silicon Resolver
   this->hw_ = &BoardResolver::get();
-  this->identity_source_ = BoardResolver::get_source();
+  this->identity_.source = BoardResolver::get_source();
 
   // If silicon is completely unprovisioned, return immediately to let setup() stall safely
   if (BoardResolver::is_unprovisioned()) {
     return;
   }
 
-  this->board_rev_major_ = this->hw_->rev_major;
-  this->board_rev_minor_ = this->hw_->rev_minor;
+  this->identity_.rev_major = this->hw_->rev_major;
+  this->identity_.rev_minor = this->hw_->rev_minor;
 
   const auto &id = BoardResolver::get_identity();
   char bbuf[16];
   snprintf(bbuf, sizeof(bbuf), "20%02u-W%02u", id.mfg_year, id.mfg_week);
-  this->mfg_batch_ = std::string(bbuf);
-  this->schema_version_ = id.schema_ver;
+  this->identity_.mfg_batch = std::string(bbuf);
+  this->identity_.schema_version = id.schema_ver;
 
   // 2. Read hardware metadata & auth signature via FactoryData abstraction
   uint32_t hw_flags = 0;
   FactoryData::read_calibration(
-      this->board_name_,
-      this->mfg_batch_,
-      this->auth_sig_,
+      this->identity_.board_name,
+      this->identity_.mfg_batch,
+      this->identity_.auth_sig,
       hw_flags
   );
 
   // 3. Evaluate true universal hardware compatibility
   if (BoardResolver::is_future_revision()) {
-    this->profile_mismatch_ = true;
+    this->identity_.profile_mismatch = true;
     ESP_LOGW(TAG, "Hardware revision (%u.%u) is newer than firmware Rainbow Table. Update firmware!",
-             this->board_rev_major_, this->board_rev_minor_);
+             this->identity_.rev_major, this->identity_.rev_minor);
   } else {
-    this->profile_mismatch_ = false;
+    this->identity_.profile_mismatch = false;
   }
 
   // 4. Record hardware identity attributes into boot diagnostics
-  g_boot_diag.pcb_major = this->board_rev_major_;
-  g_boot_diag.pcb_minor = this->board_rev_minor_;
+  g_boot_diag.pcb_major = this->identity_.rev_major;
+  g_boot_diag.pcb_minor = this->identity_.rev_minor;
   g_boot_diag.hw_variant = id.hw_variant;
   g_boot_diag.identity_crc = id.crc16;
   if (BoardResolver::is_auto_healed()) {
@@ -178,7 +186,7 @@ void OpenHVACCore::setup() {
   this->power_monitor_.setup(this->hw_);
 
   // 4. Physical HVAC UART Bus & NVS Protocol Recipe
-  this->bus_monitor_.setup(this->uart_, this->hvac_cfg_);
+  this->bus_monitor_.setup(this->uart_, this);
 #endif
 
   // 5. Observability: Climate State & Driver Logger Interceptors
@@ -220,85 +228,14 @@ void OpenHVACCore::loop() {
   SystemLifecycle::loop(now, *this);
 
   // 2. Physical HVAC Comm Bus: UART statistics & autonomous polarity self-healing
-  this->bus_monitor_.loop(this->boot_time_, &this->hvac_cfg_);
+  this->bus_monitor_.loop(this->boot_time_);
 
   // 3. Out-of-band Diagnostic Server: Socket polling, client handshake, sniffer draining
   this->diag_server_.loop(*this, this->bus_monitor_, this->telemetry_);
 
   // 4. Observability: Periodic 10s health telemetry (emitted when verbose debug is active)
-  this->telemetry_.loop(now, *this, &this->diag_server_, this->verbose_debug_);
+  this->telemetry_.loop(now, *this);
 #endif
-}
-
-void OpenHVACCore::set_verbose_debug(bool enable) {
-  if (this->verbose_debug_ == enable) {
-    return;
-  }
-  this->verbose_debug_ = enable;
-
-  char buf[128];
-  snprintf(buf, sizeof(buf),
-           "\r\n[OPENHVAC:DEBUG] state=%s logger=%s telemetry=%s\r\n",
-           enable ? "ON" : "OFF",
-           enable ? "DEBUG" : "INFO",
-           enable ? "10s" : "DISABLED");
-
-  fputs(buf, stdout);
-  fflush(stdout);
-  if (this->diag_server_.is_client_connected()) {
-    this->diag_server_.send(buf);
-  }
-}
-
-void OpenHVACCore::snoop_tx(const uint8_t *data, size_t len) {
-  this->bus_monitor_.record_frame(BusDirection::TX, data, len);
-  if (this->verbose_debug_) {
-    this->telemetry_.log_uart_frame("TX ->", data, len);
-  }
-}
-
-void OpenHVACCore::snoop_rx(const uint8_t *data, size_t len) {
-  this->notify_ac_bus_detected();
-  this->bus_monitor_.record_frame(BusDirection::RX, data, len);
-  if (this->verbose_debug_) {
-    this->telemetry_.log_uart_frame("RX <-", data, len);
-  }
-}
-
-DiagnosticTelemetrySnapshot OpenHVACCore::sample_diagnostic_telemetry() {
-  return DiagnosticTelemetrySnapshot::capture(*this);
-}
-
-void OpenHVACCore::send_telemetry_event() {
-  this->telemetry_.send_telemetry_event(*this);
-}
-
-void OpenHVACCore::set_hvac_baud(uint32_t baud) {
-  this->bus_monitor_.set_baud(this->hvac_cfg_, baud);
-}
-
-void OpenHVACCore::set_hvac_polarity(bool inv_rx, bool inv_tx) {
-  this->bus_monitor_.set_polarity(this->hvac_cfg_, inv_rx, inv_tx);
-}
-
-void OpenHVACCore::set_hvac_parity(uint8_t parity) {
-  this->bus_monitor_.set_parity(this->hvac_cfg_, parity);
-}
-
-bool OpenHVACCore::reconfigure_hvac(const std::string &recipe, uint8_t recipe_ver, uint32_t baud,
-                                    uint8_t parity, uint8_t stop_bits, uint8_t inv_rx, uint8_t inv_tx,
-                                    uint16_t poll_ms) {
-  return this->bus_monitor_.reconfigure(this->hvac_cfg_, recipe, recipe_ver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms);
-}
-
-bool OpenHVACCore::reconfigure_hvac(const std::string &driver, uint32_t baud, uint8_t parity, uint8_t stop_bits,
-                                    uint8_t inv_rx, uint8_t inv_tx, uint16_t poll_ms,
-                                    const std::string &slug, uint32_t cfg_crc) {
-  return this->bus_monitor_.reconfigure(this->hvac_cfg_, driver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms, slug, cfg_crc);
-}
-
-void OpenHVACCore::reset_hvac_config() {
-  this->bus_monitor_.reset_config(this->hvac_cfg_);
 }
 
 }  // namespace openhvac_core

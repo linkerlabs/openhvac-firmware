@@ -92,8 +92,8 @@ class TestBoardProfiles(unittest.TestCase):
 
         # On-demand telemetry action in common.yaml and C++ dispatcher
         self.assertIn("service: request_telemetry", common_yaml)
-        self.assertIn("id(core_system)->send_telemetry_event()", common_yaml)
-        self.assertIn("send_telemetry_event()", core_cpp)
+        self.assertIn("id(core_system)->telemetry().send_telemetry_event", common_yaml)
+        self.assertIn("send_telemetry_event", core_subsystem_sources)
         self.assertIn("openhvac_telemetry_event", core_subsystem_sources)
         self.assertIn("SystemLifecycle::get_boot_count()", core_subsystem_sources)
         self.assertIn("bus().get_framing_errors()", core_subsystem_sources)

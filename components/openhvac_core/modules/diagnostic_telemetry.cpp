@@ -24,24 +24,24 @@ DiagnosticTelemetrySnapshot DiagnosticTelemetrySnapshot::capture(const OpenHVACC
   DiagnosticTelemetrySnapshot snap;
 
   // 1. Silicon Identity & Factory NVS
-  snap.auth_sig = core.get_auth_sig().c_str();
-  snap.is_signed = !core.get_auth_sig().empty();
-  snap.identity_source = core.get_identity_source();
-  snap.mfg_batch = core.get_mfg_batch();
+  snap.auth_sig = core.identity().auth_sig.c_str();
+  snap.is_signed = core.identity().is_hardware_signed();
+  snap.identity_source = core.identity().source.c_str();
+  snap.mfg_batch = core.identity().mfg_batch.c_str();
 
   const SiliconIdentity &id = BoardResolver::get_identity();
   snprintf(snap.mfg_year_week, sizeof(snap.mfg_year_week), "20%02u-W%02u", id.mfg_year, id.mfg_week);
   snprintf(snap.identity_crc, sizeof(snap.identity_crc), "0x%04X", id.crc16);
 
-  snap.board_name = core.get_board_name();
+  snap.board_name = core.identity().board_name.c_str();
   snprintf(snap.board_rev, sizeof(snap.board_rev), "%s", core.get_board_rev().c_str());
   snap.hw_sku = core.get_hw_sku();
 
   // 2. Firmware Build & Git Versioning
   snap.firmware_version = core.get_firmware_version();
-  snprintf(snap.commit, sizeof(snap.commit), "%s", core.get_short_sha().c_str());
+  snprintf(snap.commit, sizeof(snap.commit), "%s", system_info::get_short_sha().c_str());
   snap.branch = OPENHVAC_GIT_BRANCH;
-  snap.active_slot = core.get_active_partition();
+  snap.active_slot = core.ota().get_running_partition_name();
   snprintf(snap.driver_lib, sizeof(snap.driver_lib), "%s", core.get_hvac_lib_summary().c_str());
 
   // 3. Physical HVAC Comm Bus
@@ -53,7 +53,7 @@ DiagnosticTelemetrySnapshot DiagnosticTelemetrySnapshot::capture(const OpenHVACC
   snap.parity_errors = core.bus().get_parity_errors();
 
   // 4. Power & Analog Health
-  snap.supply_voltage = core.get_last_voltage();
+  snap.supply_voltage = core.power().get_last_voltage();
   snap.power_fault = core.power().is_fault();
   snap.v_cold_mv = g_boot_diag.v_cold_mv;
   snap.voltage_dip_mv = g_boot_diag.v_max_dip_mv;
