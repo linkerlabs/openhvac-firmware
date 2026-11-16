@@ -48,7 +48,7 @@ DiagnosticTelemetrySnapshot DiagnosticTelemetrySnapshot::capture(const OpenHVACC
   const BoardProfile *hw = core.get_hardware_profile();
   snap.protocol_port = hw ? hw->rev_name : "";
   snap.cable_disconnected = core.bus().is_bus_silent();
-  snap.polarity_reversed = core.bus().is_polarity_inverted(core.get_boot_time());
+  snap.polarity_reversed = core.bus().is_polarity_inverted(core.lifecycle().get_boot_time());
   snap.framing_errors = core.bus().get_framing_errors();
   snap.parity_errors = core.bus().get_parity_errors();
 
@@ -69,7 +69,7 @@ DiagnosticTelemetrySnapshot DiagnosticTelemetrySnapshot::capture(const OpenHVACC
   snap.boot_count = SystemLifecycle::get_boot_count();
   snap.brownouts = SystemLifecycle::get_brownout_count();
   snap.unstable_boots = SystemLifecycle::get_unstable_reboot_count();
-  snap.reset_reason = SystemLifecycle::get_reset_reason();
+  snap.reset_reason = core.lifecycle().get_reset_reason();
   snap.profile_mismatch = core.is_profile_mismatch();
 
   // 6. Network & System Headroom

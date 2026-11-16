@@ -181,7 +181,8 @@ void BusMonitor::mark_activity() {
 
 void BusMonitor::mark_rx_activity() {
   if (!g_boot_diag.ac_bus_detected) {
-    if (record_ac_bus_detected(SystemLifecycle::get_boot_time())) {
+    uint32_t boot_ms = (this->core_ != nullptr) ? this->core_->lifecycle().get_boot_time() : 0;
+    if (record_ac_bus_detected(boot_ms)) {
       DiagServer *diag = (this->core_ != nullptr && this->core_->diag().is_client_connected())
                              ? &this->core_->diag()
                              : nullptr;

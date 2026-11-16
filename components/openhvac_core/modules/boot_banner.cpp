@@ -220,9 +220,9 @@ R"(========================================================
   emit_kv("Flash Silicon", "%u MB (%u KB)", static_cast<unsigned int>(flash_size / (1024 * 1024)), static_cast<unsigned int>(flash_size / 1024));
 #endif
   emit_kv("Device Base MAC", "%s", get_mac_address_pretty().c_str());
-  if (core.is_no_radio_mode()) {
+  if (core.lifecycle().is_no_radio_mode()) {
     emit_kv("Radio Status", "%s", "DISABLED (Factory Calibration Window - Zero RF)");
-  } else if (core.is_recovery_override()) {
+  } else if (core.lifecycle().is_recovery_override()) {
     emit_kv("Radio Status", "%s", "FORCED ON (3-Reboot Recovery Failsafe Active)");
   } else {
     emit_kv("Radio Status", "%s", "Enabled (Normal Operation)");
@@ -402,8 +402,8 @@ void BootBanner::dump_health_telemetry(const OpenHVACCore &core, DiagServer *tcp
   float rail_v = core.power().get_last_voltage();
   uint32_t uptime_sec = millis() / 1000;
   int8_t rssi = system_info::get_wifi_rssi();
-  uint32_t loop_ms = core.get_loop_time_ms();
-  uint32_t max_loop_ms = core.get_max_loop_time_ms();
+  uint32_t loop_ms = core.lifecycle().get_loop_time_ms();
+  uint32_t max_loop_ms = core.lifecycle().get_max_loop_time_ms();
   uint32_t frag_pct = 0;
   if (free_heap > 0 && max_block <= free_heap) {
     frag_pct = static_cast<uint32_t>((1.0f - (static_cast<float>(max_block) / static_cast<float>(free_heap))) * 100.0f);

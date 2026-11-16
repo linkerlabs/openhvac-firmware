@@ -40,7 +40,7 @@ static const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR = {
 void OpenHVACCore::setup() {
 #ifdef USE_ESP32
   // 1. Silicon Lifecycle & Failsafe Boot Window (RTC reset reason & BOOT-pin hold)
-  SystemLifecycle::setup(OPENHVAC_PIN_STATUS_LED, RadioMode::NORMAL_WIFI);
+  this->lifecycle_.setup(OPENHVAC_PIN_STATUS_LED, RadioMode::NORMAL_WIFI);
 
   // 2. Hardware Identity & Silicon Provisioning Verification
   this->identity_.resolve(this->hw_);
@@ -52,7 +52,7 @@ void OpenHVACCore::setup() {
   ProvisioningGuard::halt_if_unprovisioned(OPENHVAC_PIN_STATUS_LED);
 
   // 2b. Execute autonomous self-calibration if triggered
-  if (SystemLifecycle::is_no_radio_mode()) {
+  if (this->lifecycle_.is_no_radio_mode()) {
     FactoryCalibration::execute_self_calibration(this->hw_, OPENHVAC_PIN_STATUS_LED);
   }
 
@@ -75,10 +75,10 @@ void OpenHVACCore::loop() {
 
 #ifdef USE_ESP32
   // 1. Executive Lifecycle: Loop profiling, Wi-Fi RF dip, stability rollback commit
-  SystemLifecycle::loop(now, *this);
+  this->lifecycle_.loop(now, *this);
 
   // 2. Physical HVAC Comm Bus: UART statistics & autonomous polarity self-healing
-  this->bus_monitor_.loop(SystemLifecycle::get_boot_time());
+  this->bus_monitor_.loop(this->lifecycle_.get_boot_time());
 
   // 3. Out-of-band Diagnostic Server: Socket polling, client handshake, sniffer draining
   this->diag_server_.loop(*this, this->bus_monitor_, this->telemetry_);

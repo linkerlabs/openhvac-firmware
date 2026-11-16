@@ -15,7 +15,7 @@ namespace openhvac_core {
 RadioMode ProvisioningGuard::evaluate_boot_window(int status_led_pin, RadioMode current_mode) {
 #ifdef USE_ESP32
   // 1. Check 3-reboot failsafe (Recovery Override)
-  if (SystemLifecycle::is_recovery_override()) {
+  if (SystemLifecycle::is_rtc_recovery_override()) {
     fputs("\n"
 "======================================================================\n"
 " [SAFE RECOVERY] 3+ CONSECUTIVE UNSTABLE REBOOTS DETECTED!\n"

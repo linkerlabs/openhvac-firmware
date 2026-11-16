@@ -34,31 +34,21 @@ RTC_NOINIT_ATTR static struct {
 namespace esphome {
 namespace openhvac_core {
 
-bool SystemLifecycle::boot_marked_stable_{false};
-bool SystemLifecycle::wifi_rf_sampled_{false};
-LifecycleState SystemLifecycle::state_{LifecycleState::BOOT_INIT};
-std::string SystemLifecycle::reset_reason_str_{"Unknown"};
-uint32_t SystemLifecycle::boot_time_{0};
-uint32_t SystemLifecycle::last_loop_iteration_ms_{0};
-uint32_t SystemLifecycle::last_loop_time_ms_{0};
-uint32_t SystemLifecycle::max_loop_time_ms_{0};
-RadioMode SystemLifecycle::radio_mode_{RadioMode::NORMAL_WIFI};
-
 RadioMode SystemLifecycle::setup(int status_led_pin, RadioMode current_mode) {
-  boot_time_ = millis();
+  this->boot_time_ = millis();
 #ifdef USE_ESP32
   init_boot_diagnostics_early();
-  SystemLifecycle::init();
-  radio_mode_ = ProvisioningGuard::evaluate_boot_window(status_led_pin, current_mode);
-  return radio_mode_;
+  this->init();
+  this->radio_mode_ = ProvisioningGuard::evaluate_boot_window(status_led_pin, current_mode);
+  return this->radio_mode_;
 #else
-  radio_mode_ = current_mode;
-  return radio_mode_;
+  this->radio_mode_ = current_mode;
+  return this->radio_mode_;
 #endif
 }
 
-const char *SystemLifecycle::get_state_name() {
-  switch (state_) {
+const char *SystemLifecycle::get_state_name() const {
+  switch (this->state_) {
     case LifecycleState::BOOT_INIT:          return "Boot Init";
     case LifecycleState::PROVISIONING_CHECK: return "Provisioning Check";
     case LifecycleState::WIFI_CONNECTING:    return "Wi-Fi Connecting";
@@ -231,8 +221,12 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe) {
 #endif
 }
 
-bool SystemLifecycle::is_recovery_override() {
-  if (radio_mode_ == RadioMode::RECOVERY_OVERRIDE) return true;
+bool SystemLifecycle::is_recovery_override() const {
+  if (this->radio_mode_ == RadioMode::RECOVERY_OVERRIDE) return true;
+  return is_rtc_recovery_override();
+}
+
+bool SystemLifecycle::is_rtc_recovery_override() {
 #ifdef USE_ESP32
   return s_rtc_store.unstable_reboot_count >= cal_constants::UNSTABLE_BOOT_THRESHOLD;
 #else
@@ -264,8 +258,8 @@ uint32_t SystemLifecycle::get_unstable_reboot_count() {
 #endif
 }
 
-const char *SystemLifecycle::get_reset_reason() {
-  return reset_reason_str_.c_str();
+const char *SystemLifecycle::get_reset_reason() const {
+  return this->reset_reason_str_.c_str();
 }
 
 void SystemLifecycle::arm_trial_rollback(uint32_t fallback_address) {

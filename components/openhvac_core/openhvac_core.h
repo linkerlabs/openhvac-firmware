@@ -47,9 +47,10 @@ class OpenHVACCore : public Component {
   const OtaSlotManager &ota() const { return this->ota_manager_; }
   HardwareIdentity &identity() { return this->identity_; }
   const HardwareIdentity &identity() const { return this->identity_; }
-  SystemLifecycle lifecycle() const { return SystemLifecycle{}; }
+  SystemLifecycle &lifecycle() { return this->lifecycle_; }
+  const SystemLifecycle &lifecycle() const { return this->lifecycle_; }
 
-  // 5. Hardware Profile & Identity Facades
+  // 3. Hardware Profile & Identity Facades
   const BoardProfile *get_hardware_profile() const { return this->hw_; }
   bool is_profile_mismatch() const { return this->identity_.profile_mismatch; }
   std::string get_board_rev() const { return this->identity_.get_board_rev(); }
@@ -60,16 +61,6 @@ class OpenHVACCore : public Component {
   const char *get_brand() const { return system_info::get_brand(); }
   std::string get_build_summary() const { return system_info::get_build_summary(); }
 
-  // 7. System Lifecycle & Profiling Delegators
-  uint32_t get_boot_time() const { return SystemLifecycle::get_boot_time(); }
-  uint32_t get_loop_time_ms() const { return SystemLifecycle::get_loop_time_ms(); }
-  uint32_t get_max_loop_time_ms() const { return SystemLifecycle::get_max_loop_time_ms(); }
-  void reset_max_loop_time() { SystemLifecycle::reset_max_loop_time(); }
-
-  RadioMode get_radio_mode() const { return SystemLifecycle::get_radio_mode(); }
-  bool is_no_radio_mode() const { return SystemLifecycle::is_no_radio_mode(); }
-  bool is_recovery_override() const { return SystemLifecycle::is_recovery_override(); }
-
  private:
   // Subsystems
   PowerMonitor power_monitor_;
@@ -78,6 +69,7 @@ class OpenHVACCore : public Component {
   TelemetryStreamer telemetry_;
   OtaSlotManager ota_manager_;
   HardwareIdentity identity_{};
+  SystemLifecycle lifecycle_{};
 
   // Hardware Profile
   const BoardProfile *hw_{nullptr};
