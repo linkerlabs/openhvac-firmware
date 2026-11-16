@@ -23,7 +23,6 @@ openhvac_core_ns = cg.esphome_ns.namespace("openhvac_core")
 OpenHVACCore = openhvac_core_ns.class_("OpenHVACCore", cg.Component)
 
 CONF_UART_ID = "uart_id"
-CONF_UART_PORT = "uart_port"
 CONF_CLIMATE_ID = "climate_id"
 
 CONF_FIRMWARE_VERSION = "firmware_version"
@@ -38,7 +37,6 @@ CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(OpenHVACCore),
         cv.Optional(CONF_UART_ID): cv.use_id(uart.UARTComponent),
-        cv.Optional(CONF_UART_PORT, default=1): cv.int_,
         cv.Optional(CONF_CLIMATE_ID): cv.use_id(climate.Climate),
         cv.Optional(CONF_FIRMWARE_VERSION, default="unknown"): cv.string,
         cv.Optional(CONF_BRAND, default="unknown"): cv.string,
@@ -71,9 +69,6 @@ async def to_code(config):
     if CONF_UART_ID in config:
         uart_comp = await cg.get_variable(config[CONF_UART_ID])
         cg.add(var.set_uart(uart_comp))
-
-    if CONF_UART_PORT in config:
-        cg.add(var.set_uart_port(config[CONF_UART_PORT]))
 
     if CONF_CLIMATE_ID in config:
         climate_comp = await cg.get_variable(config[CONF_CLIMATE_ID])

@@ -39,6 +39,7 @@ struct HardwareIdentity {
   }
 
   void resolve(const BoardProfile *&hw);
+  void set_compiled_profile(const std::string &name, const std::string &rev);
 };
 
 }  // namespace openhvac_core

@@ -22,6 +22,9 @@ std::string get_elf_sha256();
 // Returns first 8 characters of the ELF SHA-256 hash
 std::string get_short_sha();
 
+// Formats compiled Git branch, commit, and date/time summary
+std::string get_build_summary();
+
 }  // namespace system_info
 }  // namespace openhvac_core
 }  // namespace esphome

@@ -38,14 +38,22 @@ bool SystemLifecycle::boot_marked_stable_{false};
 bool SystemLifecycle::wifi_rf_sampled_{false};
 LifecycleState SystemLifecycle::state_{LifecycleState::BOOT_INIT};
 std::string SystemLifecycle::reset_reason_str_{"Unknown"};
+uint32_t SystemLifecycle::boot_time_{0};
+uint32_t SystemLifecycle::last_loop_iteration_ms_{0};
+uint32_t SystemLifecycle::last_loop_time_ms_{0};
+uint32_t SystemLifecycle::max_loop_time_ms_{0};
+RadioMode SystemLifecycle::radio_mode_{RadioMode::NORMAL_WIFI};
 
 RadioMode SystemLifecycle::setup(int status_led_pin, RadioMode current_mode) {
+  boot_time_ = millis();
 #ifdef USE_ESP32
   init_boot_diagnostics_early();
   SystemLifecycle::init();
-  return ProvisioningGuard::evaluate_boot_window(status_led_pin, current_mode);
+  radio_mode_ = ProvisioningGuard::evaluate_boot_window(status_led_pin, current_mode);
+  return radio_mode_;
 #else
-  return current_mode;
+  radio_mode_ = current_mode;
+  return radio_mode_;
 #endif
 }
 
@@ -149,10 +157,19 @@ void SystemLifecycle::init() {
 
 void SystemLifecycle::loop(uint32_t now, OpenHVACCore &core) {
 #ifdef USE_ESP32
+  // 0. Loop execution duration profiling & high-water mark
+  if (last_loop_iteration_ms_ > 0) {
+    last_loop_time_ms_ = now - last_loop_iteration_ms_;
+    if (last_loop_time_ms_ > max_loop_time_ms_) {
+      max_loop_time_ms_ = last_loop_time_ms_;
+    }
+  }
+  last_loop_iteration_ms_ = now;
+
   // 1. Wi-Fi Association & RF Dip Measurement
   if (!wifi_rf_sampled_ && wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
     wifi_rf_sampled_ = true;
-    g_boot_diag.wifi_assoc_ms = static_cast<uint16_t>(now - core.get_boot_time());
+    g_boot_diag.wifi_assoc_ms = static_cast<uint16_t>(now - boot_time_);
     g_boot_diag.initial_rssi = static_cast<int8_t>(wifi::global_wifi_component->wifi_rssi());
     g_boot_diag.v_post_rf_mv = static_cast<uint16_t>(core.power().sample_voltage() * 1000.0f);
     g_boot_diag.v_max_dip_mv = static_cast<int16_t>(g_boot_diag.v_cold_mv) - static_cast<int16_t>(g_boot_diag.v_post_rf_mv);
@@ -165,7 +182,7 @@ void SystemLifecycle::loop(uint32_t now, OpenHVACCore &core) {
 
   // 2. 30-Second Stability Rollback Qualification
   bool is_hardware_safe = !core.is_profile_mismatch() && !core.power().is_fault();
-  poll_runtime(now - core.get_boot_time(), is_hardware_safe);
+  poll_runtime(now - boot_time_, is_hardware_safe);
 
   // 3. Update formal Lifecycle State
   if (wifi::global_wifi_component == nullptr || !wifi::global_wifi_component->is_connected()) {
@@ -215,6 +232,7 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe) {
 }
 
 bool SystemLifecycle::is_recovery_override() {
+  if (radio_mode_ == RadioMode::RECOVERY_OVERRIDE) return true;
 #ifdef USE_ESP32
   return s_rtc_store.unstable_reboot_count >= cal_constants::UNSTABLE_BOOT_THRESHOLD;
 #else

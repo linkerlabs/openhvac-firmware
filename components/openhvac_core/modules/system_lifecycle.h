@@ -43,8 +43,18 @@ class SystemLifecycle {
   static uint32_t get_boot_count();
   static uint32_t get_brownout_count();
   static uint32_t get_unstable_reboot_count();
-  static bool is_recovery_override();
   static const char *get_reset_reason();
+
+  // Execution timings & profiling
+  static uint32_t get_boot_time() { return boot_time_; }
+  static uint32_t get_loop_time_ms() { return last_loop_time_ms_; }
+  static uint32_t get_max_loop_time_ms() { return max_loop_time_ms_; }
+  static void reset_max_loop_time() { max_loop_time_ms_ = 0; }
+
+  // Radio & Recovery Modes
+  static RadioMode get_radio_mode() { return radio_mode_; }
+  static bool is_no_radio_mode() { return radio_mode_ == RadioMode::NO_RADIO_CAL; }
+  static bool is_recovery_override();
 
   // Boot Slot Trial Rollback Supervisor
   static void arm_trial_rollback(uint32_t fallback_address);
@@ -57,6 +67,11 @@ class SystemLifecycle {
   static bool boot_marked_stable_;
   static bool wifi_rf_sampled_;
   static std::string reset_reason_str_;
+  static uint32_t boot_time_;
+  static uint32_t last_loop_iteration_ms_;
+  static uint32_t last_loop_time_ms_;
+  static uint32_t max_loop_time_ms_;
+  static RadioMode radio_mode_;
 };
 
 }  // namespace openhvac_core

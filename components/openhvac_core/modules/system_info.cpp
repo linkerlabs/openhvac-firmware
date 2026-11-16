@@ -3,6 +3,16 @@
 #include <cstdio>
 #include <array>
 
+#if __has_include("build_info.h")
+#include "build_info.h"
+#elif __has_include("../build_info.h")
+#include "../build_info.h"
+#elif __has_include("linter_defaults.h")
+#include "linter_defaults.h"
+#elif __has_include("../linter_defaults.h")
+#include "../linter_defaults.h"
+#endif
+
 #ifdef USE_ESP32
 #include <esp_app_desc.h>
 #include <esp_netif.h>
@@ -85,6 +95,10 @@ int8_t get_wifi_rssi() {
   }
 #endif
   return -127;
+}
+
+std::string get_build_summary() {
+  return std::string(OPENHVAC_GIT_BRANCH) + "@" + OPENHVAC_GIT_COMMIT + " (" + __DATE__ " " + __TIME__ + ")";
 }
 
 }  // namespace system_info

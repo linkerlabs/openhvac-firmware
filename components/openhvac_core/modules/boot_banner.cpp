@@ -7,29 +7,14 @@
 #include "system_lifecycle.h"
 #include "../board_profile.h"
 
-#if __has_include("../build_info.h")
-#include "../build_info.h"
-#elif __has_include("build_info.h")
+#if __has_include("build_info.h")
 #include "build_info.h"
-#endif
-
-#ifndef OPENHVAC_PIN_HVAC_TX
-#define OPENHVAC_PIN_HVAC_TX 17
-#endif
-#ifndef OPENHVAC_PIN_HVAC_RX
-#define OPENHVAC_PIN_HVAC_RX 16
-#endif
-#ifndef OPENHVAC_PIN_STATUS_LED
-#define OPENHVAC_PIN_STATUS_LED 2
-#endif
-#ifndef OPENHVAC_PIN_BUCK_ADC
-#define OPENHVAC_PIN_BUCK_ADC 33
-#endif
-#ifndef OPENHVAC_PIN_DIAG_TX
-#define OPENHVAC_PIN_DIAG_TX 1
-#endif
-#ifndef OPENHVAC_PIN_DIAG_RX
-#define OPENHVAC_PIN_DIAG_RX 3
+#elif __has_include("../build_info.h")
+#include "../build_info.h"
+#elif __has_include("linter_defaults.h")
+#include "linter_defaults.h"
+#elif __has_include("../linter_defaults.h")
+#include "../linter_defaults.h"
 #endif
 
 #include <cstdarg>
