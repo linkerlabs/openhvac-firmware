@@ -136,7 +136,7 @@ R"(========================================================
   } else {
     emit_kv("Diagnostic Link", "%s", "Local Console [UART0 @ 115200]");
   }
-  emit_kv("HVAC Integration", "%s", core.get_hvac_lib_summary().c_str());
+  emit_kv("HVAC Integration", "%s", system_info::get_hvac_lib_summary().c_str());
 
   if (BoardResolver::is_bench_mode()) {
     emit_raw("\n");
@@ -379,7 +379,7 @@ void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagServer *tcp_s
   emit_line(" >>> OPENHVAC HVAC BUS LINK ESTABLISHED <<<");
   emit_line(SEP_SINGLE);
   emit_fmt(" Brand Target     : %s", core.get_brand());
-  emit_fmt(" HVAC Integration : %s", core.get_hvac_lib_summary().c_str());
+  emit_fmt(" HVAC Integration : %s", system_info::get_hvac_lib_summary().c_str());
   emit_fmt(" UART Physical    : Port %d (TX=GPIO%u | RX=GPIO%u)",
            static_cast<int>(core.bus().get_uart_port()), OPENHVAC_PIN_HVAC_TX, OPENHVAC_PIN_HVAC_RX);
   emit_fmt(" Response Latency : %u ms", static_cast<unsigned int>(g_boot_diag.ac_response_ms));

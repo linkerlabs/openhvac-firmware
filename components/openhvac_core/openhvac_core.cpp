@@ -37,18 +37,6 @@ static const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR = {
     .build_time       = __TIME__,
 };
 
-void OpenHVACCore::set_hvac_library(const std::string &integration, const std::string &ver) {
-  this->hvac_integration_ = integration;
-  this->hvac_lib_version_ = ver;
-}
-
-std::string OpenHVACCore::get_hvac_lib_summary() const {
-  if (this->hvac_lib_version_.empty() || this->hvac_lib_version_ == "native") {
-    return this->hvac_integration_ + " (native)";
-  }
-  return this->hvac_integration_ + " @" + this->hvac_lib_version_;
-}
-
 void OpenHVACCore::setup() {
 #ifdef USE_ESP32
   // 1. Silicon Lifecycle & Failsafe Boot Window (RTC reset reason & BOOT-pin hold)

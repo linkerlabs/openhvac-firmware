@@ -25,6 +25,13 @@ std::string get_short_sha();
 // Formats compiled Git branch, commit, and date/time summary
 std::string get_build_summary();
 
+// Formats compiled HVAC integration and library version summary
+std::string get_hvac_lib_summary();
+
+// Compiled metadata accessors
+const char *get_firmware_version();
+const char *get_brand();
+
 }  // namespace system_info
 }  // namespace openhvac_core
 }  // namespace esphome

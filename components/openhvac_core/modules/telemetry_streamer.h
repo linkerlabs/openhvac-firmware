@@ -18,14 +18,12 @@ class TelemetryStreamer {
   TelemetryStreamer() = default;
 
   void set_diagnostic_tags(const std::string &tags) { this->tag_filter_.set_tags(tags); }
-  void add_diagnostic_tag(const std::string &tag) { this->tag_filter_.add_tag(tag); }
   const DiagnosticTagFilter &get_tag_filter() const { return this->tag_filter_; }
 
   FlightLogBuffer &get_flight_log() { return this->flight_log_; }
   const FlightLogBuffer &get_flight_log() const { return this->flight_log_; }
 
   bool is_verbose_debug() const { return this->verbose_debug_; }
-  bool is_sniffer_active() const;
   void set_verbose_debug(bool enable);
 
   void set_climate(climate::Climate *climate) { this->climate_ = climate; }

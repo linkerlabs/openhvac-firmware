@@ -49,8 +49,6 @@ class BusMonitor {
   void poll();
   // Cooperative main loop tick: collects hardware flags and evaluates auto-inversion
   void loop(uint32_t boot_time_ms);
-  bool is_auto_invert_tested() const { return this->auto_invert_tested_; }
-  void reset_auto_invert() { this->auto_invert_tested_ = false; }
 
   // Dynamic Protocol Configuration
   const HvacProtocolConfig &get_config() const { return this->hvac_cfg_; }

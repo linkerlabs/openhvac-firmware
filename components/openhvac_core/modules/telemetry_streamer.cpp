@@ -46,10 +46,6 @@ void TelemetryStreamer::setup(OpenHVACCore &core) {
 #endif
 }
 
-bool TelemetryStreamer::is_sniffer_active() const {
-  return this->verbose_debug_ || (this->diag_ != nullptr && this->diag_->is_client_connected());
-}
-
 void TelemetryStreamer::set_verbose_debug(bool enable) {
   if (this->verbose_debug_ == enable) {
     return;

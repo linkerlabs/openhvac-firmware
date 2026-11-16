@@ -42,7 +42,7 @@ DiagnosticTelemetrySnapshot DiagnosticTelemetrySnapshot::capture(const OpenHVACC
   snprintf(snap.commit, sizeof(snap.commit), "%s", system_info::get_short_sha().c_str());
   snap.branch = OPENHVAC_GIT_BRANCH;
   snap.active_slot = core.ota().get_running_partition_name();
-  snprintf(snap.driver_lib, sizeof(snap.driver_lib), "%s", core.get_hvac_lib_summary().c_str());
+  snprintf(snap.driver_lib, sizeof(snap.driver_lib), "%s", system_info::get_hvac_lib_summary().c_str());
 
   // 3. Physical HVAC Comm Bus
   const BoardProfile *hw = core.get_hardware_profile();

@@ -34,16 +34,7 @@ class OpenHVACCore : public Component {
   void setup() override;
   void loop() override;
 
-  // 2. Configuration setters (invoked by ESPHome codegen)
-  void set_firmware_version(const std::string &) {}
-  void set_brand(const std::string &b) { this->ota_manager_.set_brand(b); }
-  void set_board_profile(const std::string &name, const std::string &rev) {
-    this->identity_.set_compiled_profile(name, rev);
-  }
-  void set_hvac_library(const std::string &integration, const std::string &ver);
-  void set_diagnostic_tags(const std::string &tags) { this->telemetry_.set_diagnostic_tags(tags); }
-
-  // 4. Subsystem Mediators
+  // 2. Subsystem Mediators
   PowerMonitor &power() { return this->power_monitor_; }
   const PowerMonitor &power() const { return this->power_monitor_; }
   BusMonitor &bus() { return this->bus_monitor_; }
@@ -64,10 +55,9 @@ class OpenHVACCore : public Component {
   std::string get_board_rev() const { return this->identity_.get_board_rev(); }
   const char *get_hw_sku() const { return this->identity_.get_hw_sku(this->hw_); }
 
-  // 6. Metadata Accessors
-  const char *get_firmware_version() const { return OPENHVAC_FIRMWARE_VERSION; }
-  const char *get_brand() const { return OPENHVAC_BRAND; }
-  std::string get_hvac_lib_summary() const;
+  // 4. Metadata Accessors
+  const char *get_firmware_version() const { return system_info::get_firmware_version(); }
+  const char *get_brand() const { return system_info::get_brand(); }
   std::string get_build_summary() const { return system_info::get_build_summary(); }
 
   // 7. System Lifecycle & Profiling Delegators
@@ -89,10 +79,8 @@ class OpenHVACCore : public Component {
   OtaSlotManager ota_manager_;
   HardwareIdentity identity_{};
 
-  // Hardware & driver metadata
+  // Hardware Profile
   const BoardProfile *hw_{nullptr};
-  std::string hvac_integration_{"generic"};
-  std::string hvac_lib_version_{""};
 };
 
 }  // namespace openhvac_core

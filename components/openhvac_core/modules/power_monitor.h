@@ -10,7 +10,6 @@ class PowerMonitor {
  public:
   PowerMonitor() = default;
 
-  void init(const BoardProfile *hw);
   void setup(const BoardProfile *hw);
   float sample_voltage();
   float get_last_voltage() const { return this->last_voltage_; }
@@ -20,6 +19,7 @@ class PowerMonitor {
   float get_divider() const;
 
  private:
+  void init(const BoardProfile *hw);
   const BoardProfile *hw_{nullptr};
   float last_voltage_{0.0f};
   float fallback_divider_{2.0f};

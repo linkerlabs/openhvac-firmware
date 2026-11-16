@@ -101,6 +101,37 @@ std::string get_build_summary() {
   return std::string(OPENHVAC_GIT_BRANCH) + "@" + OPENHVAC_GIT_COMMIT + " (" + __DATE__ " " + __TIME__ + ")";
 }
 
+std::string get_hvac_lib_summary() {
+#if defined(OPENHVAC_HVAC_INTEGRATION) && defined(OPENHVAC_HVAC_LIB_VERSION)
+  std::string integration = OPENHVAC_HVAC_INTEGRATION;
+  std::string ver = OPENHVAC_HVAC_LIB_VERSION;
+  if (ver.empty() || ver == "native") {
+    return integration + " (native)";
+  }
+  return integration + " @" + ver;
+#elif defined(OPENHVAC_HVAC_INTEGRATION)
+  return std::string(OPENHVAC_HVAC_INTEGRATION) + " (native)";
+#else
+  return "generic (native)";
+#endif
+}
+
+const char *get_firmware_version() {
+#if defined(OPENHVAC_FIRMWARE_VERSION)
+  return OPENHVAC_FIRMWARE_VERSION;
+#else
+  return "dev";
+#endif
+}
+
+const char *get_brand() {
+#if defined(OPENHVAC_BRAND)
+  return OPENHVAC_BRAND;
+#else
+  return "generic";
+#endif
+}
+
 }  // namespace system_info
 }  // namespace openhvac_core
 }  // namespace esphome

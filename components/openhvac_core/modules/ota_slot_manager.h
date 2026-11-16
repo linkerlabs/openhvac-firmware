@@ -50,7 +50,11 @@ class OtaSlotManager {
   bool is_trial_active() const;
 
  private:
+#if defined(OPENHVAC_BRAND)
+  std::string brand_{OPENHVAC_BRAND};
+#else
   std::string brand_{"unknown"};
+#endif
   mutable uint32_t last_inspection_ms_{0};
   mutable SlotInspectionResult cached_inspection_{};
 };
