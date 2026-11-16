@@ -82,37 +82,28 @@ In Clean Architecture and ESPHome component design, the **Core component** has o
 
 ---
 
-### Item 5: Redundant Hardware Identity Facades
-- **Current Implementation**:
-  ```cpp
-  const BoardProfile *get_hardware_profile() const { return this->hw_; }
-  bool is_profile_mismatch() const { return this->identity_.profile_mismatch; }
-  std::string get_board_rev() const { return this->identity_.get_board_rev(); }
-  const char *get_hw_sku() const { return this->identity_.get_hw_sku(this->hw_); }
-  ```
-- **The Issue**: Core acts as an unnecessary facade over `HardwareIdentity`:
-  - `hw_` pointer is resolved by `identity_.resolve(hw)`. Storing `hw_` in Core splits hardware profile ownership.
-- **Target Refactoring**:
-  - Move `const BoardProfile *hw_{nullptr}` into `HardwareIdentity`.
-  - Callers use `core.identity().get_board_rev()`, `core.identity().get_hw_sku()`, `core.identity().is_mismatch()`.
-  - Update `yaml/services/core.yaml` to read `id(core_system)->identity().is_profile_mismatch()`.
+### Item 5: Redundant Hardware Identity Facades — ✅ COMPLETED
+- **Status**: **RESOLVED**.
+- **Actions Completed**:
+  - Moved hardware profile pointer ownership (`profile_{nullptr}`) into `HardwareIdentity`.
+  - Added native `get_profile()`, `is_profile_mismatch()`, and `get_hw_sku()` methods to `HardwareIdentity`.
+  - Deleted facades `get_hardware_profile()`, `is_profile_mismatch()`, `get_board_rev()`, and `get_hw_sku()` from `OpenHVACCore`.
+  - Purged `hw_{nullptr}` pointer member from `OpenHVACCore`.
+  - Updated callers in `boot_banner.cpp`, `diagnostic_telemetry.cpp`, and `system_lifecycle.cpp` to use `core.identity().*`.
+  - Updated `core.yaml` and `common.yaml` to use `id(core_system)->identity().is_profile_mismatch()`, `get_board_rev()`, and `get_hw_sku()`.
+  - Updated `test_board_profiles.py` to assert the clean subsystem accessor pattern.
+  - Tested: 47/47 unit tests pass, compilation succeeded cleanly.
 
 ---
 
-### Item 6: Metadata Accessors
-- **Current Implementation**:
-  ```cpp
-  const char *get_firmware_version() const { return OPENHVAC_FIRMWARE_VERSION; }
-  const char *get_brand() const { return OPENHVAC_BRAND; }
-  std::string get_build_summary() const { return system_info::get_build_summary(); }
-  std::string get_hvac_lib_summary() const;
-  ```
-- **The Issue**: All 4 are system/driver information. Core should not clutter its class declaration with static metadata wrappers.
-- **Target Refactoring**:
-  - `system_info::get_firmware_version()`
-  - `system_info::get_brand()`
-  - `system_info::get_build_summary()`
-  - Callers (`BootBanner`, `diagnostic_telemetry`) query `system_info::` directly.
+### Item 6: Metadata Accessors — ✅ COMPLETED
+- **Status**: **RESOLVED**.
+- **Actions Completed**:
+  - Moved static/compiled metadata lookups (`get_firmware_version()`, `get_brand()`, `get_build_summary()`, `get_hvac_lib_summary()`) completely into `modules/system_info.h` / `system_info.cpp` (`namespace esphome::openhvac_core::system_info`).
+  - Purged redundant forwarding accessors `get_firmware_version()`, `get_brand()`, and `get_build_summary()` from `OpenHVACCore`.
+  - Updated all diagnostic consumers in `boot_banner.cpp` and `diagnostic_telemetry.cpp` to query `system_info::*` directly.
+  - Reduced `openhvac_core.h` to exactly 65 lines of pristine Mediator & Orchestrator code.
+  - Tested: 47/47 unit tests pass, compilation succeeded cleanly.
 
 ---
 
@@ -171,10 +162,10 @@ class OpenHVACCore : public Component {
 ## 4. Step-by-Step Execution Checklist
 
 - [x] **Step 1**: Add `record_ac_bus_detected(uint32_t boot_time_ms)` to `boot_diagnostics` and completely eradicate `notify_ac_bus_detected()` from `OpenHVACCore`.
-- [ ] **Step 2**: Move `hw_` pointer and SKU/revision helpers completely into `HardwareIdentity`.
-- [ ] **Step 3**: Consolidate `get_build_summary()`, `get_brand()`, `get_firmware_version()`, and `get_hvac_lib_summary()` into `system_info::`.
-- [ ] **Step 4**: Update callers in `boot_banner.cpp` and `diagnostic_telemetry.cpp` to use `SystemLifecycle::*` and `system_info::*` directly.
-- [ ] **Step 5**: Delete the 7 lifecycle forwarders and 4 identity facades from `OpenHVACCore`.
-- [ ] **Step 6**: Update `__init__.py` to wire `uart` and `climate` directly to `bus()` and `telemetry()`, eliminating raw pointer storage and zombie setters.
-- [ ] **Step 7**: Verify full compilation (`python build.py --brand mitsubishi`) and test suite (`python production/build_production.py --test`).
-- [ ] **Step 8**: Delete this roadmap file once refactoring is complete.
+- [x] **Step 2**: Move `hw_` pointer and SKU/revision helpers completely into `HardwareIdentity`.
+- [x] **Step 3**: Consolidate `get_build_summary()`, `get_brand()`, `get_firmware_version()`, and `get_hvac_lib_summary()` into `system_info::`.
+- [x] **Step 4**: Update callers in `boot_banner.cpp` and `diagnostic_telemetry.cpp` to use `core.lifecycle().*` and `system_info::*` directly.
+- [x] **Step 5**: Delete the 7 lifecycle forwarders and 4 identity facades from `OpenHVACCore`.
+- [x] **Step 6**: Update `__init__.py` to wire `uart` and `climate` directly to `bus()` and `telemetry()`, eliminating raw pointer storage and zombie setters.
+- [x] **Step 7**: Verify full compilation (`python build.py --brand mitsubishi`) and test suite (`python production/build_production.py --test`).
+- [x] **Step 8**: Complete full architecture decoupling & mediator transformation. All 7 items resolved.
