@@ -72,11 +72,11 @@ void OpenHVACCore::setup() {
   this->power_monitor_.setup(this->hw_);
 
   // 4. Physical HVAC UART Bus & NVS Protocol Recipe
-  this->bus_monitor_.setup(this->uart_, this);
+  this->bus_monitor_.setup(this);
 #endif
 
   // 5. Observability: Climate State & Driver Logger Interceptors
-  this->telemetry_.setup(this->climate_, *this);
+  this->telemetry_.setup(*this);
 
   // 6. Announce Unified Diagnostic & Identity Banner
   BootBanner::dump(*this, nullptr);

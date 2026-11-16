@@ -2,7 +2,7 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 import esphome.loader as loader
 from esphome.core import CORE
-from esphome.components import uart, climate
+from esphome.components import climate
 from esphome.components.logger import request_log_listener
 from esphome.const import CONF_ID
 
@@ -22,7 +22,6 @@ CODEOWNERS = ["@openhvac"]
 openhvac_core_ns = cg.esphome_ns.namespace("openhvac_core")
 OpenHVACCore = openhvac_core_ns.class_("OpenHVACCore", cg.Component)
 
-CONF_UART_ID = "uart_id"
 CONF_CLIMATE_ID = "climate_id"
 
 CONF_FIRMWARE_VERSION = "firmware_version"
@@ -36,7 +35,6 @@ CONF_DIAGNOSTIC_TAGS = "diagnostic_tags"
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(OpenHVACCore),
-        cv.Optional(CONF_UART_ID): cv.use_id(uart.UARTComponent),
         cv.Optional(CONF_CLIMATE_ID): cv.use_id(climate.Climate),
         cv.Optional(CONF_FIRMWARE_VERSION, default="unknown"): cv.string,
         cv.Optional(CONF_BRAND, default="unknown"): cv.string,
@@ -66,13 +64,9 @@ async def to_code(config):
         include_builtin_idf_component("bootloader_support")
         include_builtin_idf_component("app_update")
 
-    if CONF_UART_ID in config:
-        uart_comp = await cg.get_variable(config[CONF_UART_ID])
-        cg.add(var.set_uart(uart_comp))
-
     if CONF_CLIMATE_ID in config:
         climate_comp = await cg.get_variable(config[CONF_CLIMATE_ID])
-        cg.add(var.set_climate(climate_comp))
+        cg.add(var.telemetry().set_climate(climate_comp))
 
     cg.add_define("OPENHVAC_BRAND", config[CONF_BRAND])
     cg.add_define("OPENHVAC_FIRMWARE_VERSION", config[CONF_FIRMWARE_VERSION])

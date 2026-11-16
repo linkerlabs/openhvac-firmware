@@ -28,7 +28,8 @@ class TelemetryStreamer {
   bool is_sniffer_active() const;
   void set_verbose_debug(bool enable);
 
-  void setup(climate::Climate *climate, OpenHVACCore &core);
+  void set_climate(climate::Climate *climate) { this->climate_ = climate; }
+  void setup(OpenHVACCore &core);
   void send_telemetry_event(OpenHVACCore &core);
 
   void format_climate_state(climate::Climate &c);
@@ -42,6 +43,7 @@ class TelemetryStreamer {
   DiagnosticTagFilter tag_filter_;
   FlightLogBuffer flight_log_;
   DiagServer *diag_{nullptr};
+  climate::Climate *climate_{nullptr};
   bool verbose_debug_{false};
   bool in_log_callback_{false};
   uint32_t last_health_dump_ms_{0};

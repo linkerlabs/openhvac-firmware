@@ -23,10 +23,10 @@ namespace openhvac_core {
 
 static const char *const TAG = "openhvac.telemetry";
 
-void TelemetryStreamer::setup(climate::Climate *climate, OpenHVACCore &core) {
+void TelemetryStreamer::setup(OpenHVACCore &core) {
   this->diag_ = &core.diag();
-  if (climate != nullptr) {
-    climate->add_on_state_callback([this, &core](climate::Climate &c) {
+  if (this->climate_ != nullptr) {
+    this->climate_->add_on_state_callback([this, &core](climate::Climate &c) {
       if (!g_boot_diag.ac_bus_detected && record_ac_bus_detected(SystemLifecycle::get_boot_time())) {
         DiagServer *diag = core.diag().is_client_connected() ? &core.diag() : nullptr;
         BootBanner::dump_hvac_connected(core, diag);

@@ -13,10 +13,6 @@
 
 namespace esphome {
 
-namespace uart {
-class UARTComponent;
-}
-
 namespace openhvac_core {
 
 class OpenHVACCore;
@@ -49,7 +45,7 @@ class BusMonitor {
   void init(uart_port_t port);
   uart_port_t get_uart_port() const { return this->uart_port_; }
 #endif
-  void setup(uart::UARTComponent *uart, OpenHVACCore *core = nullptr);
+  void setup(OpenHVACCore *core = nullptr);
   void poll();
   // Cooperative main loop tick: collects hardware flags and evaluates auto-inversion
   void loop(uint32_t boot_time_ms);

@@ -13,7 +13,6 @@
 #include <esp_attr.h>
 #include <soc/uart_struct.h>
 #include <hal/uart_ll.h>
-#include "esphome/components/uart/uart_component_esp_idf.h"
 #endif
 
 namespace esphome {
@@ -32,16 +31,13 @@ void BusMonitor::init(uart_port_t port) {
 }
 #endif
 
-void BusMonitor::setup(uart::UARTComponent *uart, OpenHVACCore *core) {
+void BusMonitor::setup(OpenHVACCore *core) {
   this->core_ = core;
 #ifdef USE_ESP32
-  if (uart != nullptr) {
-    auto *idf_uart = static_cast<uart::IDFUARTComponent *>(uart);
-    this->init(static_cast<uart_port_t>(idf_uart->get_hw_serial_number()));
+  this->init(this->uart_port_);
 
-    if (HvacConfigManager::load(this->hvac_cfg_)) {
-      HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
-    }
+  if (HvacConfigManager::load(this->hvac_cfg_)) {
+    HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
   }
 #endif
 }

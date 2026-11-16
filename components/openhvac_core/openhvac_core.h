@@ -3,8 +3,6 @@
 #include <string>
 #include "esphome/core/component.h"
 #include "esphome/core/hal.h"
-#include "esphome/components/uart/uart_component.h"
-#include "esphome/components/climate/climate.h"
 
 #include "board_profile.h"
 #include "modules/power_monitor.h"
@@ -36,11 +34,7 @@ class OpenHVACCore : public Component {
   void setup() override;
   void loop() override;
 
-  // 2. External component references
-  void set_uart(uart::UARTComponent *u) { this->uart_ = u; }
-  void set_climate(climate::Climate *c) { this->climate_ = c; }
-
-  // 3. Configuration setters (invoked by ESPHome codegen)
+  // 2. Configuration setters (invoked by ESPHome codegen)
   void set_firmware_version(const std::string &) {}
   void set_brand(const std::string &b) { this->ota_manager_.set_brand(b); }
   void set_board_profile(const std::string &name, const std::string &rev) {
@@ -95,12 +89,8 @@ class OpenHVACCore : public Component {
   OtaSlotManager ota_manager_;
   HardwareIdentity identity_{};
 
-  // External component pointers
-  uart::UARTComponent *uart_{nullptr};
-  climate::Climate *climate_{nullptr};
+  // Hardware & driver metadata
   const BoardProfile *hw_{nullptr};
-
-  // HVAC driver metadata
   std::string hvac_integration_{"generic"};
   std::string hvac_lib_version_{""};
 };
