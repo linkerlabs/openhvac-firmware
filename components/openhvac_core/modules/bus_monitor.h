@@ -6,6 +6,7 @@
 #include "esphome/core/hal.h"
 #include "../openhvac_config.h"
 #include "hvac_config.h"
+#include "openhvac_events.h"
 
 #ifdef USE_ESP32
 #include <driver/uart.h>
@@ -15,13 +16,7 @@ namespace esphome {
 
 namespace openhvac_core {
 
-class OpenHVACCore;
 class DiagServer;
-
-enum class BusDirection : uint8_t {
-  TX = 0,
-  RX = 1
-};
 
 enum class BusState : uint8_t {
   BOOT_GRACE = 0,
@@ -45,10 +40,14 @@ class BusMonitor {
   void init(uart_port_t port);
   uart_port_t get_uart_port() const { return this->uart_port_; }
 #endif
-  void setup(OpenHVACCore *core = nullptr);
+  void setup();
   void poll();
   // Cooperative main loop tick: collects hardware flags and evaluates auto-inversion
   void loop(uint32_t boot_time_ms);
+
+  // Event & Observation Subscriptions
+  void set_frame_callback(BusFrameCallback cb) { this->frame_callback_ = std::move(cb); }
+  void set_hvac_online_callback(HvacOnlineCallback cb) { this->hvac_online_callback_ = std::move(cb); }
 
   // Dynamic Protocol Configuration
   const HvacProtocolConfig &get_config() const { return this->hvac_cfg_; }
@@ -89,8 +88,10 @@ class BusMonitor {
   const char *get_state_name() const;
 
  private:
-  OpenHVACCore *core_{nullptr};
   HvacProtocolConfig hvac_cfg_{};
+  BusFrameCallback frame_callback_{nullptr};
+  HvacOnlineCallback hvac_online_callback_{nullptr};
+  uint32_t init_time_ms_{0};
 
 #ifdef USE_ESP32
   uart_port_t uart_port_{UART_NUM_1};

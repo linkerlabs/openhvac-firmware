@@ -9,6 +9,7 @@
 #include "modules/bus_monitor.h"
 #include "modules/diag_server.h"
 #include "modules/telemetry_streamer.h"
+#include "modules/openhvac_events.h"
 #include "modules/ota_slot_manager.h"
 #include "modules/openhvac_descriptor.h"
 #include "modules/hvac_config.h"
@@ -58,7 +59,18 @@ void OpenHVACCore::setup() {
   this->power_monitor_.setup(hw);
 
   // 4. Physical HVAC UART Bus & NVS Protocol Recipe
-  this->bus_monitor_.setup(this);
+  this->bus_monitor_.set_frame_callback([this](const BusFrameEvent &e) {
+    if (this->telemetry_.is_verbose_debug()) {
+      this->telemetry_.log_uart_frame(bus_direction_str(e.dir), e.data, e.len);
+    }
+  });
+
+  this->bus_monitor_.set_hvac_online_callback([this](const HvacOnlineEvent &) {
+    DiagServer *diag = this->diag_server_.is_client_connected() ? &this->diag_server_ : nullptr;
+    BootBanner::dump_hvac_connected(*this, diag);
+  });
+
+  this->bus_monitor_.setup();
 #endif
 
   // 5. Observability: Climate State & Driver Logger Interceptors

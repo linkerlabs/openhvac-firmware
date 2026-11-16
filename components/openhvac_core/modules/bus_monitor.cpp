@@ -1,9 +1,7 @@
 #include "bus_monitor.h"
 #include "diag_server.h"
-#include "boot_banner.h"
 #include "boot_diagnostics.h"
 #include "hvac_config.h"
-#include "../openhvac_core.h"
 #include "esphome/core/log.h"
 #include <cstdio>
 #include <cstring>
@@ -31,8 +29,8 @@ void BusMonitor::init(uart_port_t port) {
 }
 #endif
 
-void BusMonitor::setup(OpenHVACCore *core) {
-  this->core_ = core;
+void BusMonitor::setup() {
+  this->init_time_ms_ = millis();
 #ifdef USE_ESP32
   this->init(this->uart_port_);
 
@@ -181,13 +179,14 @@ void BusMonitor::mark_activity() {
 
 void BusMonitor::mark_rx_activity() {
   if (!g_boot_diag.ac_bus_detected) {
-    uint32_t boot_ms = (this->core_ != nullptr) ? this->core_->lifecycle().get_boot_time() : 0;
-    if (record_ac_bus_detected(boot_ms)) {
-      DiagServer *diag = (this->core_ != nullptr && this->core_->diag().is_client_connected())
-                             ? &this->core_->diag()
-                             : nullptr;
-      if (this->core_ != nullptr) {
-        BootBanner::dump_hvac_connected(*this->core_, diag);
+    if (record_ac_bus_detected(this->init_time_ms_)) {
+      if (this->hvac_online_callback_) {
+        HvacOnlineEvent ev{
+            .boot_latency_ms = g_boot_diag.ac_response_ms,
+            .uart_port = static_cast<int>(this->uart_port_),
+            .sync_byte = g_boot_diag.ac_sync_byte,
+        };
+        this->hvac_online_callback_(ev);
       }
     }
   }
@@ -196,16 +195,28 @@ void BusMonitor::mark_rx_activity() {
 
 void BusMonitor::snoop_tx(const uint8_t *data, size_t len) {
   this->record_frame(BusDirection::TX, data, len);
-  if (this->core_ != nullptr && this->core_->telemetry().is_verbose_debug()) {
-    this->core_->telemetry().log_uart_frame("TX ->", data, len);
+  if (this->frame_callback_) {
+    BusFrameEvent ev{
+        .timestamp_ms = millis(),
+        .dir = BusDirection::TX,
+        .data = data,
+        .len = len,
+    };
+    this->frame_callback_(ev);
   }
 }
 
 void BusMonitor::snoop_rx(const uint8_t *data, size_t len) {
   this->mark_rx_activity();
   this->record_frame(BusDirection::RX, data, len);
-  if (this->core_ != nullptr && this->core_->telemetry().is_verbose_debug()) {
-    this->core_->telemetry().log_uart_frame("RX <-", data, len);
+  if (this->frame_callback_) {
+    BusFrameEvent ev{
+        .timestamp_ms = millis(),
+        .dir = BusDirection::RX,
+        .data = data,
+        .len = len,
+    };
+    this->frame_callback_(ev);
   }
 }
 
