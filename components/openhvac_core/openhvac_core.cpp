@@ -81,7 +81,7 @@ void OpenHVACCore::setup() {
 #endif
 
   // 5. Observability: Climate State & Driver Logger Interceptors
-  this->telemetry_.setup(*this);
+  this->telemetry_.setup(&this->diag_server_);
 
   // 6. Announce Unified Diagnostic & Identity Banner
   BootBanner::dump(*this, nullptr);

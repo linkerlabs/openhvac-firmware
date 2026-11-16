@@ -27,7 +27,8 @@ class TelemetryStreamer {
   void set_verbose_debug(bool enable);
 
   void set_climate(climate::Climate *climate) { this->climate_ = climate; }
-  void setup(OpenHVACCore &core);
+  void set_diag_server(DiagServer *diag) { this->diag_ = diag; }
+  void setup(DiagServer *diag = nullptr);
   void send_telemetry_event(OpenHVACCore &core);
 
   void format_climate_state(climate::Climate &c);
