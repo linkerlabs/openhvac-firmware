@@ -117,19 +117,19 @@ void BusMonitor::poll() {
   uint32_t raw_flags = uart_ll_get_intraw_mask(hw);
 
   if (raw_flags & UART_INTR_FRAM_ERR) {
-    this->framing_errors_++;
+    this->errors_.framing++;
     uart_ll_clr_intsts_mask(hw, UART_INTR_FRAM_ERR);
   }
   if (raw_flags & UART_INTR_PARITY_ERR) {
-    this->parity_errors_++;
+    this->errors_.parity++;
     uart_ll_clr_intsts_mask(hw, UART_INTR_PARITY_ERR);
   }
   if (raw_flags & UART_INTR_BRK_DET) {
-    this->break_detects_++;
+    this->errors_.break_detect++;
     uart_ll_clr_intsts_mask(hw, UART_INTR_BRK_DET);
   }
   if (raw_flags & UART_INTR_RXFIFO_OVF) {
-    this->fifo_overflows_++;
+    this->errors_.fifo_overflow++;
     uart_ll_clr_intsts_mask(hw, UART_INTR_RXFIFO_OVF);
   }
 #endif
@@ -230,7 +230,7 @@ bool BusMonitor::is_bus_silent(uint32_t timeout_ms) const {
 bool BusMonitor::is_polarity_inverted(uint32_t boot_time_ms, uint32_t grace_period_ms) const {
   return (millis() - boot_time_ms > grace_period_ms) &&
          (this->activity_count_ == 0) &&
-         (this->break_detects_ > 0 || this->framing_errors_ > 5);
+         (this->errors_.break_detect > 0 || this->errors_.framing > 5);
 }
 
 void BusMonitor::record_frame(BusDirection dir, const uint8_t *data, size_t len) {
@@ -248,20 +248,10 @@ void BusMonitor::record_frame(BusDirection dir, const uint8_t *data, size_t len)
   std::memcpy(frame.data, data, frame.len);
 
   // 1. Add to rolling flight recorder history
-  this->history_[this->history_head_] = frame;
-  this->history_head_ = (this->history_head_ + 1) % MAX_SNIFFER_FRAMES;
-  if (this->history_count_ < MAX_SNIFFER_FRAMES) {
-    this->history_count_++;
-  }
+  this->history_.push(frame);
 
   // 2. Add to pending queue for live streaming (ring buffer overwrite policy)
-  if (this->pending_count_ >= MAX_SNIFFER_FRAMES) {
-    this->pending_read_ = (this->pending_read_ + 1) % MAX_SNIFFER_FRAMES;
-    this->pending_count_--;
-  }
-  this->pending_[this->pending_write_] = frame;
-  this->pending_write_ = (this->pending_write_ + 1) % MAX_SNIFFER_FRAMES;
-  this->pending_count_++;
+  this->pending_.push(frame);
 }
 
 static void format_frame(const BusFrame &f, char *dest, size_t max_len) {
@@ -297,7 +287,7 @@ static void format_frame(const BusFrame &f, char *dest, size_t max_len) {
 }
 
 void BusMonitor::drain_to(DiagServer &stream) {
-  if (!stream.is_client_connected() || this->pending_count_ == 0) {
+  if (!stream.is_client_connected() || this->pending_.empty()) {
     return;
   }
 
@@ -305,27 +295,22 @@ void BusMonitor::drain_to(DiagServer &stream) {
   stream.kick_watchdog(10000);
 
   char buf[160];
-  while (this->pending_count_ > 0) {
-    const BusFrame &f = this->pending_[this->pending_read_];
+  BusFrame f;
+  while (this->pending_.pop(f)) {
     format_frame(f, buf, sizeof(buf));
     stream.send(buf);
-
-    this->pending_read_ = (this->pending_read_ + 1) % MAX_SNIFFER_FRAMES;
-    this->pending_count_--;
   }
 }
 
 void BusMonitor::dump_history_to(DiagServer &stream) {
-  if (!stream.is_client_connected() || this->history_count_ == 0) {
+  if (!stream.is_client_connected() || this->history_.empty()) {
     return;
   }
 
   stream.send("--- [3/3] RECENT BUS ACTIVITY & FLIGHT RECORDER (Recent Frames) ---\r\n");
   char buf[160];
-  size_t start = (this->history_head_ + MAX_SNIFFER_FRAMES - this->history_count_) % MAX_SNIFFER_FRAMES;
-  for (size_t i = 0; i < this->history_count_; i++) {
-    size_t idx = (start + i) % MAX_SNIFFER_FRAMES;
-    format_frame(this->history_[idx], buf, sizeof(buf));
+  for (size_t i = 0; i < this->history_.size(); i++) {
+    format_frame(this->history_[i], buf, sizeof(buf));
     stream.send(buf);
   }
   stream.send("-------------------------------------------------------------------\r\n\r\n");

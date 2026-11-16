@@ -67,16 +67,16 @@ void HardwareIdentity::resolve() {
 }
 
 void HardwareIdentity::set_compiled_profile(const std::string &name, const std::string &rev) {
-  this->compiled_name = name;
-  this->compiled_rev = rev;
+  this->compiled.name = name;
+  this->compiled.rev = rev;
   this->board_name = name;
 
   int maj = 1, min = 0;
   const char *p = rev.c_str();
   while (*p && !isdigit(static_cast<unsigned char>(*p))) p++;
   if (*p && sscanf(p, "%d.%d", &maj, &min) >= 1) {
-    this->compiled_rev_major = static_cast<uint8_t>(maj);
-    this->compiled_rev_minor = static_cast<uint8_t>(min);
+    this->compiled.rev_major = static_cast<uint8_t>(maj);
+    this->compiled.rev_minor = static_cast<uint8_t>(min);
     this->rev_major = static_cast<uint8_t>(maj);
     this->rev_minor = static_cast<uint8_t>(min);
   }

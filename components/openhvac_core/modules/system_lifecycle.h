@@ -20,6 +20,24 @@ enum class LifecycleState : uint8_t {
   ROLLBACK_TRIGGERED
 };
 
+struct LoopProfile {
+  uint32_t last_iteration_ms{0};
+  uint32_t last_duration_ms{0};
+  uint32_t max_duration_ms{0};
+
+  void tick(uint32_t now) {
+    if (this->last_iteration_ms > 0) {
+      this->last_duration_ms = now - this->last_iteration_ms;
+      if (this->last_duration_ms > this->max_duration_ms) {
+        this->max_duration_ms = this->last_duration_ms;
+      }
+    }
+    this->last_iteration_ms = now;
+  }
+
+  void reset_max() { this->max_duration_ms = 0; }
+};
+
 class SystemLifecycle {
  public:
   SystemLifecycle() = default;
@@ -51,9 +69,10 @@ class SystemLifecycle {
 
   // Execution timings & profiling
   uint32_t get_boot_time() const { return this->boot_time_; }
-  uint32_t get_loop_time_ms() const { return this->last_loop_time_ms_; }
-  uint32_t get_max_loop_time_ms() const { return this->max_loop_time_ms_; }
-  void reset_max_loop_time() { this->max_loop_time_ms_ = 0; }
+  const LoopProfile &get_loop_profile() const { return this->loop_profile_; }
+  uint32_t get_loop_time_ms() const { return this->loop_profile_.last_duration_ms; }
+  uint32_t get_max_loop_time_ms() const { return this->loop_profile_.max_duration_ms; }
+  void reset_max_loop_time() { this->loop_profile_.reset_max(); }
 
   // Radio & Recovery Modes
   RadioMode get_radio_mode() const { return this->radio_mode_; }
@@ -69,9 +88,7 @@ class SystemLifecycle {
   uint16_t wifi_assoc_ms_{0};
   int8_t initial_rssi_{0};
   uint32_t boot_time_{0};
-  uint32_t last_loop_iteration_ms_{0};
-  uint32_t last_loop_time_ms_{0};
-  uint32_t max_loop_time_ms_{0};
+  LoopProfile loop_profile_{};
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
 };
 

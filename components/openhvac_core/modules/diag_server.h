@@ -15,6 +15,16 @@ enum class DiagServerState : uint8_t {
   CLOSING
 };
 
+struct ClientSession {
+  int fd{-1};
+  uint32_t watchdog_deadline_ms{0};
+
+  bool is_active() const { return this->fd >= 0; }
+  void kick(uint32_t extension_ms, uint32_t now) { this->watchdog_deadline_ms = now + extension_ms; }
+  bool is_expired(uint32_t now) const { return this->is_active() && now > this->watchdog_deadline_ms; }
+  void reset() { this->fd = -1; this->watchdog_deadline_ms = 0; }
+};
+
 class DiagServer;
 using DiagConnectCallback = std::function<void(DiagServer &stream)>;
 
@@ -42,7 +52,7 @@ class DiagServer {
 
   // Session & watchdog management
   bool is_active() const { return this->server_fd_ >= 0; }
-  bool is_client_connected() const { return this->client_fd_ >= 0; }
+  bool is_client_connected() const { return this->session_.is_active(); }
   void kick_watchdog(uint32_t extension_ms = timeouts::DIAG_SERVER_WATCHDOG_MS);
   void close_client(const char *reason = nullptr);
 
@@ -54,9 +64,8 @@ class DiagServer {
 
  private:
   int server_fd_{-1};
-  int client_fd_{-1};
+  ClientSession session_{};
   uint16_t port_{ports::DIAG_SERVER};
-  uint32_t watchdog_deadline_ms_{0};
   uint32_t dropped_bytes_{0};
   DiagServerState state_{DiagServerState::INACTIVE};
   DiagConnectCallback on_connect_{nullptr};

@@ -187,12 +187,12 @@ R"(========================================================
   if (core.identity().is_profile_mismatch()) {
     if (is_tcp) {
       tcp_stream->send(" ! MISMATCH ALERT  : Binary compiled for ");
-      tcp_stream->send(core.identity().compiled_name.c_str());
+      tcp_stream->send(core.identity().compiled.name.c_str());
       tcp_stream->send("!\r\n");
     } else {
       char alert[160];
       snprintf(alert, sizeof(alert), "[E][%s]: MISMATCH ALERT   : Binary compiled for %s Rev %u.x!\r\n",
-               TAG, core.identity().compiled_name.c_str(), core.identity().compiled_rev_major);
+               TAG, core.identity().compiled.name.c_str(), core.identity().compiled.rev_major);
       fputs(alert, stdout);
       fflush(stdout);
     }

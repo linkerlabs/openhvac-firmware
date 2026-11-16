@@ -21,12 +21,11 @@ void PowerMonitor::setup(const BoardProfile *hw) {
   }
 #endif
   float v_cold = this->sample_voltage();
-  this->v_cold_mv_ = static_cast<uint16_t>(v_cold * 1000.0f);
+  this->rf_sag_.cold_mv = static_cast<uint16_t>(v_cold * 1000.0f);
 }
 
 void PowerMonitor::record_post_rf_voltage(float v_post_rf) {
-  this->v_post_rf_mv_ = static_cast<uint16_t>(v_post_rf * 1000.0f);
-  this->v_max_dip_mv_ = static_cast<int16_t>(this->v_cold_mv_) - static_cast<int16_t>(this->v_post_rf_mv_);
+  this->rf_sag_.record_post_rf(v_post_rf);
 }
 
 float PowerMonitor::sample_voltage() {

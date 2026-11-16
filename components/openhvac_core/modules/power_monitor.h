@@ -6,6 +6,17 @@
 namespace esphome {
 namespace openhvac_core {
 
+struct RfTransientSag {
+  uint16_t cold_mv{0};
+  uint16_t post_rf_mv{0};
+  int16_t  max_dip_mv{0};
+
+  void record_post_rf(float v_post_rf) {
+    this->post_rf_mv = static_cast<uint16_t>(v_post_rf * 1000.0f);
+    this->max_dip_mv = static_cast<int16_t>(this->cold_mv) - static_cast<int16_t>(this->post_rf_mv);
+  }
+};
+
 class PowerMonitor {
  public:
   PowerMonitor() = default;
@@ -13,9 +24,10 @@ class PowerMonitor {
   void setup(const BoardProfile *hw);
   float sample_voltage();
   float get_last_voltage() const { return this->last_voltage_; }
-  uint16_t get_cold_voltage_mv() const { return this->v_cold_mv_; }
-  uint16_t get_post_rf_voltage_mv() const { return this->v_post_rf_mv_; }
-  int16_t get_max_dip_mv() const { return this->v_max_dip_mv_; }
+  const RfTransientSag &get_rf_sag() const { return this->rf_sag_; }
+  uint16_t get_cold_voltage_mv() const { return this->rf_sag_.cold_mv; }
+  uint16_t get_post_rf_voltage_mv() const { return this->rf_sag_.post_rf_mv; }
+  int16_t get_max_dip_mv() const { return this->rf_sag_.max_dip_mv; }
   void record_post_rf_voltage(float v_post_rf);
   const char *get_health_summary() const;
   bool is_fault() const;
@@ -26,9 +38,7 @@ class PowerMonitor {
   void init(const BoardProfile *hw);
   const BoardProfile *hw_{nullptr};
   float last_voltage_{0.0f};
-  uint16_t v_cold_mv_{0};
-  uint16_t v_post_rf_mv_{0};
-  int16_t v_max_dip_mv_{0};
+  RfTransientSag rf_sag_{};
   float fallback_divider_{2.0f};
 };
 

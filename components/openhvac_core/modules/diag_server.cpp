@@ -93,14 +93,14 @@ void DiagServer::poll(const DiagConnectCallback &on_connect_callback) {
   socklen_t addr_len = sizeof(client_addr);
   int new_client = accept(this->server_fd_, (struct sockaddr *)&client_addr, &addr_len);
   if (new_client >= 0) {
-    if (this->client_fd_ >= 0) {
+    if (this->session_.is_active()) {
       this->close_client("Superseded by new incoming connection");
     }
-    this->client_fd_ = new_client;
+    this->session_.fd = new_client;
     this->state_ = DiagServerState::CLIENT_CONNECTED;
-    fcntl(this->client_fd_, F_SETFL, O_NONBLOCK);
+    fcntl(this->session_.fd, F_SETFL, O_NONBLOCK);
     int nodelay = 1;
-    setsockopt(this->client_fd_, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+    setsockopt(this->session_.fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
     ESP_LOGI(TAG, "Diagnostic client connected from %s on port %u", inet_ntoa(client_addr.sin_addr), this->port_);
 
     // Initialize inactivity watchdog
@@ -115,9 +115,9 @@ void DiagServer::poll(const DiagConnectCallback &on_connect_callback) {
   }
 
   // 2. Manage active connected client (poll input & check watchdog)
-  if (this->client_fd_ >= 0) {
+  if (this->session_.is_active()) {
     char rx_buf[32];
-    int n = recv(this->client_fd_, rx_buf, sizeof(rx_buf) - 1, MSG_DONTWAIT);
+    int n = recv(this->session_.fd, rx_buf, sizeof(rx_buf) - 1, MSG_DONTWAIT);
     if (n > 0) {
       // Keystroke / input received: refresh watchdog
       this->kick_watchdog(timeouts::DIAG_SERVER_WATCHDOG_MS);
@@ -137,7 +137,7 @@ void DiagServer::poll(const DiagConnectCallback &on_connect_callback) {
     }
 
     // Check 10-second watchdog
-    if (millis() > this->watchdog_deadline_ms_) {
+    if (this->session_.is_expired(millis())) {
       this->send("\r\n[OpenHVAC: Diagnostic session timeout (10s inactivity) - Auto Disconnected]\r\n");
       this->close_client("10s Inactivity Watchdog Expired");
     }
@@ -150,20 +150,20 @@ void DiagServer::loop() {
 }
 
 void DiagServer::kick_watchdog(uint32_t extension_ms) {
-  this->watchdog_deadline_ms_ = millis() + extension_ms;
+  this->session_.kick(extension_ms, millis());
 }
 
 void DiagServer::close_client(const char *reason) {
 #ifdef USE_ESP32
-  if (this->client_fd_ >= 0) {
+  if (this->session_.is_active()) {
     this->state_ = DiagServerState::CLOSING;
     if (reason != nullptr) {
       ESP_LOGI(TAG, "Closing diagnostic client: %s", reason);
     }
     // Graceful TCP shutdown: send FIN to notify client (curl/nc) to exit immediately
-    shutdown(this->client_fd_, SHUT_RDWR);
-    close(this->client_fd_);
-    this->client_fd_ = -1;
+    shutdown(this->session_.fd, SHUT_RDWR);
+    close(this->session_.fd);
+    this->session_.reset();
     this->state_ = (this->server_fd_ >= 0) ? DiagServerState::LISTENING : DiagServerState::INACTIVE;
   }
 #endif
@@ -177,14 +177,14 @@ void DiagServer::send(const char *msg) {
 
 void DiagServer::send(const uint8_t *data, size_t len) {
 #ifdef USE_ESP32
-  if (this->client_fd_ < 0 || data == nullptr || len == 0) {
+  if (!this->session_.is_active() || data == nullptr || len == 0) {
     return;
   }
 
   size_t sent = 0;
   uint8_t retries = 0;
   while (sent < len) {
-    int res = ::send(this->client_fd_, data + sent, len - sent, MSG_DONTWAIT);
+    int res = ::send(this->session_.fd, data + sent, len - sent, MSG_DONTWAIT);
     if (res < 0) {
       if ((errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) && retries < 5) {
         // TCP TX window full during snapshot burst: yield 1ms to let LwIP drain packet

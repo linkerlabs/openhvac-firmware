@@ -90,13 +90,7 @@ void SystemLifecycle::init() {
 void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe) {
 #ifdef USE_ESP32
   // 0. Loop execution duration profiling & high-water mark
-  if (last_loop_iteration_ms_ > 0) {
-    last_loop_time_ms_ = now - last_loop_iteration_ms_;
-    if (last_loop_time_ms_ > max_loop_time_ms_) {
-      max_loop_time_ms_ = last_loop_time_ms_;
-    }
-  }
-  last_loop_iteration_ms_ = now;
+  this->loop_profile_.tick(now);
 
   // 1. 30-Second Stability Rollback Qualification
   poll_runtime(now - boot_time_, is_hardware_safe);

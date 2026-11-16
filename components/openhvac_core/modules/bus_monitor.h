@@ -32,6 +32,70 @@ struct BusFrame {
   uint8_t data[32]{0};  // HVAC packets are typically 5-24 bytes
 };
 
+struct UartErrorCounters {
+  uint32_t framing{0};
+  uint32_t parity{0};
+  uint32_t fifo_overflow{0};
+  uint32_t break_detect{0};
+
+  bool has_errors() const {
+    return (framing | parity | fifo_overflow | break_detect) != 0;
+  }
+  void reset() { *this = {}; }
+};
+
+template <typename T, size_t N>
+struct CircularHistory {
+  T items[N]{};
+  size_t head{0};
+  size_t count{0};
+
+  void push(const T &item) {
+    this->items[this->head] = item;
+    this->head = (this->head + 1) % N;
+    if (this->count < N) this->count++;
+  }
+
+  size_t size() const { return this->count; }
+  bool empty() const { return this->count == 0; }
+  void clear() { this->head = this->count = 0; }
+
+  const T &operator[](size_t i) const {
+    size_t start = (this->head + N - this->count) % N;
+    return this->items[(start + i) % N];
+  }
+};
+
+template <typename T, size_t N>
+struct FifoQueue {
+  T items[N]{};
+  size_t read_idx{0};
+  size_t write_idx{0};
+  size_t count{0};
+
+  void push(const T &item) {
+    if (this->count >= N) {
+      this->read_idx = (this->read_idx + 1) % N;
+      this->count--;
+    }
+    this->items[this->write_idx] = item;
+    this->write_idx = (this->write_idx + 1) % N;
+    this->count++;
+  }
+
+  bool pop(T &out) {
+    if (this->count == 0) return false;
+    out = this->items[this->read_idx];
+    this->read_idx = (this->read_idx + 1) % N;
+    this->count--;
+    return true;
+  }
+
+  size_t size() const { return this->count; }
+  bool empty() const { return this->count == 0; }
+  void clear() { this->read_idx = this->write_idx = this->count = 0; }
+};
+
 class BusMonitor {
  public:
   BusMonitor() = default;
@@ -77,10 +141,11 @@ class BusMonitor {
   void dump_history_to(DiagServer &stream);
 
   // Hardware counters
-  uint32_t get_framing_errors() const { return this->framing_errors_; }
-  uint32_t get_parity_errors() const { return this->parity_errors_; }
-  uint32_t get_fifo_overflows() const { return this->fifo_overflows_; }
-  uint32_t get_break_detects() const { return this->break_detects_; }
+  const UartErrorCounters &get_error_counters() const { return this->errors_; }
+  uint32_t get_framing_errors() const { return this->errors_.framing; }
+  uint32_t get_parity_errors() const { return this->errors_.parity; }
+  uint32_t get_fifo_overflows() const { return this->errors_.fifo_overflow; }
+  uint32_t get_break_detects() const { return this->errors_.break_detect; }
   uint32_t get_activity_count() const { return this->activity_count_; }
   uint32_t get_last_bus_activity() const { return this->last_bus_activity_; }
   bool is_hvac_online() const { return this->hvac_online_; }
@@ -107,24 +172,14 @@ class BusMonitor {
   uint32_t activity_count_{0};
   uint32_t last_poll_ms_{0};
 
-  uint32_t framing_errors_{0};
-  uint32_t parity_errors_{0};
-  uint32_t fifo_overflows_{0};
-  uint32_t break_detects_{0};
+  UartErrorCounters errors_{};
   bool auto_invert_tested_{false};
   BusState state_{BusState::BOOT_GRACE};
 
   // Fixed rolling buffer of sniffer frames (Flight Recorder)
   static constexpr size_t MAX_SNIFFER_FRAMES = 8;
-  BusFrame history_[MAX_SNIFFER_FRAMES]{};
-  size_t history_head_{0};
-  size_t history_count_{0};
-
-  // Queue of unstreamed frames waiting for active TCP client
-  BusFrame pending_[MAX_SNIFFER_FRAMES]{};
-  size_t pending_read_{0};
-  size_t pending_write_{0};
-  size_t pending_count_{0};
+  CircularHistory<BusFrame, MAX_SNIFFER_FRAMES> history_{};
+  FifoQueue<BusFrame, MAX_SNIFFER_FRAMES> pending_{};
 };
 
 }  // namespace openhvac_core

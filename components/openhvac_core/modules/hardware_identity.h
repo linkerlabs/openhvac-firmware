@@ -15,6 +15,13 @@ enum class HalSyncState : uint8_t {
   UNPROVISIONED_ERROR   = 3
 };
 
+struct CompiledProfileFallback {
+  std::string name{"openhvac"};
+  std::string rev{"1.0"};
+  uint8_t rev_major{1};
+  uint8_t rev_minor{0};
+};
+
 struct HardwareIdentity {
   std::string board_name{"openhvac"};
   uint8_t rev_major{1};
@@ -28,11 +35,8 @@ struct HardwareIdentity {
   uint16_t identity_crc{0};
   HalSyncState hal_state{HalSyncState::FALLBACK_NVS_ONLY};
 
-  // Compiled defaults
-  std::string compiled_name{"openhvac"};
-  std::string compiled_rev{"1.0"};
-  uint8_t compiled_rev_major{1};
-  uint8_t compiled_rev_minor{0};
+  // Compiled fallback profile
+  CompiledProfileFallback compiled{};
 
   const BoardProfile *profile_{nullptr};
 
