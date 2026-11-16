@@ -9,8 +9,6 @@ namespace openhvac_core {
 
 #define OPENHVAC_RTC_MAGIC 0x48564143  // "HVAC" in ASCII
 
-class OpenHVACCore;
-
 enum class LifecycleState : uint8_t {
   BOOT_INIT = 0,
   PROVISIONING_CHECK,
@@ -32,16 +30,13 @@ class SystemLifecycle {
   // Initializes RTC memory, decodes reset reason, and tracks consecutive boots
   void init();
 
-  // Cooperative main loop tick: evaluates network association (RF voltage dip capture)
-  // and qualifies boot slot stability (> 30s)
-  void loop(uint32_t now, OpenHVACCore &core);
+  // Cooperative main loop tick: profiles loop execution and qualifies boot slot stability (> 30s)
+  void loop(uint32_t now, bool is_hardware_safe = true);
 
   // Status & Telemetry accessors
   LifecycleState get_state() const { return this->state_; }
   const char *get_state_name() const;
   void poll_runtime(uint32_t uptime_ms, bool is_hardware_safe = true);
-  bool is_wifi_rf_sampled() const { return this->wifi_rf_sampled_; }
-  void reset_wifi_rf_sampled() { this->wifi_rf_sampled_ = false; }
   const char *get_reset_reason() const;
 
   // Silicon RTC Crash & Reboot Counters (survives soft reboots)
@@ -61,16 +56,9 @@ class SystemLifecycle {
   bool is_recovery_override() const;
   static bool is_rtc_recovery_override();
 
-  // Boot Slot Trial Rollback Supervisor
-  static void arm_trial_rollback(uint32_t fallback_address);
-  static void cancel_trial_rollback();
-  static bool is_trial_active();
-  static uint32_t get_fallback_address();
-
  private:
   LifecycleState state_{LifecycleState::BOOT_INIT};
   bool boot_marked_stable_{false};
-  bool wifi_rf_sampled_{false};
   std::string reset_reason_str_{"Unknown"};
   uint32_t boot_time_{0};
   uint32_t last_loop_iteration_ms_{0};

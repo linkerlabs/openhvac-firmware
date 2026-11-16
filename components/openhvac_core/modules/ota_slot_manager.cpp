@@ -1,5 +1,4 @@
 #include "ota_slot_manager.h"
-#include "system_lifecycle.h"
 #include "openhvac_descriptor.h"
 #include "../openhvac_config.h"
 #include <cstdio>
@@ -12,6 +11,21 @@
 #include <esp_app_desc.h>
 #include <esp_image_format.h>
 #include "esphome/core/hal.h"
+
+#if defined(USE_ARDUINO) && defined(CONFIG_APP_ROLLBACK_ENABLE)
+// Defer Arduino's automatic early-boot rollback cancellation.
+// Guarantees OpenHVAC's 30-second stable runtime supervisor qualifies the update.
+extern "C" bool verifyRollbackLater() {
+  return true;
+}
+#endif
+
+#define OPENHVAC_OTA_RTC_MAGIC 0x4F544153  // "OTAS"
+RTC_NOINIT_ATTR static struct {
+  uint32_t magic;
+  uint32_t trial_active;
+  uint32_t fallback_address;
+} s_ota_rtc;
 #endif
 
 namespace esphome {
@@ -227,11 +241,11 @@ bool OtaSlotManager::execute_safe_slot_swap() {
   fflush(stdout);
 
   // Arm trial rollback in RTC RAM before writing otadata
-  SystemLifecycle::arm_trial_rollback(running->address);
+  OtaSlotManager::arm_trial_rollback(running->address);
 
   esp_err_t err = esp_ota_set_boot_partition(next);
   if (err != ESP_OK) {
-    SystemLifecycle::cancel_trial_rollback();
+    OtaSlotManager::cancel_trial_rollback();
     char err_buf[128];
     snprintf(err_buf, sizeof(err_buf), "[ERROR] esp_ota_set_boot_partition failed: %s\n", esp_err_to_name(err));
     fputs(err_buf, stdout);
@@ -290,8 +304,124 @@ std::string OtaSlotManager::get_inactive_slot_status() const {
   return res.rejection_reason;
 }
 
-bool OtaSlotManager::is_trial_active() const {
-  return SystemLifecycle::is_trial_active();
+void OtaSlotManager::arm_trial_rollback(uint32_t fallback_address) {
+#ifdef USE_ESP32
+  s_ota_rtc.magic = OPENHVAC_OTA_RTC_MAGIC;
+  s_ota_rtc.trial_active = 1;
+  s_ota_rtc.fallback_address = fallback_address;
+#endif
+}
+
+void OtaSlotManager::cancel_trial_rollback() {
+#ifdef USE_ESP32
+  if (s_ota_rtc.magic == OPENHVAC_OTA_RTC_MAGIC) {
+    s_ota_rtc.trial_active = 0;
+    s_ota_rtc.fallback_address = 0;
+  }
+#endif
+}
+
+bool OtaSlotManager::is_trial_active() {
+#ifdef USE_ESP32
+  if (s_ota_rtc.magic != OPENHVAC_OTA_RTC_MAGIC) {
+    return false;
+  }
+  return s_ota_rtc.trial_active == 1;
+#else
+  return false;
+#endif
+}
+
+uint32_t OtaSlotManager::get_fallback_address() {
+#ifdef USE_ESP32
+  if (s_ota_rtc.magic != OPENHVAC_OTA_RTC_MAGIC) {
+    return 0;
+  }
+  return s_ota_rtc.fallback_address;
+#else
+  return 0;
+#endif
+}
+
+bool OtaSlotManager::evaluate_trial_boot(uint32_t unstable_reboot_count) {
+#ifdef USE_ESP32
+  if (s_ota_rtc.magic != OPENHVAC_OTA_RTC_MAGIC) {
+    s_ota_rtc.magic = OPENHVAC_OTA_RTC_MAGIC;
+    s_ota_rtc.trial_active = 0;
+    s_ota_rtc.fallback_address = 0;
+  }
+
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  esp_ota_img_states_t ota_state = ESP_OTA_IMG_UNDEFINED;
+  bool is_pending_verify = (running != nullptr &&
+                            esp_ota_get_state_partition(running, &ota_state) == ESP_OK &&
+                            (ota_state == ESP_OTA_IMG_PENDING_VERIFY || ota_state == ESP_OTA_IMG_NEW));
+
+  if ((s_ota_rtc.trial_active == 1 || is_pending_verify) && unstable_reboot_count >= 2) {
+    fputs("\n======================================================================\n"
+          " [SAFETY CRITICAL] OTA TRIAL BOOTLOOP / CRASH DETECTED!\n"
+          " Unstable reboot threshold exceeded during trial / verification.\n"
+          " Automatically rolling back to fallback boot slot...\n"
+          "======================================================================\n\n", stdout);
+    fflush(stdout);
+
+    s_ota_rtc.trial_active = 0;
+
+    // 1. Permanently condemn failing image in otadata and trigger rollback
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+
+    // 2. Fallback to manual partition swap if mark_app_invalid did not reboot
+    if (s_ota_rtc.fallback_address != 0) {
+      esp_partition_iterator_t it = esp_partition_find(
+          ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, nullptr);
+      const esp_partition_t *fallback_part = nullptr;
+      while (it != nullptr) {
+        const esp_partition_t *p = esp_partition_get(it);
+        if (p != nullptr && p->address == s_ota_rtc.fallback_address) {
+          fallback_part = p;
+          break;
+        }
+        it = esp_partition_next(it);
+      }
+      esp_partition_iterator_release(it);
+
+      s_ota_rtc.fallback_address = 0;
+      if (fallback_part != nullptr) {
+        esp_ota_set_boot_partition(fallback_part);
+        esp_restart();
+      }
+    }
+    s_ota_rtc.fallback_address = 0;
+    return true;
+  } else if (s_ota_rtc.trial_active == 1 || is_pending_verify) {
+    fputs("[SYSTEM] Booting in OTA Trial / Pending Verification mode. Awaiting 30s stable runtime threshold...\n", stdout);
+    fflush(stdout);
+  }
+  return false;
+#else
+  return false;
+#endif
+}
+
+bool OtaSlotManager::commit_stable_slot() {
+#ifdef USE_ESP32
+  // Commit boot partition in ESP-IDF otadata sector to permanently seal rollback
+  esp_err_t ota_err = esp_ota_mark_app_valid_cancel_rollback();
+  if (ota_err == ESP_OK) {
+    fputs("[SYSTEM] ESP-IDF OTA boot slot marked VALID and committed to otadata.\n", stdout);
+    fflush(stdout);
+  }
+
+  if (s_ota_rtc.magic == OPENHVAC_OTA_RTC_MAGIC && s_ota_rtc.trial_active == 1) {
+    s_ota_rtc.trial_active = 0;
+    s_ota_rtc.fallback_address = 0;
+    fputs("[SYSTEM] Slot trial confirmed stable (>30s). Boot slot permanently committed!\n", stdout);
+    fflush(stdout);
+  }
+  return ota_err == ESP_OK;
+#else
+  return true;
+#endif
 }
 
 }  // namespace openhvac_core

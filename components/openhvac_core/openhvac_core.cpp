@@ -1,4 +1,5 @@
 #include "openhvac_core.h"
+#include "openhvac_config.h"
 #include "modules/boot_banner.h"
 #include "modules/boot_diagnostics.h"
 #include "modules/provisioning_guard.h"
@@ -18,6 +19,7 @@
 #include <cstring>
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
+#include "esphome/components/wifi/wifi_component.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -91,19 +93,34 @@ void OpenHVACCore::loop() {
   uint32_t now = millis();
 
 #ifdef USE_ESP32
-  // 1. Executive Lifecycle: Loop profiling, Wi-Fi RF dip, stability rollback commit
-  this->lifecycle_.loop(now, *this);
+  // 1. Executive Lifecycle: Loop profiling & 30s stability rollback qualification
+  bool is_hardware_safe = !this->identity_.is_profile_mismatch() && !this->power_monitor_.is_fault();
+  this->lifecycle_.loop(now, is_hardware_safe);
 
-  // 2. Physical HVAC Comm Bus: UART statistics & autonomous polarity self-healing
+  // 2. Wi-Fi Association & RF Rail Dip Measurement
+  if (!this->wifi_rf_sampled_ && wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
+    this->wifi_rf_sampled_ = true;
+    g_boot_diag.wifi_assoc_ms = static_cast<uint16_t>(now - this->lifecycle_.get_boot_time());
+    g_boot_diag.initial_rssi = static_cast<int8_t>(wifi::global_wifi_component->wifi_rssi());
+    g_boot_diag.v_post_rf_mv = static_cast<uint16_t>(this->power_monitor_.sample_voltage() * 1000.0f);
+    g_boot_diag.v_max_dip_mv = static_cast<int16_t>(g_boot_diag.v_cold_mv) - static_cast<int16_t>(g_boot_diag.v_post_rf_mv);
+
+    this->diag_server_.init(ports::DIAG_SERVER);
+
+    // Proudly announce Wi-Fi connection and output machine-parseable marker on UART0
+    BootBanner::dump_wifi_connected(*this, nullptr);
+  }
+
+  // 3. Physical HVAC Comm Bus: UART statistics & autonomous polarity self-healing
   this->bus_monitor_.loop(this->lifecycle_.get_boot_time());
 
-  // 3. Out-of-band Diagnostic Server: Socket polling, client handshake, sniffer draining
+  // 4. Out-of-band Diagnostic Server: Socket polling, client handshake, sniffer draining
   this->diag_server_.loop();
   if (this->diag_server_.is_client_connected()) {
     this->bus_monitor_.drain_to(this->diag_server_);
   }
 
-  // 4. Observability: Periodic 10s health telemetry (emitted when verbose debug is active)
+  // 5. Observability: Periodic 10s health telemetry (emitted when verbose debug is active)
   this->telemetry_.loop(now, *this);
 #endif
 }

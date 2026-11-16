@@ -47,7 +47,14 @@ class OtaSlotManager {
   std::string get_inactive_slot_version() const;
   std::string get_inactive_slot_compile_date() const;
   std::string get_inactive_slot_status() const;
-  bool is_trial_active() const;
+
+  // Dual-OTA Trial & Rollback Supervisor (RTC RAM & otadata)
+  static void arm_trial_rollback(uint32_t fallback_address);
+  static void cancel_trial_rollback();
+  static bool is_trial_active();
+  static uint32_t get_fallback_address();
+  static bool evaluate_trial_boot(uint32_t unstable_reboot_count);
+  static bool commit_stable_slot();
 
  private:
 #if defined(OPENHVAC_BRAND)

@@ -59,6 +59,7 @@ class OpenHVACCore : public Component {
   OtaSlotManager ota_manager_;
   HardwareIdentity identity_{};
   SystemLifecycle lifecycle_{};
+  bool wifi_rf_sampled_{false};
 };
 
 }  // namespace openhvac_core
