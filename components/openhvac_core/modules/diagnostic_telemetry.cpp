@@ -38,7 +38,7 @@ DiagnosticTelemetrySnapshot DiagnosticTelemetrySnapshot::capture(const OpenHVACC
   snap.hw_sku = core.identity().get_hw_sku();
 
   // 2. Firmware Build & Git Versioning
-  snap.firmware_version = core.get_firmware_version();
+  snap.firmware_version = system_info::get_firmware_version();
   snprintf(snap.commit, sizeof(snap.commit), "%s", system_info::get_short_sha().c_str());
   snap.branch = OPENHVAC_GIT_BRANCH;
   snap.active_slot = core.ota().get_running_partition_name();

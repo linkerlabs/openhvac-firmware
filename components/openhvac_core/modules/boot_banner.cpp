@@ -128,8 +128,8 @@ R"(========================================================
   );
   emit_raw(boot_token);
 
-  emit_kv("Firmware Version", "v%s (%s)", core.get_firmware_version(), core.get_brand());
-  emit_kv("Build Tracking", "%s", core.get_build_summary().c_str());
+  emit_kv("Firmware Version", "v%s (%s)", system_info::get_firmware_version(), system_info::get_brand());
+  emit_kv("Build Tracking", "%s", system_info::get_build_summary().c_str());
   emit_kv("IP Address", "%s", system_info::get_ip_address().c_str());
   if (is_tcp) {
     emit_kv("Diagnostic Link", "Active TCP Stream [Port %u]", tcp_stream->get_port());
@@ -338,7 +338,7 @@ void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagServer *tcp_s
   char machine_token[buffers::MACHINE_TOKEN_LEN];
   snprintf(machine_token, sizeof(machine_token),
            "\r\n[OPENHVAC:HVAC_ONLINE] brand=%s port=%d tx_pin=GPIO%u rx_pin=GPIO%u latency_ms=%u\r\n",
-           core.get_brand(),
+           system_info::get_brand(),
            static_cast<int>(core.bus().get_uart_port()),
            OPENHVAC_PIN_HVAC_TX,
            OPENHVAC_PIN_HVAC_RX,
@@ -378,7 +378,7 @@ void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagServer *tcp_s
   emit_line(SEP_DOUBLE);
   emit_line(" >>> OPENHVAC HVAC BUS LINK ESTABLISHED <<<");
   emit_line(SEP_SINGLE);
-  emit_fmt(" Brand Target     : %s", core.get_brand());
+  emit_fmt(" Brand Target     : %s", system_info::get_brand());
   emit_fmt(" HVAC Integration : %s", system_info::get_hvac_lib_summary().c_str());
   emit_fmt(" UART Physical    : Port %d (TX=GPIO%u | RX=GPIO%u)",
            static_cast<int>(core.bus().get_uart_port()), OPENHVAC_PIN_HVAC_TX, OPENHVAC_PIN_HVAC_RX);

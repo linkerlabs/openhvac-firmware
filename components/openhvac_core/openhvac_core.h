@@ -50,11 +50,6 @@ class OpenHVACCore : public Component {
   SystemLifecycle &lifecycle() { return this->lifecycle_; }
   const SystemLifecycle &lifecycle() const { return this->lifecycle_; }
 
-  // 3. Metadata Accessors
-  const char *get_firmware_version() const { return system_info::get_firmware_version(); }
-  const char *get_brand() const { return system_info::get_brand(); }
-  std::string get_build_summary() const { return system_info::get_build_summary(); }
-
  private:
   // Subsystems
   PowerMonitor power_monitor_;
