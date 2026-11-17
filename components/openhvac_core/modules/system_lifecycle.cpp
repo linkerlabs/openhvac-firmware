@@ -35,8 +35,8 @@ RadioMode SystemLifecycle::setup(int status_led_pin, RadioMode current_mode) {
 #endif
 }
 
-const char *SystemLifecycle::get_state_name() const {
-  switch (this->state_) {
+const char *lifecycle_state_to_string(LifecycleState state) {
+  switch (state) {
     case LifecycleState::BOOT_INIT:          return "Boot Init";
     case LifecycleState::PROVISIONING_CHECK: return "Provisioning Check";
     case LifecycleState::WIFI_CONNECTING:    return "Wi-Fi Connecting";
@@ -47,6 +47,44 @@ const char *SystemLifecycle::get_state_name() const {
     case LifecycleState::ROLLBACK_TRIGGERED: return "Rollback Triggered";
     default:                                 return "Unknown";
   }
+}
+
+LifecycleState evaluate_lifecycle_state(
+    LifecycleState current_state,
+    const OtaBootState &ota_state,
+    bool is_hardware_safe
+) {
+  if (current_state == LifecycleState::ROLLBACK_TRIGGERED) {
+    return LifecycleState::ROLLBACK_TRIGGERED;
+  }
+  if (ota_state.is_trial && !ota_state.is_stable) {
+    return LifecycleState::TRIAL_QUALIFYING;
+  }
+  if (!is_hardware_safe) {
+    return LifecycleState::DEGRADED_OPERATION;
+  }
+  return LifecycleState::COMMITTED_STABLE;
+}
+
+bool evaluate_stability_qualification(
+    const OtaBootState &ota_state,
+    uint32_t uptime_ms,
+    bool is_hardware_safe
+) {
+  if (!ota_state.is_trial || ota_state.is_stable) {
+    return false;
+  }
+  if (uptime_ms < cal_constants::STABLE_RUNTIME_MS) {
+    return false;
+  }
+  if (!is_hardware_safe) {
+    return false;
+  }
+  return true;
+}
+
+const char *SystemLifecycle::get_state_name() const {
+  return lifecycle_state_to_string(this->state_);
 }
 
 void SystemLifecycle::init() {
@@ -119,38 +157,23 @@ void SystemLifecycle::init() {
 }
 
 void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe) {
-#ifdef USE_ESP32
   // 0. Loop execution duration profiling & high-water mark
   this->loop_profile_.tick(now);
 
   // 1. 30-Second Stability Rollback Qualification (only for active OTA trials)
-  poll_runtime(now - boot_time_, is_hardware_safe);
+  poll_runtime(now - this->boot_time_, is_hardware_safe);
 
-  // 2. Update formal Lifecycle State
-  if (state_ == LifecycleState::ROLLBACK_TRIGGERED) {
-    // Retain rollback triggered state
-  } else if (this->ota_state_.is_trial && !this->ota_state_.is_stable) {
-    state_ = LifecycleState::TRIAL_QUALIFYING;
-  } else if (!is_hardware_safe) {
-    state_ = LifecycleState::DEGRADED_OPERATION;
-  } else {
-    state_ = LifecycleState::COMMITTED_STABLE;
-  }
-#endif
+  // 2. Update formal Lifecycle State via pure FSM evaluator
+  this->state_ = evaluate_lifecycle_state(this->state_, this->ota_state_, is_hardware_safe);
 }
 
 void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe) {
-#ifdef USE_ESP32
   // Only qualify and commit if we are in an active post-OTA trial
-  if (this->ota_state_.is_trial && !this->ota_state_.is_stable && (uptime_ms >= cal_constants::STABLE_RUNTIME_MS)) {
-    if (!is_hardware_safe) {
-      // Defer validation while critical hardware faults or profile mismatches persist
-      return;
-    }
-
+  if (evaluate_stability_qualification(this->ota_state_, uptime_ms, is_hardware_safe)) {
     this->ota_state_.is_stable = true;
     this->state_ = LifecycleState::COMMITTED_STABLE;
 
+#ifdef USE_ESP32
     // Commit boot partition in ESP-IDF otadata sector to permanently seal rollback
     OtaSlotManager::commit_stable_slot();
 
@@ -159,8 +182,8 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe) {
       fputs("[SYSTEM] Stable runtime threshold reached (30s). Reboot failsafe counter reset.\n", stdout);
       fflush(stdout);
     }
-  }
 #endif
+  }
 }
 
 bool SystemLifecycle::is_recovery_override() const {

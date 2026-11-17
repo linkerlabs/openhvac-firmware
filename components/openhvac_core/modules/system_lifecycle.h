@@ -57,6 +57,21 @@ struct LoopProfile {
   void reset_max() { this->max_duration_ms = 0; }
 };
 
+// Pure FSM Evaluation Functions (Functional Core)
+const char *lifecycle_state_to_string(LifecycleState state);
+
+LifecycleState evaluate_lifecycle_state(
+    LifecycleState current_state,
+    const OtaBootState &ota_state,
+    bool is_hardware_safe
+);
+
+bool evaluate_stability_qualification(
+    const OtaBootState &ota_state,
+    uint32_t uptime_ms,
+    bool is_hardware_safe
+);
+
 class SystemLifecycle {
  public:
   SystemLifecycle() = default;
