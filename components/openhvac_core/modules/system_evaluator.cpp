@@ -4,8 +4,6 @@
 
 #ifdef USE_ESP32
 #include <esp_system.h>
-#include <esp_ota_ops.h>
-#include <esp_partition.h>
 #endif
 
 namespace esphome {
@@ -18,21 +16,13 @@ SystemVerdict SystemVerdict::evaluate(const OpenHVACCore &core) {
   v.app_version = system_info::get_firmware_version();
   snprintf(v.commit, sizeof(v.commit), "%s", system_info::get_short_sha().c_str());
 
-  // 1. Evaluate Flash & Rollback Status
-#ifdef USE_ESP32
-  const esp_partition_t *running = esp_ota_get_running_partition();
-  esp_ota_img_states_t ota_state = ESP_OTA_IMG_UNDEFINED;
-  if (running != nullptr) {
-    esp_ota_get_state_partition(running, &ota_state);
-  }
-  const esp_partition_t *last_invalid = esp_ota_get_last_invalid_partition();
-
-  if (ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
-    v.flash_status = "verifying";
-    v.fail_reason = "none";
-  } else if (last_invalid != nullptr) {
+  // 1. Evaluate Flash & Rollback Status (100% RAM-backed via SystemLifecycle)
+  if (core.lifecycle().is_ota_rolled_back()) {
     v.flash_status = "rolled_back";
     v.fail_reason = "ota_rollback_triggered";
+  } else if (core.lifecycle().is_ota_trial() && !core.lifecycle().is_boot_marked_stable()) {
+    v.flash_status = "verifying";
+    v.fail_reason = "none";
   } else if (core.identity().is_profile_mismatch()) {
     v.flash_status = "degraded";
     v.fail_reason = "profile_mismatch";
@@ -46,10 +36,6 @@ SystemVerdict SystemVerdict::evaluate(const OpenHVACCore &core) {
     v.flash_status = "verified";
     v.fail_reason = "none";
   }
-#else
-  v.flash_status = "verified";
-  v.fail_reason = "none";
-#endif
 
   // 2. Evaluate Bus Link State
   if (core.bus().is_bus_silent()) {

@@ -80,9 +80,16 @@ class SystemLifecycle {
   bool is_recovery_override() const;
   static bool is_rtc_recovery_override();
 
+  // OTA Trial & Rollback status (evaluated once at boot, cached in RAM)
+  bool is_ota_trial() const { return this->is_ota_trial_; }
+  bool is_ota_rolled_back() const { return this->is_ota_rolled_back_; }
+  bool is_boot_marked_stable() const { return this->boot_marked_stable_; }
+
  private:
   LifecycleState state_{LifecycleState::BOOT_INIT};
   bool boot_marked_stable_{false};
+  bool is_ota_trial_{false};
+  bool is_ota_rolled_back_{false};
   std::string reset_reason_str_{"Unknown"};
   uint8_t reset_reason_code_{0};
   uint16_t wifi_assoc_ms_{0};

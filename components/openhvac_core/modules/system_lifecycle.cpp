@@ -7,6 +7,8 @@
 #ifdef USE_ESP32
 #include <esp_system.h>
 #include <esp_attr.h>
+#include <esp_ota_ops.h>
+#include <esp_partition.h>
 
 // Survives software reboots, task watchdogs, and brief supply dips without flash wear
 RTC_NOINIT_ATTR static struct {
@@ -49,6 +51,8 @@ const char *SystemLifecycle::get_state_name() const {
 
 void SystemLifecycle::init() {
   boot_marked_stable_ = false;
+  is_ota_trial_ = false;
+  is_ota_rolled_back_ = false;
   state_ = LifecycleState::BOOT_INIT;
 
 #ifdef USE_ESP32
@@ -62,10 +66,38 @@ void SystemLifecycle::init() {
   s_rtc_store.boot_count++;
   s_rtc_store.unstable_reboot_count++;
 
-  // Check if current boot is an active trial that failed to reach stable runtime
+  // 1. Inspect running partition OTA state directly from otadata
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  esp_ota_img_states_t ota_state = ESP_OTA_IMG_UNDEFINED;
+  if (running != nullptr) {
+    esp_ota_get_state_partition(running, &ota_state);
+  }
+
+  // Check if current boot is an active post-OTA maiden flight awaiting verification
+  if (ota_state == ESP_OTA_IMG_PENDING_VERIFY || ota_state == ESP_OTA_IMG_NEW) {
+    this->is_ota_trial_ = true;
+    this->boot_marked_stable_ = false;
+    this->state_ = LifecycleState::TRIAL_QUALIFYING;
+  } else {
+    // Normal boot: image was already committed stable on a previous session
+    this->is_ota_trial_ = false;
+    this->boot_marked_stable_ = true;
+    this->state_ = LifecycleState::COMMITTED_STABLE;
+  }
+
+  // 2. Check if current boot is an active trial that failed to reach stable runtime
   if (OtaSlotManager::evaluate_trial_boot(s_rtc_store.unstable_reboot_count)) {
     s_rtc_store.unstable_reboot_count = 0;
-    state_ = LifecycleState::ROLLBACK_TRIGGERED;
+    this->is_ota_rolled_back_ = true;
+    this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
+  } else {
+    // Also detect if alternate slot was condemned while a trial latch was active
+    const esp_partition_t *last_invalid = esp_ota_get_last_invalid_partition();
+    if (last_invalid != nullptr && OtaSlotManager::is_trial_active()) {
+      this->is_ota_rolled_back_ = true;
+      this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
+      OtaSlotManager::cancel_trial_rollback();  // Clear latch so future boots are not falsely tainted
+    }
   }
 
   esp_reset_reason_t reason = esp_reset_reason();
@@ -92,13 +124,13 @@ void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe) {
   // 0. Loop execution duration profiling & high-water mark
   this->loop_profile_.tick(now);
 
-  // 1. 30-Second Stability Rollback Qualification
+  // 1. 30-Second Stability Rollback Qualification (only for active OTA trials)
   poll_runtime(now - boot_time_, is_hardware_safe);
 
   // 2. Update formal Lifecycle State
   if (state_ == LifecycleState::ROLLBACK_TRIGGERED) {
     // Retain rollback triggered state
-  } else if (!boot_marked_stable_) {
+  } else if (this->is_ota_trial_ && !this->boot_marked_stable_) {
     state_ = LifecycleState::TRIAL_QUALIFYING;
   } else if (!is_hardware_safe) {
     state_ = LifecycleState::DEGRADED_OPERATION;
@@ -110,13 +142,15 @@ void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe) {
 
 void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe) {
 #ifdef USE_ESP32
-  if (!boot_marked_stable_ && (uptime_ms >= cal_constants::STABLE_RUNTIME_MS)) {
+  // Only qualify and commit if we are in an active post-OTA trial
+  if (this->is_ota_trial_ && !this->boot_marked_stable_ && (uptime_ms >= cal_constants::STABLE_RUNTIME_MS)) {
     if (!is_hardware_safe) {
       // Defer validation while critical hardware faults or profile mismatches persist
       return;
     }
 
-    boot_marked_stable_ = true;
+    this->boot_marked_stable_ = true;
+    this->state_ = LifecycleState::COMMITTED_STABLE;
 
     // Commit boot partition in ESP-IDF otadata sector to permanently seal rollback
     OtaSlotManager::commit_stable_slot();

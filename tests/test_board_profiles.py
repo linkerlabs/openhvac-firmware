@@ -133,6 +133,7 @@ class TestBoardProfiles(unittest.TestCase):
             "system_lifecycle.h",
             "system_evaluator.cpp",
             "system_evaluator.h",
+            "bounded_json_writer.h",
             "telemetry_dispatcher.cpp",
             "telemetry_dispatcher.h",
             "telemetry_streamer.cpp",
@@ -143,6 +144,34 @@ class TestBoardProfiles(unittest.TestCase):
                 (modules_dir / mod).exists(),
                 f"Missing expected module file: modules/{mod}",
             )
+
+    def test_bounded_json_guardrail_budget(self):
+        """Enforce that TelemetryDispatcher uses BoundedJsonWriter with <= 512B stack budgets and <= 1024B for all."""
+        from toolchain.config import REPO_ROOT
+        dispatcher_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry_dispatcher.h").read_text(encoding="utf-8")
+        writer_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "bounded_json_writer.h").read_text(encoding="utf-8")
+
+        self.assertIn("BoundedJsonWriter", writer_h)
+        self.assertIn("STACK_SAFE_LIMIT = 640", writer_h)
+        self.assertIn("make_bounded_writer<512>", dispatcher_h)
+        self.assertIn("make_bounded_writer<1024>", dispatcher_h)
+        self.assertIn("BUDGET EXCEEDED", writer_h)
+        self.assertIn('route.empty() || route == "all"', dispatcher_h)
+        self.assertIn('unknown_subpath', dispatcher_h)
+
+        # Parse all w.put(...) calls in populate_all and verify worst-case JSON footprint
+        import re
+        import json
+        populate_all_match = re.search(r"populate_all\(.*?\)\s*\{(.*?)\n  \}", dispatcher_h, re.DOTALL)
+        self.assertIsNotNone(populate_all_match, "Could not find populate_all implementation")
+        all_body = populate_all_match.group(1)
+        keys = re.findall(r'w\.put\("([^"]+)"', all_body)
+        self.assertGreaterEqual(len(keys), 20, "Expected at least 20 telemetry keys in populate_all")
+
+        # Simulate worst-case values for each key
+        mock_payload = {k: "x" * 64 if "sig" in k else 999999 for k in keys}
+        serialized_len = len(json.dumps(mock_payload))
+        self.assertLess(serialized_len, 1024, f"Composite 'all' payload exceeded 1024B ceiling: {serialized_len}B")
 
 
 if __name__ == "__main__":
