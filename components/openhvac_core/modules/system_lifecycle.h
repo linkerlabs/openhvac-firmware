@@ -103,6 +103,11 @@ class SystemLifecycle {
   static uint32_t get_unstable_reboot_count();
   static uint32_t get_prev_uptime_sec();
 
+#ifndef USE_ESP32
+  static void reset_rtc_for_test();
+  static void set_mock_brownout_count(uint32_t count);
+#endif
+
   // Execution timings & profiling
   uint32_t get_boot_time() const { return this->boot_time_; }
   const LoopProfile &get_loop_profile() const { return this->loop_profile_; }

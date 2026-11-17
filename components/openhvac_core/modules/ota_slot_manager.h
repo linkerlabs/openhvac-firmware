@@ -62,6 +62,10 @@ class OtaSlotManager {
   static bool evaluate_trial_boot(uint32_t unstable_reboot_count);
   static bool commit_stable_slot();
 
+#ifndef USE_ESP32
+  static void reset_rtc_for_test();
+#endif
+
  private:
 #if defined(OPENHVAC_BRAND)
   std::string brand_{OPENHVAC_BRAND};

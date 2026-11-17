@@ -181,3 +181,9 @@ inline void openhvac_delay_ms(uint32_t ms) {}
 inline uint32_t openhvac_adc_sample_mv(int pin) { return 3300; }
 
 #endif
+
+#if defined(USE_ESP32)
+#define OPENHVAC_RTC_ATTR RTC_NOINIT_ATTR
+#else
+#define OPENHVAC_RTC_ATTR
+#endif

@@ -42,8 +42,9 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
 
     # Write sanitized board YAML for ESPHome (without the custom openhvac_nvs block)
     board_clean_file = CONFIGS_DIR / f"board_{board}.yaml"
-    with open(board_clean_file, "w", encoding="utf-8") as f:
-        f.write(sanitized_board_yaml)
+    if not board_clean_file.exists() or board_clean_file.read_text(encoding="utf-8") != sanitized_board_yaml:
+        with open(board_clean_file, "w", encoding="utf-8") as f:
+            f.write(sanitized_board_yaml)
 
     composed_file = CONFIGS_DIR / f"{brand}-{board}.yaml"
 

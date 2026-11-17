@@ -1,6 +1,7 @@
 #include "system_lifecycle.h"
 #include "ota_slot_manager.h"
 #include "../openhvac_config.h"
+#include "../openhvac_hal.h"
 #include "esphome/core/hal.h"
 #include <cstdio>
 
@@ -9,16 +10,16 @@
 #include <esp_attr.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
+#endif
 
 // Survives software reboots, task watchdogs, and brief supply dips without flash wear
-RTC_NOINIT_ATTR static struct {
+OPENHVAC_RTC_ATTR static struct {
   uint32_t magic;
   uint32_t brownout_count;
   uint32_t boot_count;
   uint32_t unstable_reboot_count;
   uint32_t prev_uptime_sec;
 } s_rtc_store;
-#endif
 
 namespace esphome {
 namespace openhvac_core {
@@ -93,7 +94,6 @@ void SystemLifecycle::init() {
   this->wifi_boot_ = {};
   this->state_ = LifecycleState::BOOT_INIT;
 
-#ifdef USE_ESP32
   if (s_rtc_store.magic != OPENHVAC_RTC_MAGIC) {
     s_rtc_store.magic = OPENHVAC_RTC_MAGIC;
     s_rtc_store.brownout_count = 0;
@@ -104,6 +104,8 @@ void SystemLifecycle::init() {
   s_rtc_store.boot_count++;
   s_rtc_store.unstable_reboot_count++;
 
+  bool is_trial = false;
+#ifdef USE_ESP32
   // 1. Inspect running partition OTA state directly from otadata
   const esp_partition_t *running = esp_ota_get_running_partition();
   esp_ota_img_states_t ota_state = ESP_OTA_IMG_UNDEFINED;
@@ -113,6 +115,14 @@ void SystemLifecycle::init() {
 
   // Check if current boot is an active post-OTA maiden flight awaiting verification
   if (ota_state == ESP_OTA_IMG_PENDING_VERIFY || ota_state == ESP_OTA_IMG_NEW) {
+    is_trial = true;
+  }
+#endif
+  if (OtaSlotManager::is_trial_active()) {
+    is_trial = true;
+  }
+
+  if (is_trial) {
     this->ota_state_.is_trial = true;
     this->ota_state_.is_stable = false;
     this->state_ = LifecycleState::TRIAL_QUALIFYING;
@@ -129,6 +139,7 @@ void SystemLifecycle::init() {
     this->ota_state_.is_rolled_back = true;
     this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
   } else {
+#ifdef USE_ESP32
     // Also detect if alternate slot was condemned while a trial latch was active
     const esp_partition_t *last_invalid = esp_ota_get_last_invalid_partition();
     if (last_invalid != nullptr && OtaSlotManager::is_trial_active()) {
@@ -136,8 +147,10 @@ void SystemLifecycle::init() {
       this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
       OtaSlotManager::cancel_trial_rollback();  // Clear latch so future boots are not falsely tainted
     }
+#endif
   }
 
+#ifdef USE_ESP32
   esp_reset_reason_t reason = esp_reset_reason();
   switch (reason) {
     case ESP_RST_POWERON:   this->reset_info_ = {static_cast<uint8_t>(reason), "Power On"}; break;
@@ -168,21 +181,24 @@ void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe) {
 }
 
 void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe) {
-  // Only qualify and commit if we are in an active post-OTA trial
+  s_rtc_store.prev_uptime_sec = uptime_ms / 1000;
+
+  // 1. Qualify and commit active post-OTA trial
   if (evaluate_stability_qualification(this->ota_state_, uptime_ms, is_hardware_safe)) {
     this->ota_state_.is_stable = true;
     this->state_ = LifecycleState::COMMITTED_STABLE;
 
-#ifdef USE_ESP32
     // Commit boot partition in ESP-IDF otadata sector to permanently seal rollback
     OtaSlotManager::commit_stable_slot();
+  }
 
+  // 2. Reset reboot failsafe counter once stable runtime threshold is achieved
+  if (uptime_ms >= cal_constants::STABLE_RUNTIME_MS && is_hardware_safe) {
     if (s_rtc_store.unstable_reboot_count > 0) {
       s_rtc_store.unstable_reboot_count = 0;
       fputs("[SYSTEM] Stable runtime threshold reached (30s). Reboot failsafe counter reset.\n", stdout);
       fflush(stdout);
     }
-#endif
   }
 }
 
@@ -192,44 +208,40 @@ bool SystemLifecycle::is_recovery_override() const {
 }
 
 bool SystemLifecycle::is_rtc_recovery_override() {
-#ifdef USE_ESP32
-  return s_rtc_store.unstable_reboot_count >= cal_constants::UNSTABLE_BOOT_THRESHOLD;
-#else
-  return false;
-#endif
+  return s_rtc_store.magic == OPENHVAC_RTC_MAGIC &&
+         s_rtc_store.unstable_reboot_count >= cal_constants::UNSTABLE_BOOT_THRESHOLD;
 }
 
 uint32_t SystemLifecycle::get_boot_count() {
-#ifdef USE_ESP32
-  return s_rtc_store.boot_count;
-#else
-  return 1;
-#endif
+  return s_rtc_store.magic == OPENHVAC_RTC_MAGIC ? s_rtc_store.boot_count : 1;
 }
 
 uint32_t SystemLifecycle::get_brownout_count() {
-#ifdef USE_ESP32
-  return s_rtc_store.brownout_count;
-#else
-  return 0;
-#endif
+  return s_rtc_store.magic == OPENHVAC_RTC_MAGIC ? s_rtc_store.brownout_count : 0;
 }
 
 uint32_t SystemLifecycle::get_unstable_reboot_count() {
-#ifdef USE_ESP32
-  return s_rtc_store.unstable_reboot_count;
-#else
-  return 0;
-#endif
+  return s_rtc_store.magic == OPENHVAC_RTC_MAGIC ? s_rtc_store.unstable_reboot_count : 0;
 }
 
 uint32_t SystemLifecycle::get_prev_uptime_sec() {
-#ifdef USE_ESP32
-  return s_rtc_store.prev_uptime_sec;
-#else
-  return 0;
-#endif
+  return s_rtc_store.magic == OPENHVAC_RTC_MAGIC ? s_rtc_store.prev_uptime_sec : 0;
 }
+
+#ifndef USE_ESP32
+void SystemLifecycle::reset_rtc_for_test() {
+  s_rtc_store.magic = 0;
+  s_rtc_store.boot_count = 0;
+  s_rtc_store.brownout_count = 0;
+  s_rtc_store.unstable_reboot_count = 0;
+  s_rtc_store.prev_uptime_sec = 0;
+}
+
+void SystemLifecycle::set_mock_brownout_count(uint32_t count) {
+  s_rtc_store.magic = OPENHVAC_RTC_MAGIC;
+  s_rtc_store.brownout_count = count;
+}
+#endif
 
 void SystemLifecycle::record_wifi_connected(uint16_t assoc_ms, int8_t rssi) {
   this->wifi_boot_.assoc_ms = assoc_ms;

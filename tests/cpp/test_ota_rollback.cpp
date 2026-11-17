@@ -44,6 +44,74 @@ TEST_CASE(test_descriptor_layout_and_magic) {
   CHECK_FALSE(is_descriptor_valid(desc));
 }
 
+TEST_CASE(test_descriptor_string_null_termination_safety) {
+  OpenHvacBinaryDescriptor desc{};
+  std::memset(&desc, 0, sizeof(desc));
+  desc.magic = OPENHVAC_DESC_MAGIC;
+  desc.struct_version = 1;
+  snprintf(desc.brand, sizeof(desc.brand), "mitsubishi");
+  snprintf(desc.firmware_version, sizeof(desc.firmware_version), "1.0.0");
+  CHECK(is_descriptor_valid(desc));
+
+  // Non-null-terminated brand string (all 16 bytes populated)
+  std::memset(desc.brand, 'A', sizeof(desc.brand));
+  CHECK_FALSE(is_descriptor_valid(desc));
+  snprintf(desc.brand, sizeof(desc.brand), "mitsubishi");
+
+  // Non-null-terminated firmware version string
+  std::memset(desc.firmware_version, '1', sizeof(desc.firmware_version));
+  CHECK_FALSE(is_descriptor_valid(desc));
+  snprintf(desc.firmware_version, sizeof(desc.firmware_version), "1.0.0");
+
+  // Empty brand string rejection
+  desc.brand[0] = '\0';
+  CHECK_FALSE(is_descriptor_valid(desc));
+
+  // Zeroed flash block rejection
+  OpenHvacBinaryDescriptor zeroed{};
+  CHECK_FALSE(is_descriptor_valid(zeroed));
+
+  // Erased flash (0xFF) rejection
+  OpenHvacBinaryDescriptor erased{};
+  std::memset(&erased, 0xFF, sizeof(erased));
+  CHECK_FALSE(is_descriptor_valid(erased));
+}
+
+TEST_CASE(test_find_descriptor_in_buffer_sliding_window) {
+  uint8_t buffer[512];
+  std::memset(buffer, 0xAA, sizeof(buffer));
+
+  OpenHvacBinaryDescriptor valid_desc{};
+  std::memset(&valid_desc, 0, sizeof(valid_desc));
+  valid_desc.magic = OPENHVAC_DESC_MAGIC;
+  valid_desc.struct_version = 1;
+  valid_desc.hw_family = 1;
+  snprintf(valid_desc.brand, sizeof(valid_desc.brand), "daikin");
+  snprintf(valid_desc.firmware_version, sizeof(valid_desc.firmware_version), "1.2.0");
+
+  // 1. Descriptor located at offset 0
+  std::memcpy(buffer, &valid_desc, sizeof(valid_desc));
+  const auto *found = find_descriptor_in_buffer(buffer, sizeof(buffer));
+  CHECK(found != nullptr);
+  CHECK_EQ(std::string(found->brand), "daikin");
+
+  // 2. Descriptor straddling chunk boundary (e.g. offset 248)
+  std::memset(buffer, 0xAA, sizeof(buffer));
+  std::memcpy(buffer + 248, &valid_desc, sizeof(valid_desc));
+  const auto *found_boundary = find_descriptor_in_buffer(buffer, sizeof(buffer));
+  CHECK(found_boundary != nullptr);
+  CHECK_EQ(std::string(found_boundary->brand), "daikin");
+
+  // 3. Corrupted magic in buffer returns nullptr
+  valid_desc.magic = 0x12345678;
+  std::memcpy(buffer + 248, &valid_desc, sizeof(valid_desc));
+  CHECK(find_descriptor_in_buffer(buffer, sizeof(buffer)) == nullptr);
+
+  // 4. Undersized buffer (< 80B) returns nullptr
+  CHECK(find_descriptor_in_buffer(buffer, 79) == nullptr);
+  CHECK(find_descriptor_in_buffer(nullptr, sizeof(buffer)) == nullptr);
+}
+
 TEST_CASE(test_cross_brand_compatibility_rules) {
   // 1. Exact brand matching
   CHECK(is_brand_compatible("mitsubishi", "mitsubishi"));
@@ -63,10 +131,16 @@ TEST_CASE(test_cross_brand_compatibility_rules) {
   CHECK(is_brand_compatible("mitsubishi", ""));
   CHECK(is_brand_compatible("mitsubishi", "unknown"));
 
-  // 5. Backward-compatible prefix heuristic
+  // 5. Backward-compatible canonical prefix heuristic
   CHECK(is_brand_compatible("openhvac-mitsubishi", "mitsubishi"));
   CHECK(is_brand_compatible("openhvac-daikin", "daikin"));
   CHECK_FALSE(is_brand_compatible("openhvac-daikin", "mitsubishi"));
+
+  // 6. Substring false-friends must STRICTLY FAIL (security hardening)
+  CHECK_FALSE(is_brand_compatible("mitsubishi-daikin", "daikin"));
+  CHECK_FALSE(is_brand_compatible("carrier-daikin", "daikin"));
+  CHECK_FALSE(is_brand_compatible("not_daikin", "daikin"));
+  CHECK_FALSE(is_brand_compatible("daikin_extra", "daikin"));
 }
 
 TEST_CASE(test_project_compatibility_rules) {

@@ -1,6 +1,7 @@
 #include "ota_slot_manager.h"
 #include "openhvac_descriptor.h"
 #include "../openhvac_config.h"
+#include "../openhvac_hal.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -20,13 +21,14 @@ extern "C" bool verifyRollbackLater() {
 }
 #endif
 
+#endif
+
 #define OPENHVAC_OTA_RTC_MAGIC 0x4F544153  // "OTAS"
-RTC_NOINIT_ATTR static struct {
+OPENHVAC_RTC_ATTR static struct {
   uint32_t magic;
   uint32_t trial_active;
   uint32_t fallback_address;
 } s_ota_rtc;
-#endif
 
 namespace esphome {
 namespace openhvac_core {
@@ -42,7 +44,8 @@ bool is_brand_compatible(const char *image_brand, const std::string &running_bra
     return true;
   }
   std::string img(image_brand);
-  if (img == "openhvac-" + running_brand || img.find(running_brand) != std::string::npos) {
+  // Strictly allow exact "openhvac-<brand>" prefix (e.g. "openhvac-mitsubishi" matching "mitsubishi")
+  if (img == "openhvac-" + running_brand) {
     return true;
   }
   return false;
@@ -181,21 +184,18 @@ SlotInspectionResult OtaSlotManager::inspect_inactive_slot() const {
     for (size_t offset = 0; offset < scan_limit; offset += chunk_size) {
       size_t read_len = std::min(chunk_size + overlap_size, static_cast<size_t>(next->size - offset));
       if (esp_partition_read(next, offset, buffer, read_len) == ESP_OK) {
-        // Scan for OPENHVAC_DESC_MAGIC (0x4F485643)
-        for (size_t i = 0; i + sizeof(OpenHvacBinaryDescriptor) <= read_len; i += 4) {
-          const auto *desc = reinterpret_cast<const OpenHvacBinaryDescriptor *>(&buffer[i]);
-          if (desc->magic == OPENHVAC_DESC_MAGIC && desc->struct_version == 1) {
-            descriptor_found = true;
-            res.version = std::string(desc->firmware_version);
-            res.compile_date = std::string(desc->build_date) + " " + desc->build_time;
-            res.short_sha = std::string(desc->git_commit);
-            if (is_brand_compatible(desc->brand, this->brand_)) {
-              brand_matched = true;
-            }
-            break;
+        // Robust 4-byte aligned descriptor search via functional core
+        const auto *desc = find_descriptor_in_buffer(buffer, read_len);
+        if (desc != nullptr) {
+          descriptor_found = true;
+          res.version = std::string(desc->firmware_version);
+          res.compile_date = std::string(desc->build_date) + " " + desc->build_time;
+          res.short_sha = std::string(desc->git_commit);
+          if (is_brand_compatible(desc->brand, this->brand_)) {
+            brand_matched = true;
           }
+          break;
         }
-        if (descriptor_found) break;
 
         // Fallback heuristic for legacy binaries without structured descriptor
         std::string chunk(reinterpret_cast<char *>(buffer), read_len);
@@ -339,57 +339,55 @@ std::string OtaSlotManager::get_inactive_slot_status() const {
 }
 
 void OtaSlotManager::arm_trial_rollback(uint32_t fallback_address) {
-#ifdef USE_ESP32
   s_ota_rtc.magic = OPENHVAC_OTA_RTC_MAGIC;
   s_ota_rtc.trial_active = 1;
   s_ota_rtc.fallback_address = fallback_address;
-#endif
 }
 
 void OtaSlotManager::cancel_trial_rollback() {
-#ifdef USE_ESP32
   if (s_ota_rtc.magic == OPENHVAC_OTA_RTC_MAGIC) {
     s_ota_rtc.trial_active = 0;
     s_ota_rtc.fallback_address = 0;
   }
-#endif
 }
 
 bool OtaSlotManager::is_trial_active() {
-#ifdef USE_ESP32
   if (s_ota_rtc.magic != OPENHVAC_OTA_RTC_MAGIC) {
     return false;
   }
   return s_ota_rtc.trial_active == 1;
-#else
-  return false;
-#endif
 }
 
 uint32_t OtaSlotManager::get_fallback_address() {
-#ifdef USE_ESP32
   if (s_ota_rtc.magic != OPENHVAC_OTA_RTC_MAGIC) {
     return 0;
   }
   return s_ota_rtc.fallback_address;
-#else
-  return 0;
-#endif
 }
 
+#ifndef USE_ESP32
+void OtaSlotManager::reset_rtc_for_test() {
+  s_ota_rtc.magic = 0;
+  s_ota_rtc.trial_active = 0;
+  s_ota_rtc.fallback_address = 0;
+}
+#endif
+
 bool OtaSlotManager::evaluate_trial_boot(uint32_t unstable_reboot_count) {
-#ifdef USE_ESP32
   if (s_ota_rtc.magic != OPENHVAC_OTA_RTC_MAGIC) {
     s_ota_rtc.magic = OPENHVAC_OTA_RTC_MAGIC;
     s_ota_rtc.trial_active = 0;
     s_ota_rtc.fallback_address = 0;
   }
 
+  bool is_pending_verify = false;
+#ifdef USE_ESP32
   const esp_partition_t *running = esp_ota_get_running_partition();
   esp_ota_img_states_t ota_state = ESP_OTA_IMG_UNDEFINED;
-  bool is_pending_verify = (running != nullptr &&
-                            esp_ota_get_state_partition(running, &ota_state) == ESP_OK &&
-                            (ota_state == ESP_OTA_IMG_PENDING_VERIFY || ota_state == ESP_OTA_IMG_NEW));
+  is_pending_verify = (running != nullptr &&
+                       esp_ota_get_state_partition(running, &ota_state) == ESP_OK &&
+                       (ota_state == ESP_OTA_IMG_PENDING_VERIFY || ota_state == ESP_OTA_IMG_NEW));
+#endif
 
   if (should_trigger_trial_rollback(s_ota_rtc.trial_active == 1, is_pending_verify, unstable_reboot_count)) {
     fputs("\n======================================================================\n"
@@ -401,6 +399,7 @@ bool OtaSlotManager::evaluate_trial_boot(uint32_t unstable_reboot_count) {
 
     s_ota_rtc.trial_active = 0;
 
+#ifdef USE_ESP32
     // 1. Permanently condemn failing image in otadata and trigger rollback
     esp_ota_mark_app_invalid_rollback_and_reboot();
 
@@ -425,6 +424,7 @@ bool OtaSlotManager::evaluate_trial_boot(uint32_t unstable_reboot_count) {
         esp_restart();
       }
     }
+#endif
     s_ota_rtc.fallback_address = 0;
     return true;
   } else if (s_ota_rtc.trial_active == 1 || is_pending_verify) {
@@ -432,9 +432,6 @@ bool OtaSlotManager::evaluate_trial_boot(uint32_t unstable_reboot_count) {
     fflush(stdout);
   }
   return false;
-#else
-  return false;
-#endif
 }
 
 bool OtaSlotManager::commit_stable_slot() {
@@ -445,6 +442,9 @@ bool OtaSlotManager::commit_stable_slot() {
     fputs("[SYSTEM] ESP-IDF OTA boot slot marked VALID and committed to otadata.\n", stdout);
     fflush(stdout);
   }
+#else
+  bool ota_err_ok = true;
+#endif
 
   if (s_ota_rtc.magic == OPENHVAC_OTA_RTC_MAGIC && s_ota_rtc.trial_active == 1) {
     s_ota_rtc.trial_active = 0;
@@ -452,9 +452,10 @@ bool OtaSlotManager::commit_stable_slot() {
     fputs("[SYSTEM] Slot trial confirmed stable (>30s). Boot slot permanently committed!\n", stdout);
     fflush(stdout);
   }
+#ifdef USE_ESP32
   return ota_err == ESP_OK;
 #else
-  return true;
+  return ota_err_ok;
 #endif
 }
 

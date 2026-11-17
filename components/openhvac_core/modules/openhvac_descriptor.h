@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <cstddef>
+#include <cstring>
 
 namespace esphome {
 namespace openhvac_core {
@@ -24,7 +26,40 @@ static_assert(sizeof(OpenHvacBinaryDescriptor) == 80, "OpenHvacBinaryDescriptor 
 
 // Pure validation predicate for binary descriptor in flash rodata
 inline bool is_descriptor_valid(const OpenHvacBinaryDescriptor &desc) {
-  return desc.magic == OPENHVAC_DESC_MAGIC && desc.struct_version == 1;
+  if (desc.magic != static_cast<uint32_t>(OPENHVAC_DESC_MAGIC) || desc.struct_version != 1) {
+    return false;
+  }
+  // Enforce null-termination within bounded buffers to prevent buffer over-reads
+  if (memchr(desc.brand, '\0', sizeof(desc.brand)) == nullptr) {
+    return false;
+  }
+  if (memchr(desc.firmware_version, '\0', sizeof(desc.firmware_version)) == nullptr) {
+    return false;
+  }
+  // Brand must not be empty string
+  if (desc.brand[0] == '\0') {
+    return false;
+  }
+  return true;
+}
+
+// Scans an in-memory buffer (e.g. flash chunk) for a valid OpenHvacBinaryDescriptor
+inline const OpenHvacBinaryDescriptor *find_descriptor_in_buffer(const uint8_t *buffer, size_t len) {
+  if (buffer == nullptr || len < sizeof(OpenHvacBinaryDescriptor)) {
+    return nullptr;
+  }
+  // 4-byte aligned search for OPENHVAC_DESC_MAGIC
+  for (size_t i = 0; i + sizeof(OpenHvacBinaryDescriptor) <= len; i += 4) {
+    uint32_t candidate_magic;
+    memcpy(&candidate_magic, buffer + i, sizeof(candidate_magic));
+    if (candidate_magic == static_cast<uint32_t>(OPENHVAC_DESC_MAGIC)) {
+      const auto *desc = reinterpret_cast<const OpenHvacBinaryDescriptor *>(buffer + i);
+      if (is_descriptor_valid(*desc)) {
+        return desc;
+      }
+    }
+  }
+  return nullptr;
 }
 
 }  // namespace openhvac_core

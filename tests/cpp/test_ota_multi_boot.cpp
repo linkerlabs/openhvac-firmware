@@ -1,0 +1,165 @@
+#include "framework/test_framework.h"
+#include "modules/ota_slot_manager.h"
+#include "modules/system_lifecycle.h"
+#include "modules/system_evaluator.h"
+#include <string>
+
+using namespace esphome::openhvac_core;
+
+TEST_CASE(test_rtc_latch_memory_mutators) {
+  // 1. Cold boot simulation (uninitialized RTC RAM)
+  OtaSlotManager::reset_rtc_for_test();
+  CHECK_FALSE(OtaSlotManager::is_trial_active());
+  CHECK_EQ(OtaSlotManager::get_fallback_address(), 0u);
+
+  // 2. Arm trial rollback to address 0x10000
+  OtaSlotManager::arm_trial_rollback(0x00010000u);
+  CHECK(OtaSlotManager::is_trial_active());
+  CHECK_EQ(OtaSlotManager::get_fallback_address(), 0x00010000u);
+
+  // 3. Cancel trial rollback
+  OtaSlotManager::cancel_trial_rollback();
+  CHECK_FALSE(OtaSlotManager::is_trial_active());
+  CHECK_EQ(OtaSlotManager::get_fallback_address(), 0u);
+
+  // 4. Arm and commit stable slot (clears trial latch)
+  OtaSlotManager::arm_trial_rollback(0x00020000u);
+  CHECK(OtaSlotManager::is_trial_active());
+  CHECK(OtaSlotManager::commit_stable_slot());
+  CHECK_FALSE(OtaSlotManager::is_trial_active());
+}
+
+TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
+  // Reset simulated silicon state
+  SystemLifecycle::reset_rtc_for_test();
+  OtaSlotManager::reset_rtc_for_test();
+
+  // =========================================================================
+  // BOOT 1: Baseline running slot ota_0 (v1.0.0, stable)
+  // =========================================================================
+  {
+    SystemLifecycle boot1;
+    boot1.init();
+    CHECK_EQ(SystemLifecycle::get_boot_count(), 1u);
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
+    CHECK_EQ(boot1.get_state(), LifecycleState::COMMITTED_STABLE);
+
+    // Runs healthy past 30s threshold
+    boot1.poll_runtime(35000, true);
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
+    CHECK_EQ(boot1.get_state(), LifecycleState::COMMITTED_STABLE);
+
+    // OTA update flashed: arm trial rollback to ota_0 (0x10000)
+    OtaSlotManager::arm_trial_rollback(0x00010000u);
+    CHECK(OtaSlotManager::is_trial_active());
+  }
+
+  // =========================================================================
+  // BOOT 2: Maiden Flight on ota_1 (v1.1.0) — Transient Crash 1 at t=3s
+  // =========================================================================
+  {
+    SystemLifecycle boot2;
+    boot2.init();
+    CHECK_EQ(SystemLifecycle::get_boot_count(), 2u);
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
+    CHECK_EQ(boot2.get_state(), LifecycleState::TRIAL_QUALIFYING);
+    CHECK(boot2.is_ota_trial());
+    CHECK_FALSE(boot2.is_ota_rolled_back());
+
+    // Crashes at t=3000ms (unstable_reboot_count remains 1)
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
+    CHECK(OtaSlotManager::is_trial_active());
+  }
+
+  // =========================================================================
+  // BOOT 3: 2nd Consecutive Crash on ota_1 — CRASH LOOP! Rollback Triggered!
+  // =========================================================================
+  {
+    SystemLifecycle boot3;
+    boot3.init();
+    CHECK_EQ(SystemLifecycle::get_boot_count(), 3u);
+    // 2nd unstable boot during active trial triggers rollback!
+    CHECK_EQ(boot3.get_state(), LifecycleState::ROLLBACK_TRIGGERED);
+    CHECK(boot3.is_ota_rolled_back());
+    CHECK_FALSE(OtaSlotManager::is_trial_active());  // Latch cleared
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
+
+    // Telemetry slice evaluation reflects the rollback verdict
+    FlashVerdict v = evaluate_flash_verdict(
+        boot3.is_ota_rolled_back(),
+        boot3.is_ota_trial(),
+        boot3.is_boot_marked_stable(),
+        false, false, 0, 0
+    );
+    CHECK_EQ(std::string(v.status), "rolled_back");
+    CHECK_EQ(std::string(v.fail_reason), "ota_rollback_triggered");
+  }
+
+  // =========================================================================
+  // BOOT 4: Healed Recovery Session on ota_0 (Sticky Latch Immunity)
+  // =========================================================================
+  {
+    SystemLifecycle boot4;
+    boot4.init();
+    CHECK_EQ(SystemLifecycle::get_boot_count(), 4u);
+    // Since trial latch was cleared, next boot is clean and stable
+    CHECK_EQ(boot4.get_state(), LifecycleState::COMMITTED_STABLE);
+    CHECK_FALSE(boot4.is_ota_trial());
+    CHECK_FALSE(boot4.is_ota_rolled_back());
+  }
+}
+
+TEST_CASE(test_multi_boot_scenario_happy_path_qualification) {
+  SystemLifecycle::reset_rtc_for_test();
+  OtaSlotManager::reset_rtc_for_test();
+
+  // User flashed update: trial armed
+  OtaSlotManager::arm_trial_rollback(0x00010000u);
+
+  // Maiden flight boot
+  SystemLifecycle boot;
+  boot.init();
+  CHECK_EQ(boot.get_state(), LifecycleState::TRIAL_QUALIFYING);
+  CHECK(boot.is_ota_trial());
+  CHECK_FALSE(boot.is_boot_marked_stable());
+
+  // t=10s: still qualifying
+  boot.poll_runtime(10000, true);
+  CHECK_EQ(boot.get_state(), LifecycleState::TRIAL_QUALIFYING);
+  CHECK_FALSE(boot.is_boot_marked_stable());
+
+  // t=29.9s: sub-threshold, not yet stable
+  boot.poll_runtime(29999, true);
+  CHECK_FALSE(boot.is_boot_marked_stable());
+
+  // t=30.0s: threshold crossed! Commits stable slot
+  boot.poll_runtime(30000, true);
+  CHECK(boot.is_boot_marked_stable());
+  CHECK_EQ(boot.get_state(), LifecycleState::COMMITTED_STABLE);
+  CHECK_FALSE(OtaSlotManager::is_trial_active());
+  CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
+
+  // Subsequent warm reboot
+  SystemLifecycle next_boot;
+  next_boot.init();
+  CHECK_EQ(next_boot.get_state(), LifecycleState::COMMITTED_STABLE);
+  CHECK_FALSE(next_boot.is_ota_trial());
+}
+
+TEST_CASE(test_multi_boot_scenario_hardware_fault_deferral) {
+  SystemLifecycle::reset_rtc_for_test();
+  OtaSlotManager::reset_rtc_for_test();
+
+  // Maiden flight with power rail fault
+  OtaSlotManager::arm_trial_rollback(0x00010000u);
+  SystemLifecycle boot;
+  boot.init();
+  CHECK_EQ(boot.get_state(), LifecycleState::TRIAL_QUALIFYING);
+
+  // Runs past 30s (e.g. 45s), but hardware rail is in fault state!
+  boot.poll_runtime(45000, false);  // is_hardware_safe == false
+
+  // Stability qualification MUST BE DEFERRED
+  CHECK_FALSE(boot.is_boot_marked_stable());
+  CHECK(OtaSlotManager::is_trial_active());  // Trial latch MUST NOT be cleared
+}
