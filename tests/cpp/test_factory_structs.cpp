@@ -100,3 +100,103 @@ TEST_CASE(factory_struct_in_memory_serialization_roundtrip) {
   CHECK_EQ(deserialized.signature[0], 0x5Au);
   CHECK_EQ(deserialized.signature[63], 0x5Au);
 }
+
+TEST_CASE(factory_block_validation_rules) {
+  OpenHVACFactoryV1Block block{};
+  std::memset(&block, 0, sizeof(block));
+  block.hdr.magic = FACTORY_MAGIC;
+  block.hdr.struct_version = FACTORY_STRUCT_V1;
+  block.hdr.payload_len = 32;
+  block.body.pcb_major = 1;
+  block.body.pcb_minor = 0;
+  block.body.mfg_year = 26;
+  block.body.mfg_week = 45;
+
+  // Valid block
+  CHECK(is_factory_block_valid(block));
+
+  // Invalid magic
+  block.hdr.magic = 0xDEADBEEF;
+  CHECK_FALSE(is_factory_block_valid(block));
+  block.hdr.magic = FACTORY_MAGIC;
+
+  // Invalid struct version
+  block.hdr.struct_version = 2;
+  CHECK_FALSE(is_factory_block_valid(block));
+  block.hdr.struct_version = FACTORY_STRUCT_V1;
+
+  // Invalid payload length (too small)
+  block.hdr.payload_len = 31;
+  CHECK_FALSE(is_factory_block_valid(block));
+
+  // Invalid payload length (too large)
+  block.hdr.payload_len = 4033;
+  CHECK_FALSE(is_factory_block_valid(block));
+  block.hdr.payload_len = 32;
+
+  // Invalid week (0 or > 53)
+  block.body.mfg_week = 0;
+  CHECK_FALSE(is_factory_block_valid(block));
+  block.body.mfg_week = 54;
+  CHECK_FALSE(is_factory_block_valid(block));
+  block.body.mfg_week = 53;
+  CHECK(is_factory_block_valid(block));
+
+  // Invalid year (< 24)
+  block.body.mfg_year = 23;
+  CHECK_FALSE(is_factory_block_valid(block));
+  block.body.mfg_year = 24;
+  CHECK(is_factory_block_valid(block));
+}
+
+TEST_CASE(factory_populate_silicon_identity_and_crc) {
+  OpenHVACFactoryV1Block block{};
+  std::memset(&block, 0, sizeof(block));
+  block.hdr.magic = FACTORY_MAGIC;
+  block.hdr.struct_version = FACTORY_STRUCT_V1;
+  block.hdr.payload_len = 32;
+  block.body.pcb_major = 1;
+  block.body.pcb_minor = 0;
+  block.body.hw_variant = 0;
+  block.body.mfg_year = 26;
+  block.body.mfg_week = 12;
+
+  SiliconIdentity id{};
+  CHECK(populate_silicon_identity_from_factory(block, id));
+  CHECK_EQ(id.magic, static_cast<uint32_t>(OPENHVAC_EFUSE_MAGIC));
+  CHECK_EQ(id.pcb_major, 1u);
+  CHECK_EQ(id.pcb_minor, 0u);
+  CHECK_EQ(id.hw_variant, 0u);
+  CHECK_EQ(id.mfg_year, 26u);
+  CHECK_EQ(id.mfg_week, 12u);
+  CHECK_EQ(id.schema_ver, 1u);
+  CHECK(id.crc16 != 0u);
+  CHECK_EQ(id.crc16, calculate_identity_crc16(id));
+
+  // Corrupted block fails to populate
+  block.hdr.magic = 0;
+  SiliconIdentity empty_id{};
+  CHECK_FALSE(populate_silicon_identity_from_factory(block, empty_id));
+}
+
+TEST_CASE(factory_formatting_helpers) {
+  char batch_buf[16];
+  CHECK(format_factory_batch_string(26, 4, batch_buf, sizeof(batch_buf)));
+  CHECK_EQ(std::string(batch_buf), "2026-W04");
+
+  // Insufficient buffer space fails gracefully
+  char tiny_buf[5];
+  CHECK_FALSE(format_factory_batch_string(26, 4, tiny_buf, sizeof(tiny_buf)));
+  CHECK_FALSE(format_factory_batch_string(26, 4, nullptr, 0));
+
+  // Signature formatting
+  uint8_t sig[4] = {0x12, 0xAB, 0x00, 0xFF};
+  char sig_buf[9];
+  CHECK(format_factory_signature_hex(sig, sizeof(sig), sig_buf, sizeof(sig_buf)));
+  CHECK_EQ(std::string(sig_buf), "12ab00ff");
+
+  // Insufficient signature buffer fails gracefully
+  char small_sig_buf[8];
+  CHECK_FALSE(format_factory_signature_hex(sig, sizeof(sig), small_sig_buf, sizeof(small_sig_buf)));
+  CHECK_FALSE(format_factory_signature_hex(nullptr, sizeof(sig), sig_buf, sizeof(sig_buf)));
+}

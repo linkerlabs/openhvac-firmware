@@ -39,6 +39,15 @@ struct __attribute__((packed)) HvacRecipeRecord {
 };
 static_assert(sizeof(HvacRecipeRecord) == 32, "HvacRecipeRecord must be exactly 32 bytes for 1 NVS slot");
 
+struct HvacProtocolConfig;
+
+// Pure validation, clamping, and serialization helpers (Host-testable without NVS)
+bool is_valid_hvac_baud(uint32_t baud);
+uint32_t clamp_hvac_baud(uint32_t baud, uint32_t fallback = 9600);
+uint16_t clamp_poll_interval(uint16_t poll_ms, uint16_t fallback = 1000);
+HvacRecipeRecord serialize_recipe_record(const HvacProtocolConfig &cfg);
+bool deserialize_recipe_record(const HvacRecipeRecord &rec, size_t record_len, HvacProtocolConfig &cfg);
+
 struct HvacProtocolConfig {
   std::string recipe{"standard"};              // Capped dongle variant recipe name
   uint8_t     recipe_ver{CURRENT_RECIPE_VER};  // Recipe schema version

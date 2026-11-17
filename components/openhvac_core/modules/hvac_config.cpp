@@ -8,6 +8,54 @@ namespace openhvac_core {
 
 static const char *const TAG = "openhvac_cfg";
 
+bool is_valid_hvac_baud(uint32_t baud) {
+  return baud == 1200 || baud == 2400 || baud == 4800 || baud == 9600 ||
+         baud == 19200 || baud == 38400 || baud == 57600 || baud == 115200;
+}
+
+uint32_t clamp_hvac_baud(uint32_t baud, uint32_t fallback) {
+  return is_valid_hvac_baud(baud) ? baud : fallback;
+}
+
+uint16_t clamp_poll_interval(uint16_t poll_ms, uint16_t fallback) {
+  return (poll_ms >= 50 && poll_ms <= 60000) ? poll_ms : fallback;
+}
+
+HvacRecipeRecord serialize_recipe_record(const HvacProtocolConfig &cfg) {
+  HvacRecipeRecord rec{};
+  rec.magic = RECIPE_MAGIC;
+  rec.recipe_ver = cfg.recipe_ver;
+  rec.poll_ms = clamp_poll_interval(cfg.poll_ms, 1000);
+  rec.baud = clamp_hvac_baud(cfg.baud, 9600);
+  rec.flags = cfg.pack_flags();
+  snprintf(rec.recipe, sizeof(rec.recipe), "%s", cfg.recipe.c_str());
+  return rec;
+}
+
+bool deserialize_recipe_record(const HvacRecipeRecord &rec, size_t record_len, HvacProtocolConfig &cfg) {
+  if (record_len < 12 || rec.magic != RECIPE_MAGIC) {
+    return false;
+  }
+
+  char bounded_name[MAX_RECIPE_NAME_LEN];
+  std::memcpy(bounded_name, rec.recipe, sizeof(bounded_name));
+  bounded_name[MAX_RECIPE_NAME_LEN - 1] = '\0';
+  cfg.set_recipe_name(bounded_name);
+
+  cfg.recipe_ver = rec.recipe_ver;
+  cfg.baud = clamp_hvac_baud(rec.baud, 9600);
+  cfg.poll_ms = clamp_poll_interval(rec.poll_ms, 1000);
+
+  cfg.unpack_flags(rec.flags);
+  if (cfg.parity > 2) {
+    cfg.parity = 0;
+  }
+  if (cfg.stop_bits != 1 && cfg.stop_bits != 2) {
+    cfg.stop_bits = 1;
+  }
+  return true;
+}
+
 bool HvacConfigManager::load(HvacProtocolConfig &cfg) {
 #ifdef USE_ESP32
   nvs_handle_t handle;
@@ -28,44 +76,10 @@ bool HvacConfigManager::load(HvacProtocolConfig &cfg) {
   err = nvs_get_blob(handle, KEY_RECIPE, &rec, &read_size);
   nvs_close(handle);
 
-  if (err != ESP_OK || read_size < 12) {
-    ESP_LOGW(TAG, "NVS recipe record read failed or truncated (%zu bytes), using safe defaults", read_size);
+  if (!deserialize_recipe_record(rec, read_size, cfg)) {
+    ESP_LOGW(TAG, "NVS recipe record validation failed (magic=0x%02X, size=%zu), using defaults",
+             (unsigned)rec.magic, read_size);
     return false;
-  }
-
-  if (rec.magic != RECIPE_MAGIC) {
-    ESP_LOGW(TAG, "Invalid recipe record magic (0x%02X != 0x%02X), using safe defaults", rec.magic, RECIPE_MAGIC);
-    return false;
-  }
-
-  // Ensure strict null termination on capped recipe string
-  rec.recipe[MAX_RECIPE_NAME_LEN - 1] = '\0';
-  cfg.set_recipe_name(rec.recipe);
-  cfg.recipe_ver = rec.recipe_ver;
-
-  // Defensive baud validation: clamp to valid HVAC baud rates
-  if (rec.baud == 1200 || rec.baud == 2400 || rec.baud == 4800 || rec.baud == 9600 ||
-      rec.baud == 19200 || rec.baud == 38400 || rec.baud == 57600 || rec.baud == 115200) {
-    cfg.baud = rec.baud;
-  } else {
-    ESP_LOGW(TAG, "NVS baud rate %u invalid/corrupt, falling back to safe default 9600", (unsigned) rec.baud);
-    cfg.baud = 9600;
-  }
-
-  // Defensive poll interval validation
-  if (rec.poll_ms >= 50 && rec.poll_ms <= 60000) {
-    cfg.poll_ms = rec.poll_ms;
-  } else {
-    cfg.poll_ms = 1000;
-  }
-
-  // Unpack flags and defensively clamp
-  cfg.unpack_flags(rec.flags);
-  if (cfg.parity > 2) {
-    cfg.parity = 0;
-  }
-  if (cfg.stop_bits != 1 && cfg.stop_bits != 2) {
-    cfg.stop_bits = 1;
   }
 
   ESP_LOGI(TAG, "Loaded atomic HVAC recipe: '%s' (v%u) | baud=%u, parity=%u, stop=%u, inv_rx=%u, inv_tx=%u, poll=%ums",
@@ -79,13 +93,7 @@ bool HvacConfigManager::load(HvacProtocolConfig &cfg) {
 
 bool HvacConfigManager::save(const HvacProtocolConfig &cfg) {
 #ifdef USE_ESP32
-  HvacRecipeRecord rec{};
-  rec.magic = RECIPE_MAGIC;
-  rec.recipe_ver = cfg.recipe_ver;
-  rec.poll_ms = cfg.poll_ms;
-  rec.baud = cfg.baud;
-  rec.flags = cfg.pack_flags();
-  snprintf(rec.recipe, sizeof(rec.recipe), "%s", cfg.recipe.c_str());
+  HvacRecipeRecord rec = serialize_recipe_record(cfg);
 
   nvs_handle_t handle;
   if (nvs_open(NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {

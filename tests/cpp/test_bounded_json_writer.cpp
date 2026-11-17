@@ -89,3 +89,34 @@ TEST_CASE(bounded_json_writer_null_string_safety) {
   CHECK_EQ(root.get("empty_val"), "");
   CHECK_FALSE(writer.is_overflowed());
 }
+
+TEST_CASE(bounded_json_writer_numerical_boundaries_and_negatives) {
+  MockJsonObject root;
+  auto writer = make_bounded_writer<512>(root, "bounds_test");
+
+  writer.put("int32_min", static_cast<int32_t>(-2147483648LL));
+  writer.put("int32_max", static_cast<int32_t>(2147483647));
+  writer.put("negative_float", -0.01f);
+  writer.put("zero_float", 0.0f);
+  writer.put("int16_min", static_cast<int16_t>(-32768));
+  writer.put("int8_min", static_cast<int8_t>(-128));
+
+  CHECK(root.has("int32_min"));
+  CHECK_EQ(root.get("int32_min"), "-2147483648");
+
+  CHECK(root.has("int32_max"));
+  CHECK_EQ(root.get("int32_max"), "2147483647");
+
+  CHECK(root.has("negative_float"));
+  CHECK(root.has("zero_float"));
+  CHECK_EQ(root.get("int16_min"), "-32768");
+  CHECK_EQ(root.get("int8_min"), "-128");
+
+  CHECK_FALSE(writer.is_overflowed());
+}
+
+TEST_CASE(bounded_json_writer_null_subpath_fallback) {
+  MockJsonObject root;
+  auto writer = make_bounded_writer<128>(root, nullptr);
+  CHECK_EQ(std::string(writer.get_subpath()), "telemetry");
+}

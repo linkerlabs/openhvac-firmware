@@ -62,6 +62,57 @@ static_assert(sizeof(OpenHVACFactoryV1Body) == 24, "V1 body must be 24 bytes");
 static_assert(sizeof(OpenHVACFactoryV1Block) == 96, "Complete V1 block must be exactly 96 bytes");
 static_assert(offsetof(OpenHVACFactoryV1Block, signature) == 32, "Signature must start at byte offset 32");
 
+// --- Pure Functional Core: Block Validation and Parsing (Host SIL Testable) ---
+
+inline bool is_factory_block_valid(const OpenHVACFactoryV1Block &block) {
+  if (block.hdr.magic != FACTORY_MAGIC) {
+    return false;
+  }
+  if (block.hdr.struct_version != FACTORY_STRUCT_V1) {
+    return false;
+  }
+  if (block.hdr.payload_len < 32 || block.hdr.payload_len > 4032) {
+    return false;
+  }
+  if (block.body.mfg_week < 1 || block.body.mfg_week > 53) {
+    return false;
+  }
+  if (block.body.mfg_year < 24) {
+    return false;
+  }
+  return true;
+}
+
+inline bool populate_silicon_identity_from_factory(const OpenHVACFactoryV1Block &block, SiliconIdentity &id) {
+  if (!is_factory_block_valid(block)) {
+    return false;
+  }
+  id.magic = OPENHVAC_EFUSE_MAGIC;
+  id.pcb_major = block.body.pcb_major;
+  id.pcb_minor = block.body.pcb_minor;
+  id.hw_variant = block.body.hw_variant;
+  id.mfg_year = block.body.mfg_year;
+  id.mfg_week = block.body.mfg_week;
+  id.schema_ver = 1;
+  id.crc16 = calculate_identity_crc16(id);
+  return true;
+}
+
+inline bool format_factory_batch_string(uint8_t mfg_year, uint8_t mfg_week, char *out, size_t out_len) {
+  if (out == nullptr || out_len < 11) return false;
+  int ret = snprintf(out, out_len, "20%02u-W%02u", mfg_year, mfg_week);
+  return (ret > 0 && static_cast<size_t>(ret) < out_len);
+}
+
+inline bool format_factory_signature_hex(const uint8_t *sig, size_t sig_len, char *out, size_t out_len) {
+  if (sig == nullptr || out == nullptr || out_len < (sig_len * 2 + 1)) return false;
+  for (size_t i = 0; i < sig_len; i++) {
+    snprintf(&out[i * 2], 3, "%02x", sig[i]);
+  }
+  out[sig_len * 2] = '\0';
+  return true;
+}
+
 class FactoryData {
  public:
   static constexpr const char *PARTITION_NAME = "factory_data";
@@ -88,14 +139,7 @@ class FactoryData {
       return false;
     }
 
-    if (block.hdr.magic != FACTORY_MAGIC) {
-      return false;
-    }
-    if (block.hdr.payload_len < 32 || block.hdr.payload_len > 4032) {
-      return false;
-    }
-
-    return true;
+    return is_factory_block_valid(block);
 #else
     return false;
 #endif
@@ -107,16 +151,7 @@ class FactoryData {
     if (!read(block)) {
       return false;
     }
-
-    id.magic = OPENHVAC_EFUSE_MAGIC;
-    id.pcb_major = block.body.pcb_major;
-    id.pcb_minor = block.body.pcb_minor;
-    id.hw_variant = block.body.hw_variant;
-    id.mfg_year = block.body.mfg_year;
-    id.mfg_week = block.body.mfg_week;
-    id.schema_ver = 1;
-    id.crc16 = calculate_identity_crc16(id);
-    return true;
+    return populate_silicon_identity_from_factory(block, id);
   }
 
   // Reads hardware metadata and Ed25519 authentication signature
@@ -134,15 +169,19 @@ class FactoryData {
     board_name = "openhvac";
 
     char bbuf[16];
-    snprintf(bbuf, sizeof(bbuf), "20%02u-W%02u", block.body.mfg_year, block.body.mfg_week);
-    batch = std::string(bbuf);
+    if (format_factory_batch_string(block.body.mfg_year, block.body.mfg_week, bbuf, sizeof(bbuf))) {
+      batch = std::string(bbuf);
+    } else {
+      batch = "UNKNOWN";
+    }
     hw_flags = block.body.hw_flags;
 
     char hex_sig[129] = {0};
-    for (size_t i = 0; i < 64; i++) {
-      snprintf(&hex_sig[i * 2], 3, "%02x", block.signature[i]);
+    if (format_factory_signature_hex(block.signature, 64, hex_sig, sizeof(hex_sig))) {
+      auth_sig = std::string(hex_sig);
+    } else {
+      auth_sig = "";
     }
-    auth_sig = std::string(hex_sig);
 
     return true;
   }
