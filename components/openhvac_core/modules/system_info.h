@@ -28,6 +28,9 @@ std::string get_build_summary();
 // Formats compiled HVAC integration and library version summary
 std::string get_hvac_lib_summary();
 
+// Queries on-chip SoC internal die temperature in Celsius (returns NAN if unavailable)
+float get_internal_temp_c();
+
 // Compiled metadata accessors
 const char *get_firmware_version();
 const char *get_brand();

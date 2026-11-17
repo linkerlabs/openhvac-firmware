@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <cstddef>
 #include <string>
+#include <cmath>
+#include "system_info.h"
 #include "system_evaluator.h"
 #include "bounded_json_writer.h"
 #include "../openhvac_core.h"
@@ -159,7 +161,7 @@ struct IdentityTelemetrySlice {
   }
 };
 
-// 5. System Lifecycle & Headroom Slice (~160B)
+// 5. System Lifecycle & Headroom Slice (~185B)
 struct SystemTelemetrySlice {
   uint32_t boot_count{0};
   uint32_t brownouts{0};
@@ -168,11 +170,13 @@ struct SystemTelemetrySlice {
   bool profile_mismatch{false};
   float free_heap_kb{0.0f};
   float min_heap_kb{0.0f};
+  float internal_temp_c{NAN};
   uint32_t uptime_s{0};
 
   static SystemTelemetrySlice capture(const OpenHVACCore &core) {
     float free_heap = 0.0f;
     float min_heap = 0.0f;
+    float internal_temp = system_info::get_internal_temp_c();
 #ifdef USE_ESP32
     free_heap = esp_get_free_heap_size() / 1024.0f;
     min_heap = esp_get_minimum_free_heap_size() / 1024.0f;
@@ -185,6 +189,7 @@ struct SystemTelemetrySlice {
         core.identity().is_profile_mismatch(),
         free_heap,
         min_heap,
+        internal_temp,
         static_cast<uint32_t>(millis() / 1000),
     };
   }
@@ -200,6 +205,9 @@ struct SystemTelemetrySlice {
     w.put("free_heap_kb", this->free_heap_kb);
     w.put("min_heap_kb", this->min_heap_kb);
 #endif
+    if (std::isfinite(this->internal_temp_c)) {
+      w.put("internal_temp_c", this->internal_temp_c);
+    }
     w.put("uptime_s", this->uptime_s);
   }
 };

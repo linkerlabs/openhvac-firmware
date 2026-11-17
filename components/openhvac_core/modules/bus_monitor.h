@@ -113,6 +113,8 @@ class BusMonitor {
 #ifdef USE_ESP32
   void init(uart_port_t port);
   uart_port_t get_uart_port() const { return this->uart_port_; }
+#else
+  int get_uart_port() const { return this->uart_port_; }
 #endif
   void setup();
   void poll();
@@ -176,6 +178,8 @@ class BusMonitor {
 
 #ifdef USE_ESP32
   uart_port_t uart_port_{UART_NUM_1};
+#else
+  int uart_port_{1};
 #endif
 
   BusActivityStats stats_{};

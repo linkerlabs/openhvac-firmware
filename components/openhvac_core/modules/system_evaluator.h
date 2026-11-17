@@ -9,6 +9,22 @@ namespace openhvac_core {
 
 class OpenHVACCore;
 
+struct FlashVerdict {
+  const char *status{"verified"};
+  const char *fail_reason{"none"};
+};
+
+// Pure functional evaluators for edge health scoring
+FlashVerdict evaluate_flash_verdict(bool ota_rolled_back, bool ota_trial, bool boot_stable,
+                                   bool profile_mismatch, bool power_fault,
+                                   uint32_t brownout_count, int reset_reason_code);
+
+const char *evaluate_bus_verdict(bool bus_silent, bool polarity_inverted, uint32_t framing_errors);
+
+const char *evaluate_power_verdict(bool power_fault, int32_t max_dip_mv);
+
+const char *evaluate_identity_verdict(bool profile_mismatch, bool is_signed);
+
 /**
  * SystemVerdict represents pre-evaluated silicon health, OTA verification state,
  * and physical bus status computed locally on the ESP32.

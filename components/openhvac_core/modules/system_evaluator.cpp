@@ -4,10 +4,68 @@
 
 #ifdef USE_ESP32
 #include <esp_system.h>
+#else
+#ifndef ESP_RST_BROWNOUT
+#define ESP_RST_BROWNOUT 15
+#endif
 #endif
 
 namespace esphome {
 namespace openhvac_core {
+
+FlashVerdict evaluate_flash_verdict(bool ota_rolled_back, bool ota_trial, bool boot_stable,
+                                   bool profile_mismatch, bool power_fault,
+                                   uint32_t brownout_count, int reset_reason_code) {
+  if (ota_rolled_back) {
+    return {"rolled_back", "ota_rollback_triggered"};
+  }
+  if (ota_trial && !boot_stable) {
+    return {"verifying", "none"};
+  }
+  if (profile_mismatch) {
+    return {"degraded", "profile_mismatch"};
+  }
+  if (power_fault) {
+    return {"degraded", "power_fault"};
+  }
+  if (brownout_count > 0 && reset_reason_code == ESP_RST_BROWNOUT) {
+    return {"degraded", "brownout_reset"};
+  }
+  return {"verified", "none"};
+}
+
+const char *evaluate_bus_verdict(bool bus_silent, bool polarity_inverted, uint32_t framing_errors) {
+  if (bus_silent) {
+    return "cable_disconnected";
+  }
+  if (polarity_inverted) {
+    return "polarity_healed";
+  }
+  if (framing_errors > 10) {
+    return "noisy";
+  }
+  return "synced";
+}
+
+const char *evaluate_power_verdict(bool power_fault, int32_t max_dip_mv) {
+  if (power_fault) {
+    return "brownout_risk";
+  }
+  if (max_dip_mv > 250) {
+    return "rf_sag_warning";
+  }
+  return "nominal";
+}
+
+const char *evaluate_identity_verdict(bool profile_mismatch, bool is_signed) {
+  if (profile_mismatch) {
+    return "profile_mismatch";
+  }
+  if (is_signed) {
+    return "genuine_calibrated";
+  }
+  return "bench_prototype";
+}
 
 SystemVerdict SystemVerdict::evaluate(const OpenHVACCore &core) {
   SystemVerdict v;
@@ -17,54 +75,36 @@ SystemVerdict SystemVerdict::evaluate(const OpenHVACCore &core) {
   snprintf(v.commit, sizeof(v.commit), "%s", system_info::get_short_sha().c_str());
 
   // 1. Evaluate Flash & Rollback Status (100% RAM-backed via SystemLifecycle)
-  if (core.lifecycle().is_ota_rolled_back()) {
-    v.flash_status = "rolled_back";
-    v.fail_reason = "ota_rollback_triggered";
-  } else if (core.lifecycle().is_ota_trial() && !core.lifecycle().is_boot_marked_stable()) {
-    v.flash_status = "verifying";
-    v.fail_reason = "none";
-  } else if (core.identity().is_profile_mismatch()) {
-    v.flash_status = "degraded";
-    v.fail_reason = "profile_mismatch";
-  } else if (core.power().is_fault()) {
-    v.flash_status = "degraded";
-    v.fail_reason = "power_fault";
-  } else if (SystemLifecycle::get_brownout_count() > 0 && core.lifecycle().get_reset_reason_code() == ESP_RST_BROWNOUT) {
-    v.flash_status = "degraded";
-    v.fail_reason = "brownout_reset";
-  } else {
-    v.flash_status = "verified";
-    v.fail_reason = "none";
-  }
+  FlashVerdict fv = evaluate_flash_verdict(
+      core.lifecycle().is_ota_rolled_back(),
+      core.lifecycle().is_ota_trial(),
+      core.lifecycle().is_boot_marked_stable(),
+      core.identity().is_profile_mismatch(),
+      core.power().is_fault(),
+      SystemLifecycle::get_brownout_count(),
+      core.lifecycle().get_reset_reason_code()
+  );
+  v.flash_status = fv.status;
+  v.fail_reason = fv.fail_reason;
 
   // 2. Evaluate Bus Link State
-  if (core.bus().is_bus_silent()) {
-    v.bus_status = "cable_disconnected";
-  } else if (core.bus().is_polarity_inverted(core.lifecycle().get_boot_time())) {
-    v.bus_status = "polarity_healed";
-  } else if (core.bus().get_framing_errors() > 10) {
-    v.bus_status = "noisy";
-  } else {
-    v.bus_status = "synced";
-  }
+  v.bus_status = evaluate_bus_verdict(
+      core.bus().is_bus_silent(),
+      core.bus().is_polarity_inverted(core.lifecycle().get_boot_time()),
+      core.bus().get_framing_errors()
+  );
 
   // 3. Evaluate Power Integrity State
-  if (core.power().is_fault()) {
-    v.power_status = "brownout_risk";
-  } else if (core.power().get_max_dip_mv() > 250) {
-    v.power_status = "rf_sag_warning";
-  } else {
-    v.power_status = "nominal";
-  }
+  v.power_status = evaluate_power_verdict(
+      core.power().is_fault(),
+      core.power().get_max_dip_mv()
+  );
 
   // 4. Evaluate Identity Authenticity
-  if (core.identity().is_profile_mismatch()) {
-    v.identity_status = "profile_mismatch";
-  } else if (core.identity().is_hardware_signed()) {
-    v.identity_status = "genuine_calibrated";
-  } else {
-    v.identity_status = "bench_prototype";
-  }
+  v.identity_status = evaluate_identity_verdict(
+      core.identity().is_profile_mismatch(),
+      core.identity().is_hardware_signed()
+  );
 
   return v;
 }

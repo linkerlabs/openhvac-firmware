@@ -239,9 +239,6 @@ bool BusMonitor::is_polarity_inverted(uint32_t boot_time_ms, uint32_t grace_peri
 }
 
 void BusMonitor::record_frame(BusDirection dir, const uint8_t *data, size_t len) {
-  if (dir == BusDirection::RX) {
-    this->mark_activity();
-  }
   if (data == nullptr || len == 0) {
     return;
   }

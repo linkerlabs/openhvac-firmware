@@ -255,10 +255,10 @@ quadrantChart
 | **`SystemLifecycle` (FSM)**<br>`system_lifecycle.h/.cpp` | 230 lines<br>C++ | 5 | 5 | 5 | **96%** | **Tier 1 (Critical)** | Finite state machine (`LifecycleState`), loop profiling, Wi-Fi telemetry, 30s stability qualification bounds, and hardware fault deferral. | **VERIFIED**<br>(6 tests) |
 | **`DiagnosticTagFilter`**<br>`diagnostic_tag_filter.h/.cpp` | 95 lines<br>C++ | 3 | 3 | 5 | **68%** | **Tier 1 (Immediate)** | CSV parsing, quotation/whitespace sanitization, case-insensitive deduplication, prefix wildcards (`CN105*`), and noise suppression. | **VERIFIED**<br>(7 tests) |
 | **`FactoryCalibration` (Math)**<br>`factory_calibration.h/.cpp` | 130 lines<br>C++ | 4 | 4 | 4 | **80%** | **Tier 2 (High)** | Two-point ADC divider calibration math, tolerance checking, and cutoff thresholds. Extract pure math from GPIO loop. | **VERIFIED**<br>(6 tests) |
-| **`BusMonitor` (Sniffer & Polarity)**<br>`bus_monitor.h/.cpp` | 290 lines<br>C++ | 4 | 5 | 3 | **76%** | **Tier 2 (High)** | UART frame parsing, circular history buffer, baud/parity health, and auto-polarity healing. Decouple frame decoding from UART driver. | **PLANNED** |
+| **`BusMonitor` (Sniffer & Polarity)**<br>`bus_monitor.h/.cpp` | 290 lines<br>C++ | 4 | 5 | 3 | **76%** | **Tier 2 (High)** | Circular history ring buffer, FIFO queues, UART error counters, auto-polarity healing, and cable disconnect detection. | **VERIFIED**<br>(6 tests) |
 | **`OtaSlotManager` (Rollback)**<br>`ota_slot_manager.h/.cpp`<br>`openhvac_descriptor.h` | 180 lines<br>C++ | 5 | 3 | 3 | **64%** | **Tier 2 (Safety Critical)** | Binary descriptor invariants (`0x4F485643`), cross-brand rejection, foreign project rejection, and crash-loop rollback counter gating. | **VERIFIED**<br>(5 tests) |
 | **`TelemetryDispatcher` (Slices)**<br>`telemetry_dispatcher.h`<br>`hardware_identity.h` | 275 lines<br>C++ | 4 | 4 | 5 | **84%** | **Tier 2 (High)** | Pointer lifetime regression prevention, stack-frame expiry guards (`BuildTelemetrySlice.commit`), and end-to-end slice JSON serialization budgets. | **VERIFIED**<br>(3 tests) |
-| **`SystemEvaluator`**<br>`system_evaluator.h/.cpp` | 80 lines<br>C++ | 3 | 3 | 5 | **68%** | **Tier 2 (Medium)** | Degraded health heuristics and rail status scoring. Pure functional evaluation. | **PLANNED** |
+| **`SystemEvaluator`**<br>`system_evaluator.h/.cpp` | 80 lines<br>C++ | 3 | 3 | 5 | **68%** | **Tier 2 (Medium)** | Pure health scoring heuristics: flash rollback status, bus link state, power RF dip warnings, and identity authenticity. | **VERIFIED**<br>(4 tests) |
 | **`PowerMonitor`**<br>`power_monitor.h/.cpp` | 75 lines<br>C++ | 3 | 2 | 3 | **44%** | **Tier 3 (Low)** | Thin wrapper around ADC HAL (`openhvac_adc_sample_mv`). Testing calibration math is 10x more valuable than mocking ADC reads. | HIL Only |
 | **`DiagServer`**<br>`diag_server.h/.cpp` | 210 lines<br>C++ | 3 | 3 | 2 | **44%** | **Tier 3 (Low)** | LwIP BSD socket wrapper (`bind`, `listen`, `accept`). Heavy socket mocking with low defect yield. | HIL Only |
 | **`BootBanner` / `SystemInfo`**<br>`boot_banner.h`, `system_info.cpp` | 120 lines<br>C++ | 2 | 2 | 4 | **44%** | **Tier 3 (Low)** | Pre-formatted string emissions via `fputs`. Snapshot testing provides minimal safety value. | Review Only |
@@ -443,7 +443,7 @@ python production/build_production.py --test
 ```
 This runs:
 1. **55 Python toolchain unit tests** (`unittest`).
-2. **40 C++ Host SIL unit tests** (`tests/cpp/`, 302 assertions).
+2. **50 C++ Host SIL unit tests** (`tests/cpp/`, 391 assertions).
 Total runtime: **~2.4 seconds**.
 
 ### Running C++ Tests Standalone

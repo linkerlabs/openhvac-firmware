@@ -187,6 +187,7 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.profile_mismatch = false;
     slice.free_heap_kb = 180.5f;
     slice.min_heap_kb = 150.2f;
+    slice.internal_temp_c = 42.5f;
     slice.uptime_s = 3600;
 
     auto w = make_bounded_writer<512>(root, "system");
@@ -197,5 +198,35 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     CHECK(root.has("boot_count"));
     CHECK_EQ(root.get("boot_count"), "5");
     CHECK_EQ(root.get("reset_reason"), "Power-on reset");
+    CHECK(root.has("internal_temp_c"));
+    CHECK_EQ(root.get("internal_temp_c"), "42.5");
+  }
+
+  // 6. SystemTelemetrySlice NaN safety guard
+  {
+    root.clear();
+    SystemTelemetrySlice slice;
+    slice.internal_temp_c = NAN;
+
+    auto w = make_bounded_writer<512>(root, "system");
+    slice.serialize(w);
+
+    CHECK_FALSE(w.is_overflowed());
+    CHECK_FALSE(root.has("internal_temp_c"));
+  }
+
+  // 7. system_info::get_internal_temp_c integration
+  {
+    float temp = system_info::get_internal_temp_c();
+    CHECK(std::isfinite(temp));
+    CHECK_EQ(temp, 42.5f);
+
+    SystemTelemetrySlice slice;
+    slice.internal_temp_c = temp;
+    root.clear();
+    auto w = make_bounded_writer<512>(root, "system");
+    slice.serialize(w);
+    CHECK(root.has("internal_temp_c"));
+    CHECK_EQ(root.get("internal_temp_c"), "42.5");
   }
 }

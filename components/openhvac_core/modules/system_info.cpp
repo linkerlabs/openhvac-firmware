@@ -2,6 +2,7 @@
 #include "../openhvac_config.h"
 #include <cstdio>
 #include <array>
+#include <cmath>
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -16,6 +17,11 @@
 #ifdef USE_ESP32
 #include <esp_app_desc.h>
 #include <esp_netif.h>
+#if defined(USE_ESP32_VARIANT_ESP32)
+extern "C" {
+uint8_t temprature_sens_read();
+}
+#endif
 #endif
 
 #include "esphome/components/network/util.h"
@@ -114,6 +120,16 @@ std::string get_hvac_lib_summary() {
 #else
   return "generic (native)";
 #endif
+}
+
+float get_internal_temp_c() {
+#if defined(USE_ESP32) && defined(USE_ESP32_VARIANT_ESP32)
+  uint8_t raw = temprature_sens_read();
+  if (raw != 128) {
+    return (raw - 32) / 1.8f;
+  }
+#endif
+  return NAN;
 }
 
 const char *get_firmware_version() {
