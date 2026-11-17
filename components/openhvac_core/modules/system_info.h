@@ -7,6 +7,29 @@ namespace esphome {
 namespace openhvac_core {
 namespace system_info {
 
+// Minimal network status interface for Clean Architecture & Dual-Target SIL testing
+struct NetworkStatus {
+  std::string ip{"Offline / Connecting..."};
+  std::string ssid{"Disconnected"};
+  int8_t rssi{-127};
+  bool connected{false};
+};
+
+class INetworkStatusProvider {
+ public:
+  virtual ~INetworkStatusProvider() = default;
+  virtual NetworkStatus get_network_status() const = 0;
+};
+
+// Allows injecting a network status provider (for Host SIL unit tests)
+void set_network_status_provider(INetworkStatusProvider *provider);
+
+#ifndef USE_ESP32
+// Host test hooks to simulate environment without physical hardware
+void set_mock_internal_temp_c(float temp);
+void set_mock_elf_sha256(const std::string &sha);
+#endif
+
 // Queries active IPv4 address (Station or Fallback AP)
 std::string get_ip_address();
 

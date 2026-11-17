@@ -24,14 +24,43 @@ uint8_t temprature_sens_read();
 #endif
 #endif
 
+#if defined(USE_NETWORK)
 #include "esphome/components/network/util.h"
+#endif
+
+#if defined(USE_WIFI)
 #include "esphome/components/wifi/wifi_component.h"
+#endif
 
 namespace esphome {
 namespace openhvac_core {
 namespace system_info {
 
+static INetworkStatusProvider *g_network_provider = nullptr;
+
+void set_network_status_provider(INetworkStatusProvider *provider) {
+  g_network_provider = provider;
+}
+
+#ifndef USE_ESP32
+static float g_mock_internal_temp = NAN;
+static std::string g_mock_elf_sha256 = "";
+
+void set_mock_internal_temp_c(float temp) {
+  g_mock_internal_temp = temp;
+}
+
+void set_mock_elf_sha256(const std::string &sha) {
+  g_mock_elf_sha256 = sha;
+}
+#endif
+
 std::string get_elf_sha256() {
+#ifndef USE_ESP32
+  if (!g_mock_elf_sha256.empty()) {
+    return g_mock_elf_sha256;
+  }
+#endif
 #ifdef USE_ESP32
   const esp_app_desc_t *app_desc = esp_app_get_description();
   if (app_desc != nullptr) {
@@ -57,6 +86,9 @@ std::string get_short_sha() {
 }
 
 std::string get_ip_address() {
+  if (g_network_provider != nullptr) {
+    return g_network_provider->get_network_status().ip;
+  }
 #ifdef USE_NETWORK
   if (network::is_connected()) {
     auto addrs = network::get_ip_addresses();
@@ -84,6 +116,9 @@ std::string get_ip_address() {
 }
 
 std::string get_wifi_ssid() {
+  if (g_network_provider != nullptr) {
+    return g_network_provider->get_network_status().ssid;
+  }
 #if defined(USE_WIFI)
   if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
     std::array<char, wifi::SSID_BUFFER_SIZE> buf{};
@@ -95,6 +130,9 @@ std::string get_wifi_ssid() {
 }
 
 int8_t get_wifi_rssi() {
+  if (g_network_provider != nullptr) {
+    return g_network_provider->get_network_status().rssi;
+  }
 #if defined(USE_WIFI)
   if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
     return wifi::global_wifi_component->wifi_rssi();
@@ -123,6 +161,11 @@ std::string get_hvac_lib_summary() {
 }
 
 float get_internal_temp_c() {
+#ifndef USE_ESP32
+  if (std::isfinite(g_mock_internal_temp)) {
+    return g_mock_internal_temp;
+  }
+#endif
 #if defined(USE_ESP32) && defined(USE_ESP32_VARIANT_ESP32)
   uint8_t raw = temprature_sens_read();
   if (raw != 128) {

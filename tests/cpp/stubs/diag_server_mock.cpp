@@ -52,19 +52,5 @@ void DiagServer::kick_watchdog(uint32_t now) {
   (void)now;
 }
 
-namespace system_info {
-const char *get_firmware_version() {
-  return "1.0.0";
-}
-
-std::string get_short_sha() {
-  return "08b038e";
-}
-
-float get_internal_temp_c() {
-  return 42.5f;
-}
-}  // namespace system_info
-
 }  // namespace openhvac_core
 }  // namespace esphome

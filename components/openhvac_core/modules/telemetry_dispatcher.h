@@ -7,7 +7,6 @@
 #include "system_info.h"
 #include "system_evaluator.h"
 #include "bounded_json_writer.h"
-#include "../openhvac_core.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -23,21 +22,8 @@ struct BuildTelemetrySlice {
   const char *running_slot{"ota_0"};
   uint32_t uptime_s{0};
 
-  static BuildTelemetrySlice capture(const OpenHVACCore &core) {
-    SystemVerdict v = SystemVerdict::evaluate(core);
-    return capture(core, v);
-  }
-
-  static BuildTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v) {
-    BuildTelemetrySlice slice;
-    slice.flash_status = v.flash_status;
-    slice.fail_reason = v.fail_reason;
-    slice.firmware_version = v.app_version;
-    snprintf(slice.commit, sizeof(slice.commit), "%s", v.commit);
-    slice.running_slot = v.running_slot;
-    slice.uptime_s = static_cast<uint32_t>(millis() / 1000);
-    return slice;
-  }
+  static BuildTelemetrySlice capture(const OpenHVACCore &core);
+  static BuildTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
 
   template <typename W>
   void serialize(W &w) const {
@@ -58,20 +44,8 @@ struct BusTelemetrySlice {
   uint32_t framing_errors{0};
   uint32_t parity_errors{0};
 
-  static BusTelemetrySlice capture(const OpenHVACCore &core) {
-    SystemVerdict v = SystemVerdict::evaluate(core);
-    return capture(core, v);
-  }
-
-  static BusTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v) {
-    return {
-        v.bus_status,
-        core.bus().is_bus_silent(),
-        core.bus().is_polarity_inverted(core.lifecycle().get_boot_time()),
-        core.bus().get_framing_errors(),
-        core.bus().get_parity_errors(),
-    };
-  }
+  static BusTelemetrySlice capture(const OpenHVACCore &core);
+  static BusTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
 
   template <typename W>
   void serialize(W &w) const {
@@ -92,21 +66,8 @@ struct PowerTelemetrySlice {
   int32_t voltage_dip_mv{0};
   float adc_divider{2.0f};
 
-  static PowerTelemetrySlice capture(const OpenHVACCore &core) {
-    SystemVerdict v = SystemVerdict::evaluate(core);
-    return capture(core, v);
-  }
-
-  static PowerTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v) {
-    return {
-        v.power_status,
-        core.power().get_last_voltage(),
-        core.power().is_fault(),
-        core.power().get_cold_voltage_mv(),
-        static_cast<int32_t>(core.power().get_max_dip_mv()),
-        core.power().get_divider(),
-    };
-  }
+  static PowerTelemetrySlice capture(const OpenHVACCore &core);
+  static PowerTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
 
   template <typename W>
   void serialize(W &w) const {
@@ -130,23 +91,8 @@ struct IdentityTelemetrySlice {
   const char *board_rev{"1.0"};
   const char *hw_sku{""};
 
-  static IdentityTelemetrySlice capture(const OpenHVACCore &core) {
-    SystemVerdict v = SystemVerdict::evaluate(core);
-    return capture(core, v);
-  }
-
-  static IdentityTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v) {
-    return {
-        v.identity_status,
-        core.identity().auth_sig.c_str(),
-        core.identity().is_hardware_signed(),
-        core.identity().source.c_str(),
-        core.identity().mfg_batch.c_str(),
-        core.identity().board_name.c_str(),
-        core.identity().get_board_rev().c_str(),
-        core.identity().get_hw_sku(),
-    };
-  }
+  static IdentityTelemetrySlice capture(const OpenHVACCore &core);
+  static IdentityTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
 
   template <typename W>
   void serialize(W &w) const {
@@ -173,26 +119,7 @@ struct SystemTelemetrySlice {
   float internal_temp_c{NAN};
   uint32_t uptime_s{0};
 
-  static SystemTelemetrySlice capture(const OpenHVACCore &core) {
-    float free_heap = 0.0f;
-    float min_heap = 0.0f;
-    float internal_temp = system_info::get_internal_temp_c();
-#ifdef USE_ESP32
-    free_heap = esp_get_free_heap_size() / 1024.0f;
-    min_heap = esp_get_minimum_free_heap_size() / 1024.0f;
-#endif
-    return {
-        SystemLifecycle::get_boot_count(),
-        SystemLifecycle::get_brownout_count(),
-        SystemLifecycle::get_unstable_reboot_count(),
-        core.lifecycle().get_reset_reason(),
-        core.identity().is_profile_mismatch(),
-        free_heap,
-        min_heap,
-        internal_temp,
-        static_cast<uint32_t>(millis() / 1000),
-    };
-  }
+  static SystemTelemetrySlice capture(const OpenHVACCore &core);
 
   template <typename W>
   void serialize(W &w) const {

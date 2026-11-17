@@ -217,6 +217,7 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
 
   // 7. system_info::get_internal_temp_c integration
   {
+    system_info::set_mock_internal_temp_c(42.5f);
     float temp = system_info::get_internal_temp_c();
     CHECK(std::isfinite(temp));
     CHECK_EQ(temp, 42.5f);

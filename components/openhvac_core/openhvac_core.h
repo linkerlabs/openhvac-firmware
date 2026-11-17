@@ -9,11 +9,9 @@
 #include "modules/bus_monitor.h"
 #include "modules/diag_server.h"
 #include "modules/telemetry_streamer.h"
-#include "modules/factory_calibration.h"
 #include "modules/system_lifecycle.h"
 #include "modules/ota_slot_manager.h"
 #include "modules/hardware_identity.h"
-#include "modules/system_info.h"
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -65,5 +63,4 @@ class OpenHVACCore : public Component {
 }  // namespace openhvac_core
 }  // namespace esphome
 
-#include "modules/system_evaluator.h"
 #include "modules/telemetry_dispatcher.h"
