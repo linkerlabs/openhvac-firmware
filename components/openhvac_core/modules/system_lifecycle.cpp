@@ -50,10 +50,10 @@ const char *SystemLifecycle::get_state_name() const {
 }
 
 void SystemLifecycle::init() {
-  boot_marked_stable_ = false;
-  is_ota_trial_ = false;
-  is_ota_rolled_back_ = false;
-  state_ = LifecycleState::BOOT_INIT;
+  this->ota_state_ = {};
+  this->reset_info_ = {0, "Standard Boot"};
+  this->wifi_boot_ = {};
+  this->state_ = LifecycleState::BOOT_INIT;
 
 #ifdef USE_ESP32
   if (s_rtc_store.magic != OPENHVAC_RTC_MAGIC) {
@@ -75,47 +75,46 @@ void SystemLifecycle::init() {
 
   // Check if current boot is an active post-OTA maiden flight awaiting verification
   if (ota_state == ESP_OTA_IMG_PENDING_VERIFY || ota_state == ESP_OTA_IMG_NEW) {
-    this->is_ota_trial_ = true;
-    this->boot_marked_stable_ = false;
+    this->ota_state_.is_trial = true;
+    this->ota_state_.is_stable = false;
     this->state_ = LifecycleState::TRIAL_QUALIFYING;
   } else {
     // Normal boot: image was already committed stable on a previous session
-    this->is_ota_trial_ = false;
-    this->boot_marked_stable_ = true;
+    this->ota_state_.is_trial = false;
+    this->ota_state_.is_stable = true;
     this->state_ = LifecycleState::COMMITTED_STABLE;
   }
 
   // 2. Check if current boot is an active trial that failed to reach stable runtime
   if (OtaSlotManager::evaluate_trial_boot(s_rtc_store.unstable_reboot_count)) {
     s_rtc_store.unstable_reboot_count = 0;
-    this->is_ota_rolled_back_ = true;
+    this->ota_state_.is_rolled_back = true;
     this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
   } else {
     // Also detect if alternate slot was condemned while a trial latch was active
     const esp_partition_t *last_invalid = esp_ota_get_last_invalid_partition();
     if (last_invalid != nullptr && OtaSlotManager::is_trial_active()) {
-      this->is_ota_rolled_back_ = true;
+      this->ota_state_.is_rolled_back = true;
       this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
       OtaSlotManager::cancel_trial_rollback();  // Clear latch so future boots are not falsely tainted
     }
   }
 
   esp_reset_reason_t reason = esp_reset_reason();
-  reset_reason_code_ = static_cast<uint8_t>(reason);
   switch (reason) {
-    case ESP_RST_POWERON:   reset_reason_str_ = "Power On"; break;
+    case ESP_RST_POWERON:   this->reset_info_ = {static_cast<uint8_t>(reason), "Power On"}; break;
     case ESP_RST_BROWNOUT:  
-      reset_reason_str_ = "Supply Brownout"; 
+      this->reset_info_ = {static_cast<uint8_t>(reason), "Supply Brownout"}; 
       s_rtc_store.brownout_count++;
       break;
-    case ESP_RST_TASK_WDT:  reset_reason_str_ = "Task Watchdog"; break;
-    case ESP_RST_INT_WDT:   reset_reason_str_ = "Interrupt Watchdog"; break;
-    case ESP_RST_PANIC:     reset_reason_str_ = "Software Crash (Panic)"; break;
-    case ESP_RST_SW:        reset_reason_str_ = "Software Reboot"; break;
-    default:                reset_reason_str_ = "Other (" + std::to_string(reason) + ")"; break;
+    case ESP_RST_TASK_WDT:  this->reset_info_ = {static_cast<uint8_t>(reason), "Task Watchdog"}; break;
+    case ESP_RST_INT_WDT:   this->reset_info_ = {static_cast<uint8_t>(reason), "Interrupt Watchdog"}; break;
+    case ESP_RST_PANIC:     this->reset_info_ = {static_cast<uint8_t>(reason), "Software Crash (Panic)"}; break;
+    case ESP_RST_SW:        this->reset_info_ = {static_cast<uint8_t>(reason), "Software Reboot"}; break;
+    default:                this->reset_info_ = {static_cast<uint8_t>(reason), "Other Reset"}; break;
   }
 #else
-  reset_reason_str_ = "Standard Boot";
+  this->reset_info_ = {0, "Standard Boot"};
 #endif
 }
 
@@ -130,7 +129,7 @@ void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe) {
   // 2. Update formal Lifecycle State
   if (state_ == LifecycleState::ROLLBACK_TRIGGERED) {
     // Retain rollback triggered state
-  } else if (this->is_ota_trial_ && !this->boot_marked_stable_) {
+  } else if (this->ota_state_.is_trial && !this->ota_state_.is_stable) {
     state_ = LifecycleState::TRIAL_QUALIFYING;
   } else if (!is_hardware_safe) {
     state_ = LifecycleState::DEGRADED_OPERATION;
@@ -143,13 +142,13 @@ void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe) {
 void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe) {
 #ifdef USE_ESP32
   // Only qualify and commit if we are in an active post-OTA trial
-  if (this->is_ota_trial_ && !this->boot_marked_stable_ && (uptime_ms >= cal_constants::STABLE_RUNTIME_MS)) {
+  if (this->ota_state_.is_trial && !this->ota_state_.is_stable && (uptime_ms >= cal_constants::STABLE_RUNTIME_MS)) {
     if (!is_hardware_safe) {
       // Defer validation while critical hardware faults or profile mismatches persist
       return;
     }
 
-    this->boot_marked_stable_ = true;
+    this->ota_state_.is_stable = true;
     this->state_ = LifecycleState::COMMITTED_STABLE;
 
     // Commit boot partition in ESP-IDF otadata sector to permanently seal rollback
@@ -209,13 +208,9 @@ uint32_t SystemLifecycle::get_prev_uptime_sec() {
 #endif
 }
 
-const char *SystemLifecycle::get_reset_reason() const {
-  return this->reset_reason_str_.c_str();
-}
-
 void SystemLifecycle::record_wifi_connected(uint16_t assoc_ms, int8_t rssi) {
-  this->wifi_assoc_ms_ = assoc_ms;
-  this->initial_rssi_ = rssi;
+  this->wifi_boot_.assoc_ms = assoc_ms;
+  this->wifi_boot_.initial_rssi = rssi;
 }
 
 }  // namespace openhvac_core

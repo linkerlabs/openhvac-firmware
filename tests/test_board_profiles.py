@@ -81,10 +81,10 @@ class TestBoardProfiles(unittest.TestCase):
         common_yaml = (SERVICES_DIR / "common.yaml").read_text(encoding="utf-8")
         core_cpp = (REPO_ROOT / "components" / "openhvac_core" / "openhvac_core.cpp").read_text(encoding="utf-8")
         telemetry_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry_streamer.cpp").read_text(encoding="utf-8")
-        diag_telemetry_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "diagnostic_telemetry.cpp").read_text(encoding="utf-8")
+        dispatcher_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry_dispatcher.h").read_text(encoding="utf-8")
         dispatcher_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry_dispatcher.cpp").read_text(encoding="utf-8")
         evaluator_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "system_evaluator.cpp").read_text(encoding="utf-8")
-        core_subsystem_sources = core_cpp + telemetry_cpp + diag_telemetry_cpp + dispatcher_cpp + evaluator_cpp
+        core_subsystem_sources = core_cpp + telemetry_cpp + dispatcher_h + dispatcher_cpp + evaluator_cpp
 
         # Subsystem accessor pattern in core.yaml
         self.assertIn("id(core_system)->power().sample_voltage()", core_yaml)
@@ -159,14 +159,17 @@ class TestBoardProfiles(unittest.TestCase):
         self.assertIn('route.empty() || route == "all"', dispatcher_h)
         self.assertIn('unknown_subpath', dispatcher_h)
 
-        # Parse all w.put(...) calls in populate_all and verify worst-case JSON footprint
+        # Parse all w.put(...) calls in slice serializers and verify worst-case JSON footprint
         import re
         import json
-        populate_all_match = re.search(r"populate_all\(.*?\)\s*\{(.*?)\n  \}", dispatcher_h, re.DOTALL)
-        self.assertIsNotNone(populate_all_match, "Could not find populate_all implementation")
-        all_body = populate_all_match.group(1)
-        keys = re.findall(r'w\.put\("([^"]+)"', all_body)
-        self.assertGreaterEqual(len(keys), 20, "Expected at least 20 telemetry keys in populate_all")
+        self.assertIn("BuildTelemetrySlice", dispatcher_h)
+        self.assertIn("BusTelemetrySlice", dispatcher_h)
+        self.assertIn("PowerTelemetrySlice", dispatcher_h)
+        self.assertIn("IdentityTelemetrySlice", dispatcher_h)
+        self.assertIn("SystemTelemetrySlice", dispatcher_h)
+
+        keys = list(dict.fromkeys(re.findall(r'w\.put\("([^"]+)"', dispatcher_h)))
+        self.assertGreaterEqual(len(keys), 20, "Expected at least 20 telemetry keys in telemetry slices")
 
         # Simulate worst-case values for each key
         mock_payload = {k: "x" * 64 if "sig" in k else 999999 for k in keys}

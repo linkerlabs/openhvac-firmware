@@ -1,8 +1,6 @@
 #include "telemetry_streamer.h"
 #include "diag_server.h"
 #include "boot_banner.h"
-#include "diagnostic_telemetry.h"
-#include "telemetry_dispatcher.h"
 #include "../openhvac_core.h"
 #include <cstdio>
 #include <cstring>

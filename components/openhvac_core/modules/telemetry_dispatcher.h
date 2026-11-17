@@ -12,20 +12,184 @@ namespace openhvac_core {
 
 class OpenHVACCore;
 
+// 1. Build & OTA Flash Status Slice (~120B)
+struct BuildTelemetrySlice {
+  const char *flash_status{"verified"};
+  const char *fail_reason{"none"};
+  const char *firmware_version{"unknown"};
+  const char *commit{"unknown"};
+  const char *running_slot{"ota_0"};
+  uint32_t uptime_s{0};
+
+  static BuildTelemetrySlice capture(const OpenHVACCore &core) {
+    SystemVerdict v = SystemVerdict::evaluate(core);
+    return {
+        v.flash_status,
+        v.fail_reason,
+        v.app_version,
+        v.commit,
+        v.running_slot,
+        static_cast<uint32_t>(millis() / 1000),
+    };
+  }
+
+  template <typename W>
+  void serialize(W &w) const {
+    w.put("flash_status", this->flash_status);
+    w.put("fail_reason", this->fail_reason);
+    w.put("firmware_version", this->firmware_version);
+    w.put("commit", this->commit);
+    w.put("running_slot", this->running_slot);
+    w.put("uptime_s", this->uptime_s);
+  }
+};
+
+// 2. Physical HVAC Bus Slice (~120B)
+struct BusTelemetrySlice {
+  const char *bus_status{"synced"};
+  bool cable_disconnected{false};
+  bool polarity_reversed{false};
+  uint32_t framing_errors{0};
+  uint32_t parity_errors{0};
+
+  static BusTelemetrySlice capture(const OpenHVACCore &core) {
+    SystemVerdict v = SystemVerdict::evaluate(core);
+    return {
+        v.bus_status,
+        core.bus().is_bus_silent(),
+        core.bus().is_polarity_inverted(core.lifecycle().get_boot_time()),
+        core.bus().get_framing_errors(),
+        core.bus().get_parity_errors(),
+    };
+  }
+
+  template <typename W>
+  void serialize(W &w) const {
+    w.put("bus_status", this->bus_status);
+    w.put("cable_disconnected", this->cable_disconnected);
+    w.put("polarity_reversed", this->polarity_reversed);
+    w.put("framing_errors", this->framing_errors);
+    w.put("parity_errors", this->parity_errors);
+  }
+};
+
+// 3. Power & Health Slice (~150B)
+struct PowerTelemetrySlice {
+  const char *power_status{"nominal"};
+  float supply_voltage{3.3f};
+  bool power_fault{false};
+  uint32_t v_cold_mv{3300};
+  int32_t voltage_dip_mv{0};
+  float adc_divider{2.0f};
+
+  static PowerTelemetrySlice capture(const OpenHVACCore &core) {
+    SystemVerdict v = SystemVerdict::evaluate(core);
+    return {
+        v.power_status,
+        core.power().get_last_voltage(),
+        core.power().is_fault(),
+        core.power().get_cold_voltage_mv(),
+        static_cast<int32_t>(core.power().get_max_dip_mv()),
+        core.power().get_divider(),
+    };
+  }
+
+  template <typename W>
+  void serialize(W &w) const {
+    w.put("power_status", this->power_status);
+    w.put("supply_voltage", this->supply_voltage);
+    w.put("power_fault", this->power_fault);
+    w.put("v_cold_mv", this->v_cold_mv);
+    w.put("voltage_dip_mv", this->voltage_dip_mv);
+    w.put("adc_divider", this->adc_divider);
+  }
+};
+
+// 4. Silicon Identity Slice (~200B)
+struct IdentityTelemetrySlice {
+  const char *identity_status{"genuine_calibrated"};
+  const char *auth_sig{""};
+  bool is_signed{false};
+  const char *identity_source{""};
+  const char *mfg_batch{""};
+  const char *board_name{"openhvac"};
+  const char *board_rev{"1.0"};
+  const char *hw_sku{""};
+
+  static IdentityTelemetrySlice capture(const OpenHVACCore &core) {
+    SystemVerdict v = SystemVerdict::evaluate(core);
+    return {
+        v.identity_status,
+        core.identity().auth_sig.c_str(),
+        core.identity().is_hardware_signed(),
+        core.identity().source.c_str(),
+        core.identity().mfg_batch.c_str(),
+        core.identity().board_name.c_str(),
+        core.identity().get_board_rev().c_str(),
+        core.identity().get_hw_sku(),
+    };
+  }
+
+  template <typename W>
+  void serialize(W &w) const {
+    w.put("identity_status", this->identity_status);
+    w.put("auth_sig", this->auth_sig);
+    w.put("is_signed", this->is_signed);
+    w.put("identity_source", this->identity_source);
+    w.put("mfg_batch", this->mfg_batch);
+    w.put("board_name", this->board_name);
+    w.put("board_rev", this->board_rev);
+    w.put("hw_sku", this->hw_sku);
+  }
+};
+
+// 5. System Lifecycle & Headroom Slice (~160B)
+struct SystemTelemetrySlice {
+  uint32_t boot_count{0};
+  uint32_t brownouts{0};
+  uint32_t unstable_boots{0};
+  const char *reset_reason{"Unknown"};
+  bool profile_mismatch{false};
+  float free_heap_kb{0.0f};
+  float min_heap_kb{0.0f};
+  uint32_t uptime_s{0};
+
+  static SystemTelemetrySlice capture(const OpenHVACCore &core) {
+    float free_heap = 0.0f;
+    float min_heap = 0.0f;
+#ifdef USE_ESP32
+    free_heap = esp_get_free_heap_size() / 1024.0f;
+    min_heap = esp_get_minimum_free_heap_size() / 1024.0f;
+#endif
+    return {
+        SystemLifecycle::get_boot_count(),
+        SystemLifecycle::get_brownout_count(),
+        SystemLifecycle::get_unstable_reboot_count(),
+        core.lifecycle().get_reset_reason(),
+        core.identity().is_profile_mismatch(),
+        free_heap,
+        min_heap,
+        static_cast<uint32_t>(millis() / 1000),
+    };
+  }
+
+  template <typename W>
+  void serialize(W &w) const {
+    w.put("boot_count", this->boot_count);
+    w.put("brownouts", this->brownouts);
+    w.put("unstable_boots", this->unstable_boots);
+    w.put("reset_reason", this->reset_reason);
+    w.put("profile_mismatch", this->profile_mismatch);
+#ifdef USE_ESP32
+    w.put("free_heap_kb", this->free_heap_kb);
+    w.put("min_heap_kb", this->min_heap_kb);
+#endif
+    w.put("uptime_s", this->uptime_s);
+  }
+};
+
 class TelemetryDispatcher {
  public:
-  /**
-   * Serializes the requested subpath into a compact JSON string.
-   * Zero heap allocations: formats directly into caller-supplied buffer with bounds checking.
-   *
-   * @param core Reference to the OpenHVACCore coordinator.
-   * @param subpath Subpath route ("build", "flash", "bus", "power", "system", "identity", or "all").
-   * @param buffer Destination buffer.
-   * @param max_len Maximum length of destination buffer.
-   * @return Characters written (excluding null terminator), or 0 on error.
-   */
-  static size_t dispatch_json(const OpenHVACCore &core, const std::string &subpath, char *buffer, size_t max_len);
-
   /**
    * DO NOT REMOVE / ARCHITECTURAL INVARIANT:
    * -------------------------------------------------------------------------
@@ -54,65 +218,31 @@ class TelemetryDispatcher {
     std::string route = subpath;
     if (route == "build" || route == "flash") {
       auto w = make_bounded_writer<512>(root, "build");
-      SystemVerdict v = SystemVerdict::evaluate(core);
-      w.put("flash_status", v.flash_status);
-      w.put("fail_reason", v.fail_reason);
-      w.put("firmware_version", v.app_version);
-      w.put("commit", v.commit);
-      w.put("running_slot", v.running_slot);
-      w.put("uptime_s", static_cast<uint32_t>(millis() / 1000));
+      BuildTelemetrySlice::capture(core).serialize(w);
       return;
     }
 
     if (route == "bus") {
       auto w = make_bounded_writer<512>(root, "bus");
-      SystemVerdict v = SystemVerdict::evaluate(core);
-      w.put("bus_status", v.bus_status);
-      w.put("cable_disconnected", core.bus().is_bus_silent());
-      w.put("polarity_reversed", core.bus().is_polarity_inverted(core.lifecycle().get_boot_time()));
-      w.put("framing_errors", core.bus().get_framing_errors());
-      w.put("parity_errors", core.bus().get_parity_errors());
+      BusTelemetrySlice::capture(core).serialize(w);
       return;
     }
 
     if (route == "power") {
       auto w = make_bounded_writer<512>(root, "power");
-      SystemVerdict v = SystemVerdict::evaluate(core);
-      w.put("power_status", v.power_status);
-      w.put("supply_voltage", core.power().get_last_voltage());
-      w.put("power_fault", core.power().is_fault());
-      w.put("v_cold_mv", core.power().get_cold_voltage_mv());
-      w.put("voltage_dip_mv", static_cast<int32_t>(core.power().get_max_dip_mv()));
-      w.put("adc_divider", core.power().get_divider());
+      PowerTelemetrySlice::capture(core).serialize(w);
       return;
     }
 
     if (route == "identity") {
       auto w = make_bounded_writer<512>(root, "identity");
-      SystemVerdict v = SystemVerdict::evaluate(core);
-      w.put("identity_status", v.identity_status);
-      w.put("board_name", core.identity().board_name.c_str());
-      w.put("board_rev", core.identity().get_board_rev().c_str());
-      w.put("hw_sku", core.identity().get_hw_sku());
-      w.put("auth_sig", core.identity().auth_sig.c_str());
-      w.put("is_signed", core.identity().is_hardware_signed());
-      w.put("mfg_batch", core.identity().mfg_batch.c_str());
-      w.put("identity_source", core.identity().source.c_str());
+      IdentityTelemetrySlice::capture(core).serialize(w);
       return;
     }
 
     if (route == "system" || route == "lifecycle") {
       auto w = make_bounded_writer<512>(root, "system");
-      w.put("boot_count", SystemLifecycle::get_boot_count());
-      w.put("brownouts", SystemLifecycle::get_brownout_count());
-      w.put("unstable_boots", SystemLifecycle::get_unstable_reboot_count());
-      w.put("reset_reason", core.lifecycle().get_reset_reason());
-      w.put("profile_mismatch", core.identity().is_profile_mismatch());
-#ifdef USE_ESP32
-      w.put("free_heap_kb", esp_get_free_heap_size() / 1024.0f);
-      w.put("min_heap_kb", esp_get_minimum_free_heap_size() / 1024.0f);
-#endif
-      w.put("uptime_s", static_cast<uint32_t>(millis() / 1000));
+      SystemTelemetrySlice::capture(core).serialize(w);
       return;
     }
 
@@ -133,52 +263,11 @@ class TelemetryDispatcher {
   static void populate_all(T &root, const OpenHVACCore &core) {
     // 1024B ceiling guard: bounds maximum composite payload to fit within 1 TCP MTU
     auto w = make_bounded_writer<1024>(root, "all");
-
-    SystemVerdict v = SystemVerdict::evaluate(core);
-    w.put("flash_status", v.flash_status);
-    w.put("fail_reason", v.fail_reason);
-    w.put("bus_status", v.bus_status);
-    w.put("power_status", v.power_status);
-    w.put("identity_status", v.identity_status);
-
-    // Silicon Identity
-    w.put("auth_sig", core.identity().auth_sig.c_str());
-    w.put("is_signed", core.identity().is_hardware_signed());
-    w.put("identity_source", core.identity().source.c_str());
-    w.put("mfg_batch", core.identity().mfg_batch.c_str());
-    w.put("board_name", core.identity().board_name.c_str());
-    w.put("board_rev", core.identity().get_board_rev().c_str());
-    w.put("hw_sku", core.identity().get_hw_sku());
-
-    // Firmware Build
-    w.put("firmware_version", v.app_version);
-    w.put("commit", v.commit);
-    w.put("running_slot", v.running_slot);
-
-    // HVAC Bus
-    w.put("cable_disconnected", core.bus().is_bus_silent());
-    w.put("polarity_reversed", core.bus().is_polarity_inverted(core.lifecycle().get_boot_time()));
-    w.put("framing_errors", core.bus().get_framing_errors());
-    w.put("parity_errors", core.bus().get_parity_errors());
-
-    // Power & Health
-    w.put("supply_voltage", core.power().get_last_voltage());
-    w.put("power_fault", core.power().is_fault());
-    w.put("v_cold_mv", core.power().get_cold_voltage_mv());
-    w.put("voltage_dip_mv", static_cast<int32_t>(core.power().get_max_dip_mv()));
-    w.put("adc_divider", core.power().get_divider());
-
-    // Lifecycle & System
-    w.put("boot_count", SystemLifecycle::get_boot_count());
-    w.put("brownouts", SystemLifecycle::get_brownout_count());
-    w.put("unstable_boots", SystemLifecycle::get_unstable_reboot_count());
-    w.put("reset_reason", core.lifecycle().get_reset_reason());
-    w.put("profile_mismatch", core.identity().is_profile_mismatch());
-#ifdef USE_ESP32
-    w.put("free_heap_kb", esp_get_free_heap_size() / 1024.0f);
-    w.put("min_heap_kb", esp_get_minimum_free_heap_size() / 1024.0f);
-#endif
-    w.put("uptime_s", static_cast<uint32_t>(millis() / 1000));
+    BuildTelemetrySlice::capture(core).serialize(w);
+    BusTelemetrySlice::capture(core).serialize(w);
+    PowerTelemetrySlice::capture(core).serialize(w);
+    IdentityTelemetrySlice::capture(core).serialize(w);
+    SystemTelemetrySlice::capture(core).serialize(w);
   }
 };
 

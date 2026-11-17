@@ -18,7 +18,7 @@ namespace openhvac_core {
 #ifdef USE_ESP32
 void BusMonitor::init(uart_port_t port) {
   this->uart_port_ = port;
-  this->last_bus_activity_ = millis();
+  this->stats_.last_activity_ms = millis();
 
   // Ensure IDF driver does not swallow framing, parity, or break errors
   uart_dev_t *hw = UART_LL_GET_HW(this->uart_port_);
@@ -64,18 +64,8 @@ void BusMonitor::set_parity(uint8_t parity) {
 #endif
 }
 
-bool BusMonitor::reconfigure(const std::string &recipe, uint8_t recipe_ver,
-                             uint32_t baud, uint8_t parity, uint8_t stop_bits, uint8_t inv_rx,
-                             uint8_t inv_tx, uint16_t poll_ms) {
-  this->hvac_cfg_.set_recipe_name(recipe);
-  this->hvac_cfg_.recipe_ver = (recipe_ver != 0) ? recipe_ver : CURRENT_RECIPE_VER;
-  this->hvac_cfg_.baud = baud;
-  this->hvac_cfg_.parity = parity;
-  this->hvac_cfg_.stop_bits = stop_bits;
-  this->hvac_cfg_.inv_rx = inv_rx;
-  this->hvac_cfg_.inv_tx = inv_tx;
-  this->hvac_cfg_.poll_ms = poll_ms;
-
+bool BusMonitor::reconfigure(const HvacProtocolConfig &cfg) {
+  this->hvac_cfg_ = cfg;
 #ifdef USE_ESP32
   bool ok = HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
   HvacConfigManager::save(this->hvac_cfg_);
@@ -83,6 +73,21 @@ bool BusMonitor::reconfigure(const std::string &recipe, uint8_t recipe_ver,
 #else
   return true;
 #endif
+}
+
+bool BusMonitor::reconfigure(const std::string &recipe, uint8_t recipe_ver,
+                             uint32_t baud, uint8_t parity, uint8_t stop_bits, uint8_t inv_rx,
+                             uint8_t inv_tx, uint16_t poll_ms) {
+  HvacProtocolConfig cfg = this->hvac_cfg_;
+  cfg.set_recipe_name(recipe);
+  cfg.recipe_ver = (recipe_ver != 0) ? recipe_ver : CURRENT_RECIPE_VER;
+  cfg.baud = baud;
+  cfg.parity = parity;
+  cfg.stop_bits = stop_bits;
+  cfg.inv_rx = inv_rx;
+  cfg.inv_tx = inv_tx;
+  cfg.poll_ms = poll_ms;
+  return this->reconfigure(cfg);
 }
 
 bool BusMonitor::reconfigure(const std::string &driver, uint32_t baud,
@@ -104,10 +109,10 @@ void BusMonitor::reset_config() {
 void BusMonitor::poll() {
 #ifdef USE_ESP32
   uint32_t now = millis();
-  if (now - this->last_poll_ms_ < 250) {
+  if (now - this->stats_.last_poll_ms < 250) {
     return;
   }
-  this->last_poll_ms_ = now;
+  this->stats_.last_poll_ms = now;
 
   uart_dev_t *hw = UART_LL_GET_HW(this->uart_port_);
   if (hw == nullptr) {
@@ -162,7 +167,7 @@ void BusMonitor::loop(uint32_t boot_time_ms) {
   }
 #endif
 
-  if (this->activity_count_ > 0 && !this->is_bus_silent()) {
+  if (this->stats_.activity_count > 0 && !this->is_bus_silent()) {
     this->state_ = BusState::SYNCED_ACTIVE;
   } else if (this->is_bus_silent()) {
     this->state_ = BusState::CABLE_DISCONNECTED;
@@ -172,19 +177,19 @@ void BusMonitor::loop(uint32_t boot_time_ms) {
 }
 
 void BusMonitor::mark_activity() {
-  this->last_bus_activity_ = millis();
-  this->activity_count_++;
+  this->stats_.last_activity_ms = millis();
+  this->stats_.activity_count++;
 }
 
 void BusMonitor::mark_rx_activity() {
-  if (!this->hvac_online_) {
-    this->hvac_online_ = true;
-    this->response_latency_ms_ = static_cast<uint16_t>(millis() - this->init_time_ms_);
+  if (!this->stats_.hvac_online) {
+    this->stats_.hvac_online = true;
+    this->stats_.response_latency_ms = static_cast<uint16_t>(millis() - this->init_time_ms_);
     if (this->hvac_online_callback_) {
       HvacOnlineEvent ev{
-          .boot_latency_ms = this->response_latency_ms_,
+          .boot_latency_ms = this->stats_.response_latency_ms,
           .uart_port = static_cast<int>(this->uart_port_),
-          .sync_byte = this->sync_byte_,
+          .sync_byte = this->stats_.sync_byte,
       };
       this->hvac_online_callback_(ev);
     }
@@ -221,15 +226,15 @@ void BusMonitor::snoop_rx(const uint8_t *data, size_t len) {
 
 bool BusMonitor::is_bus_silent(uint32_t timeout_ms) const {
   // Grace period for initial HVAC handshake bootstrap after cold boot (first 30s)
-  if (millis() < timeouts::BOOT_HANDSHAKE_GRACE_MS && this->activity_count_ == 0) {
+  if (millis() < timeouts::BOOT_HANDSHAKE_GRACE_MS && this->stats_.activity_count == 0) {
     return false;
   }
-  return (millis() - this->last_bus_activity_ > timeout_ms);
+  return (millis() - this->stats_.last_activity_ms > timeout_ms);
 }
 
 bool BusMonitor::is_polarity_inverted(uint32_t boot_time_ms, uint32_t grace_period_ms) const {
   return (millis() - boot_time_ms > grace_period_ms) &&
-         (this->activity_count_ == 0) &&
+         (this->stats_.activity_count == 0) &&
          (this->errors_.break_detect > 0 || this->errors_.framing > 5);
 }
 

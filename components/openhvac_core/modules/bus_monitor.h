@@ -32,6 +32,16 @@ struct BusFrame {
   uint8_t data[32]{0};  // HVAC packets are typically 5-24 bytes
 };
 
+// Cohesive physical bus activity, sync, and timing telemetry
+struct BusActivityStats {
+  uint32_t last_activity_ms{0};
+  uint32_t activity_count{0};
+  uint32_t last_poll_ms{0};
+  uint16_t response_latency_ms{0};
+  bool hvac_online{false};
+  uint8_t sync_byte{0};
+};
+
 struct UartErrorCounters {
   uint32_t framing{0};
   uint32_t parity{0};
@@ -119,6 +129,7 @@ class BusMonitor {
   void set_baud(uint32_t baud);
   void set_polarity(bool inv_rx, bool inv_tx);
   void set_parity(uint8_t parity);
+  bool reconfigure(const HvacProtocolConfig &cfg);
   bool reconfigure(const std::string &recipe, uint8_t recipe_ver,
                    uint32_t baud, uint8_t parity, uint8_t stop_bits, uint8_t inv_rx,
                    uint8_t inv_tx, uint16_t poll_ms = 1000);
@@ -140,18 +151,19 @@ class BusMonitor {
   void drain_to(DiagServer &stream);
   void dump_history_to(DiagServer &stream);
 
-  // Hardware counters
+  // Hardware counters & Activity stats
   const UartErrorCounters &get_error_counters() const { return this->errors_; }
+  const BusActivityStats &get_stats() const { return this->stats_; }
   uint32_t get_framing_errors() const { return this->errors_.framing; }
   uint32_t get_parity_errors() const { return this->errors_.parity; }
   uint32_t get_fifo_overflows() const { return this->errors_.fifo_overflow; }
   uint32_t get_break_detects() const { return this->errors_.break_detect; }
-  uint32_t get_activity_count() const { return this->activity_count_; }
-  uint32_t get_last_bus_activity() const { return this->last_bus_activity_; }
-  bool is_hvac_online() const { return this->hvac_online_; }
-  uint16_t get_response_latency_ms() const { return this->response_latency_ms_; }
-  uint8_t get_sync_byte() const { return this->sync_byte_; }
-  void set_sync_byte(uint8_t byte) { this->sync_byte_ = byte; }
+  uint32_t get_activity_count() const { return this->stats_.activity_count; }
+  uint32_t get_last_bus_activity() const { return this->stats_.last_activity_ms; }
+  bool is_hvac_online() const { return this->stats_.hvac_online; }
+  uint16_t get_response_latency_ms() const { return this->stats_.response_latency_ms; }
+  uint8_t get_sync_byte() const { return this->stats_.sync_byte; }
+  void set_sync_byte(uint8_t byte) { this->stats_.sync_byte = byte; }
 
   BusState get_state() const { return this->state_; }
   const char *get_state_name() const;
@@ -161,17 +173,12 @@ class BusMonitor {
   BusFrameCallback frame_callback_{nullptr};
   HvacOnlineCallback hvac_online_callback_{nullptr};
   uint32_t init_time_ms_{0};
-  bool hvac_online_{false};
-  uint16_t response_latency_ms_{0};
-  uint8_t sync_byte_{0};
 
 #ifdef USE_ESP32
   uart_port_t uart_port_{UART_NUM_1};
 #endif
-  uint32_t last_bus_activity_{0};
-  uint32_t activity_count_{0};
-  uint32_t last_poll_ms_{0};
 
+  BusActivityStats stats_{};
   UartErrorCounters errors_{};
   bool auto_invert_tested_{false};
   BusState state_{BusState::BOOT_GRACE};

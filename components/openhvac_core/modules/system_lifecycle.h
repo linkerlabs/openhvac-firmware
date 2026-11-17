@@ -20,6 +20,25 @@ enum class LifecycleState : uint8_t {
   ROLLBACK_TRIGGERED
 };
 
+// Cohesive OTA boot qualification state (RAM-cached, 0 SPI flash calls during runtime)
+struct OtaBootState {
+  bool is_trial{false};
+  bool is_rolled_back{false};
+  bool is_stable{false};
+};
+
+// Wi-Fi association telemetry captured during boot
+struct WifiBootMetrics {
+  uint16_t assoc_ms{0};
+  int8_t initial_rssi{0};
+};
+
+// Silicon reset reason and hardware code (zero dynamic heap allocation)
+struct ResetInfo {
+  uint8_t code{0};
+  const char *reason{"Standard Boot"};
+};
+
 struct LoopProfile {
   uint32_t last_iteration_ms{0};
   uint32_t last_duration_ms{0};
@@ -55,10 +74,12 @@ class SystemLifecycle {
   LifecycleState get_state() const { return this->state_; }
   const char *get_state_name() const;
   void poll_runtime(uint32_t uptime_ms, bool is_hardware_safe = true);
-  const char *get_reset_reason() const;
-  uint8_t get_reset_reason_code() const { return this->reset_reason_code_; }
-  uint16_t get_wifi_assoc_ms() const { return this->wifi_assoc_ms_; }
-  int8_t get_initial_rssi() const { return this->initial_rssi_; }
+  const char *get_reset_reason() const { return this->reset_info_.reason; }
+  uint8_t get_reset_reason_code() const { return this->reset_info_.code; }
+  const ResetInfo &get_reset_info() const { return this->reset_info_; }
+  uint16_t get_wifi_assoc_ms() const { return this->wifi_boot_.assoc_ms; }
+  int8_t get_initial_rssi() const { return this->wifi_boot_.initial_rssi; }
+  const WifiBootMetrics &get_wifi_boot_metrics() const { return this->wifi_boot_; }
   void record_wifi_connected(uint16_t assoc_ms, int8_t rssi);
 
   // Silicon RTC Crash & Reboot Counters (survives soft reboots)
@@ -81,19 +102,16 @@ class SystemLifecycle {
   static bool is_rtc_recovery_override();
 
   // OTA Trial & Rollback status (evaluated once at boot, cached in RAM)
-  bool is_ota_trial() const { return this->is_ota_trial_; }
-  bool is_ota_rolled_back() const { return this->is_ota_rolled_back_; }
-  bool is_boot_marked_stable() const { return this->boot_marked_stable_; }
+  bool is_ota_trial() const { return this->ota_state_.is_trial; }
+  bool is_ota_rolled_back() const { return this->ota_state_.is_rolled_back; }
+  bool is_boot_marked_stable() const { return this->ota_state_.is_stable; }
+  const OtaBootState &get_ota_boot_state() const { return this->ota_state_; }
 
  private:
   LifecycleState state_{LifecycleState::BOOT_INIT};
-  bool boot_marked_stable_{false};
-  bool is_ota_trial_{false};
-  bool is_ota_rolled_back_{false};
-  std::string reset_reason_str_{"Unknown"};
-  uint8_t reset_reason_code_{0};
-  uint16_t wifi_assoc_ms_{0};
-  int8_t initial_rssi_{0};
+  OtaBootState ota_state_{};
+  ResetInfo reset_info_{};
+  WifiBootMetrics wifi_boot_{};
   uint32_t boot_time_{0};
   LoopProfile loop_profile_{};
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
