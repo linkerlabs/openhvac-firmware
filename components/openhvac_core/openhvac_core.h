@@ -64,3 +64,6 @@ class OpenHVACCore : public Component {
 
 }  // namespace openhvac_core
 }  // namespace esphome
+
+#include "modules/system_evaluator.h"
+#include "modules/telemetry_dispatcher.h"

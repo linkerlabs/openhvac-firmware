@@ -82,7 +82,9 @@ class TestBoardProfiles(unittest.TestCase):
         core_cpp = (REPO_ROOT / "components" / "openhvac_core" / "openhvac_core.cpp").read_text(encoding="utf-8")
         telemetry_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry_streamer.cpp").read_text(encoding="utf-8")
         diag_telemetry_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "diagnostic_telemetry.cpp").read_text(encoding="utf-8")
-        core_subsystem_sources = core_cpp + telemetry_cpp + diag_telemetry_cpp
+        dispatcher_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry_dispatcher.cpp").read_text(encoding="utf-8")
+        evaluator_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "system_evaluator.cpp").read_text(encoding="utf-8")
+        core_subsystem_sources = core_cpp + telemetry_cpp + diag_telemetry_cpp + dispatcher_cpp + evaluator_cpp
 
         # Subsystem accessor pattern in core.yaml
         self.assertIn("id(core_system)->power().sample_voltage()", core_yaml)
@@ -92,9 +94,9 @@ class TestBoardProfiles(unittest.TestCase):
 
         # On-demand telemetry action in common.yaml and C++ dispatcher
         self.assertIn("service: request_telemetry", common_yaml)
-        self.assertIn("id(core_system)->telemetry().send_telemetry_event", common_yaml)
-        self.assertIn("send_telemetry_event", core_subsystem_sources)
-        self.assertIn("openhvac_telemetry_event", core_subsystem_sources)
+        self.assertIn("supports_response: optional", common_yaml)
+        self.assertIn("api.respond:", common_yaml)
+        self.assertIn("openhvac_core::TelemetryDispatcher::populate_response", common_yaml)
         self.assertIn("SystemLifecycle::get_boot_count()", core_subsystem_sources)
         self.assertIn("bus().get_framing_errors()", core_subsystem_sources)
 
@@ -129,6 +131,10 @@ class TestBoardProfiles(unittest.TestCase):
             "system_info.h",
             "system_lifecycle.cpp",
             "system_lifecycle.h",
+            "system_evaluator.cpp",
+            "system_evaluator.h",
+            "telemetry_dispatcher.cpp",
+            "telemetry_dispatcher.h",
             "telemetry_streamer.cpp",
             "telemetry_streamer.h",
         ]

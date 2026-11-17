@@ -2,6 +2,7 @@
 #include "diag_server.h"
 #include "boot_banner.h"
 #include "diagnostic_telemetry.h"
+#include "telemetry_dispatcher.h"
 #include "../openhvac_core.h"
 #include <cstdio>
 #include <cstring>
@@ -12,10 +13,6 @@
 #include "esphome/components/climate/climate_mode.h"
 #include "esphome/components/logger/logger.h"
 #include "esphome/components/network/util.h"
-
-#if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
-#include "esphome/components/api/custom_api_device.h"
-#endif
 
 namespace esphome {
 namespace openhvac_core {
@@ -60,35 +57,6 @@ void TelemetryStreamer::set_verbose_debug(bool enable) {
   if (this->diag_ != nullptr && this->diag_->is_client_connected()) {
     this->diag_->send(buf);
   }
-}
-
-void TelemetryStreamer::send_telemetry_event(OpenHVACCore &core) {
-#if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
-  if (api::global_api_server == nullptr || !api::global_api_server->is_connected()) {
-    return;
-  }
-
-  uint32_t now = millis();
-  if (now - this->last_telemetry_req_ms_ < 1000) {
-    return;  // Rate-limiting: ignore duplicate requests faster than 1 second
-  }
-  this->last_telemetry_req_ms_ = now;
-
-  DiagnosticTelemetrySnapshot snap = DiagnosticTelemetrySnapshot::capture(core);
-  char json_buf[1024];
-  if (snap.to_json(json_buf, sizeof(json_buf)) == 0) {
-    ESP_LOGE(TAG, "Failed to serialize telemetry JSON buffer");
-    return;
-  }
-
-  api::CustomAPIDevice capi;
-  capi.fire_homeassistant_event("esphome.openhvac_telemetry_event", {
-    {"mac", get_mac_address_pretty()},
-    {"data", json_buf}
-  });
-
-  ESP_LOGI(TAG, "Dispatched compact telemetry event to Home Assistant");
-#endif
 }
 
 void TelemetryStreamer::log_uart_frame(const char *direction, const uint8_t *data, size_t len) {

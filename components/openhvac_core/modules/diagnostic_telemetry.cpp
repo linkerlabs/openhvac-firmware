@@ -1,4 +1,5 @@
 #include "diagnostic_telemetry.h"
+#include "system_evaluator.h"
 #include "../openhvac_core.h"
 #include "system_lifecycle.h"
 #include "system_info.h"
@@ -21,6 +22,14 @@ namespace openhvac_core {
 
 DiagnosticTelemetrySnapshot DiagnosticTelemetrySnapshot::capture(const OpenHVACCore &core) {
   DiagnosticTelemetrySnapshot snap;
+
+  // 0. Resolved Silicon & OTA Verdicts
+  SystemVerdict v = SystemVerdict::evaluate(core);
+  snap.flash_status = v.flash_status;
+  snap.fail_reason = v.fail_reason;
+  snap.bus_status = v.bus_status;
+  snap.power_status = v.power_status;
+  snap.identity_status = v.identity_status;
 
   // 1. Silicon Identity & Factory NVS
   snap.auth_sig = core.identity().auth_sig.c_str();
@@ -89,7 +98,12 @@ size_t DiagnosticTelemetrySnapshot::to_json(char *buffer, size_t max_len) const 
 
   int written = snprintf(
       buffer, max_len,
-      "{\"auth_sig\":\"%s\","
+      "{\"flash_status\":\"%s\","
+      "\"fail_reason\":\"%s\","
+      "\"bus_status\":\"%s\","
+      "\"power_status\":\"%s\","
+      "\"identity_status\":\"%s\","
+      "\"auth_sig\":\"%s\","
       "\"is_signed\":%s,"
       "\"identity_source\":\"%s\","
       "\"mfg_batch\":\"%s\","
@@ -124,6 +138,11 @@ size_t DiagnosticTelemetrySnapshot::to_json(char *buffer, size_t max_len) const 
       "\"min_heap_kb\":%.1f,"
       "\"wifi_rssi\":%d,"
       "\"uptime_s\":%u}",
+      this->flash_status ? this->flash_status : "verified",
+      this->fail_reason ? this->fail_reason : "none",
+      this->bus_status ? this->bus_status : "synced",
+      this->power_status ? this->power_status : "nominal",
+      this->identity_status ? this->identity_status : "genuine_calibrated",
       this->auth_sig ? this->auth_sig : "",
       this->is_signed ? "true" : "false",
       this->identity_source ? this->identity_source : "Unknown",

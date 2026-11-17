@@ -29,7 +29,6 @@ class TelemetryStreamer {
   void set_climate(climate::Climate *climate) { this->climate_ = climate; }
   void set_diag_server(DiagServer *diag) { this->diag_ = diag; }
   void setup(DiagServer *diag = nullptr);
-  void send_telemetry_event(OpenHVACCore &core);
 
   void format_climate_state(climate::Climate &c);
   void intercept_log_message(uint8_t level, const char *tag, const char *message, size_t message_len);
@@ -46,7 +45,6 @@ class TelemetryStreamer {
   bool verbose_debug_{false};
   bool in_log_callback_{false};
   uint32_t last_health_dump_ms_{0};
-  uint32_t last_telemetry_req_ms_{0};
 };
 
 }  // namespace openhvac_core

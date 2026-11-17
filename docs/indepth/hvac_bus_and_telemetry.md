@@ -147,5 +147,5 @@ Provides high-performance log message interception:
 - Deduplicates and sanitizes comma-separated tags defined in brand YAML.
 - Anti-recursion defense: strictly ignores tags starting with `openhvac.` to eliminate logging feedback loops.
 
-### 4.4 Home Assistant Event Streaming
-When requested or on major state shifts, `TelemetryStreamer` captures a `DiagnosticTelemetrySnapshot`, serializes it into a compact JSON payload with zero heap allocations, and dispatches the native event `esphome.openhvac_telemetry_event` directly to Home Assistant.
+### 4.4 Native API Request/Response Telemetry & Verdict Dispatcher
+When requested by Home Assistant or diagnostic tools, `TelemetryDispatcher` routes queries by subpath (`build`, `bus`, `power`, `identity`, `system`, or `all`), queries `SystemEvaluator` for edge-computed verdicts (`flash_status`, `bus_status`, `power_status`, `identity_status`), and returns direct structured responses via ESPHome Native API `api.respond` with zero event bus overhead.

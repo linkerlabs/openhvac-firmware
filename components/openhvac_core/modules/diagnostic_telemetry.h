@@ -16,6 +16,13 @@ class OpenHVACCore;
  * without performing blocking SPI flash partition reads.
  */
 struct DiagnosticTelemetrySnapshot {
+  // 0. Resolved Silicon & OTA Verdicts
+  const char *flash_status{"verified"};
+  const char *fail_reason{"none"};
+  const char *bus_status{"synced"};
+  const char *power_status{"nominal"};
+  const char *identity_status{"genuine_calibrated"};
+
   // 1. Silicon Identity & Factory NVS
   const char *auth_sig{""};
   bool        is_signed{false};
