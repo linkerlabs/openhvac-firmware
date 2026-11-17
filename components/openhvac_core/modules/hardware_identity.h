@@ -3,6 +3,16 @@
 #include <cstdint>
 #include <string>
 
+#if __has_include("build_info.h")
+#include "build_info.h"
+#elif __has_include("../build_info.h")
+#include "../build_info.h"
+#elif __has_include("linter_defaults.h")
+#include "linter_defaults.h"
+#elif __has_include("../linter_defaults.h")
+#include "../linter_defaults.h"
+#endif
+
 namespace esphome {
 namespace openhvac_core {
 
@@ -16,16 +26,33 @@ enum class HalSyncState : uint8_t {
 };
 
 struct CompiledProfileFallback {
+#if defined(OPENHVAC_BOARD_NAME)
+  std::string name{OPENHVAC_BOARD_NAME};
+#else
   std::string name{"openhvac"};
+#endif
+#if defined(OPENHVAC_BOARD_REV)
+  std::string rev{OPENHVAC_BOARD_REV};
+#else
   std::string rev{"1.0"};
+#endif
   uint8_t rev_major{1};
   uint8_t rev_minor{0};
 };
 
 struct HardwareIdentity {
+#if defined(OPENHVAC_BOARD_NAME)
+  std::string board_name{OPENHVAC_BOARD_NAME};
+#else
   std::string board_name{"openhvac"};
+#endif
   uint8_t rev_major{1};
   uint8_t rev_minor{0};
+#if defined(OPENHVAC_BOARD_REV)
+  std::string board_rev{OPENHVAC_BOARD_REV};
+#else
+  std::string board_rev{"1.0"};
+#endif
   std::string source{"Compiled Default (Fallback)"};
   uint8_t schema_version{1};
   std::string mfg_batch{"unknown"};
@@ -46,9 +73,8 @@ struct HardwareIdentity {
   uint8_t get_hw_variant() const { return this->hw_variant; }
   uint16_t get_identity_crc() const { return this->identity_crc; }
 
-  std::string get_board_rev() const {
-    return std::to_string(this->rev_major) + "." + std::to_string(this->rev_minor);
-  }
+  const std::string &get_board_rev() const { return this->board_rev; }
+  const char *get_board_rev_c_str() const { return this->board_rev.c_str(); }
   const char *get_hw_sku(const BoardProfile *hw = nullptr) const;
   bool is_hardware_signed() const {
     return !this->auth_sig.empty();

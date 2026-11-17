@@ -254,9 +254,10 @@ quadrantChart
 | **`FactoryData` (Structs)**<br>`factory_data.h` | 150 lines<br>C++ | 5 | 4 | 5 | **92%** | **Tier 1 (Critical)** | Binary struct decoding, little-endian magic matching (`0x43415648`), bitmask parsing (`OpenHVACHardwareFlags`), and memory layout invariants. | **VERIFIED**<br>(4 tests) |
 | **`SystemLifecycle` (FSM)**<br>`system_lifecycle.h/.cpp` | 230 lines<br>C++ | 5 | 5 | 5 | **96%** | **Tier 1 (Critical)** | Finite state machine (`LifecycleState`), loop profiling, Wi-Fi telemetry, 30s stability qualification bounds, and hardware fault deferral. | **VERIFIED**<br>(6 tests) |
 | **`DiagnosticTagFilter`**<br>`diagnostic_tag_filter.h/.cpp` | 95 lines<br>C++ | 3 | 3 | 5 | **68%** | **Tier 1 (Immediate)** | CSV parsing, quotation/whitespace sanitization, case-insensitive deduplication, prefix wildcards (`CN105*`), and noise suppression. | **VERIFIED**<br>(7 tests) |
-| **`FactoryCalibration` (Math)**<br>`factory_calibration.h/.cpp` | 130 lines<br>C++ | 4 | 4 | 4 | **80%** | **Tier 2 (High)** | Two-point ADC divider calibration math, tolerance checking, and cutoff thresholds. Extract pure math from GPIO loop. | **READY** |
+| **`FactoryCalibration` (Math)**<br>`factory_calibration.h/.cpp` | 130 lines<br>C++ | 4 | 4 | 4 | **80%** | **Tier 2 (High)** | Two-point ADC divider calibration math, tolerance checking, and cutoff thresholds. Extract pure math from GPIO loop. | **VERIFIED**<br>(6 tests) |
 | **`BusMonitor` (Sniffer & Polarity)**<br>`bus_monitor.h/.cpp` | 290 lines<br>C++ | 4 | 5 | 3 | **76%** | **Tier 2 (High)** | UART frame parsing, circular history buffer, baud/parity health, and auto-polarity healing. Decouple frame decoding from UART driver. | **PLANNED** |
-| **`OtaSlotManager`**<br>`ota_slot_manager.h/.cpp` | 180 lines<br>C++ | 5 | 3 | 3 | **64%** | **Tier 2 (Medium)** | App descriptor verification (`esp_app_desc_t`), rollback validation. Test struct layout on host. | **PLANNED** |
+| **`OtaSlotManager` (Rollback)**<br>`ota_slot_manager.h/.cpp`<br>`openhvac_descriptor.h` | 180 lines<br>C++ | 5 | 3 | 3 | **64%** | **Tier 2 (Safety Critical)** | Binary descriptor invariants (`0x4F485643`), cross-brand rejection, foreign project rejection, and crash-loop rollback counter gating. | **VERIFIED**<br>(5 tests) |
+| **`TelemetryDispatcher` (Slices)**<br>`telemetry_dispatcher.h`<br>`hardware_identity.h` | 275 lines<br>C++ | 4 | 4 | 5 | **84%** | **Tier 2 (High)** | Pointer lifetime regression prevention, stack-frame expiry guards (`BuildTelemetrySlice.commit`), and end-to-end slice JSON serialization budgets. | **VERIFIED**<br>(3 tests) |
 | **`SystemEvaluator`**<br>`system_evaluator.h/.cpp` | 80 lines<br>C++ | 3 | 3 | 5 | **68%** | **Tier 2 (Medium)** | Degraded health heuristics and rail status scoring. Pure functional evaluation. | **PLANNED** |
 | **`PowerMonitor`**<br>`power_monitor.h/.cpp` | 75 lines<br>C++ | 3 | 2 | 3 | **44%** | **Tier 3 (Low)** | Thin wrapper around ADC HAL (`openhvac_adc_sample_mv`). Testing calibration math is 10x more valuable than mocking ADC reads. | HIL Only |
 | **`DiagServer`**<br>`diag_server.h/.cpp` | 210 lines<br>C++ | 3 | 3 | 2 | **44%** | **Tier 3 (Low)** | LwIP BSD socket wrapper (`bind`, `listen`, `accept`). Heavy socket mocking with low defect yield. | HIL Only |
@@ -395,6 +396,43 @@ OpenHVAC provides an ultra-lightweight, zero-dependency testing header inspired 
   - Transition at exact boundary $t = 30{,}000\,\text{ms}$.
   - Failsafe deferral: critical hardware fault at $t = 35{,}000\,\text{ms}$ halts qualification.
 
+### 6. `FactoryCalibration` Math Test Suite ([`test_factory_calibration.cpp`](file:///D:/SideHustle/Sw/LinkerLabs/OpenHVAC/openhvac-firmware/tests/cpp/test_factory_calibration.cpp))
+- **Undervoltage Cutoff Threshold**: Asserts that pin voltages `< 200mV` return `0` ratio (clamping disconnected/floating ADC lines).
+- **Nominal Divider Evaluation**: Asserts `compute_divider_ratio_milli(3300, 1650) == 2000` (exact 2.000× divider on Rev 1.0 hardware).
+- **Resistor Tolerance Invariants**: Tests 1% (`±20` delta) and 5% (`±100` delta) bounds against physical resistor tolerances.
+- **High Voltage Rails**: Verifies calculation on 12V and 24V auxiliary HVAC bus targets.
+- **Hardware Bounds Enforcement**: Rejects divider ratios outside physical safety envelope (`1.500×` to `2.500×`).
+
+### 7. `TelemetryDispatcher` & Pointer Lifetime Test Suite ([`test_telemetry_dispatcher.cpp`](file:///D:/SideHustle/Sw/LinkerLabs/OpenHVAC/openhvac-firmware/tests/cpp/test_telemetry_dispatcher.cpp))
+
+> [!IMPORTANT]
+> **Why Telemetry & JSON Serialization Unit Tests Are Critical**:  
+> Adding unit tests here is strongly recommended because these represent subtle C++ pointer lifetime and use-after-free issues that standard builds and static linters easily miss:
+> 1. **`get_board_rev()` Lifetime Regression Prevention**:
+>    - `get_board_rev()` previously constructed a temporary `std::string` by value (`std::to_string(maj) + "." + std::to_string(min)`).
+>    - Calling `.c_str()` on that temporary (e.g., in `IdentityTelemetrySlice::capture`) created an immediate dangling pointer to deallocated memory on the stack.
+>    - **Test Requirement**: Verify that caching `board_rev` in a persistent member yields a pointer whose lifetime outlives the accessor call, survives across subsequent calls, and matches after profile updates (`resolve()` / `set_compiled_profile()`).
+> 2. **`BuildTelemetrySlice.commit` Stack Frame Expiry**:
+>    - `SystemVerdict::evaluate()` produces a local `SystemVerdict` on the stack where `commit` is a fixed `char[16]`.
+>    - `BuildTelemetrySlice::capture()` previously returned `{ ..., v.commit, ... }` where `this->commit` was a raw `const char*` pointing to the stack frame of `capture()`, which expired the moment `capture()` returned.
+>    - **Test Requirement**: Verify `BuildTelemetrySlice` retains a valid, intact copy of `commit` even after the originating `SystemVerdict` or evaluator frame has been completely wiped/overwritten.
+> 3. **`BoundedJsonWriter` Budget & Type Enforcement**:
+>    - Tests slice serialization end-to-end against `MockJsonObject`, ensuring:
+>      - All 5 telemetry slices (`build`, `bus`, `power`, `identity`, `system`) serialize without null or dangling pointers.
+>      - `commit`, `board_rev`, and `auth_sig` values appear correctly populated in the serialized JSON map.
+>      - Payload byte tracking stays strictly within the 512B / 1024B budgets.
+
+**What the Unit Test Suite Covers**:
+- `test_hardware_identity_board_rev_lifetime`: Verifies that `identity.get_board_rev()` returns a `const std::string&` whose `.c_str()` pointer remains identical across multiple invocations and stays valid when captured by a slice.
+- `test_build_slice_commit_copy_integrity`: Initializes a stack `SystemVerdict`, captures `BuildTelemetrySlice`, scrambles or drops the stack frame, and asserts `slice.commit` remains intact and matches.
+- `test_telemetry_dispatcher_serialization_end_to_end`: Serializes both individual subpaths (`build`, `bus`, `power`, `identity`, `system`) and `all` into a `MockJsonObject`, validating key presence and content integrity.
+
+### 8. `OtaSlotManager` & Rollback Test Suite ([`test_ota_rollback.cpp`](file:///D:/SideHustle/Sw/LinkerLabs/OpenHVAC/openhvac-firmware/tests/cpp/test_ota_rollback.cpp))
+- **`OpenHvacBinaryDescriptor` Invariants**: Verifies `sizeof == 80` bytes, magic `0x4F485643` ("OHVC"), struct version `1`, and field offsets.
+- **Cross-Brand Rejection**: Candidate `"daikin"` rejected on running `"mitsubishi"`; candidate `"mitsubishi"` accepted.
+- **Foreign Project Rejection**: Canonical `"openhvac"` and legacy `"linkerlabs.openhvac"` accepted; generic `"esphome"` rejected.
+- **Crash Rollback Gating**: Asserts rollback triggers only when trial mode is active AND unstable reboot count $\ge 2$.
+
 ---
 
 ## 8. Execution & Verification Workflow
@@ -405,8 +443,8 @@ python production/build_production.py --test
 ```
 This runs:
 1. **55 Python toolchain unit tests** (`unittest`).
-2. **26 C++ Host SIL unit tests** (`tests/cpp/`).
-Total runtime: **~2.2 seconds**.
+2. **40 C++ Host SIL unit tests** (`tests/cpp/`, 302 assertions).
+Total runtime: **~2.4 seconds**.
 
 ### Running C++ Tests Standalone
 ```bash

@@ -28,6 +28,7 @@ void HardwareIdentity::resolve() {
 
   this->rev_major = this->profile_->rev_major;
   this->rev_minor = this->profile_->rev_minor;
+  this->board_rev = std::to_string(this->rev_major) + "." + std::to_string(this->rev_minor);
 
   const auto &id = BoardResolver::get_identity();
   char bbuf[16];
@@ -80,6 +81,7 @@ void HardwareIdentity::set_compiled_profile(const std::string &name, const std::
     this->rev_major = static_cast<uint8_t>(maj);
     this->rev_minor = static_cast<uint8_t>(min);
   }
+  this->board_rev = std::to_string(this->rev_major) + "." + std::to_string(this->rev_minor);
 }
 
 }  // namespace openhvac_core

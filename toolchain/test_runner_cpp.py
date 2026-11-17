@@ -35,10 +35,14 @@ def get_test_sources() -> list[str]:
         "tests/cpp/test_diagnostic_tag_filter.cpp",
         "tests/cpp/test_system_lifecycle.cpp",
         "tests/cpp/test_factory_calibration.cpp",
+        "tests/cpp/test_telemetry_dispatcher.cpp",
+        "tests/cpp/test_ota_rollback.cpp",
         "components/openhvac_core/board_profile.cpp",
         "components/openhvac_core/modules/flight_log_buffer.cpp",
         "components/openhvac_core/modules/diagnostic_tag_filter.cpp",
         "components/openhvac_core/modules/system_lifecycle.cpp",
+        "components/openhvac_core/modules/hardware_identity.cpp",
+        "components/openhvac_core/modules/ota_slot_manager.cpp",
         "tests/cpp/stubs/diag_server_mock.cpp",
     ]
     return sources

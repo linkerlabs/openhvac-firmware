@@ -25,6 +25,12 @@ struct SlotInspectionResult {
   std::string rejection_reason{""};
 };
 
+// Pure decision functions for OTA safety, brand integrity, and crash-loop rollback
+bool is_brand_compatible(const char *image_brand, const std::string &running_brand);
+bool is_project_compatible(const std::string &project_name);
+bool should_trigger_trial_rollback(bool is_trial_active, bool is_pending_verify, uint32_t unstable_reboot_count);
+std::string resolve_inactive_slot_status(const SlotInspectionResult &res);
+
 class OtaSlotManager {
  public:
   OtaSlotManager() = default;

@@ -20,6 +20,12 @@
 #ifndef OPENHVAC_IS_DIRTY
 #define OPENHVAC_IS_DIRTY 0
 #endif
+#ifndef OPENHVAC_BOARD_NAME
+#define OPENHVAC_BOARD_NAME "openhvac"
+#endif
+#ifndef OPENHVAC_BOARD_REV
+#define OPENHVAC_BOARD_REV "1.0"
+#endif
 
 // Explicit dummy pin placeholders (dummy 0 for IDE symbol indexing only)
 #ifndef OPENHVAC_PIN_HVAC_TX

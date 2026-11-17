@@ -17,20 +17,24 @@ struct BuildTelemetrySlice {
   const char *flash_status{"verified"};
   const char *fail_reason{"none"};
   const char *firmware_version{"unknown"};
-  const char *commit{"unknown"};
+  char commit[16]{"unknown"};
   const char *running_slot{"ota_0"};
   uint32_t uptime_s{0};
 
   static BuildTelemetrySlice capture(const OpenHVACCore &core) {
     SystemVerdict v = SystemVerdict::evaluate(core);
-    return {
-        v.flash_status,
-        v.fail_reason,
-        v.app_version,
-        v.commit,
-        v.running_slot,
-        static_cast<uint32_t>(millis() / 1000),
-    };
+    return capture(core, v);
+  }
+
+  static BuildTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v) {
+    BuildTelemetrySlice slice;
+    slice.flash_status = v.flash_status;
+    slice.fail_reason = v.fail_reason;
+    slice.firmware_version = v.app_version;
+    snprintf(slice.commit, sizeof(slice.commit), "%s", v.commit);
+    slice.running_slot = v.running_slot;
+    slice.uptime_s = static_cast<uint32_t>(millis() / 1000);
+    return slice;
   }
 
   template <typename W>
@@ -54,6 +58,10 @@ struct BusTelemetrySlice {
 
   static BusTelemetrySlice capture(const OpenHVACCore &core) {
     SystemVerdict v = SystemVerdict::evaluate(core);
+    return capture(core, v);
+  }
+
+  static BusTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v) {
     return {
         v.bus_status,
         core.bus().is_bus_silent(),
@@ -84,6 +92,10 @@ struct PowerTelemetrySlice {
 
   static PowerTelemetrySlice capture(const OpenHVACCore &core) {
     SystemVerdict v = SystemVerdict::evaluate(core);
+    return capture(core, v);
+  }
+
+  static PowerTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v) {
     return {
         v.power_status,
         core.power().get_last_voltage(),
@@ -118,6 +130,10 @@ struct IdentityTelemetrySlice {
 
   static IdentityTelemetrySlice capture(const OpenHVACCore &core) {
     SystemVerdict v = SystemVerdict::evaluate(core);
+    return capture(core, v);
+  }
+
+  static IdentityTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v) {
     return {
         v.identity_status,
         core.identity().auth_sig.c_str(),
@@ -262,11 +278,12 @@ class TelemetryDispatcher {
   template <typename T>
   static void populate_all(T &root, const OpenHVACCore &core) {
     // 1024B ceiling guard: bounds maximum composite payload to fit within 1 TCP MTU
+    SystemVerdict v = SystemVerdict::evaluate(core);
     auto w = make_bounded_writer<1024>(root, "all");
-    BuildTelemetrySlice::capture(core).serialize(w);
-    BusTelemetrySlice::capture(core).serialize(w);
-    PowerTelemetrySlice::capture(core).serialize(w);
-    IdentityTelemetrySlice::capture(core).serialize(w);
+    BuildTelemetrySlice::capture(core, v).serialize(w);
+    BusTelemetrySlice::capture(core, v).serialize(w);
+    PowerTelemetrySlice::capture(core, v).serialize(w);
+    IdentityTelemetrySlice::capture(core, v).serialize(w);
     SystemTelemetrySlice::capture(core).serialize(w);
   }
 };

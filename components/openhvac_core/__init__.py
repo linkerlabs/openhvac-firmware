@@ -68,13 +68,14 @@ async def to_code(config):
         climate_comp = await cg.get_variable(config[CONF_CLIMATE_ID])
         cg.add(var.telemetry().set_climate(climate_comp))
 
+    board_rev = config.get(CONF_BOARD_REV) or config.get("board_version", "1.0")
     cg.add_define("OPENHVAC_BRAND", config[CONF_BRAND])
     cg.add_define("OPENHVAC_FIRMWARE_VERSION", config[CONF_FIRMWARE_VERSION])
     cg.add_define("OPENHVAC_BOARD_NAME", config[CONF_BOARD_NAME])
+    cg.add_define("OPENHVAC_BOARD_REV", board_rev)
     cg.add_define("OPENHVAC_HVAC_INTEGRATION", config[CONF_HVAC_INTEGRATION])
     cg.add_define("OPENHVAC_HVAC_LIB_VERSION", config[CONF_HVAC_LIB_VERSION])
 
-    board_rev = config.get(CONF_BOARD_REV) or config.get("board_version", "1.0")
     cg.add(var.identity().set_compiled_profile(config[CONF_BOARD_NAME], board_rev))
     if CONF_DIAGNOSTIC_TAGS in config and config[CONF_DIAGNOSTIC_TAGS]:
         cg.add(var.telemetry().set_diagnostic_tags(config[CONF_DIAGNOSTIC_TAGS]))

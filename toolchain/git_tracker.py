@@ -170,10 +170,13 @@ def sync_build_info_header(board: str | None = None) -> Path:
     branch = get_git_branch()
 
     pin_tx, pin_rx, pin_led, pin_adc, pin_diag_tx, pin_diag_rx = 17, 16, 2, 33, 1, 3
+    board_name, board_rev = "openhvac", "1.0"
     board_target = board or "rev1_0"
     try:
         from .boards import load_board_profile
         _, subs, _ = load_board_profile(board_target)
+        board_name = subs.get("board_name", "openhvac")
+        board_rev = subs.get("board_rev", "1.0")
         pin_tx = _parse_pin(subs.get("hvac_tx_pin"), 17)
         pin_rx = _parse_pin(subs.get("hvac_rx_pin"), 16)
         pin_led = _parse_pin(subs.get("status_led_pin"), 2)
@@ -190,6 +193,10 @@ def sync_build_info_header(board: str | None = None) -> Path:
 #define OPENHVAC_GIT_COMMIT "{commit}{dirty_suffix}"
 #define OPENHVAC_GIT_BRANCH "{branch}"
 #define OPENHVAC_IS_DIRTY   {1 if dirty_flag else 0}
+
+// Hardware Profile Definitions extracted from yaml/board/{board_target}.yaml
+#define OPENHVAC_BOARD_NAME     "{board_name}"
+#define OPENHVAC_BOARD_REV      "{board_rev}"
 
 // Hardware Pinout Definitions extracted from yaml/board/{board_target}.yaml
 #define OPENHVAC_PIN_HVAC_TX    {pin_tx}

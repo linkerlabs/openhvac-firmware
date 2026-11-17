@@ -22,5 +22,10 @@ struct __attribute__((packed, aligned(4))) OpenHvacBinaryDescriptor {
 
 static_assert(sizeof(OpenHvacBinaryDescriptor) == 80, "OpenHvacBinaryDescriptor must be exactly 80 bytes");
 
+// Pure validation predicate for binary descriptor in flash rodata
+inline bool is_descriptor_valid(const OpenHvacBinaryDescriptor &desc) {
+  return desc.magic == OPENHVAC_DESC_MAGIC && desc.struct_version == 1;
+}
+
 }  // namespace openhvac_core
 }  // namespace esphome

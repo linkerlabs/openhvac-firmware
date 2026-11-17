@@ -31,6 +31,45 @@ RTC_NOINIT_ATTR static struct {
 namespace esphome {
 namespace openhvac_core {
 
+bool is_brand_compatible(const char *image_brand, const std::string &running_brand) {
+  if (running_brand.empty() || running_brand == "unknown") {
+    return true;
+  }
+  if (image_brand == nullptr || *image_brand == '\0') {
+    return false;
+  }
+  if (running_brand == image_brand) {
+    return true;
+  }
+  std::string img(image_brand);
+  if (img == "openhvac-" + running_brand || img.find(running_brand) != std::string::npos) {
+    return true;
+  }
+  return false;
+}
+
+bool is_project_compatible(const std::string &project_name) {
+  return project_name == identity::CANONICAL_PROJECT_NAME ||
+         project_name == identity::LEGACY_PROJECT_NAME;
+}
+
+bool should_trigger_trial_rollback(bool is_trial_active, bool is_pending_verify, uint32_t unstable_reboot_count) {
+  return (is_trial_active || is_pending_verify) && unstable_reboot_count >= 2;
+}
+
+std::string resolve_inactive_slot_status(const SlotInspectionResult &res) {
+  if (res.is_safe_to_boot) {
+    return "Ready for Swap";
+  }
+  if (res.is_empty) {
+    return "Empty / Unwritten";
+  }
+  if (!res.rejection_reason.empty()) {
+    return res.rejection_reason;
+  }
+  return "Invalid / Incompatible";
+}
+
 SlotInspectionResult OtaSlotManager::inspect_inactive_slot() const {
 #ifdef USE_ESP32
   uint32_t now = millis();
@@ -119,8 +158,7 @@ SlotInspectionResult OtaSlotManager::inspect_inactive_slot() const {
   res.short_sha = sha_buf;
 
   // 4. Project integrity validation (direct CMake project name check)
-  if (res.project_name != identity::CANONICAL_PROJECT_NAME &&
-      res.project_name != identity::LEGACY_PROJECT_NAME) {
+  if (!is_project_compatible(res.project_name)) {
     res.rejection_reason = "Foreign project binary (" + res.project_name + ")";
     this->cached_inspection_ = res;
     this->last_inspection_ms_ = now;
@@ -151,7 +189,7 @@ SlotInspectionResult OtaSlotManager::inspect_inactive_slot() const {
             res.version = std::string(desc->firmware_version);
             res.compile_date = std::string(desc->build_date) + " " + desc->build_time;
             res.short_sha = std::string(desc->git_commit);
-            if (this->brand_ == desc->brand) {
+            if (is_brand_compatible(desc->brand, this->brand_)) {
               brand_matched = true;
             }
             break;
@@ -297,11 +335,7 @@ std::string OtaSlotManager::get_inactive_slot_compile_date() const {
 }
 
 std::string OtaSlotManager::get_inactive_slot_status() const {
-  SlotInspectionResult res = this->inspect_inactive_slot();
-  if (res.is_safe_to_boot) {
-    return "Ready for Swap";
-  }
-  return res.rejection_reason;
+  return resolve_inactive_slot_status(this->inspect_inactive_slot());
 }
 
 void OtaSlotManager::arm_trial_rollback(uint32_t fallback_address) {
@@ -357,7 +391,7 @@ bool OtaSlotManager::evaluate_trial_boot(uint32_t unstable_reboot_count) {
                             esp_ota_get_state_partition(running, &ota_state) == ESP_OK &&
                             (ota_state == ESP_OTA_IMG_PENDING_VERIFY || ota_state == ESP_OTA_IMG_NEW));
 
-  if ((s_ota_rtc.trial_active == 1 || is_pending_verify) && unstable_reboot_count >= 2) {
+  if (should_trigger_trial_rollback(s_ota_rtc.trial_active == 1, is_pending_verify, unstable_reboot_count)) {
     fputs("\n======================================================================\n"
           " [SAFETY CRITICAL] OTA TRIAL BOOTLOOP / CRASH DETECTED!\n"
           " Unstable reboot threshold exceeded during trial / verification.\n"
