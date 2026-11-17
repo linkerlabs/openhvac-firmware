@@ -47,7 +47,7 @@ class TestGitSync(unittest.TestCase):
         self.assertFalse(result)
 
     @patch("production.ops.git_sync.check_git_guard_rail")
-    @patch("subprocess.run")
+    @patch("production.ops.git_sync.subprocess.run")
     @patch("toolchain.channels.generate_channels_manifest")
     def test_sync_runs_fetch_when_clean(self, mock_gen_channels, mock_subproc, mock_guard):
         """Ensure git fetch --prune --prune-tags is called when working tree is clean."""

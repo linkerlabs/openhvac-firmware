@@ -34,6 +34,7 @@ def get_test_sources() -> list[str]:
         "tests/cpp/test_factory_structs.cpp",
         "tests/cpp/test_diagnostic_tag_filter.cpp",
         "tests/cpp/test_system_lifecycle.cpp",
+        "tests/cpp/test_factory_calibration.cpp",
         "components/openhvac_core/board_profile.cpp",
         "components/openhvac_core/modules/flight_log_buffer.cpp",
         "components/openhvac_core/modules/diagnostic_tag_filter.cpp",

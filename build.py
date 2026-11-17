@@ -166,8 +166,37 @@ Examples:
         action="store_true",
         help="Force execution inside Docker container even if native ESPHome is installed.",
     )
+    parser.add_argument(
+        "--test",
+        action="store_true",
+        help="Run the automated test suite (Python toolchain + Host-Native C++ SIL).",
+    )
 
     args = parser.parse_args()
+
+    if args.test:
+        import unittest
+        from toolchain.test_runner_cpp import run_cpp_unit_tests
+
+        log_info("Executing Python toolchain unit test suite (tests/)...")
+        loader = unittest.TestLoader()
+        suite = loader.discover("tests")
+        runner = unittest.TextTestRunner(verbosity=2)
+        py_result = runner.run(suite)
+        if not py_result.wasSuccessful():
+            log_error("Python toolchain unit tests failed!")
+            return 1
+
+        log_success(f"Python toolchain tests passed ({py_result.testsRun} tests).")
+
+        log_info("Executing Host-Native C++ SIL unit test suite (tests/cpp/)...")
+        cpp_code = run_cpp_unit_tests()
+        if cpp_code != 0:
+            log_error("Host C++ SIL unit tests failed!")
+            return cpp_code
+
+        log_success("All Python toolchain and C++ Host SIL unit tests passed successfully!")
+        return 0
 
     if args.clean:
         clean_build_artifacts()

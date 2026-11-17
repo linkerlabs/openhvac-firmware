@@ -59,9 +59,7 @@ CalibrationResult FactoryCalibration::execute_self_calibration(const BoardProfil
     return res;
   }
 
-  uint16_t target_v_mv = (hw->nominal_cal_mv > 0)
-      ? hw->nominal_cal_mv
-      : ((hw->power_target == PowerSenseTarget::BUCK_RAIL_3V3) ? 3300 : 12000);
+  uint16_t target_v_mv = resolve_target_voltage_mv(hw);
   res.target_voltage_mv = target_v_mv;
 
   // Oversample ADC across several AC cycles to filter out power supply switching ripple
@@ -73,7 +71,9 @@ CalibrationResult FactoryCalibration::execute_self_calibration(const BoardProfil
   uint32_t avg_pin_mv = sum_mv / cal_constants::CALIBRATION_SAMPLES;
   res.measured_raw_mv = avg_pin_mv;
 
-  if (avg_pin_mv < 200) {
+  // Calculate actual divider ratio in milli-units: (V_target * 1000) / V_pin
+  uint32_t div_milli = compute_divider_ratio_milli(target_v_mv, avg_pin_mv);
+  if (div_milli == 0) {
     res.success = false;
     res.status_msg = "ADC voltage too low (rail unpowered / disconnected)";
     char err_buf[96];
@@ -84,9 +84,7 @@ CalibrationResult FactoryCalibration::execute_self_calibration(const BoardProfil
     return res;
   }
 
-  // Calculate actual divider ratio in milli-units: (V_target * 1000) / V_pin
-  uint32_t div_milli = (static_cast<uint64_t>(target_v_mv) * 1000ULL) / avg_pin_mv;
-  if (div_milli < 500 || div_milli > 25000) {
+  if (!is_divider_in_bounds(div_milli)) {
     res.success = false;
     res.status_msg = "Calculated divider out of acceptable range (0.5x - 25.0x)";
     char err_buf[96];
