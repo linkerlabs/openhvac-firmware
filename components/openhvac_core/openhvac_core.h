@@ -12,6 +12,7 @@
 #include "modules/system_lifecycle.h"
 #include "modules/ota_slot_manager.h"
 #include "modules/hardware_identity.h"
+#include "modules/event_dispatcher.h"
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -47,6 +48,8 @@ class OpenHVACCore : public Component {
   const HardwareIdentity &identity() const { return this->identity_; }
   SystemLifecycle &lifecycle() { return this->lifecycle_; }
   const SystemLifecycle &lifecycle() const { return this->lifecycle_; }
+  EventDispatcher &events() { return this->event_dispatcher_; }
+  const EventDispatcher &events() const { return this->event_dispatcher_; }
 
  private:
   // Subsystems
@@ -57,6 +60,7 @@ class OpenHVACCore : public Component {
   OtaSlotManager ota_manager_;
   HardwareIdentity identity_{};
   SystemLifecycle lifecycle_{};
+  EventDispatcher event_dispatcher_{};
   bool wifi_rf_sampled_{false};
 };
 

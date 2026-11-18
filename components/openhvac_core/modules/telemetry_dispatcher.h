@@ -22,6 +22,8 @@ struct BuildTelemetrySlice {
   char commit[16]{"unknown"};
   const char *running_slot{"ota_0"};
   uint32_t uptime_s{0};
+  const char *failed_slot{""};
+  const char *failed_ver{""};
 
   static BuildTelemetrySlice capture(const OpenHVACCore &core);
   static BuildTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
@@ -34,6 +36,12 @@ struct BuildTelemetrySlice {
     w.put("commit", this->commit);
     w.put("running_slot", this->running_slot);
     w.put("uptime_s", this->uptime_s);
+    if (this->failed_slot && this->failed_slot[0] != '\0') {
+      w.put("failed_slot", this->failed_slot);
+    }
+    if (this->failed_ver && this->failed_ver[0] != '\0') {
+      w.put("failed_ver", this->failed_ver);
+    }
   }
 };
 

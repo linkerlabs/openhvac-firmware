@@ -1,0 +1,145 @@
+#include "event_dispatcher.h"
+#include "system_info.h"
+#include <cstdio>
+#include <cstring>
+
+#ifdef USE_ESP32
+#include "esphome/core/log.h"
+#if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
+#include "esphome/components/api/custom_api_device.h"
+#endif
+#endif
+
+namespace esphome {
+namespace openhvac_core {
+
+#ifdef USE_ESP32
+static const char *const TAG = "openhvac.events";
+#endif
+
+void EventDispatcher::loop(uint32_t now) {
+  (void)now;
+  // If a pending rollback alert was latched before API connection, flush once connected
+  if (this->has_pending_rollback_ && this->is_api_connected()) {
+    this->on_client_connected();
+  }
+}
+
+void EventDispatcher::on_client_connected() {
+  if (this->has_pending_rollback_) {
+    std::map<std::string, std::string> data;
+    data["mac"] = system_info::get_mac_address();
+    data["event"] = openhvac_event_type_to_str(OpenHvacEventType::OTA_ROLLBACK);
+    data["failed_slot"] = this->pending_rollback_.failed_slot ? this->pending_rollback_.failed_slot : "ota_1";
+    data["failed_ver"] = this->pending_rollback_.failed_ver ? this->pending_rollback_.failed_ver : "unknown";
+    data["reverted_slot"] = this->pending_rollback_.reverted_slot ? this->pending_rollback_.reverted_slot : "ota_0";
+    data["reason"] = this->pending_rollback_.reason ? this->pending_rollback_.reason : "bootloop_detected";
+
+    this->emit_event("openhvac_event", data);
+    this->has_pending_rollback_ = false;
+
+#ifdef USE_ESP32
+    ESP_LOGW(TAG, "Dispatched pending OTA rollback event to Home Assistant");
+#endif
+  }
+}
+
+void EventDispatcher::dispatch_rollback(const OtaRollbackEvent &evt) {
+  this->pending_rollback_ = evt;
+  this->has_pending_rollback_ = true;
+
+  if (this->is_api_connected()) {
+    this->on_client_connected();
+  }
+}
+
+void EventDispatcher::dispatch_stability_sealed(const char *slot, uint32_t uptime_s) {
+  std::map<std::string, std::string> data;
+  data["mac"] = system_info::get_mac_address();
+  data["event"] = openhvac_event_type_to_str(OpenHvacEventType::FLASH_STABILITY_SEALED);
+  data["slot"] = slot ? slot : "ota_0";
+  data["uptime_s"] = std::to_string(uptime_s);
+
+  this->emit_event("openhvac_event", data);
+}
+
+void EventDispatcher::dispatch_power_fault(const PowerFaultEvent &evt) {
+  if (evt.in_fault == this->last_power_fault_) {
+    return;  // Edge-triggered filter: suppress duplicate state reports
+  }
+  this->last_power_fault_ = evt.in_fault;
+
+  std::map<std::string, std::string> data;
+  data["mac"] = system_info::get_mac_address();
+  data["event"] = evt.in_fault ? openhvac_event_type_to_str(OpenHvacEventType::POWER_FAULT_TRIGGERED)
+                               : openhvac_event_type_to_str(OpenHvacEventType::POWER_FAULT_CLEARED);
+  data["dip_mv"] = std::to_string(evt.dip_mv);
+  data["supply_mv"] = std::to_string(evt.supply_mv);
+
+  this->emit_event("openhvac_event", data);
+}
+
+void EventDispatcher::dispatch_bus_link(const BusLinkEvent &evt) {
+  if (evt.is_connected == this->last_bus_connected_ &&
+      evt.polarity_inverted == this->last_polarity_inverted_) {
+    return;  // Edge-triggered filter: suppress duplicate state reports
+  }
+  this->last_bus_connected_ = evt.is_connected;
+  this->last_polarity_inverted_ = evt.polarity_inverted;
+
+  std::map<std::string, std::string> data;
+  data["mac"] = system_info::get_mac_address();
+  data["event"] = evt.is_connected ? openhvac_event_type_to_str(OpenHvacEventType::BUS_CONNECTED)
+                                   : openhvac_event_type_to_str(OpenHvacEventType::BUS_DISCONNECTED);
+  data["polarity_inverted"] = evt.polarity_inverted ? "true" : "false";
+  data["reason"] = evt.reason ? evt.reason : "none";
+
+  this->emit_event("openhvac_event", data);
+}
+
+void EventDispatcher::dispatch_profile_mismatch(const char *expected, const char *detected) {
+  std::map<std::string, std::string> data;
+  data["mac"] = system_info::get_mac_address();
+  data["event"] = openhvac_event_type_to_str(OpenHvacEventType::PROFILE_MISMATCH);
+  data["expected"] = expected ? expected : "unknown";
+  data["detected"] = detected ? detected : "unknown";
+
+  this->emit_event("openhvac_event", data);
+}
+
+bool EventDispatcher::is_api_connected() const {
+#if defined(USE_ESP32) && defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
+  return api::global_api_server != nullptr && api::global_api_server->is_connected();
+#else
+  return false;
+#endif
+}
+
+void EventDispatcher::emit_event(const std::string &event_name, const std::map<std::string, std::string> &data) {
+#if defined(USE_ESP32) && defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
+  if (api::global_api_server != nullptr && api::global_api_server->is_connected()) {
+    api::CustomAPIDevice capi;
+    capi.fire_homeassistant_event(event_name, data);
+  }
+#endif
+
+#ifndef USE_ESP32
+  if (this->mock_sink_) {
+    this->mock_sink_(event_name, data);
+  }
+#endif
+}
+
+#ifndef USE_ESP32
+void EventDispatcher::reset_state_for_test() {
+  this->has_pending_rollback_ = false;
+  this->pending_rollback_ = OtaRollbackEvent{};
+  this->last_power_fault_ = false;
+  this->last_bus_connected_ = true;
+  this->last_polarity_inverted_ = false;
+  this->mock_sink_ = nullptr;
+}
+#endif
+
+}  // namespace openhvac_core
+}  // namespace esphome

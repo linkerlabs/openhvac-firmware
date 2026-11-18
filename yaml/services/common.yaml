@@ -21,6 +21,9 @@ logger:
 api:
   reboot_timeout: 15min
   homeassistant_services: true
+  on_client_connected:
+    - lambda: |-
+        id(core_system)->events().on_client_connected();
   services:
     # ==============================================================================
     # DO NOT REMOVE / ARCHITECTURAL INVARIANT: Granular Request/Response Dispatcher
@@ -148,23 +151,6 @@ sensor:
     name: "Uptime"
     update_interval: 60s
     entity_category: diagnostic
-
-text_sensor:
-  - platform: template
-    name: "Firmware Version"
-    lambda: 'return {"${firmware_version}"};'
-    entity_category: diagnostic
-
-  - platform: wifi_info
-    ip_address:
-      name: "IP Address"
-      entity_category: diagnostic
-    ssid:
-      name: "Connected SSID"
-      entity_category: diagnostic
-    mac_address:
-      name: "MAC Address"
-      entity_category: diagnostic
 
 button:
   - platform: restart

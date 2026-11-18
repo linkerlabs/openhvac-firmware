@@ -20,7 +20,6 @@ BuildTelemetrySlice BuildTelemetrySlice::capture(const OpenHVACCore &core) {
 }
 
 BuildTelemetrySlice BuildTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
-  (void)core;
   BuildTelemetrySlice slice;
   slice.flash_status = v.flash_status;
   slice.fail_reason = v.fail_reason;
@@ -28,6 +27,8 @@ BuildTelemetrySlice BuildTelemetrySlice::capture(const OpenHVACCore &core, const
   snprintf(slice.commit, sizeof(slice.commit), "%s", v.commit);
   slice.running_slot = v.running_slot;
   slice.uptime_s = static_cast<uint32_t>(millis() / 1000);
+  slice.failed_slot = core.lifecycle().get_failed_slot().c_str();
+  slice.failed_ver = core.lifecycle().get_failed_ver().c_str();
   return slice;
 }
 

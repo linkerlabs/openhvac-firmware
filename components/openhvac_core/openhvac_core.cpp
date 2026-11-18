@@ -69,6 +69,7 @@ void OpenHVACCore::setup() {
   this->bus_monitor_.set_hvac_online_callback([this](const HvacOnlineEvent &) {
     DiagServer *diag = this->diag_server_.is_client_connected() ? &this->diag_server_ : nullptr;
     BootBanner::dump_hvac_connected(*this, diag);
+    this->event_dispatcher_.dispatch_bus_link({true, false, "hvac_online"});
   });
 
   this->bus_monitor_.setup();
@@ -83,6 +84,22 @@ void OpenHVACCore::setup() {
 
   // 5. Observability: Climate State & Driver Logger Interceptors
   this->telemetry_.setup(&this->diag_server_);
+  this->event_dispatcher_.setup(this);
+
+  // 5b. Wire Lifecycle Callbacks to Event Dispatcher
+  this->lifecycle_.set_stability_callback([this](const StabilityQualifiedEvent &e) {
+    this->event_dispatcher_.dispatch_stability_sealed(e.active_slot, e.uptime_ms / 1000);
+  });
+
+  if (this->lifecycle_.is_ota_rolled_back()) {
+    const char *failed_slot = this->lifecycle_.get_failed_slot().empty() ? "ota_1" : this->lifecycle_.get_failed_slot().c_str();
+    const char *failed_ver = this->lifecycle_.get_failed_ver().empty() ? "unknown" : this->lifecycle_.get_failed_ver().c_str();
+    this->event_dispatcher_.dispatch_rollback({failed_slot, failed_ver, this->ota_manager_.get_running_partition_name(), "bootloop_detected"});
+  }
+
+  if (this->identity_.is_profile_mismatch()) {
+    this->event_dispatcher_.dispatch_profile_mismatch(this->identity_.compiled.name.c_str(), this->identity_.board_name.c_str());
+  }
 
   // 6. Announce Unified Diagnostic & Identity Banner
   BootBanner::dump(*this, nullptr);
@@ -123,6 +140,16 @@ void OpenHVACCore::loop() {
 
   // 5. Observability: Periodic 10s health telemetry (emitted when verbose debug is active)
   this->telemetry_.loop(now, *this);
+
+  // 6. Event Dispatcher: Edge-triggered health transitions & pending alerts
+  bool in_pwr_fault = this->power_monitor_.is_fault();
+  this->event_dispatcher_.dispatch_power_fault({in_pwr_fault, this->power_monitor_.get_max_dip_mv(), static_cast<uint32_t>(this->power_monitor_.sample_voltage() * 1000.0f)});
+
+  bool bus_silent = this->bus_monitor_.is_bus_silent();
+  bool pol_inv = this->bus_monitor_.is_polarity_inverted(this->lifecycle_.get_boot_time());
+  this->event_dispatcher_.dispatch_bus_link({!bus_silent, pol_inv, bus_silent ? "bus_silent" : "active"});
+
+  this->event_dispatcher_.loop(now);
 #endif
 }
 

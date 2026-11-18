@@ -33,6 +33,9 @@ void set_mock_elf_sha256(const std::string &sha);
 // Queries active IPv4 address (Station or Fallback AP)
 std::string get_ip_address();
 
+// Queries base MAC address formatted as hex string (e.g. "AA:BB:CC:DD:EE:FF")
+std::string get_mac_address();
+
 // Queries associated Wi-Fi SSID
 std::string get_wifi_ssid();
 

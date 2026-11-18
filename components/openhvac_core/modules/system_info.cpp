@@ -142,6 +142,14 @@ int8_t get_wifi_rssi() {
   return -127;
 }
 
+std::string get_mac_address() {
+#if defined(USE_ESP32)
+  return get_mac_address_pretty();
+#else
+  return "AA:BB:CC:DD:EE:FF";
+#endif
+}
+
 std::string get_build_summary() {
   return std::string(OPENHVAC_GIT_BRANCH) + "@" + OPENHVAC_GIT_COMMIT + " (" + __DATE__ " " + __TIME__ + ")";
 }

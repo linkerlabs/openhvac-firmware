@@ -1,0 +1,63 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <map>
+#include <functional>
+#include "openhvac_events.h"
+
+namespace esphome {
+namespace openhvac_core {
+
+class OpenHVACCore;
+
+class EventDispatcher {
+ public:
+  EventDispatcher() = default;
+
+  void setup(OpenHVACCore *core) { this->core_ = core; }
+  void loop(uint32_t now);
+
+  // Hook called when Home Assistant Native API client finishes TCP handshake
+  void on_client_connected();
+
+  // Typed Domain Event Dispatchers
+  void dispatch_rollback(const OtaRollbackEvent &evt);
+  void dispatch_stability_sealed(const char *slot, uint32_t uptime_s);
+  void dispatch_power_fault(const PowerFaultEvent &evt);
+  void dispatch_bus_link(const BusLinkEvent &evt);
+  void dispatch_profile_mismatch(const char *expected, const char *detected);
+
+  // Status & Latch Accessors
+  bool has_pending_rollback() const { return this->has_pending_rollback_; }
+  const OtaRollbackEvent &get_pending_rollback() const { return this->pending_rollback_; }
+
+#ifndef USE_ESP32
+  // Host SIL Testing Hook
+  using MockEventSink = std::function<void(const std::string &event, const std::map<std::string, std::string> &data)>;
+  void set_mock_event_sink(MockEventSink sink) { this->mock_sink_ = std::move(sink); }
+  void reset_state_for_test();
+#endif
+
+ private:
+  void emit_event(const std::string &event_name, const std::map<std::string, std::string> &data);
+  bool is_api_connected() const;
+
+  OpenHVACCore *core_{nullptr};
+
+  // Latch for events that occur before Home Assistant completes TCP connection (e.g. boot rollback)
+  bool has_pending_rollback_{false};
+  OtaRollbackEvent pending_rollback_{};
+
+  // Edge-trigger state filters (prevent duplicate spam)
+  bool last_power_fault_{false};
+  bool last_bus_connected_{true};
+  bool last_polarity_inverted_{false};
+
+#ifndef USE_ESP32
+  MockEventSink mock_sink_{nullptr};
+#endif
+};
+
+}  // namespace openhvac_core
+}  // namespace esphome

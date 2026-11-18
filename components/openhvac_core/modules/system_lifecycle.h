@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include "provisioning_guard.h"
+#include "openhvac_events.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -96,6 +97,7 @@ class SystemLifecycle {
   int8_t get_initial_rssi() const { return this->wifi_boot_.initial_rssi; }
   const WifiBootMetrics &get_wifi_boot_metrics() const { return this->wifi_boot_; }
   void record_wifi_connected(uint16_t assoc_ms, int8_t rssi);
+  void set_stability_callback(StabilityQualifiedCallback cb) { this->stability_callback_ = std::move(cb); }
 
   // Silicon RTC Crash & Reboot Counters (survives soft reboots)
   static uint32_t get_boot_count();
@@ -126,6 +128,8 @@ class SystemLifecycle {
   bool is_ota_rolled_back() const { return this->ota_state_.is_rolled_back; }
   bool is_boot_marked_stable() const { return this->ota_state_.is_stable; }
   const OtaBootState &get_ota_boot_state() const { return this->ota_state_; }
+  const std::string &get_failed_slot() const { return this->failed_slot_; }
+  const std::string &get_failed_ver() const { return this->failed_ver_; }
 
  private:
   LifecycleState state_{LifecycleState::BOOT_INIT};
@@ -133,8 +137,11 @@ class SystemLifecycle {
   ResetInfo reset_info_{};
   WifiBootMetrics wifi_boot_{};
   uint32_t boot_time_{0};
+  std::string failed_slot_{""};
+  std::string failed_ver_{""};
   LoopProfile loop_profile_{};
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
+  StabilityQualifiedCallback stability_callback_{nullptr};
 };
 
 }  // namespace openhvac_core

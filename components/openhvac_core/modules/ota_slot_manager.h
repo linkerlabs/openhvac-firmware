@@ -25,6 +25,13 @@ struct SlotInspectionResult {
   std::string rejection_reason{""};
 };
 
+struct RollbackDetectionResult {
+  bool has_rolled_back{false};
+  std::string failed_slot{""};
+  std::string failed_version{""};
+  std::string reason{""};
+};
+
 // Pure decision functions for OTA safety, brand integrity, and crash-loop rollback
 bool is_brand_compatible(const char *image_brand, const std::string &running_brand);
 bool is_project_compatible(const std::string &project_name);
@@ -47,7 +54,7 @@ class OtaSlotManager {
   bool execute_safe_slot_swap();
 
   // Status accessors for Home Assistant sensors
-  const char *get_running_partition_name() const;
+  static const char *get_running_partition_name();
   std::string get_active_slot_name() const;
   std::string get_inactive_slot_name() const;
   std::string get_inactive_slot_version() const;
@@ -61,9 +68,11 @@ class OtaSlotManager {
   static uint32_t get_fallback_address();
   static bool evaluate_trial_boot(uint32_t unstable_reboot_count);
   static bool commit_stable_slot();
+  static RollbackDetectionResult detect_and_acknowledge_rollback();
 
 #ifndef USE_ESP32
   static void reset_rtc_for_test();
+  static void set_mock_rollback_for_test(bool has_rolled_back, const std::string &slot = "ota_1", const std::string &ver = "1.0.1");
 #endif
 
  private:

@@ -11,6 +11,8 @@
 #include <esp_ota_ops.h>
 #include <esp_app_desc.h>
 #include <esp_image_format.h>
+#include <nvs.h>
+#include <nvs_flash.h>
 #include "esphome/core/hal.h"
 
 #if defined(USE_ARDUINO) && defined(CONFIG_APP_ROLLBACK_ENABLE)
@@ -302,7 +304,7 @@ bool OtaSlotManager::execute_safe_slot_swap() {
 #endif
 }
 
-const char *OtaSlotManager::get_running_partition_name() const {
+const char *OtaSlotManager::get_running_partition_name() {
 #ifdef USE_ESP32
   const esp_partition_t *running = esp_ota_get_running_partition();
   return running != nullptr ? running->label : "ota_0";
@@ -371,7 +373,76 @@ void OtaSlotManager::reset_rtc_for_test() {
   s_ota_rtc.trial_active = 0;
   s_ota_rtc.fallback_address = 0;
 }
+
+static RollbackDetectionResult s_mock_rollback_res{};
+void OtaSlotManager::set_mock_rollback_for_test(bool has_rolled_back, const std::string &slot, const std::string &ver) {
+  s_mock_rollback_res.has_rolled_back = has_rolled_back;
+  s_mock_rollback_res.failed_slot = slot;
+  s_mock_rollback_res.failed_version = ver;
+  s_mock_rollback_res.reason = "bootloop_detected";
+}
 #endif
+
+RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback() {
+#ifndef USE_ESP32
+  return s_mock_rollback_res;
+#else
+  RollbackDetectionResult res;
+  const esp_partition_t *last_invalid = esp_ota_get_last_invalid_partition();
+  if (last_invalid == nullptr) {
+    return res;
+  }
+
+  esp_app_desc_t app_desc;
+  if (esp_ota_get_partition_description(last_invalid, &app_desc) != ESP_OK) {
+    return res;
+  }
+
+  // Generate a 32-bit token from the first 4 bytes of the failed ELF SHA-256
+  uint32_t fail_token = (static_cast<uint32_t>(app_desc.app_elf_sha256[0]) << 24) |
+                        (static_cast<uint32_t>(app_desc.app_elf_sha256[1]) << 16) |
+                        (static_cast<uint32_t>(app_desc.app_elf_sha256[2]) << 8)  |
+                        (static_cast<uint32_t>(app_desc.app_elf_sha256[3]));
+
+  nvs_handle_t handle;
+  uint32_t acked_token = 0;
+  bool is_acked = false;
+  if (nvs_open("openhvac_ota", NVS_READWRITE, &handle) == ESP_OK) {
+    if (nvs_get_u32(handle, "ack_fail_tok", &acked_token) == ESP_OK) {
+      if (acked_token == fail_token) {
+        is_acked = true;
+      }
+    }
+    if (!is_acked) {
+      nvs_set_u32(handle, "ack_fail_tok", fail_token);
+      nvs_commit(handle);
+    }
+    nvs_close(handle);
+  }
+
+  if (!is_acked) {
+    res.has_rolled_back = true;
+    res.failed_slot = last_invalid->label;
+    res.failed_version = app_desc.version;
+    res.reason = "bootloop_detected";
+
+    char alert_buf[256];
+    snprintf(alert_buf, sizeof(alert_buf),
+             "\n======================================================================\n"
+             " [CRITICAL ALERT] UNACKNOWLEDGED OTA ROLLBACK DETECTED ON BOOT!\n"
+             " Reverted to safe slot '%s' after failed trial of '%s' (v%s).\n"
+             " Rollback token 0x%08X recorded to NVS.\n"
+             "======================================================================\n\n",
+             OtaSlotManager::get_running_partition_name(),
+             res.failed_slot.c_str(), res.failed_version.c_str(),
+             fail_token);
+    fputs(alert_buf, stdout);
+    fflush(stdout);
+  }
+
+  return res;
+#endif
+}
 
 bool OtaSlotManager::evaluate_trial_boot(uint32_t unstable_reboot_count) {
   if (s_ota_rtc.magic != OPENHVAC_OTA_RTC_MAGIC) {

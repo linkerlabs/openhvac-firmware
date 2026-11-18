@@ -20,9 +20,62 @@ inline const char *bus_direction_str(BusDirection dir) {
   return (dir == BusDirection::TX) ? "TX ->" : "RX <-";
 }
 
+enum class OpenHvacEventType : uint8_t {
+  OTA_ROLLBACK,
+  FLASH_STABILITY_SEALED,
+  POWER_FAULT_TRIGGERED,
+  POWER_FAULT_CLEARED,
+  BUS_DISCONNECTED,
+  BUS_CONNECTED,
+  POLARITY_HEALED,
+  PROFILE_MISMATCH,
+};
+
+inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
+  switch (type) {
+    case OpenHvacEventType::OTA_ROLLBACK:           return "ota_rollback";
+    case OpenHvacEventType::FLASH_STABILITY_SEALED: return "flash_stability_sealed";
+    case OpenHvacEventType::POWER_FAULT_TRIGGERED:  return "power_fault_triggered";
+    case OpenHvacEventType::POWER_FAULT_CLEARED:    return "power_fault_cleared";
+    case OpenHvacEventType::BUS_DISCONNECTED:       return "bus_disconnected";
+    case OpenHvacEventType::BUS_CONNECTED:          return "bus_connected";
+    case OpenHvacEventType::POLARITY_HEALED:        return "polarity_healed";
+    case OpenHvacEventType::PROFILE_MISMATCH:       return "profile_mismatch";
+    default:                                        return "unknown";
+  }
+}
+
 // ==============================================================================
 // 2. Domain Event Payloads (POD Structs - Zero Heap Allocations)
 // ==============================================================================
+
+/**
+ * Emitted when bootloader rolls back an invalid/crashing trial slot.
+ */
+struct OtaRollbackEvent {
+  const char *failed_slot{"ota_1"};
+  const char *failed_ver{"unknown"};
+  const char *reverted_slot{"ota_0"};
+  const char *reason{"bootloop_detected"};
+};
+
+/**
+ * Emitted when power rail integrity drops below safe margin or recovers.
+ */
+struct PowerFaultEvent {
+  bool     in_fault{true};
+  int32_t  dip_mv{0};
+  uint32_t supply_mv{0};
+};
+
+/**
+ * Emitted when HVAC bus link connectivity changes.
+ */
+struct BusLinkEvent {
+  bool        is_connected{false};
+  bool        polarity_inverted{false};
+  const char *reason{"cable_silent"};
+};
 
 /**
  * Emitted by BusMonitor whenever a raw UART packet is snooped on TX or RX lines.

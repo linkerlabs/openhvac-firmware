@@ -139,15 +139,15 @@ void SystemLifecycle::init() {
     this->ota_state_.is_rolled_back = true;
     this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
   } else {
-#ifdef USE_ESP32
-    // Also detect if alternate slot was condemned while a trial latch was active
-    const esp_partition_t *last_invalid = esp_ota_get_last_invalid_partition();
-    if (last_invalid != nullptr && OtaSlotManager::is_trial_active()) {
+    // 3. Inspect NVS and otadata for an unacknowledged rollback from a previous crash
+    RollbackDetectionResult rb = OtaSlotManager::detect_and_acknowledge_rollback();
+    if (rb.has_rolled_back) {
       this->ota_state_.is_rolled_back = true;
       this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
+      this->failed_slot_ = rb.failed_slot;
+      this->failed_ver_ = rb.failed_version;
       OtaSlotManager::cancel_trial_rollback();  // Clear latch so future boots are not falsely tainted
     }
-#endif
   }
 
 #ifdef USE_ESP32
@@ -190,6 +190,11 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe) {
 
     // Commit boot partition in ESP-IDF otadata sector to permanently seal rollback
     OtaSlotManager::commit_stable_slot();
+
+    if (this->stability_callback_) {
+      StabilityQualifiedEvent evt{uptime_ms, OtaSlotManager::get_running_partition_name()};
+      this->stability_callback_(evt);
+    }
   }
 
   // 2. Reset reboot failsafe counter once stable runtime threshold is achieved
