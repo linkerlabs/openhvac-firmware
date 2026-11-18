@@ -140,8 +140,8 @@ void BusMonitor::poll() {
 #endif
 }
 
-const char *BusMonitor::get_state_name() const {
-  switch (this->state_) {
+const char *bus_state_to_string(BusState state) {
+  switch (state) {
     case BusState::BOOT_GRACE:             return "Boot Grace";
     case BusState::SYNCED_ACTIVE:          return "Synchronized Active";
     case BusState::AUTO_HEALING_POLARITY:  return "Auto-Healing Polarity";
@@ -184,7 +184,10 @@ void BusMonitor::mark_activity() {
 void BusMonitor::mark_rx_activity() {
   if (!this->stats_.hvac_online) {
     this->stats_.hvac_online = true;
-    this->stats_.response_latency_ms = static_cast<uint16_t>(millis() - this->init_time_ms_);
+    uint32_t now = millis();
+    this->stats_.response_latency_ms = (now >= this->init_time_ms_)
+                                           ? static_cast<uint16_t>(now - this->init_time_ms_)
+                                           : 0;
     if (this->hvac_online_callback_) {
       HvacOnlineEvent ev{
           .boot_latency_ms = this->stats_.response_latency_ms,
@@ -232,10 +235,16 @@ bool BusMonitor::is_bus_silent(uint32_t timeout_ms) const {
   return (millis() - this->stats_.last_activity_ms > timeout_ms);
 }
 
+bool evaluate_polarity_inversion(uint32_t now_ms, uint32_t boot_time_ms, uint32_t grace_period_ms,
+                                 uint32_t activity_count, const UartErrorCounters &errors) {
+  return (now_ms - boot_time_ms > grace_period_ms) &&
+         (activity_count == 0) &&
+         (errors.break_detect > 0 || errors.framing > 5);
+}
+
 bool BusMonitor::is_polarity_inverted(uint32_t boot_time_ms, uint32_t grace_period_ms) const {
-  return (millis() - boot_time_ms > grace_period_ms) &&
-         (this->stats_.activity_count == 0) &&
-         (this->errors_.break_detect > 0 || this->errors_.framing > 5);
+  return evaluate_polarity_inversion(millis(), boot_time_ms, grace_period_ms,
+                                     this->stats_.activity_count, this->errors_);
 }
 
 void BusMonitor::record_frame(BusDirection dir, const uint8_t *data, size_t len) {

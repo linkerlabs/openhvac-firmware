@@ -25,6 +25,8 @@ enum class BusState : uint8_t {
   CABLE_DISCONNECTED
 };
 
+const char *bus_state_to_string(BusState state);
+
 struct BusFrame {
   uint32_t timestamp_ms{0};
   BusDirection dir{BusDirection::RX};
@@ -53,6 +55,10 @@ struct UartErrorCounters {
   }
   void reset() { *this = {}; }
 };
+
+// Pure decision predicate for UART auto-polarity inversion
+bool evaluate_polarity_inversion(uint32_t now_ms, uint32_t boot_time_ms, uint32_t grace_period_ms,
+                                 uint32_t activity_count, const UartErrorCounters &errors);
 
 template <typename T, size_t N>
 struct CircularHistory {
@@ -168,7 +174,7 @@ class BusMonitor {
   void set_sync_byte(uint8_t byte) { this->stats_.sync_byte = byte; }
 
   BusState get_state() const { return this->state_; }
-  const char *get_state_name() const;
+  const char *get_state_name() const { return bus_state_to_string(this->state_); }
 
  private:
   HvacProtocolConfig hvac_cfg_{};

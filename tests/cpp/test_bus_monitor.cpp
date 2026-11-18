@@ -193,3 +193,184 @@ TEST_CASE(test_bus_monitor_frame_recording_bounds) {
   CHECK_EQ(bus.get_activity_count(), 1u);
   CHECK(bus.is_hvac_online());
 }
+
+TEST_CASE(test_bus_monitor_state_name_mapping) {
+  CHECK_EQ(std::string(bus_state_to_string(BusState::BOOT_GRACE)), "Boot Grace");
+  CHECK_EQ(std::string(bus_state_to_string(BusState::SYNCED_ACTIVE)), "Synchronized Active");
+  CHECK_EQ(std::string(bus_state_to_string(BusState::AUTO_HEALING_POLARITY)), "Auto-Healing Polarity");
+  CHECK_EQ(std::string(bus_state_to_string(BusState::CABLE_DISCONNECTED)), "Cable Disconnected");
+  CHECK_EQ(std::string(bus_state_to_string(static_cast<BusState>(99))), "Unknown");
+}
+
+TEST_CASE(test_bus_monitor_fsm_state_transitions) {
+  openhvac_test::set_millis(1000);
+  BusMonitor bus;
+  uint32_t boot_ms = 1000;
+
+  // 1. Initial state during cold boot grace
+  bus.loop(boot_ms);
+  CHECK_EQ(bus.get_state(), BusState::BOOT_GRACE);
+  CHECK_EQ(std::string(bus.get_state_name()), "Boot Grace");
+
+  // 2. Still in cold boot grace with zero activity
+  openhvac_test::set_millis(15000);
+  bus.loop(boot_ms);
+  CHECK_EQ(bus.get_state(), BusState::BOOT_GRACE);
+
+  // 3. First packet arrives -> immediate transition to SYNCED_ACTIVE
+  uint8_t packet[] = {0xFC, 0x01, 0x02};
+  bus.snoop_rx(packet, sizeof(packet));
+  bus.loop(boot_ms);
+  CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);
+  CHECK_EQ(std::string(bus.get_state_name()), "Synchronized Active");
+
+  // 4. Inactivity past 20s cable silence timeout -> transition to CABLE_DISCONNECTED
+  openhvac_test::set_millis(15000 + 20005);
+  bus.loop(boot_ms);
+  CHECK_EQ(bus.get_state(), BusState::CABLE_DISCONNECTED);
+  CHECK_EQ(std::string(bus.get_state_name()), "Cable Disconnected");
+
+  // 5. Cable reconnected / new packet arrives -> self-healing back to SYNCED_ACTIVE
+  bus.snoop_rx(packet, sizeof(packet));
+  bus.loop(boot_ms);
+  CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);
+  CHECK_EQ(std::string(bus.get_state_name()), "Synchronized Active");
+}
+
+TEST_CASE(test_bus_monitor_hvac_online_callback) {
+  openhvac_test::set_millis(1000);
+  BusMonitor bus;
+  bus.setup();
+  bus.set_sync_byte(0x52);
+
+  uint32_t callback_count = 0;
+  HvacOnlineEvent last_event{};
+
+  bus.set_hvac_online_callback([&](const HvacOnlineEvent &ev) {
+    callback_count++;
+    last_event = ev;
+  });
+
+  // 1. Outbound TX packets must NOT fire HVAC online callback
+  openhvac_test::set_millis(2000);
+  uint8_t tx_buf[] = {0x01, 0x02};
+  bus.snoop_tx(tx_buf, sizeof(tx_buf));
+  CHECK_EQ(callback_count, 0u);
+  CHECK_FALSE(bus.is_hvac_online());
+
+  // 2. First inbound RX packet fires callback once
+  openhvac_test::set_millis(3500);
+  uint8_t rx_buf[] = {0x52, 0x02, 0x00, 0x54};
+  bus.snoop_rx(rx_buf, sizeof(rx_buf));
+
+  CHECK_EQ(callback_count, 1u);
+  CHECK(bus.is_hvac_online());
+  CHECK_EQ(last_event.sync_byte, 0x52);
+  CHECK_EQ(last_event.boot_latency_ms, 2500u);  // 3500 - 1000 init
+  CHECK_EQ(bus.get_response_latency_ms(), 2500u);
+
+  // 3. Subsequent RX packets must NOT re-trigger callback (single-fire latch)
+  openhvac_test::set_millis(4000);
+  bus.snoop_rx(rx_buf, sizeof(rx_buf));
+  CHECK_EQ(callback_count, 1u);
+}
+
+TEST_CASE(test_bus_monitor_frame_callback_dispatch) {
+  openhvac_test::set_millis(2000);
+  BusMonitor bus;
+
+  uint32_t tx_count = 0;
+  uint32_t rx_count = 0;
+  BusDirection last_dir = BusDirection::RX;
+  uint8_t last_len = 0;
+
+  bus.set_frame_callback([&](const BusFrameEvent &ev) {
+    if (ev.dir == BusDirection::TX) tx_count++;
+    if (ev.dir == BusDirection::RX) rx_count++;
+    last_dir = ev.dir;
+    last_len = ev.len;
+  });
+
+  // TX frame dispatch
+  uint8_t tx_data[] = {0x01, 0x02, 0x03};
+  bus.snoop_tx(tx_data, sizeof(tx_data));
+  CHECK_EQ(tx_count, 1u);
+  CHECK_EQ(rx_count, 0u);
+  CHECK_EQ(last_dir, BusDirection::TX);
+  CHECK_EQ(last_len, 3u);
+
+  // RX frame dispatch
+  uint8_t rx_data[] = {0x0A, 0x0B, 0x0C, 0x0D};
+  bus.snoop_rx(rx_data, sizeof(rx_data));
+  CHECK_EQ(tx_count, 1u);
+  CHECK_EQ(rx_count, 1u);
+  CHECK_EQ(last_dir, BusDirection::RX);
+  CHECK_EQ(last_len, 4u);
+}
+
+TEST_CASE(test_bus_monitor_positive_polarity_inversion_detection) {
+  UartErrorCounters err{};
+  uint32_t boot_ms = 1000;
+  uint32_t grace_ms = 10000;
+
+  // 1. Within 10s grace window: inversion suppressed regardless of errors
+  err.break_detect = 1;
+  err.framing = 20;
+  CHECK_FALSE(evaluate_polarity_inversion(boot_ms + 5000, boot_ms, grace_ms, 0, err));
+
+  // 2. Past grace window with zero errors: returns false
+  err.reset();
+  CHECK_FALSE(evaluate_polarity_inversion(boot_ms + 15000, boot_ms, grace_ms, 0, err));
+
+  // 3. Break condition detected past grace window with zero activity: returns true!
+  err.break_detect = 1;
+  CHECK(evaluate_polarity_inversion(boot_ms + 15000, boot_ms, grace_ms, 0, err));
+
+  // 4. Framing error boundary: <= 5 is false, > 5 is true!
+  err.reset();
+  err.framing = 5;
+  CHECK_FALSE(evaluate_polarity_inversion(boot_ms + 15000, boot_ms, grace_ms, 0, err));
+
+  err.framing = 6;
+  CHECK(evaluate_polarity_inversion(boot_ms + 15000, boot_ms, grace_ms, 0, err));
+
+  // 5. Activity count > 0: even with massive framing errors, bus is active, NOT reversed!
+  CHECK_FALSE(evaluate_polarity_inversion(boot_ms + 15000, boot_ms, grace_ms, 1, err));
+}
+
+TEST_CASE(test_bus_monitor_reconfigure_and_reset_api) {
+  BusMonitor bus;
+
+  // Default configuration
+  const auto &cfg_initial = bus.get_config();
+  CHECK_EQ(cfg_initial.recipe, "standard");
+  CHECK_EQ(cfg_initial.baud, 9600u);
+
+  // 1. Explicit protocol reconfigure
+  bool ok = bus.reconfigure("cn105_fast", 1, 9600, 1, 1, 1, 1, 500);
+  CHECK(ok);
+
+  const auto &cfg = bus.get_config();
+  CHECK_EQ(cfg.recipe, "cn105_fast");
+  CHECK_EQ(cfg.recipe_ver, 1u);
+  CHECK_EQ(cfg.baud, 9600u);
+  CHECK_EQ(cfg.parity, 1u);
+  CHECK_EQ(cfg.stop_bits, 1u);
+  CHECK_EQ(cfg.inv_rx, 1u);
+  CHECK_EQ(cfg.inv_tx, 1u);
+  CHECK_EQ(cfg.poll_ms, 500u);
+
+  // 2. Driver / Slug overload
+  ok = bus.reconfigure("mitsubishi", 2400, 0, 1, 0, 0, 1000, "msz_gl");
+  CHECK(ok);
+
+  const auto &cfg_slug = bus.get_config();
+  CHECK_EQ(cfg_slug.recipe, "msz_gl");
+  CHECK_EQ(cfg_slug.baud, 2400u);
+
+  // 3. Reset config
+  bus.reset_config();
+  const auto &cfg_reset = bus.get_config();
+  CHECK_EQ(cfg_reset.recipe, "standard");
+  CHECK_EQ(cfg_reset.baud, 9600u);
+}
