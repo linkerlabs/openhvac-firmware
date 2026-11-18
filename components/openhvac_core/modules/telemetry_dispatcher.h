@@ -107,7 +107,7 @@ struct IdentityTelemetrySlice {
   }
 };
 
-// 5. System Lifecycle & Headroom Slice (~185B)
+// 5. System Lifecycle & Headroom Slice (~200B)
 struct SystemTelemetrySlice {
   uint32_t boot_count{0};
   uint32_t brownouts{0};
@@ -117,6 +117,7 @@ struct SystemTelemetrySlice {
   float free_heap_kb{0.0f};
   float min_heap_kb{0.0f};
   float internal_temp_c{NAN};
+  int8_t wifi_rssi{-127};
   uint32_t uptime_s{0};
 
   static SystemTelemetrySlice capture(const OpenHVACCore &core);
@@ -135,6 +136,7 @@ struct SystemTelemetrySlice {
     if (std::isfinite(this->internal_temp_c)) {
       w.put("internal_temp_c", this->internal_temp_c);
     }
+    w.put("wifi_rssi", this->wifi_rssi);
     w.put("uptime_s", this->uptime_s);
   }
 };

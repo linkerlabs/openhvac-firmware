@@ -1,4 +1,5 @@
 #include "system_info.h"
+#include "openhvac_math.h"
 #include "../openhvac_config.h"
 #include <cstdio>
 #include <array>
@@ -169,7 +170,8 @@ float get_internal_temp_c() {
 #if defined(USE_ESP32) && defined(USE_ESP32_VARIANT_ESP32)
   uint8_t raw = temprature_sens_read();
   if (raw != 128) {
-    return (raw - 32) / 1.8f;
+    float temp = (raw - 32) / 1.8f;
+    return math::round_1dp(temp);
   }
 #endif
   return NAN;

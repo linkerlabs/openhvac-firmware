@@ -1,4 +1,5 @@
 #include "telemetry_dispatcher.h"
+#include "openhvac_math.h"
 #include "../openhvac_core.h"
 #include "system_info.h"
 #include "system_lifecycle.h"
@@ -53,9 +54,10 @@ PowerTelemetrySlice PowerTelemetrySlice::capture(const OpenHVACCore &core) {
 }
 
 PowerTelemetrySlice PowerTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
+  float v_supply = math::round_2dp(core.power().get_last_voltage());
   return {
       v.power_status,
-      core.power().get_last_voltage(),
+      v_supply,
       core.power().is_fault(),
       core.power().get_cold_voltage_mv(),
       static_cast<int32_t>(core.power().get_max_dip_mv()),
@@ -87,9 +89,10 @@ SystemTelemetrySlice SystemTelemetrySlice::capture(const OpenHVACCore &core) {
   float free_heap = 0.0f;
   float min_heap = 0.0f;
   float internal_temp = system_info::get_internal_temp_c();
+  int8_t rssi = system_info::get_wifi_rssi();
 #ifdef USE_ESP32
-  free_heap = esp_get_free_heap_size() / 1024.0f;
-  min_heap = esp_get_minimum_free_heap_size() / 1024.0f;
+  free_heap = math::round_1dp(esp_get_free_heap_size() / 1024.0f);
+  min_heap = math::round_1dp(esp_get_minimum_free_heap_size() / 1024.0f);
 #endif
   return {
       SystemLifecycle::get_boot_count(),
@@ -100,6 +103,7 @@ SystemTelemetrySlice SystemTelemetrySlice::capture(const OpenHVACCore &core) {
       free_heap,
       min_heap,
       internal_temp,
+      rssi,
       static_cast<uint32_t>(millis() / 1000),
   };
 }

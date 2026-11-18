@@ -188,6 +188,7 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.free_heap_kb = 180.5f;
     slice.min_heap_kb = 150.2f;
     slice.internal_temp_c = 42.5f;
+    slice.wifi_rssi = -64;
     slice.uptime_s = 3600;
 
     auto w = make_bounded_writer<512>(root, "system");
@@ -200,6 +201,8 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     CHECK_EQ(root.get("reset_reason"), "Power-on reset");
     CHECK(root.has("internal_temp_c"));
     CHECK_EQ(root.get("internal_temp_c"), "42.5");
+    CHECK(root.has("wifi_rssi"));
+    CHECK_EQ(root.get("wifi_rssi"), "-64");
   }
 
   // 6. SystemTelemetrySlice NaN safety guard
@@ -224,10 +227,13 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
 
     SystemTelemetrySlice slice;
     slice.internal_temp_c = temp;
+    slice.wifi_rssi = -55;
     root.clear();
     auto w = make_bounded_writer<512>(root, "system");
     slice.serialize(w);
     CHECK(root.has("internal_temp_c"));
     CHECK_EQ(root.get("internal_temp_c"), "42.5");
+    CHECK(root.has("wifi_rssi"));
+    CHECK_EQ(root.get("wifi_rssi"), "-55");
   }
 }
