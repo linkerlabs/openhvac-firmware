@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstddef>
+#include <cstring>
 #include <string>
 #include <cmath>
 #include "system_info.h"
@@ -97,7 +98,11 @@ struct IdentityTelemetrySlice {
   template <typename W>
   void serialize(W &w) const {
     w.put("identity_status", this->identity_status);
-    w.put("auth_sig", this->auth_sig);
+    // In composite "all" periodic stream, omit full 64-byte signature to conserve MTU budget;
+    // full signature is provided when subpath is "identity".
+    if ((!w.get_subpath() || strcmp(w.get_subpath(), "all") != 0) && this->auth_sig && this->auth_sig[0] != '\0') {
+      w.put("auth_sig", this->auth_sig);
+    }
     w.put("is_signed", this->is_signed);
     w.put("identity_source", this->identity_source);
     w.put("mfg_batch", this->mfg_batch);

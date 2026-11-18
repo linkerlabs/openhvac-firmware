@@ -64,6 +64,14 @@ async def to_code(config):
         include_builtin_idf_component("bootloader_support")
         include_builtin_idf_component("app_update")
 
+        # Kernel sandbox: intercept and block rogue reconfigurations of console UART0 & system GPIOs
+        # All operations on designated HVAC UARTs (UART1 / UART2, GPIO16/17) remain 100% permitted.
+        cg.add_build_flag("-Wl,--wrap=uart_param_config")
+        cg.add_build_flag("-Wl,--wrap=uart_set_pin")
+        cg.add_build_flag("-Wl,--wrap=uart_set_baudrate")
+        cg.add_build_flag("-Wl,--wrap=uart_driver_delete")
+        cg.add_build_flag("-Wl,--wrap=gpio_reset_pin")
+
     if CONF_CLIMATE_ID in config:
         climate_comp = await cg.get_variable(config[CONF_CLIMATE_ID])
         cg.add(var.telemetry().set_climate(climate_comp))

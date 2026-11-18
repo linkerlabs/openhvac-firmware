@@ -64,8 +64,24 @@ def get_git_tag(brand: str | None = None) -> str | None:
 
 
 def get_all_local_tags(repo_root: Path | None = None) -> list[str]:
-    """Returns sorted list of all Git tags present in the local repository."""
+    """Returns chronologically sorted list of all Git tags present in the local repository."""
     root = repo_root or REPO_ROOT
+    try:
+        res = subprocess.run(
+            ["git", "tag", "-l", "--sort=creatordate"],
+            cwd=root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode == 0:
+            tags = [t.strip() for t in res.stdout.splitlines() if t.strip()]
+            if tags:
+                return tags
+    except Exception:
+        pass
+
     try:
         res = subprocess.run(
             ["git", "tag", "-l"],

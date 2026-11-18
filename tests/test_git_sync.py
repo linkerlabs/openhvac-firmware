@@ -42,7 +42,7 @@ class TestGitSync(unittest.TestCase):
     @patch("production.ops.git_sync.check_git_guard_rail")
     def test_sync_aborts_when_guard_rail_fails(self, mock_guard):
         """Ensure sync_git_repository immediately aborts when working tree is dirty."""
-        mock_guard.return_value = (False, ["M yaml/brands/mitsubishi.yaml"])
+        mock_guard.return_value = (False, ["M test_mock_dirty_file.yaml"])
         result = sync_git_repository(remote="origin")
         self.assertFalse(result)
 
