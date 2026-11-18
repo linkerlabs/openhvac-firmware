@@ -16,8 +16,29 @@ esphome:
     priority: 800.0
     then:
       - lambda: |-
-          // Proactive Layer 1 Defense: Explicitly bind CN105 to designated HVAC hardware port (UART1)
-          // Overrides upstream climate.py list-index assumption (which defaults to UART0)
+          // ==============================================================================
+          // PROACTIVE LAYER 1 DEFENSE: Mitsubishi CN105 Hardware UART Port Binding
+          // ------------------------------------------------------------------------------
+          // ARCHITECTURAL SCOPE & BRAND ENCAPSULATION NOTE:
+          // 1. Why this hook is HERE and NOT in shared core.yaml:
+          //    `set_uart_port(uint8_t)` is a proprietary C++ method exclusive to CN105Climate
+          //    (echavet/MitsubishiCN105ESPHome). Standard ESPHome climate components (Daikin,
+          //    Midea, Hisense, Panasonic) inherit directly from pure uart::UARTDevice and DO NOT
+          //    expose `set_uart_port()`. Placing this lambda in core.yaml would cause hard C++
+          //    compilation errors for all other brands.
+          // 2. Root Cause:
+          //    Upstream components/cn105/climate.py infers UART port number from the YAML list
+          //    index (`idx = i`), defaulting to UART0 when only a single `uart:` block exists.
+          //    On packet timeout, CN105Climate::force_low_level_uart_reinit() attempts low-level
+          //    ESP-IDF register reconfiguration (uart_param_config / uart_set_pin) on UART0.
+          // 3. Execution Priority (800.0):
+          //    Runs during App.setup() before CN105Climate::setup() (~50.0-100.0), ensuring
+          //    internal uart_port_ = 1 from t=0.
+          // 4. Universal Fallback:
+          //    Even if this hook were omitted, OpenHVAC Core's Layer 2 GNU linker sandbox
+          //    (__wrap_uart_param_config / __wrap_uart_set_pin) automatically catches and
+          //    redirects rogue UART0 calls to UART1 across all brand builds.
+          // ==============================================================================
           id(hvac_unit)->set_uart_port(1);
 
 external_components:
