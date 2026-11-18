@@ -11,6 +11,15 @@ substitutions:
   brand_version: "0.1.0-alpha.3"
   hvac_diagnostic_tags: "CN105,CN105_CONN,FSM,STATUS,CYCLE,SETTINGS,REMOTE_TEMP,EVT_SETS,FUNCTIONS,Decoder"
 
+esphome:
+  on_boot:
+    priority: 800.0
+    then:
+      - lambda: |-
+          // Proactive Layer 1 Defense: Explicitly bind CN105 to designated HVAC hardware port (UART1)
+          // Overrides upstream climate.py list-index assumption (which defaults to UART0)
+          id(hvac_unit)->set_uart_port(1);
+
 external_components:
   - source:
       type: git
