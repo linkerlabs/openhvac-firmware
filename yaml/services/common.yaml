@@ -91,6 +91,30 @@ api:
         inv_tx: bool
       then:
         - lambda: 'id(core_system)->bus().set_polarity(inv_rx, inv_tx);'
+    - service: rollback_boot_slot
+      then:
+        - lambda: |-
+            if (!id(core_system)->ota().is_swap_ready()) {
+              fputs("[ERROR] Slot swap rejected: Inactive slot failed pre-flight verification!\n", stdout);
+              fflush(stdout);
+              return;
+            }
+            fputs("[SYSTEM] User requested slot swap via API. Executing guarded switch...\n", stdout);
+            fflush(stdout);
+            id(core_system)->ota().execute_safe_slot_swap();
+    - service: set_verbose_debug
+      variables:
+        enable: bool
+      then:
+        - if:
+            condition:
+              lambda: 'return enable;'
+            then:
+              - logger.set_level: DEBUG
+              - lambda: 'id(core_system)->telemetry().set_verbose_debug(true);'
+            else:
+              - logger.set_level: INFO
+              - lambda: 'id(core_system)->telemetry().set_verbose_debug(false);'
 
 # Secure Over-The-Air firmware updates (Port 3232: ESPHome Native OTA v2)
 ota:

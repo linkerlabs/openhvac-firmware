@@ -90,7 +90,7 @@ class TestBoardProfiles(unittest.TestCase):
         self.assertIn("id(core_system)->power().sample_voltage()", core_yaml)
         self.assertIn("id(core_system)->power().is_fault()", core_yaml)
         self.assertIn("id(core_system)->bus().is_bus_silent()", core_yaml)
-        self.assertIn("id(core_system)->identity().is_profile_mismatch()", core_yaml)
+        self.assertIn("identity().is_profile_mismatch()", core_subsystem_sources)
 
         # On-demand telemetry action in common.yaml and C++ dispatcher
         self.assertIn("service: request_telemetry", common_yaml)
