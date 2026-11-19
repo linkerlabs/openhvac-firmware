@@ -13,6 +13,7 @@
 #include "modules/ota_slot_manager.h"
 #include "modules/hardware_identity.h"
 #include "modules/event_dispatcher.h"
+#include "modules/status_led_manager.h"
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -50,6 +51,8 @@ class OpenHVACCore : public Component {
   const SystemLifecycle &lifecycle() const { return this->lifecycle_; }
   EventDispatcher &events() { return this->event_dispatcher_; }
   const EventDispatcher &events() const { return this->event_dispatcher_; }
+  StatusLedManager &led() { return this->status_led_; }
+  const StatusLedManager &led() const { return this->status_led_; }
 
  private:
   // Subsystems
@@ -61,6 +64,7 @@ class OpenHVACCore : public Component {
   HardwareIdentity identity_{};
   SystemLifecycle lifecycle_{};
   EventDispatcher event_dispatcher_{};
+  StatusLedManager status_led_{};
   bool wifi_rf_sampled_{false};
 };
 

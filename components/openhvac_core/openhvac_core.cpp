@@ -84,6 +84,9 @@ void OpenHVACCore::setup() {
     this->telemetry_.get_flight_log().dump_to(stream);
     this->bus_monitor_.dump_history_to(stream);
   });
+
+  // 4c. High-Reliability Status LED Physical Indicator
+  this->status_led_.setup(OPENHVAC_PIN_STATUS_LED);
 #endif
 
   // 5. Observability: Climate State & Driver Logger Interceptors
@@ -155,6 +158,10 @@ void OpenHVACCore::loop() {
   this->event_dispatcher_.dispatch_bus_link({!bus_silent, pol_inv, bus_silent ? "bus_silent" : "active"});
 
   this->event_dispatcher_.loop(now);
+
+  // 7. Physical Status LED: Drives post-connection qualification & operational state
+  bool is_wifi_connected = (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected());
+  this->status_led_.update(now, is_wifi_connected, this->lifecycle_.get_state(), is_hardware_safe);
 #endif
 }
 

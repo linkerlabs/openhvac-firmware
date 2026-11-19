@@ -138,6 +138,8 @@ class TestBoardProfiles(unittest.TestCase):
             "telemetry_dispatcher.h",
             "telemetry_streamer.cpp",
             "telemetry_streamer.h",
+            "status_led_manager.cpp",
+            "status_led_manager.h",
         ]
         for mod in expected_modules:
             self.assertTrue(
@@ -146,7 +148,7 @@ class TestBoardProfiles(unittest.TestCase):
             )
 
     def test_bounded_json_guardrail_budget(self):
-        """Enforce that TelemetryDispatcher uses BoundedJsonWriter with <= 512B stack budgets and <= 1024B for all."""
+        """Enforce that TelemetryDispatcher uses BoundedJsonWriter with <= 512B stack budgets and <= 640B for all."""
         from toolchain.config import REPO_ROOT
         dispatcher_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry_dispatcher.h").read_text(encoding="utf-8")
         writer_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "bounded_json_writer.h").read_text(encoding="utf-8")
@@ -154,7 +156,7 @@ class TestBoardProfiles(unittest.TestCase):
         self.assertIn("BoundedJsonWriter", writer_h)
         self.assertIn("STACK_SAFE_LIMIT = 640", writer_h)
         self.assertIn("make_bounded_writer<512>", dispatcher_h)
-        self.assertIn("make_bounded_writer<1024>", dispatcher_h)
+        self.assertIn("make_bounded_writer<640>", dispatcher_h)
         self.assertIn("BUDGET EXCEEDED", writer_h)
         self.assertIn('route.empty() || route == "all"', dispatcher_h)
         self.assertIn('unknown_subpath', dispatcher_h)

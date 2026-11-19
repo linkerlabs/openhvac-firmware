@@ -255,5 +255,18 @@ void SystemLifecycle::record_wifi_connected(uint16_t assoc_ms, int8_t rssi) {
   this->wifi_boot_.initial_rssi = rssi;
 }
 
+uint16_t SystemLifecycle::get_trial_remaining_s(uint32_t now_ms) const {
+  if (!this->ota_state_.is_trial || this->ota_state_.is_stable) {
+    return 0;
+  }
+  uint32_t current = (now_ms > 0) ? now_ms : millis();
+  uint32_t elapsed = (current >= this->boot_time_) ? (current - this->boot_time_) : 0;
+  if (elapsed >= cal_constants::STABLE_RUNTIME_MS) {
+    return 0;
+  }
+  uint32_t remaining_ms = cal_constants::STABLE_RUNTIME_MS - elapsed;
+  return static_cast<uint16_t>((remaining_ms + 999) / 1000);
+}
+
 }  // namespace openhvac_core
 }  // namespace esphome

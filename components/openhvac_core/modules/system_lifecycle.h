@@ -131,6 +131,7 @@ class SystemLifecycle {
   const std::string &get_failed_slot() const { return this->failed_slot_; }
   const std::string &get_failed_ver() const { return this->failed_ver_; }
   uint32_t get_rollback_count() const { return this->rollback_count_; }
+  uint16_t get_trial_remaining_s(uint32_t now_ms = 0) const;
 
  private:
   LifecycleState state_{LifecycleState::BOOT_INIT};

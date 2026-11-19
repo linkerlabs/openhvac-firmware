@@ -237,3 +237,57 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     CHECK_EQ(root.get("wifi_rssi"), "-55");
   }
 }
+
+TEST_CASE(test_composite_all_telemetry_stack_budget) {
+  MockJsonObject root;
+  auto w = make_bounded_writer<640>(root, "all");
+
+  BuildTelemetrySlice build_slice;
+  build_slice.flash_status = "verified";
+  build_slice.fail_reason = "none";
+  build_slice.firmware_version = "0.1.0-alpha.4";
+  snprintf(build_slice.commit, sizeof(build_slice.commit), "%s", "5445478");
+  build_slice.running_slot = "ota_0";
+  build_slice.uptime_s = 42;
+  build_slice.serialize(w);
+
+  BusTelemetrySlice bus_slice;
+  bus_slice.bus_status = "synced";
+  bus_slice.cable_disconnected = false;
+  bus_slice.polarity_reversed = false;
+  bus_slice.framing_errors = 0;
+  bus_slice.parity_errors = 0;
+  bus_slice.serialize(w);
+
+  PowerTelemetrySlice power_slice;
+  power_slice.power_status = "nominal";
+  power_slice.supply_voltage = 3.30f;
+  power_slice.power_fault = false;
+  power_slice.v_cold_mv = 3300;
+  power_slice.voltage_dip_mv = 0;
+  power_slice.adc_divider = 2.0f;
+  power_slice.serialize(w);
+
+  IdentityTelemetrySlice id_slice;
+  id_slice.identity_status = "genuine_calibrated";
+  id_slice.is_signed = true;
+  id_slice.board_rev = "1.0";
+  id_slice.hw_sku = "OH-ESP32-R10";
+  id_slice.serialize(w);
+
+  SystemTelemetrySlice sys_slice;
+  sys_slice.boot_count = 1;
+  sys_slice.brownouts = 0;
+  sys_slice.unstable_boots = 0;
+  sys_slice.reset_reason = "Power On";
+  sys_slice.profile_mismatch = false;
+  sys_slice.free_heap_kb = 175.0f;
+  sys_slice.min_heap_kb = 150.0f;
+  sys_slice.internal_temp_c = 42.0f;
+  sys_slice.wifi_rssi = -55;
+  sys_slice.uptime_s = 42;
+  sys_slice.serialize(w);
+
+  CHECK_FALSE(w.is_overflowed());
+  CHECK(w.estimated_bytes() <= 640u);
+}

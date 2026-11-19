@@ -32,6 +32,7 @@ BuildTelemetrySlice BuildTelemetrySlice::capture(const OpenHVACCore &core, const
   slice.failed_ver = core.lifecycle().get_failed_ver().c_str();
   slice.rollback_count = OtaSlotManager::get_rollback_count();
   slice.rollback_pending = OtaSlotManager::is_rollback_pending();
+  slice.trial_remaining_s = core.lifecycle().get_trial_remaining_s();
   return slice;
 }
 

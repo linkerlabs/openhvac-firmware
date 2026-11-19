@@ -26,6 +26,7 @@ struct BuildTelemetrySlice {
   const char *failed_ver{""};
   uint32_t rollback_count{0};
   bool rollback_pending{false};
+  uint16_t trial_remaining_s{0};
 
   static BuildTelemetrySlice capture(const OpenHVACCore &core);
   static BuildTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
@@ -33,11 +34,20 @@ struct BuildTelemetrySlice {
   template <typename W>
   void serialize(W &w) const {
     w.put("flash_status", this->flash_status);
-    w.put("fail_reason", this->fail_reason);
+    // In composite "all" stream, omit fail_reason when "none" to conserve the 640B stack budget (HA defaults to "none")
+    if ((!w.get_subpath() || strcmp(w.get_subpath(), "all") != 0) || (this->fail_reason && strcmp(this->fail_reason, "none") != 0)) {
+      w.put("fail_reason", this->fail_reason);
+    }
     w.put("firmware_version", this->firmware_version);
     w.put("commit", this->commit);
     w.put("running_slot", this->running_slot);
-    w.put("uptime_s", this->uptime_s);
+    // In composite "all" stream, omit duplicate uptime_s (provided by SystemTelemetrySlice)
+    if (!w.get_subpath() || strcmp(w.get_subpath(), "all") != 0) {
+      w.put("uptime_s", this->uptime_s);
+    }
+    if (this->trial_remaining_s > 0) {
+      w.put("trial_remaining_s", this->trial_remaining_s);
+    }
     if (this->failed_slot && this->failed_slot[0] != '\0') {
       w.put("failed_slot", this->failed_slot);
     }
@@ -90,7 +100,10 @@ struct PowerTelemetrySlice {
     w.put("power_fault", this->power_fault);
     w.put("v_cold_mv", this->v_cold_mv);
     w.put("voltage_dip_mv", this->voltage_dip_mv);
-    w.put("adc_divider", this->adc_divider);
+    // In composite "all" stream, omit static hardware resistor divider (available in subpath="power")
+    if (!w.get_subpath() || strcmp(w.get_subpath(), "all") != 0) {
+      w.put("adc_divider", this->adc_divider);
+    }
   }
 };
 
@@ -111,17 +124,20 @@ struct IdentityTelemetrySlice {
   template <typename W>
   void serialize(W &w) const {
     w.put("identity_status", this->identity_status);
-    // In composite "all" periodic stream, omit full 64-byte signature to conserve MTU budget;
-    // full signature is provided when subpath is "identity".
-    if ((!w.get_subpath() || strcmp(w.get_subpath(), "all") != 0) && this->auth_sig && this->auth_sig[0] != '\0') {
-      w.put("auth_sig", this->auth_sig);
-    }
     w.put("is_signed", this->is_signed);
-    w.put("identity_source", this->identity_source);
-    w.put("mfg_batch", this->mfg_batch);
-    w.put("board_name", this->board_name);
     w.put("board_rev", this->board_rev);
     w.put("hw_sku", this->hw_sku);
+
+    // In composite "all" periodic stream, omit full 64-byte signature and static manufacturing
+    // constants to conserve the 640B FreeRTOS stack budget; full metadata is provided when subpath is "identity".
+    if (!w.get_subpath() || strcmp(w.get_subpath(), "all") != 0) {
+      if (this->auth_sig && this->auth_sig[0] != '\0') {
+        w.put("auth_sig", this->auth_sig);
+      }
+      w.put("identity_source", this->identity_source);
+      w.put("mfg_batch", this->mfg_batch);
+      w.put("board_name", this->board_name);
+    }
   }
 };
 
@@ -146,7 +162,10 @@ struct SystemTelemetrySlice {
     w.put("brownouts", this->brownouts);
     w.put("unstable_boots", this->unstable_boots);
     w.put("reset_reason", this->reset_reason);
-    w.put("profile_mismatch", this->profile_mismatch);
+    // In composite "all" stream, omit profile_mismatch (covered canonically by identity_status)
+    if (!w.get_subpath() || strcmp(w.get_subpath(), "all") != 0) {
+      w.put("profile_mismatch", this->profile_mismatch);
+    }
 #ifdef USE_ESP32
     w.put("free_heap_kb", this->free_heap_kb);
     w.put("min_heap_kb", this->min_heap_kb);
@@ -232,9 +251,9 @@ class TelemetryDispatcher {
  private:
   template <typename T>
   static void populate_all(T &root, const OpenHVACCore &core) {
-    // 1024B ceiling guard: bounds maximum composite payload to fit within 1 TCP MTU
+    // 640B stack guard: bounds maximum composite payload to strictly fit within FreeRTOS stack buffer (zero malloc)
     SystemVerdict v = SystemVerdict::evaluate(core);
-    auto w = make_bounded_writer<1024>(root, "all");
+    auto w = make_bounded_writer<640>(root, "all");
     BuildTelemetrySlice::capture(core, v).serialize(w);
     BusTelemetrySlice::capture(core, v).serialize(w);
     PowerTelemetrySlice::capture(core, v).serialize(w);
