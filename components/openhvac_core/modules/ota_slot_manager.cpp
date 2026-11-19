@@ -506,17 +506,17 @@ RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback() {
     res.rollback_count = s_ota_rtc.rollback_count;
     res.is_pending = true;
 
-    char alert_buf[256];
-    snprintf(alert_buf, sizeof(alert_buf),
-             "\n======================================================================\n"
-             " [CRITICAL ALERT] UNACKNOWLEDGED OTA ROLLBACK DETECTED ON BOOT!\n"
-             " Reverted to safe slot '%s' after failed trial of '%s' (v%s).\n"
-             " Rollback count: %u | Token: 0x%08X (pending delivery to HA)\n"
-             "======================================================================\n\n",
+    fputs("\n======================================================================\n"
+          " [CRITICAL ALERT] UNACKNOWLEDGED OTA ROLLBACK DETECTED ON BOOT!\n", stdout);
+    char line[128];
+    snprintf(line, sizeof(line), " Reverted to safe slot '%s' after failed trial of '%s' (v%s).\n",
              OtaSlotManager::get_running_partition_name(),
-             res.failed_slot.c_str(), res.failed_version.c_str(),
-             res.rollback_count, fail_token);
-    fputs(alert_buf, stdout);
+             res.failed_slot.c_str(), res.failed_version.c_str());
+    fputs(line, stdout);
+    snprintf(line, sizeof(line), " Rollback count: %lu | Token: 0x%08lX (pending delivery to HA)\n",
+             (unsigned long) res.rollback_count, (unsigned long) fail_token);
+    fputs(line, stdout);
+    fputs("======================================================================\n\n", stdout);
     fflush(stdout);
   } else {
     res.has_rolled_back = false;

@@ -26,8 +26,9 @@ namespace openhvac_core {
 static const char *const TAG = "openhvac.core";
 
 // Immutable binary inventory descriptor embedded directly in .rodata
+extern const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR;
 __attribute__((used, section(".rodata.openhvac_desc")))
-static const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR = {
+const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR = {
     .magic            = OPENHVAC_DESC_MAGIC,
     .struct_version   = 1,
     .hw_family        = 1,
@@ -41,6 +42,9 @@ static const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR = {
 
 void OpenHVACCore::setup() {
 #ifdef USE_ESP32
+  // Prevent GNU linker --gc-sections from discarding the binary descriptor
+  asm volatile("" : : "r"(&G_OPENHVAC_DESCRIPTOR));
+
   // 1. Silicon Lifecycle & Failsafe Boot Window (RTC reset reason & BOOT-pin hold)
   this->lifecycle_.setup(OPENHVAC_PIN_STATUS_LED, RadioMode::NORMAL_WIFI);
 

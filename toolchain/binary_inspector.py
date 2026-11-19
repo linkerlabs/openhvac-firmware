@@ -71,22 +71,36 @@ def inspect_binary(filepath: Path) -> dict | None:
 
     # Check for structured OpenHVAC binary descriptor in .rodata
     desc_magic = struct.pack("<I", MAGIC_OPENHVAC_DESC)
-    desc_offset = data.find(desc_magic)
     structured_desc = None
-    if desc_offset != -1 and len(data) >= desc_offset + 80:
+    search_pos = 0
+    while True:
+        desc_offset = data.find(desc_magic, search_pos)
+        if desc_offset == -1 or len(data) < desc_offset + 80:
+            break
         try:
             d_magic, d_sver, d_hw, d_flags, d_brand, d_ver, d_git, d_date, d_time = struct.unpack(
                 "<IBBH16s16s16s12s12s", data[desc_offset : desc_offset + 80]
             )
-            if d_magic == MAGIC_OPENHVAC_DESC and d_sver == 1:
+            brand_str = clean_str(d_brand)
+            ver_str = clean_str(d_ver)
+            if (
+                d_magic == MAGIC_OPENHVAC_DESC
+                and d_sver == 1
+                and brand_str
+                and re.match(r"^[a-zA-Z0-9_-]+$", brand_str)
+                and ver_str
+                and re.match(r"^[0-9]+\.[0-9]+", ver_str)
+            ):
                 structured_desc = {
-                    "brand": clean_str(d_brand),
-                    "version": clean_str(d_ver),
+                    "brand": brand_str,
+                    "version": ver_str,
                     "git_commit": clean_str(d_git),
                     "timestamp": f"{clean_str(d_date)} {clean_str(d_time)}".strip(),
                 }
+                break
         except Exception:
             pass
+        search_pos = desc_offset + 4
 
     # 1. Resolve HVAC Brand Target & Protocol Port from .rodata
     brand_key = "unknown"

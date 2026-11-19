@@ -45,7 +45,7 @@ void EventDispatcher::on_client_connected() {
 
 #ifdef USE_ESP32
     ESP_LOGW(TAG, "Dispatched pending OTA rollback event to Home Assistant (rollback count: %u)",
-             this->pending_rollback_count_);
+             (unsigned int) this->pending_rollback_count_);
 #endif
   }
 
