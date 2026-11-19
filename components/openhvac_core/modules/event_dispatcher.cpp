@@ -1,5 +1,6 @@
 #include "event_dispatcher.h"
 #include "system_info.h"
+#include "ota_slot_manager.h"
 #include <cstdio>
 #include <cstring>
 
@@ -19,8 +20,8 @@ static const char *const TAG = "openhvac.events";
 
 void EventDispatcher::loop(uint32_t now) {
   (void)now;
-  // If a pending rollback alert was latched before API connection, flush once connected
-  if (this->has_pending_rollback_ && this->is_api_connected()) {
+  // If a pending rollback or stability alert was latched before API connection, flush once connected
+  if ((this->has_pending_rollback_ || this->has_pending_stability_) && this->is_api_connected()) {
     this->on_client_connected();
   }
 }
@@ -30,22 +31,46 @@ void EventDispatcher::on_client_connected() {
     std::map<std::string, std::string> data;
     data["mac"] = system_info::get_mac_address();
     data["event"] = openhvac_event_type_to_str(OpenHvacEventType::OTA_ROLLBACK);
-    data["failed_slot"] = this->pending_rollback_.failed_slot ? this->pending_rollback_.failed_slot : "ota_1";
-    data["failed_ver"] = this->pending_rollback_.failed_ver ? this->pending_rollback_.failed_ver : "unknown";
-    data["reverted_slot"] = this->pending_rollback_.reverted_slot ? this->pending_rollback_.reverted_slot : "ota_0";
-    data["reason"] = this->pending_rollback_.reason ? this->pending_rollback_.reason : "bootloop_detected";
+    data["failed_slot"] = this->pending_failed_slot_.empty() ? "ota_1" : this->pending_failed_slot_;
+    data["failed_ver"] = this->pending_failed_ver_.empty() ? "unknown" : this->pending_failed_ver_;
+    data["reverted_slot"] = this->pending_reverted_slot_.empty() ? "ota_0" : this->pending_reverted_slot_;
+    data["reason"] = this->pending_reason_.empty() ? "bootloop_detected" : this->pending_reason_;
+    data["rollback_count"] = std::to_string(this->pending_rollback_count_);
 
     this->emit_event("openhvac_event", data);
     this->has_pending_rollback_ = false;
 
+    // Acknowledge the rollback in NVS so it won't be re-fired on subsequent boots
+    OtaSlotManager::acknowledge_rollback_alert();
+
 #ifdef USE_ESP32
-    ESP_LOGW(TAG, "Dispatched pending OTA rollback event to Home Assistant");
+    ESP_LOGW(TAG, "Dispatched pending OTA rollback event to Home Assistant (rollback count: %u)",
+             this->pending_rollback_count_);
+#endif
+  }
+
+  if (this->has_pending_stability_) {
+    std::map<std::string, std::string> data;
+    data["mac"] = system_info::get_mac_address();
+    data["event"] = openhvac_event_type_to_str(OpenHvacEventType::FLASH_STABILITY_SEALED);
+    data["slot"] = this->pending_stability_slot_;
+    data["uptime_s"] = std::to_string(this->pending_stability_uptime_);
+
+    this->emit_event("openhvac_event", data);
+    this->has_pending_stability_ = false;
+
+#ifdef USE_ESP32
+    ESP_LOGI(TAG, "Dispatched pending flash stability sealed event to Home Assistant");
 #endif
   }
 }
 
 void EventDispatcher::dispatch_rollback(const OtaRollbackEvent &evt) {
-  this->pending_rollback_ = evt;
+  this->pending_failed_slot_ = evt.failed_slot ? evt.failed_slot : "ota_1";
+  this->pending_failed_ver_ = evt.failed_ver ? evt.failed_ver : "unknown";
+  this->pending_reverted_slot_ = evt.reverted_slot ? evt.reverted_slot : "ota_0";
+  this->pending_reason_ = evt.reason ? evt.reason : "bootloop_detected";
+  this->pending_rollback_count_ = evt.rollback_count;
   this->has_pending_rollback_ = true;
 
   if (this->is_api_connected()) {
@@ -54,13 +79,13 @@ void EventDispatcher::dispatch_rollback(const OtaRollbackEvent &evt) {
 }
 
 void EventDispatcher::dispatch_stability_sealed(const char *slot, uint32_t uptime_s) {
-  std::map<std::string, std::string> data;
-  data["mac"] = system_info::get_mac_address();
-  data["event"] = openhvac_event_type_to_str(OpenHvacEventType::FLASH_STABILITY_SEALED);
-  data["slot"] = slot ? slot : "ota_0";
-  data["uptime_s"] = std::to_string(uptime_s);
+  this->pending_stability_slot_ = slot ? slot : "ota_0";
+  this->pending_stability_uptime_ = uptime_s;
+  this->has_pending_stability_ = true;
 
-  this->emit_event("openhvac_event", data);
+  if (this->is_api_connected()) {
+    this->on_client_connected();
+  }
 }
 
 void EventDispatcher::dispatch_power_fault(const PowerFaultEvent &evt) {
@@ -133,7 +158,14 @@ void EventDispatcher::emit_event(const std::string &event_name, const std::map<s
 #ifndef USE_ESP32
 void EventDispatcher::reset_state_for_test() {
   this->has_pending_rollback_ = false;
-  this->pending_rollback_ = OtaRollbackEvent{};
+  this->pending_failed_slot_ = "ota_1";
+  this->pending_failed_ver_ = "unknown";
+  this->pending_reverted_slot_ = "ota_0";
+  this->pending_reason_ = "bootloop_detected";
+  this->pending_rollback_count_ = 0;
+  this->has_pending_stability_ = false;
+  this->pending_stability_slot_ = "ota_0";
+  this->pending_stability_uptime_ = 30;
   this->last_power_fault_ = false;
   this->last_bus_connected_ = true;
   this->last_polarity_inverted_ = false;

@@ -35,7 +35,6 @@ namespace timeouts {
 static constexpr uint32_t DIAG_SERVER_WATCHDOG_MS  = 10000;  // 10s TCP sniffer inactivity watchdog
 static constexpr uint32_t PERIODIC_HEALTH_DUMP_MS  = 10000;  // 10s health telemetry cadence
 static constexpr uint32_t BUS_SILENT_THRESHOLD_MS  = 20000;  // 20s bus inactivity cable alert
-static constexpr uint32_t POLARITY_GRACE_PERIOD_MS = 10000;  // 10s boot grace before polarity fault
 static constexpr uint32_t BOOT_HANDSHAKE_GRACE_MS  = 30000;  // 30s cold boot grace for initial HVAC bootstrap
 }  // namespace timeouts
 

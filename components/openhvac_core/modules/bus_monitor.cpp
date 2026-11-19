@@ -142,30 +142,16 @@ void BusMonitor::poll() {
 
 const char *bus_state_to_string(BusState state) {
   switch (state) {
-    case BusState::BOOT_GRACE:             return "Boot Grace";
-    case BusState::SYNCED_ACTIVE:          return "Synchronized Active";
-    case BusState::AUTO_HEALING_POLARITY:  return "Auto-Healing Polarity";
-    case BusState::CABLE_DISCONNECTED:     return "Cable Disconnected";
-    default:                               return "Unknown";
+    case BusState::BOOT_GRACE:         return "Boot Grace";
+    case BusState::SYNCED_ACTIVE:      return "Synchronized Active";
+    case BusState::CABLE_DISCONNECTED: return "Cable Disconnected";
+    default:                           return "Unknown";
   }
 }
 
 void BusMonitor::loop(uint32_t boot_time_ms) {
+  (void) boot_time_ms;
   this->poll();
-
-#ifdef USE_ESP32
-  // Dynamic polarity self-healing watchdog (autonomously solves inverted HVAC lines e.g. Hisense)
-  if (!this->auto_invert_tested_ && this->is_polarity_inverted(boot_time_ms)) {
-    this->auto_invert_tested_ = true;
-    this->state_ = BusState::AUTO_HEALING_POLARITY;
-    ESP_LOGW("openhvac.bus", "AUTONOMOUS PROBE: Excessive framing errors detected on bus. Toggling UART polarity...");
-    HvacConfigManager::apply_inversion(static_cast<int>(this->uart_port_), true, true);
-    this->hvac_cfg_.inv_rx = 1;
-    this->hvac_cfg_.inv_tx = 1;
-    HvacConfigManager::save(this->hvac_cfg_);
-    return;
-  }
-#endif
 
   if (this->stats_.activity_count > 0 && !this->is_bus_silent()) {
     this->state_ = BusState::SYNCED_ACTIVE;
@@ -233,18 +219,6 @@ bool BusMonitor::is_bus_silent(uint32_t timeout_ms) const {
     return false;
   }
   return (millis() - this->stats_.last_activity_ms > timeout_ms);
-}
-
-bool evaluate_polarity_inversion(uint32_t now_ms, uint32_t boot_time_ms, uint32_t grace_period_ms,
-                                 uint32_t activity_count, const UartErrorCounters &errors) {
-  return (now_ms - boot_time_ms > grace_period_ms) &&
-         (activity_count == 0) &&
-         (errors.break_detect > 0 || errors.framing > 5);
-}
-
-bool BusMonitor::is_polarity_inverted(uint32_t boot_time_ms, uint32_t grace_period_ms) const {
-  return evaluate_polarity_inversion(millis(), boot_time_ms, grace_period_ms,
-                                     this->stats_.activity_count, this->errors_);
 }
 
 void BusMonitor::record_frame(BusDirection dir, const uint8_t *data, size_t len) {

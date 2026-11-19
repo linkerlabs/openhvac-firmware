@@ -341,7 +341,7 @@ graph TD
     end
 
     subgraph CommLayer ["Physical Comm Layer"]
-        BUS["BusMonitor<br/>(Pure UART I/O, Error Polling & Polarity Flip)<br/>*Zero knowledge of Core or DiagServer*"]
+        BUS["BusMonitor<br/>(Pure UART I/O, Error Polling & Recipe Application)<br/>*Zero knowledge of Core or DiagServer*"]
     end
 
     subgraph ObsLayer ["Observability Layer"]

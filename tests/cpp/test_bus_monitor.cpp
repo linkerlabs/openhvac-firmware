@@ -119,33 +119,19 @@ TEST_CASE(test_uart_error_counters) {
   CHECK_FALSE(err.has_errors());
 }
 
-TEST_CASE(test_bus_monitor_auto_polarity_detection) {
-  openhvac_test::set_millis(1000);
+TEST_CASE(test_bus_monitor_polarity_inversion_state) {
   BusMonitor bus;
 
-  // 1. Within 10s grace period: polarity inversion is suppressed
-  openhvac_test::set_millis(5000);
-  CHECK_FALSE(bus.is_polarity_inverted(1000, 10000));
+  // 1. Clean default configuration: no inversion
+  CHECK_FALSE(bus.is_polarity_inverted());
 
-  // 2. Advance clock past 10s grace period (t = 15000)
-  openhvac_test::set_millis(15000);
-  // Clean bus: no inversion
-  CHECK_FALSE(bus.is_polarity_inverted(1000, 10000));
+  // 2. Dynamic recipe reconfiguration with inverted lines
+  bus.reconfigure("hisense_inv", 1, 9600, 0, 1, 1, 1, 1000);
+  CHECK(bus.is_polarity_inverted());
 
-  // 3. Inverted signal line holding UART in break state -> triggers inversion detection
-  // Simulating error detection by injecting raw snoop or error state
-  // We test the predicate: elapsed > grace && count == 0 && (break > 0 || framing > 5)
-  // We can test this by checking boundary conditions
-  uint32_t boot_ms = 1000;
-  uint32_t grace_ms = 10000;
-
-  // Clock before grace boundary
-  openhvac_test::set_millis(boot_ms + grace_ms);
-  CHECK_FALSE(bus.is_polarity_inverted(boot_ms, grace_ms));
-
-  // Clock 1ms after grace boundary
-  openhvac_test::set_millis(boot_ms + grace_ms + 1);
-  CHECK_FALSE(bus.is_polarity_inverted(boot_ms, grace_ms));  // 0 errors -> false
+  // 3. Reset defaults reverts to non-inverted
+  bus.reset_config();
+  CHECK_FALSE(bus.is_polarity_inverted());
 }
 
 TEST_CASE(test_bus_monitor_silence_and_cable_disconnect) {
@@ -197,7 +183,6 @@ TEST_CASE(test_bus_monitor_frame_recording_bounds) {
 TEST_CASE(test_bus_monitor_state_name_mapping) {
   CHECK_EQ(std::string(bus_state_to_string(BusState::BOOT_GRACE)), "Boot Grace");
   CHECK_EQ(std::string(bus_state_to_string(BusState::SYNCED_ACTIVE)), "Synchronized Active");
-  CHECK_EQ(std::string(bus_state_to_string(BusState::AUTO_HEALING_POLARITY)), "Auto-Healing Polarity");
   CHECK_EQ(std::string(bus_state_to_string(BusState::CABLE_DISCONNECTED)), "Cable Disconnected");
   CHECK_EQ(std::string(bus_state_to_string(static_cast<BusState>(99))), "Unknown");
 }
@@ -306,36 +291,6 @@ TEST_CASE(test_bus_monitor_frame_callback_dispatch) {
   CHECK_EQ(rx_count, 1u);
   CHECK_EQ(last_dir, BusDirection::RX);
   CHECK_EQ(last_len, 4u);
-}
-
-TEST_CASE(test_bus_monitor_positive_polarity_inversion_detection) {
-  UartErrorCounters err{};
-  uint32_t boot_ms = 1000;
-  uint32_t grace_ms = 10000;
-
-  // 1. Within 10s grace window: inversion suppressed regardless of errors
-  err.break_detect = 1;
-  err.framing = 20;
-  CHECK_FALSE(evaluate_polarity_inversion(boot_ms + 5000, boot_ms, grace_ms, 0, err));
-
-  // 2. Past grace window with zero errors: returns false
-  err.reset();
-  CHECK_FALSE(evaluate_polarity_inversion(boot_ms + 15000, boot_ms, grace_ms, 0, err));
-
-  // 3. Break condition detected past grace window with zero activity: returns true!
-  err.break_detect = 1;
-  CHECK(evaluate_polarity_inversion(boot_ms + 15000, boot_ms, grace_ms, 0, err));
-
-  // 4. Framing error boundary: <= 5 is false, > 5 is true!
-  err.reset();
-  err.framing = 5;
-  CHECK_FALSE(evaluate_polarity_inversion(boot_ms + 15000, boot_ms, grace_ms, 0, err));
-
-  err.framing = 6;
-  CHECK(evaluate_polarity_inversion(boot_ms + 15000, boot_ms, grace_ms, 0, err));
-
-  // 5. Activity count > 0: even with massive framing errors, bus is active, NOT reversed!
-  CHECK_FALSE(evaluate_polarity_inversion(boot_ms + 15000, boot_ms, grace_ms, 1, err));
 }
 
 TEST_CASE(test_bus_monitor_reconfigure_and_reset_api) {

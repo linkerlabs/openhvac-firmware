@@ -24,6 +24,8 @@ struct BuildTelemetrySlice {
   uint32_t uptime_s{0};
   const char *failed_slot{""};
   const char *failed_ver{""};
+  uint32_t rollback_count{0};
+  bool rollback_pending{false};
 
   static BuildTelemetrySlice capture(const OpenHVACCore &core);
   static BuildTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
@@ -41,6 +43,9 @@ struct BuildTelemetrySlice {
     }
     if (this->failed_ver && this->failed_ver[0] != '\0') {
       w.put("failed_ver", this->failed_ver);
+    }
+    if (this->rollback_count > 0) {
+      w.put("rollback_cnt", this->rollback_count);
     }
   }
 };

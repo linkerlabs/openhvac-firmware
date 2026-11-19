@@ -1,4 +1,5 @@
 #include "hvac_config.h"
+#include "uart_sandbox.h"
 #include "esphome/core/log.h"
 #include <cstdio>
 #include <cstring>
@@ -129,6 +130,7 @@ bool HvacConfigManager::reset_defaults() {
   nvs_erase_all(handle);
   nvs_commit(handle);
   nvs_close(handle);
+  UartSandbox::set_active_inversion_mask(0);
   ESP_LOGW(TAG, "Erased '%s' NVS namespace - restored baseline defaults", NAMESPACE);
   return true;
 #else
@@ -163,6 +165,7 @@ bool HvacConfigManager::apply_uart_hardware(int uart_port, const HvacProtocolCon
   if (cfg.inv_rx) inv_mask |= UART_SIGNAL_RXD_INV;
   if (cfg.inv_tx) inv_mask |= UART_SIGNAL_TXD_INV;
   uart_set_line_inverse(port, inv_mask);
+  UartSandbox::set_active_inversion_mask(inv_mask);
 
   // 5. Discard transient transition noise
   uart_flush_input(port);
@@ -187,9 +190,10 @@ bool HvacConfigManager::apply_inversion(int uart_port, bool inv_rx, bool inv_tx)
   if (inv_tx) inv_mask |= UART_SIGNAL_TXD_INV;
 
   uart_set_line_inverse(port, inv_mask);
+  UartSandbox::set_active_inversion_mask(inv_mask);
   uart_flush_input(port);
 
-  ESP_LOGI(TAG, "Flipped UART hardware inversion: port=%d, rx=%d, tx=%d", uart_port, inv_rx, inv_tx);
+  ESP_LOGI(TAG, "Applied UART hardware inversion: port=%d, rx=%d, tx=%d", uart_port, inv_rx, inv_tx);
   return true;
 #else
   return false;

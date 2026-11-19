@@ -27,7 +27,7 @@ enum class OpenHvacEventType : uint8_t {
   POWER_FAULT_CLEARED,
   BUS_DISCONNECTED,
   BUS_CONNECTED,
-  POLARITY_HEALED,
+  POLARITY_INVERTED,
   PROFILE_MISMATCH,
 };
 
@@ -39,7 +39,7 @@ inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
     case OpenHvacEventType::POWER_FAULT_CLEARED:    return "power_fault_cleared";
     case OpenHvacEventType::BUS_DISCONNECTED:       return "bus_disconnected";
     case OpenHvacEventType::BUS_CONNECTED:          return "bus_connected";
-    case OpenHvacEventType::POLARITY_HEALED:        return "polarity_healed";
+    case OpenHvacEventType::POLARITY_INVERTED:      return "polarity_inverted";
     case OpenHvacEventType::PROFILE_MISMATCH:       return "profile_mismatch";
     default:                                        return "unknown";
   }
@@ -57,6 +57,7 @@ struct OtaRollbackEvent {
   const char *failed_ver{"unknown"};
   const char *reverted_slot{"ota_0"};
   const char *reason{"bootloop_detected"};
+  uint32_t rollback_count{0};
 };
 
 /**

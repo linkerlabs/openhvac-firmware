@@ -9,8 +9,8 @@
 ## 1. Executive Summary & Problem Statement
 
 [`BusMonitor`](file:///D:/SideHustle/Sw/LinkerLabs/OpenHVAC/openhvac-firmware/components/openhvac_core/modules/bus_monitor.h) is the central supervisor for OpenHVAC's physical UART communication layer with split air conditioning indoor units. It governs:
-1. **Physical Bus State Machine (`BusState`)**: Tracks transitions between `BOOT_GRACE`, `SYNCED_ACTIVE`, `AUTO_HEALING_POLARITY`, and `CABLE_DISCONNECTED`.
-2. **Autonomous Polarity Self-Healing**: Detects inverted UART lines (e.g. Hisense / single-transistor shifters) via framing/break errors and inverts UART polarity in hardware.
+1. **Physical Bus State Machine (`BusState`)**: Tracks transitions between `BOOT_GRACE`, `SYNCED_ACTIVE`, and `CABLE_DISCONNECTED`.
+2. **Deterministic Recipe-Driven Polarity**: Configures inverted UART lines (e.g. Hisense / single-transistor shifters) via verified protocol recipes rather than heuristic guessing.
 3. **Event Notification Callbacks**: Emits `HvacOnlineEvent` (boot latency, sync byte) and `BusFrameEvent` (real-time frame snooper).
 4. **Dynamic Protocol Reconfiguration**: Dynamic recipe swap, baud rate switching, and parity adjustments via Home Assistant services.
 5. **Flight Recorder & Live Sniffer**: Rolling 8-frame circular buffer and FIFO live stream queue for TCP sniffer port 8888.

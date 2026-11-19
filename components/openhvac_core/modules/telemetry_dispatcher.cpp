@@ -3,6 +3,7 @@
 #include "../openhvac_core.h"
 #include "system_info.h"
 #include "system_lifecycle.h"
+#include "ota_slot_manager.h"
 #include <cstdio>
 #include <cmath>
 
@@ -29,6 +30,8 @@ BuildTelemetrySlice BuildTelemetrySlice::capture(const OpenHVACCore &core, const
   slice.uptime_s = static_cast<uint32_t>(millis() / 1000);
   slice.failed_slot = core.lifecycle().get_failed_slot().c_str();
   slice.failed_ver = core.lifecycle().get_failed_ver().c_str();
+  slice.rollback_count = OtaSlotManager::get_rollback_count();
+  slice.rollback_pending = OtaSlotManager::is_rollback_pending();
   return slice;
 }
 
@@ -42,7 +45,7 @@ BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core, const Sys
   return {
       v.bus_status,
       core.bus().is_bus_silent(),
-      core.bus().is_polarity_inverted(core.lifecycle().get_boot_time()),
+      core.bus().is_polarity_inverted(),
       core.bus().get_framing_errors(),
       core.bus().get_parity_errors(),
   };

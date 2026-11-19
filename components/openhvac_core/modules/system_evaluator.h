@@ -38,7 +38,7 @@ struct SystemVerdict {
   char commit[16]{"unknown"};
 
   // 2. Bus Link State
-  const char *bus_status{"synced"};      // "synced", "cable_disconnected", "polarity_healed", "noisy"
+  const char *bus_status{"synced"};      // "synced", "cable_disconnected", "polarity_inverted", "noisy"
 
   // 3. Power Integrity State
   const char *power_status{"nominal"};   // "nominal", "rf_sag_warning", "brownout_risk"

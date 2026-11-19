@@ -34,6 +34,7 @@ static uint32_t s_redirected_pin_reconfigs = 0;
 static uint32_t s_redirected_baud_reconfigs = 0;
 static uint32_t s_blocked_driver_deletes = 0;
 static uint32_t s_blocked_gpio_resets = 0;
+static uint32_t s_active_inversion_mask = 0;
 
 uint32_t UartSandbox::get_redirected_param_reconfig_count() {
   return s_redirected_param_reconfigs;
@@ -55,12 +56,21 @@ uint32_t UartSandbox::get_blocked_gpio_reset_count() {
   return s_blocked_gpio_resets;
 }
 
+void UartSandbox::set_active_inversion_mask(uint32_t mask) {
+  s_active_inversion_mask = mask;
+}
+
+uint32_t UartSandbox::get_active_inversion_mask() {
+  return s_active_inversion_mask;
+}
+
 void UartSandbox::reset_counters() {
   s_redirected_param_reconfigs = 0;
   s_redirected_pin_reconfigs = 0;
   s_redirected_baud_reconfigs = 0;
   s_blocked_driver_deletes = 0;
   s_blocked_gpio_resets = 0;
+  s_active_inversion_mask = 0;
 }
 
 int UartSandbox::resolve_target_uart_for_config(int requested_uart, int baud_rate, int parity) {
@@ -200,7 +210,11 @@ esp_err_t __wrap_uart_set_pin(uart_port_t uart_num, int tx_io_num, int rx_io_num
     int tx = (tx_io_num == esphome::openhvac_core::HVAC_TX_PIN || tx_io_num == 1) ? esphome::openhvac_core::HVAC_TX_PIN : tx_io_num;
     int rx = (rx_io_num == esphome::openhvac_core::HVAC_RX_PIN || rx_io_num == 2 || rx_io_num == 3) ? esphome::openhvac_core::HVAC_RX_PIN : rx_io_num;
 
-    return __real_uart_set_pin(static_cast<uart_port_t>(target), tx, rx, rts_io_num, cts_io_num);
+    esp_err_t res = __real_uart_set_pin(static_cast<uart_port_t>(target), tx, rx, rts_io_num, cts_io_num);
+    if (res == ESP_OK && esphome::openhvac_core::UartSandbox::get_active_inversion_mask() != 0) {
+      uart_set_line_inverse(static_cast<uart_port_t>(target), esphome::openhvac_core::UartSandbox::get_active_inversion_mask());
+    }
+    return res;
   }
 
   // Ensure HVAC UART never borrows protected system pins (1, 3, 2, 33)
@@ -210,6 +224,12 @@ esp_err_t __wrap_uart_set_pin(uart_port_t uart_num, int tx_io_num, int rx_io_num
       fflush(stdout);
       return ESP_ERR_INVALID_ARG;
     }
+
+    esp_err_t res = __real_uart_set_pin(uart_num, tx_io_num, rx_io_num, rts_io_num, cts_io_num);
+    if (res == ESP_OK && esphome::openhvac_core::UartSandbox::get_active_inversion_mask() != 0) {
+      uart_set_line_inverse(uart_num, esphome::openhvac_core::UartSandbox::get_active_inversion_mask());
+    }
+    return res;
   }
 
   return __real_uart_set_pin(uart_num, tx_io_num, rx_io_num, rts_io_num, cts_io_num);

@@ -47,8 +47,8 @@ TEST_CASE(test_bus_verdict_evaluation) {
   // 2. Cable disconnected / bus silent
   CHECK_EQ(std::string(evaluate_bus_verdict(true, false, 0)), "cable_disconnected");
 
-  // 3. Polarity healed via autonomous inversion
-  CHECK_EQ(std::string(evaluate_bus_verdict(false, true, 0)), "polarity_healed");
+  // 3. Polarity inverted via active recipe
+  CHECK_EQ(std::string(evaluate_bus_verdict(false, true, 0)), "polarity_inverted");
 
   // 4. Noisy bus (> 10 framing errors)
   CHECK_EQ(std::string(evaluate_bus_verdict(false, false, 11)), "noisy");

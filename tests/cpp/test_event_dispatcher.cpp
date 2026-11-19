@@ -22,12 +22,13 @@ TEST_CASE(test_event_dispatcher_rollback_latching) {
   });
 
   // 1. Dispatch rollback while offline (e.g. boot time before Wi-Fi/API)
-  OtaRollbackEvent rb{"ota_1", "1.0.1", "ota_0", "bootloop_detected"};
+  OtaRollbackEvent rb{"ota_1", "1.0.1", "ota_0", "bootloop_detected", 1};
   dispatcher.dispatch_rollback(rb);
 
   CHECK(dispatcher.has_pending_rollback());
-  CHECK_EQ(dispatcher.get_pending_rollback().failed_slot, "ota_1");
-  CHECK_EQ(dispatcher.get_pending_rollback().failed_ver, "1.0.1");
+  CHECK_EQ(std::string(dispatcher.get_pending_rollback().failed_slot), "ota_1");
+  CHECK_EQ(std::string(dispatcher.get_pending_rollback().failed_ver), "1.0.1");
+  CHECK_EQ(dispatcher.get_pending_rollback().rollback_count, 1u);
 
   // Since mock API is offline, no events emitted directly yet
   CHECK_EQ(captured_events.size(), 0u);
@@ -43,6 +44,7 @@ TEST_CASE(test_event_dispatcher_rollback_latching) {
   CHECK_EQ(captured_events[0].second.at("failed_ver"), "1.0.1");
   CHECK_EQ(captured_events[0].second.at("reverted_slot"), "ota_0");
   CHECK_EQ(captured_events[0].second.at("reason"), "bootloop_detected");
+  CHECK_EQ(captured_events[0].second.at("rollback_count"), "1");
 }
 
 TEST_CASE(test_event_dispatcher_stability_sealed) {
@@ -54,8 +56,15 @@ TEST_CASE(test_event_dispatcher_stability_sealed) {
     captured_events.emplace_back(event, data);
   });
 
+  // 1. Dispatch while API client is not connected yet (latched)
   dispatcher.dispatch_stability_sealed("ota_0", 30);
+  CHECK(dispatcher.has_pending_stability());
+  CHECK_EQ(captured_events.size(), 0u);
 
+  // 2. Client connects: flushes latched event
+  dispatcher.on_client_connected();
+
+  CHECK_FALSE(dispatcher.has_pending_stability());
   CHECK_EQ(captured_events.size(), 1u);
   CHECK_EQ(captured_events[0].first, "openhvac_event");
   CHECK_EQ(captured_events[0].second.at("event"), "flash_stability_sealed");
@@ -111,8 +120,8 @@ TEST_CASE(test_event_dispatcher_bus_link_edge_trigger) {
   dispatcher.dispatch_bus_link({false, false, "bus_silent"});
   CHECK_EQ(captured_events.size(), 1u);
 
-  // Connected with polarity healed
-  dispatcher.dispatch_bus_link({true, true, "polarity_healed"});
+  // Connected with polarity inverted
+  dispatcher.dispatch_bus_link({true, true, "polarity_inverted"});
   CHECK_EQ(captured_events.size(), 2u);
   CHECK_EQ(captured_events[1].second.at("event"), "bus_connected");
   CHECK_EQ(captured_events[1].second.at("polarity_inverted"), "true");
@@ -122,7 +131,7 @@ TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   // 1. Reset RTC and set mock rollback condition from previous crash
   SystemLifecycle::reset_rtc_for_test();
   OtaSlotManager::reset_rtc_for_test();
-  OtaSlotManager::set_mock_rollback_for_test(true, "ota_1", "1.0.1");
+  OtaSlotManager::set_mock_rollback_for_test(true, "ota_1", "1.0.1", 2);
 
   SystemLifecycle lifecycle;
   lifecycle.init();
@@ -131,6 +140,8 @@ TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   CHECK_EQ(std::string(lifecycle.get_state_name()), "Rollback Triggered");
   CHECK_EQ(lifecycle.get_failed_slot(), "ota_1");
   CHECK_EQ(lifecycle.get_failed_ver(), "1.0.1");
+  CHECK_EQ(lifecycle.get_rollback_count(), 2u);
+  CHECK(OtaSlotManager::is_rollback_pending());
 
   // 2. Build telemetry slice captures rollback information cleanly
   SystemVerdict v;
@@ -148,6 +159,8 @@ TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   slice.uptime_s = 5;
   slice.failed_slot = lifecycle.get_failed_slot().c_str();
   slice.failed_ver = lifecycle.get_failed_ver().c_str();
+  slice.rollback_count = OtaSlotManager::get_rollback_count();
+  slice.rollback_pending = OtaSlotManager::is_rollback_pending();
 
   MockJsonObject root;
   auto writer = make_bounded_writer<256>(root, "flash");
@@ -158,9 +171,12 @@ TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   CHECK_EQ(root.get("running_slot"), "ota_0");
   CHECK_EQ(root.get("failed_slot"), "ota_1");
   CHECK_EQ(root.get("failed_ver"), "1.0.1");
+  CHECK_EQ(root.get("rollback_cnt"), "2");
 
   // Clean up mock state
-  OtaSlotManager::set_mock_rollback_for_test(false, "", "");
+  OtaSlotManager::acknowledge_rollback_alert();
+  CHECK_FALSE(OtaSlotManager::is_rollback_pending());
+  OtaSlotManager::set_mock_rollback_for_test(false, "", "", 0);
   SystemLifecycle::reset_rtc_for_test();
   OtaSlotManager::reset_rtc_for_test();
 }

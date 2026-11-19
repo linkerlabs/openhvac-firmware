@@ -30,6 +30,8 @@ OPENHVAC_RTC_ATTR static struct {
   uint32_t magic;
   uint32_t trial_active;
   uint32_t fallback_address;
+  uint32_t rollback_count;
+  uint32_t pending_alert;
 } s_ota_rtc;
 
 namespace esphome {
@@ -368,33 +370,108 @@ uint32_t OtaSlotManager::get_fallback_address() {
 }
 
 #ifndef USE_ESP32
+static RollbackDetectionResult s_mock_rollback_res{};
+
 void OtaSlotManager::reset_rtc_for_test() {
   s_ota_rtc.magic = 0;
   s_ota_rtc.trial_active = 0;
   s_ota_rtc.fallback_address = 0;
+  s_ota_rtc.rollback_count = 0;
+  s_ota_rtc.pending_alert = 0;
+  s_mock_rollback_res = {};
 }
 
-static RollbackDetectionResult s_mock_rollback_res{};
-void OtaSlotManager::set_mock_rollback_for_test(bool has_rolled_back, const std::string &slot, const std::string &ver) {
+void OtaSlotManager::set_mock_rollback_for_test(bool has_rolled_back, const std::string &slot, const std::string &ver, uint32_t rollback_count) {
   s_mock_rollback_res.has_rolled_back = has_rolled_back;
   s_mock_rollback_res.failed_slot = slot;
   s_mock_rollback_res.failed_version = ver;
   s_mock_rollback_res.reason = "bootloop_detected";
+  s_mock_rollback_res.rollback_count = rollback_count;
+  s_mock_rollback_res.is_pending = has_rolled_back;
+  s_ota_rtc.magic = OPENHVAC_OTA_RTC_MAGIC;
+  s_ota_rtc.rollback_count = rollback_count;
+  s_ota_rtc.pending_alert = has_rolled_back ? 1 : 0;
 }
 #endif
 
+uint32_t OtaSlotManager::get_rollback_count() {
+  if (s_ota_rtc.magic != OPENHVAC_OTA_RTC_MAGIC) {
+    s_ota_rtc.magic = OPENHVAC_OTA_RTC_MAGIC;
+    s_ota_rtc.trial_active = 0;
+    s_ota_rtc.fallback_address = 0;
+    s_ota_rtc.rollback_count = 0;
+    s_ota_rtc.pending_alert = 0;
+#ifdef USE_ESP32
+    nvs_handle_t handle;
+    if (nvs_open("openhvac_ota", NVS_READONLY, &handle) == ESP_OK) {
+      uint32_t cnt = 0;
+      if (nvs_get_u32(handle, "rb_cnt", &cnt) == ESP_OK) {
+        s_ota_rtc.rollback_count = cnt;
+      }
+      nvs_close(handle);
+    }
+#endif
+  }
+  return s_ota_rtc.rollback_count;
+}
+
+bool OtaSlotManager::is_rollback_pending() {
+  if (s_ota_rtc.magic != OPENHVAC_OTA_RTC_MAGIC) {
+    (void)get_rollback_count();
+  }
+  return s_ota_rtc.pending_alert == 1;
+}
+
+void OtaSlotManager::acknowledge_rollback_alert() {
+  s_ota_rtc.pending_alert = 0;
+#ifdef USE_ESP32
+  nvs_handle_t handle;
+  if (nvs_open("openhvac_ota", NVS_READWRITE, &handle) == ESP_OK) {
+    nvs_set_u8(handle, "rb_pending", 0);
+    nvs_commit(handle);
+    nvs_close(handle);
+    fputs("[SYSTEM] OTA rollback alert delivered and acknowledged by Home Assistant.\n", stdout);
+    fflush(stdout);
+  }
+#endif
+}
+
 RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback() {
+  if (s_ota_rtc.magic != OPENHVAC_OTA_RTC_MAGIC) {
+    s_ota_rtc.magic = OPENHVAC_OTA_RTC_MAGIC;
+    s_ota_rtc.trial_active = 0;
+    s_ota_rtc.fallback_address = 0;
+    s_ota_rtc.rollback_count = 0;
+    s_ota_rtc.pending_alert = 0;
+  }
 #ifndef USE_ESP32
   return s_mock_rollback_res;
 #else
   RollbackDetectionResult res;
+  nvs_handle_t handle;
+  uint32_t last_fail_tok = 0;
+  uint32_t rb_cnt = 0;
+  uint8_t rb_pending = 0;
+  bool nvs_ok = (nvs_open("openhvac_ota", NVS_READWRITE, &handle) == ESP_OK);
+  if (nvs_ok) {
+    nvs_get_u32(handle, "rb_cnt", &rb_cnt);
+    nvs_get_u32(handle, "last_fail_tok", &last_fail_tok);
+    nvs_get_u8(handle, "rb_pending", &rb_pending);
+    s_ota_rtc.rollback_count = rb_cnt;
+    s_ota_rtc.pending_alert = rb_pending;
+  }
+
   const esp_partition_t *last_invalid = esp_ota_get_last_invalid_partition();
   if (last_invalid == nullptr) {
+    if (nvs_ok) nvs_close(handle);
+    res.rollback_count = s_ota_rtc.rollback_count;
     return res;
   }
 
   esp_app_desc_t app_desc;
   if (esp_ota_get_partition_description(last_invalid, &app_desc) != ESP_OK) {
+    if (nvs_ok) nvs_close(handle);
+    res.rollback_count = s_ota_rtc.rollback_count;
     return res;
   }
 
@@ -404,40 +481,46 @@ RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback() {
                         (static_cast<uint32_t>(app_desc.app_elf_sha256[2]) << 8)  |
                         (static_cast<uint32_t>(app_desc.app_elf_sha256[3]));
 
-  nvs_handle_t handle;
-  uint32_t acked_token = 0;
-  bool is_acked = false;
-  if (nvs_open("openhvac_ota", NVS_READWRITE, &handle) == ESP_OK) {
-    if (nvs_get_u32(handle, "ack_fail_tok", &acked_token) == ESP_OK) {
-      if (acked_token == fail_token) {
-        is_acked = true;
-      }
-    }
-    if (!is_acked) {
-      nvs_set_u32(handle, "ack_fail_tok", fail_token);
+  bool is_new_rollback = (fail_token != last_fail_tok);
+  if (is_new_rollback) {
+    rb_cnt++;
+    rb_pending = 1;
+    last_fail_tok = fail_token;
+    s_ota_rtc.rollback_count = rb_cnt;
+    s_ota_rtc.pending_alert = 1;
+    if (nvs_ok) {
+      nvs_set_u32(handle, "rb_cnt", rb_cnt);
+      nvs_set_u32(handle, "last_fail_tok", last_fail_tok);
+      nvs_set_u8(handle, "rb_pending", 1);
       nvs_commit(handle);
     }
-    nvs_close(handle);
   }
 
-  if (!is_acked) {
+  if (nvs_ok) nvs_close(handle);
+
+  if (rb_pending == 1 || is_new_rollback) {
     res.has_rolled_back = true;
     res.failed_slot = last_invalid->label;
     res.failed_version = app_desc.version;
     res.reason = "bootloop_detected";
+    res.rollback_count = s_ota_rtc.rollback_count;
+    res.is_pending = true;
 
     char alert_buf[256];
     snprintf(alert_buf, sizeof(alert_buf),
              "\n======================================================================\n"
              " [CRITICAL ALERT] UNACKNOWLEDGED OTA ROLLBACK DETECTED ON BOOT!\n"
              " Reverted to safe slot '%s' after failed trial of '%s' (v%s).\n"
-             " Rollback token 0x%08X recorded to NVS.\n"
+             " Rollback count: %u | Token: 0x%08X (pending delivery to HA)\n"
              "======================================================================\n\n",
              OtaSlotManager::get_running_partition_name(),
              res.failed_slot.c_str(), res.failed_version.c_str(),
-             fail_token);
+             res.rollback_count, fail_token);
     fputs(alert_buf, stdout);
     fflush(stdout);
+  } else {
+    res.has_rolled_back = false;
+    res.rollback_count = s_ota_rtc.rollback_count;
   }
 
   return res;

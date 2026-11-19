@@ -130,6 +130,7 @@ class SystemLifecycle {
   const OtaBootState &get_ota_boot_state() const { return this->ota_state_; }
   const std::string &get_failed_slot() const { return this->failed_slot_; }
   const std::string &get_failed_ver() const { return this->failed_ver_; }
+  uint32_t get_rollback_count() const { return this->rollback_count_; }
 
  private:
   LifecycleState state_{LifecycleState::BOOT_INIT};
@@ -139,6 +140,7 @@ class SystemLifecycle {
   uint32_t boot_time_{0};
   std::string failed_slot_{""};
   std::string failed_ver_{""};
+  uint32_t rollback_count_{0};
   LoopProfile loop_profile_{};
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
   StabilityQualifiedCallback stability_callback_{nullptr};

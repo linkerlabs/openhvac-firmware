@@ -65,27 +65,23 @@ The ESP32 communicates with the HVAC bus using **UART2**:
 stateDiagram-v2
     [*] --> BOOT_GRACE : Setup (UART2 Configured)
     BOOT_GRACE --> SYNCED_ACTIVE : First Valid RX Activity
-    BOOT_GRACE --> AUTO_HEALING_POLARITY : Framing Errors > 3 within 10s
-    AUTO_HEALING_POLARITY --> SYNCED_ACTIVE : Polarity Inverted & RX Detected
+    BOOT_GRACE --> CABLE_DISCONNECTED : Silence > 30s Boot Grace
     SYNCED_ACTIVE --> CABLE_DISCONNECTED : Inactivity > 20s
     CABLE_DISCONNECTED --> SYNCED_ACTIVE : RX Activity Resumes
 ```
 
 | State | Name | Description |
 | :--- | :--- | :--- |
-| `0` | `BOOT_GRACE` | Cold boot window (first 10–30s) allowing AC unit to power on and initialize. |
+| `0` | `BOOT_GRACE` | Cold boot window (first 30s) allowing AC unit to power on and initialize. |
 | `1` | `SYNCED_ACTIVE` | Bus is actively exchanging frames with the indoor unit. |
-| `2` | `AUTO_HEALING_POLARITY`| Excessive framing errors detected; UART line inversion has been toggled in hardware. |
-| `3` | `CABLE_DISCONNECTED` | Bus has been silent for $> 20\text{s}$; cable alert triggered in Home Assistant. |
+| `2` | `CABLE_DISCONNECTED` | Bus has been silent for $> 20\text{s}$; cable alert triggered in Home Assistant. |
 
-### 2.3 Autonomous Polarity Self-Healing Watchdog
-Certain HVAC brands (e.g. Hisense) utilize inverted UART line signaling. If an installer connects an inverted unit:
-1. `BusMonitor::poll()` collects hardware framing errors.
-2. In `BusMonitor::loop()`, `is_polarity_inverted()` evaluates:
-   - Is uptime within the grace period ($\le 10\text{s}$)?
-   - Are framing errors $\ge 3$?
-   - Is activity count 0?
-3. If true, `BusMonitor` **autonomously inverts UART RX and TX line polarity** via `HvacConfigManager::apply_inversion()`, commits the inverted recipe to user NVS, and flags `BusState::AUTO_HEALING_POLARITY`.
+### 2.3 Deterministic Recipe-Driven Polarity & Hardware Sandbox
+Certain HVAC brands (e.g. Hisense) utilize inverted UART line signaling depending on model generation. Rather than autonomous heuristic flipping (which creates false positives during baud mismatch, boot delays, or floating wires), OpenHVAC employs deterministic, recipe-driven configuration:
+1. **Dynamic Injection**: Home Assistant (`ha-openhvac`) or the user selects the verified HVAC profile/recipe (e.g. `hisense_standard` vs `hisense_inverted`), injecting `(baud, parity, stop_bits, inv_rx, inv_tx)`.
+2. **Atomic NVS Persistence**: `HvacConfigManager` validates parameters, commits them to the 32-byte atomic NVS record, and immediately applies them to ESP32 hardware registers via `uart_set_line_inverse()`.
+3. **UartSandbox Defense**: `UartSandbox::__wrap_uart_set_pin` preserves `s_active_inversion_mask` whenever third-party climate drivers trigger driver re-initializations, preventing silent inversion wiping.
+*(See detailed specification in `docs/indepth/recipe_based_hvac_architecture_and_polarity_audit.md`)*.
 
 ---
 

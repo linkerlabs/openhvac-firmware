@@ -52,6 +52,8 @@ class UartSandbox {
   static uint32_t get_redirected_baud_reconfig_count();
   static uint32_t get_blocked_driver_delete_count();
   static uint32_t get_blocked_gpio_reset_count();
+  static void set_active_inversion_mask(uint32_t mask);
+  static uint32_t get_active_inversion_mask();
   static void reset_counters();
 
   // Pure decision predicates for host SIL unit testing & shell verification

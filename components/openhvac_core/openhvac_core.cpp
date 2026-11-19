@@ -94,7 +94,8 @@ void OpenHVACCore::setup() {
   if (this->lifecycle_.is_ota_rolled_back()) {
     const char *failed_slot = this->lifecycle_.get_failed_slot().empty() ? "ota_1" : this->lifecycle_.get_failed_slot().c_str();
     const char *failed_ver = this->lifecycle_.get_failed_ver().empty() ? "unknown" : this->lifecycle_.get_failed_ver().c_str();
-    this->event_dispatcher_.dispatch_rollback({failed_slot, failed_ver, this->ota_manager_.get_running_partition_name(), "bootloop_detected"});
+    uint32_t rb_cnt = this->lifecycle_.get_rollback_count();
+    this->event_dispatcher_.dispatch_rollback({failed_slot, failed_ver, this->ota_manager_.get_running_partition_name(), "bootloop_detected", rb_cnt});
   }
 
   if (this->identity_.is_profile_mismatch()) {
@@ -129,7 +130,7 @@ void OpenHVACCore::loop() {
     BootBanner::dump_wifi_connected(*this, nullptr);
   }
 
-  // 3. Physical HVAC Comm Bus: UART statistics & autonomous polarity self-healing
+  // 3. Physical HVAC Comm Bus: UART statistics & frame observation
   this->bus_monitor_.loop(this->lifecycle_.get_boot_time());
 
   // 4. Out-of-band Diagnostic Server: Socket polling, client handshake, sniffer draining
@@ -146,7 +147,7 @@ void OpenHVACCore::loop() {
   this->event_dispatcher_.dispatch_power_fault({in_pwr_fault, this->power_monitor_.get_max_dip_mv(), static_cast<uint32_t>(this->power_monitor_.sample_voltage() * 1000.0f)});
 
   bool bus_silent = this->bus_monitor_.is_bus_silent();
-  bool pol_inv = this->bus_monitor_.is_polarity_inverted(this->lifecycle_.get_boot_time());
+  bool pol_inv = this->bus_monitor_.is_polarity_inverted();
   this->event_dispatcher_.dispatch_bus_link({!bus_silent, pol_inv, bus_silent ? "bus_silent" : "active"});
 
   this->event_dispatcher_.loop(now);

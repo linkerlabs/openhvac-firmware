@@ -39,7 +39,7 @@ const char *evaluate_bus_verdict(bool bus_silent, bool polarity_inverted, uint32
     return "cable_disconnected";
   }
   if (polarity_inverted) {
-    return "polarity_healed";
+    return "polarity_inverted";
   }
   if (framing_errors > 10) {
     return "noisy";
@@ -90,7 +90,7 @@ SystemVerdict SystemVerdict::evaluate(const OpenHVACCore &core) {
   // 2. Evaluate Bus Link State
   v.bus_status = evaluate_bus_verdict(
       core.bus().is_bus_silent(),
-      core.bus().is_polarity_inverted(core.lifecycle().get_boot_time()),
+      core.bus().is_polarity_inverted(),
       core.bus().get_framing_errors()
   );
 

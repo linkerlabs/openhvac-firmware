@@ -147,13 +147,13 @@ static_assert(sizeof(HvacRecipeRecord) == 32, "HvacRecipeRecord must be exactly 
 #### A. Startup Hardware Reconfiguration
 During `OpenHVACCore::setup()`, after attaching the physical UART component, the core loads `"recipe"` from user NVS. If a valid record exists (`magic == 0x52`), `HvacConfigManager::apply_uart_hardware()` unpacks the bitfield flags and reconfigures the ESP32 hardware UART registers on the fly.
 
-#### B. Autonomous Bus Polarity Self-Healing
-During runtime operation (`OpenHVACCore::loop()`):
-1. `BusMonitor` tracks physical UART framing errors.
-2. If excessive framing errors occur on an unverified bus, the system detects inverted line signaling (e.g. certain Hisense indoor units).
-3. The watchdog dynamically flips hardware line polarity via `HvacConfigManager::apply_inversion(port, true, true)`.
-4. It immediately commits `inv_rx = 1` and `inv_tx = 1` atomically into `"recipe"` in User NVS.
-5. On all subsequent reboots, the device boots directly with the correct polarity.
+#### B. Dynamic Protocol Configuration & Polarity Management
+During runtime operation:
+1. `BusMonitor` tracks physical UART framing, parity, and break errors without guessing.
+2. Inverted line signaling (e.g. certain Hisense indoor units) is managed deterministically via protocol recipes.
+3. When an inverted recipe is activated via Home Assistant or API (`set_hvac_polarity` or `set_hvac_recipe`), `HvacConfigManager::apply_inversion(port, inv_rx, inv_tx)` applies the configuration to hardware registers and registers it with `UartSandbox`.
+4. It commits the configuration atomically into `"recipe"` in User NVS.
+5. On all subsequent reboots, the device boots directly with the verified recipe parameters.
 
 #### C. Home Assistant & Telemetry API Controls
 Runtime commands (`set_hvac_recipe`, `set_hvac_config`, `set_hvac_baud`, `set_hvac_polarity`, `reset_hvac_config`) update the live hardware registers and synchronize with user NVS via single atomic writes.

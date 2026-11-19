@@ -134,3 +134,16 @@ TEST_CASE(test_uart_sandbox_hvac_pin_assignment_valid) {
   CHECK_FALSE(UartSandbox::is_hvac_pin_assignment_valid(2, 16));
   CHECK_FALSE(UartSandbox::is_hvac_pin_assignment_valid(17, 33));
 }
+
+TEST_CASE(test_uart_sandbox_active_inversion_mask) {
+  UartSandbox::reset_counters();
+  CHECK_EQ(UartSandbox::get_active_inversion_mask(), 0u);
+
+  // Set active line inversion mask (e.g. RXD_INV | TXD_INV = 3)
+  UartSandbox::set_active_inversion_mask(0x03u);
+  CHECK_EQ(UartSandbox::get_active_inversion_mask(), 0x03u);
+
+  // Reset counters must clear active inversion mask to default clean state
+  UartSandbox::reset_counters();
+  CHECK_EQ(UartSandbox::get_active_inversion_mask(), 0u);
+}

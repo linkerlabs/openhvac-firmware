@@ -21,7 +21,6 @@ class DiagServer;
 enum class BusState : uint8_t {
   BOOT_GRACE = 0,
   SYNCED_ACTIVE,
-  AUTO_HEALING_POLARITY,
   CABLE_DISCONNECTED
 };
 
@@ -44,6 +43,7 @@ struct BusActivityStats {
   uint8_t sync_byte{0};
 };
 
+// Hardware error counters
 struct UartErrorCounters {
   uint32_t framing{0};
   uint32_t parity{0};
@@ -55,10 +55,6 @@ struct UartErrorCounters {
   }
   void reset() { *this = {}; }
 };
-
-// Pure decision predicate for UART auto-polarity inversion
-bool evaluate_polarity_inversion(uint32_t now_ms, uint32_t boot_time_ms, uint32_t grace_period_ms,
-                                 uint32_t activity_count, const UartErrorCounters &errors);
 
 template <typename T, size_t N>
 struct CircularHistory {
@@ -124,7 +120,7 @@ class BusMonitor {
 #endif
   void setup();
   void poll();
-  // Cooperative main loop tick: collects hardware flags and evaluates auto-inversion
+  // Cooperative main loop tick: collects hardware flags and evaluates bus health
   void loop(uint32_t boot_time_ms);
 
   // Event & Observation Subscriptions
@@ -150,7 +146,7 @@ class BusMonitor {
   void mark_activity();
   void mark_rx_activity();
   bool is_bus_silent(uint32_t timeout_ms = timeouts::BUS_SILENT_THRESHOLD_MS) const;
-  bool is_polarity_inverted(uint32_t boot_time_ms, uint32_t grace_period_ms = timeouts::POLARITY_GRACE_PERIOD_MS) const;
+  bool is_polarity_inverted() const { return this->hvac_cfg_.inv_rx != 0; }
 
   // Sniffer & Snoop API
   void snoop_tx(const uint8_t *data, size_t len);
@@ -190,7 +186,6 @@ class BusMonitor {
 
   BusActivityStats stats_{};
   UartErrorCounters errors_{};
-  bool auto_invert_tested_{false};
   BusState state_{BusState::BOOT_GRACE};
 
   // Fixed rolling buffer of sniffer frames (Flight Recorder)

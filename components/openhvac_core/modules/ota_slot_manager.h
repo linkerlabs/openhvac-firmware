@@ -30,6 +30,8 @@ struct RollbackDetectionResult {
   std::string failed_slot{""};
   std::string failed_version{""};
   std::string reason{""};
+  uint32_t rollback_count{0};
+  bool is_pending{false};
 };
 
 // Pure decision functions for OTA safety, brand integrity, and crash-loop rollback
@@ -69,10 +71,13 @@ class OtaSlotManager {
   static bool evaluate_trial_boot(uint32_t unstable_reboot_count);
   static bool commit_stable_slot();
   static RollbackDetectionResult detect_and_acknowledge_rollback();
+  static uint32_t get_rollback_count();
+  static bool is_rollback_pending();
+  static void acknowledge_rollback_alert();
 
 #ifndef USE_ESP32
   static void reset_rtc_for_test();
-  static void set_mock_rollback_for_test(bool has_rolled_back, const std::string &slot = "ota_1", const std::string &ver = "1.0.1");
+  static void set_mock_rollback_for_test(bool has_rolled_back, const std::string &slot = "ota_1", const std::string &ver = "1.0.1", uint32_t rollback_count = 1);
 #endif
 
  private:

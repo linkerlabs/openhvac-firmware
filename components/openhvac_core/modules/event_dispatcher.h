@@ -30,7 +30,16 @@ class EventDispatcher {
 
   // Status & Latch Accessors
   bool has_pending_rollback() const { return this->has_pending_rollback_; }
-  const OtaRollbackEvent &get_pending_rollback() const { return this->pending_rollback_; }
+  bool has_pending_stability() const { return this->has_pending_stability_; }
+  OtaRollbackEvent get_pending_rollback() const {
+    return {
+        this->pending_failed_slot_.c_str(),
+        this->pending_failed_ver_.c_str(),
+        this->pending_reverted_slot_.c_str(),
+        this->pending_reason_.c_str(),
+        this->pending_rollback_count_,
+    };
+  }
 
 #ifndef USE_ESP32
   // Host SIL Testing Hook
@@ -47,7 +56,15 @@ class EventDispatcher {
 
   // Latch for events that occur before Home Assistant completes TCP connection (e.g. boot rollback)
   bool has_pending_rollback_{false};
-  OtaRollbackEvent pending_rollback_{};
+  std::string pending_failed_slot_{"ota_1"};
+  std::string pending_failed_ver_{"unknown"};
+  std::string pending_reverted_slot_{"ota_0"};
+  std::string pending_reason_{"bootloop_detected"};
+  uint32_t pending_rollback_count_{0};
+
+  bool has_pending_stability_{false};
+  std::string pending_stability_slot_{"ota_0"};
+  uint32_t pending_stability_uptime_{30};
 
   // Edge-trigger state filters (prevent duplicate spam)
   bool last_power_fault_{false};

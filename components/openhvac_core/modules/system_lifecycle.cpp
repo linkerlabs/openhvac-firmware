@@ -92,6 +92,7 @@ void SystemLifecycle::init() {
   this->ota_state_ = {};
   this->reset_info_ = {0, "Standard Boot"};
   this->wifi_boot_ = {};
+  this->rollback_count_ = 0;
   this->state_ = LifecycleState::BOOT_INIT;
 
   if (s_rtc_store.magic != OPENHVAC_RTC_MAGIC) {
@@ -141,6 +142,7 @@ void SystemLifecycle::init() {
   } else {
     // 3. Inspect NVS and otadata for an unacknowledged rollback from a previous crash
     RollbackDetectionResult rb = OtaSlotManager::detect_and_acknowledge_rollback();
+    this->rollback_count_ = rb.rollback_count;
     if (rb.has_rolled_back) {
       this->ota_state_.is_rolled_back = true;
       this->state_ = LifecycleState::ROLLBACK_TRIGGERED;

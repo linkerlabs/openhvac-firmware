@@ -163,3 +163,56 @@ TEST_CASE(test_multi_boot_scenario_hardware_fault_deferral) {
   CHECK_FALSE(boot.is_boot_marked_stable());
   CHECK(OtaSlotManager::is_trial_active());  // Trial latch MUST NOT be cleared
 }
+
+TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
+  SystemLifecycle::reset_rtc_for_test();
+  OtaSlotManager::reset_rtc_for_test();
+
+  // Baseline: no rollbacks
+  CHECK_EQ(OtaSlotManager::get_rollback_count(), 0u);
+  CHECK_FALSE(OtaSlotManager::is_rollback_pending());
+
+  // 1. First boot after rollback incident: pending latch set
+  OtaSlotManager::set_mock_rollback_for_test(true, "ota_1", "v0.2.0", 1);
+  CHECK(OtaSlotManager::is_rollback_pending());
+  CHECK_EQ(OtaSlotManager::get_rollback_count(), 1u);
+
+  {
+    SystemLifecycle boot1;
+    boot1.init();
+    CHECK(boot1.is_ota_rolled_back());
+    CHECK_EQ(boot1.get_rollback_count(), 1u);
+    CHECK_EQ(boot1.get_failed_slot(), "ota_1");
+    CHECK_EQ(boot1.get_failed_ver(), "v0.2.0");
+  }
+
+  // 2. Unacknowledged reboot: WiFi/HA was offline, board restarted
+  // The pending latch MUST remain set!
+  CHECK(OtaSlotManager::is_rollback_pending());
+  CHECK_EQ(OtaSlotManager::get_rollback_count(), 1u);
+
+  {
+    SystemLifecycle boot2;
+    boot2.init();
+    CHECK(boot2.is_ota_rolled_back());
+    CHECK_EQ(boot2.get_rollback_count(), 1u);
+  }
+
+  // 3. Home Assistant connects and acknowledges the alert
+  OtaSlotManager::acknowledge_rollback_alert();
+  CHECK_FALSE(OtaSlotManager::is_rollback_pending());
+  CHECK_EQ(OtaSlotManager::get_rollback_count(), 1u);  // Lifetime counter preserved!
+
+  // 4. Subsequent boot after acknowledgment
+  OtaSlotManager::set_mock_rollback_for_test(false, "", "", 1);
+  {
+    SystemLifecycle boot3;
+    boot3.init();
+    CHECK_FALSE(boot3.is_ota_rolled_back());
+    CHECK_EQ(boot3.get_rollback_count(), 1u);
+  }
+
+  // Clean up
+  SystemLifecycle::reset_rtc_for_test();
+  OtaSlotManager::reset_rtc_for_test();
+}
