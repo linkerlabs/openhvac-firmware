@@ -93,16 +93,20 @@ void OpenHVACCore::setup() {
   this->telemetry_.setup(&this->diag_server_);
   this->event_dispatcher_.setup(this);
 
-  // 5b. Wire Lifecycle Callbacks to Event Dispatcher
+  // 5b. Wire Lifecycle & Bus Callbacks to Event Dispatcher
   this->lifecycle_.set_stability_callback([this](const StabilityQualifiedEvent &e) {
     this->event_dispatcher_.dispatch_stability_sealed(e.active_slot, e.uptime_ms / 1000);
+  });
+  this->bus_monitor_.set_link_callback([this](const BusLinkEvent &e) {
+    this->event_dispatcher_.dispatch_bus_link(e);
   });
 
   if (this->lifecycle_.is_ota_rolled_back()) {
     const char *failed_slot = this->lifecycle_.get_failed_slot().empty() ? "ota_1" : this->lifecycle_.get_failed_slot().c_str();
     const char *failed_ver = this->lifecycle_.get_failed_ver().empty() ? "unknown" : this->lifecycle_.get_failed_ver().c_str();
+    const char *reason = this->lifecycle_.get_rollback_reason().empty() ? "bootloop_detected" : this->lifecycle_.get_rollback_reason().c_str();
     uint32_t rb_cnt = this->lifecycle_.get_rollback_count();
-    this->event_dispatcher_.dispatch_rollback({failed_slot, failed_ver, this->ota_manager_.get_running_partition_name(), "bootloop_detected", rb_cnt});
+    this->event_dispatcher_.dispatch_rollback({failed_slot, failed_ver, this->ota_manager_.get_running_partition_name(), reason, rb_cnt});
   }
 
   if (this->identity_.is_profile_mismatch()) {
@@ -119,7 +123,8 @@ void OpenHVACCore::loop() {
 #ifdef USE_ESP32
   // 1. Executive Lifecycle: Loop profiling & 30s stability rollback qualification
   bool is_hardware_safe = !this->identity_.is_profile_mismatch() && !this->power_monitor_.is_fault();
-  this->lifecycle_.loop(now, is_hardware_safe);
+  bool is_wifi_connected = (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected());
+  this->lifecycle_.loop(now, is_hardware_safe, is_wifi_connected);
 
   // 2. Wi-Fi Association & RF Rail Dip Measurement
   if (!this->wifi_rf_sampled_ && wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
@@ -153,14 +158,9 @@ void OpenHVACCore::loop() {
   bool in_pwr_fault = this->power_monitor_.is_fault();
   this->event_dispatcher_.dispatch_power_fault({in_pwr_fault, this->power_monitor_.get_max_dip_mv(), static_cast<uint32_t>(this->power_monitor_.sample_voltage() * 1000.0f)});
 
-  bool bus_silent = this->bus_monitor_.is_bus_silent();
-  bool pol_inv = this->bus_monitor_.is_polarity_inverted();
-  this->event_dispatcher_.dispatch_bus_link({!bus_silent, pol_inv, bus_silent ? "bus_silent" : "active"});
-
   this->event_dispatcher_.loop(now);
 
   // 7. Physical Status LED: Drives post-connection qualification & operational state
-  bool is_wifi_connected = (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected());
   this->status_led_.update(now, is_wifi_connected, this->lifecycle_.get_state(), is_hardware_safe);
 #endif
 }

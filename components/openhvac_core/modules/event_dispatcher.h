@@ -68,8 +68,9 @@ class EventDispatcher {
 
   // Edge-trigger state filters (prevent duplicate spam)
   bool last_power_fault_{false};
-  bool last_bus_connected_{true};
+  bool last_bus_connected_{false};
   bool last_polarity_inverted_{false};
+  std::string last_bus_reason_{""};
 
 #ifndef USE_ESP32
   MockEventSink mock_sink_{nullptr};

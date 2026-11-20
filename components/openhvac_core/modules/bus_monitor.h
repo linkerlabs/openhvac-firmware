@@ -21,7 +21,10 @@ class DiagServer;
 enum class BusState : uint8_t {
   BOOT_GRACE = 0,
   SYNCED_ACTIVE,
-  CABLE_DISCONNECTED
+  CABLE_DISCONNECTED,
+  POLARITY_INVERTED,
+  NOISY_OR_BAUD_FAULT,
+  PROTOCOL_MISMATCH
 };
 
 const char *bus_state_to_string(BusState state);
@@ -125,7 +128,10 @@ class BusMonitor {
 
   // Event & Observation Subscriptions
   void set_frame_callback(BusFrameCallback cb) { this->frame_callback_ = std::move(cb); }
+  void set_link_callback(BusLinkCallback cb) { this->link_callback_ = std::move(cb); }
   void set_hvac_online_callback(HvacOnlineCallback cb) { this->hvac_online_callback_ = std::move(cb); }
+
+  BusLinkEvent get_link_event() const;
 
   // Dynamic Protocol Configuration
   const HvacProtocolConfig &get_config() const { return this->hvac_cfg_; }
@@ -171,12 +177,17 @@ class BusMonitor {
 
   BusState get_state() const { return this->state_; }
   const char *get_state_name() const { return bus_state_to_string(this->state_); }
+  void set_protocol_mismatch(bool mismatch) { this->protocol_mismatch_ = mismatch; }
+  bool is_protocol_mismatch() const { return this->protocol_mismatch_; }
 
  private:
   HvacProtocolConfig hvac_cfg_{};
   BusFrameCallback frame_callback_{nullptr};
+  BusLinkCallback link_callback_{nullptr};
   HvacOnlineCallback hvac_online_callback_{nullptr};
   uint32_t init_time_ms_{0};
+
+  void notify_link_state_change();
 
 #ifdef USE_ESP32
   uart_port_t uart_port_{UART_NUM_1};
@@ -187,6 +198,9 @@ class BusMonitor {
   BusActivityStats stats_{};
   UartErrorCounters errors_{};
   BusState state_{BusState::BOOT_GRACE};
+  bool protocol_mismatch_{false};
+  uint32_t fault_start_ms_{0};
+  BusState pending_fault_state_{BusState::BOOT_GRACE};
 
   // Fixed rolling buffer of sniffer frames (Flight Recorder)
   static constexpr size_t MAX_SNIFFER_FRAMES = 8;

@@ -16,6 +16,7 @@
 #endif
 
 #ifdef USE_ESP32
+#include "esphome/core/helpers.h"
 #include <esp_app_desc.h>
 #include <esp_netif.h>
 #if defined(USE_ESP32_VARIANT_ESP32)

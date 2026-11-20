@@ -32,6 +32,7 @@ OPENHVAC_RTC_ATTR static struct {
   uint32_t fallback_address;
   uint32_t rollback_count;
   uint32_t pending_alert;
+  uint32_t last_fail_reset_code;
 } s_ota_rtc;
 
 namespace esphome {
@@ -75,6 +76,18 @@ std::string resolve_inactive_slot_status(const SlotInspectionResult &res) {
     return res.rejection_reason;
   }
   return "Invalid / Incompatible";
+}
+
+const char *reset_reason_to_rollback_cause(uint32_t reset_code) {
+  switch (reset_code) {
+    case 4: /* ESP_RST_PANIC */    return "panic_crash";
+    case 5: /* ESP_RST_INT_WDT */   return "interrupt_watchdog";
+    case 6: /* ESP_RST_TASK_WDT */  return "task_watchdog";
+    case 7: /* ESP_RST_WDT */       return "other_watchdog";
+    case 9: /* ESP_RST_BROWNOUT */  return "supply_brownout";
+    case 0xFE:                      return "wifi_timeout";
+    default:                        return "bootloop_detected";
+  }
 }
 
 SlotInspectionResult OtaSlotManager::inspect_inactive_slot() const {
@@ -369,6 +382,24 @@ uint32_t OtaSlotManager::get_fallback_address() {
   return s_ota_rtc.fallback_address;
 }
 
+void OtaSlotManager::record_fail_reset_code(uint32_t reset_code) {
+  if (s_ota_rtc.magic != OPENHVAC_OTA_RTC_MAGIC) {
+    s_ota_rtc.magic = OPENHVAC_OTA_RTC_MAGIC;
+    s_ota_rtc.trial_active = 0;
+    s_ota_rtc.fallback_address = 0;
+    s_ota_rtc.rollback_count = 0;
+    s_ota_rtc.pending_alert = 0;
+  }
+  s_ota_rtc.last_fail_reset_code = reset_code;
+}
+
+uint32_t OtaSlotManager::get_fail_reset_code() {
+  if (s_ota_rtc.magic != OPENHVAC_OTA_RTC_MAGIC) {
+    return 0;
+  }
+  return s_ota_rtc.last_fail_reset_code;
+}
+
 #ifndef USE_ESP32
 static RollbackDetectionResult s_mock_rollback_res{};
 
@@ -378,14 +409,15 @@ void OtaSlotManager::reset_rtc_for_test() {
   s_ota_rtc.fallback_address = 0;
   s_ota_rtc.rollback_count = 0;
   s_ota_rtc.pending_alert = 0;
+  s_ota_rtc.last_fail_reset_code = 0;
   s_mock_rollback_res = {};
 }
 
-void OtaSlotManager::set_mock_rollback_for_test(bool has_rolled_back, const std::string &slot, const std::string &ver, uint32_t rollback_count) {
+void OtaSlotManager::set_mock_rollback_for_test(bool has_rolled_back, const std::string &slot, const std::string &ver, uint32_t rollback_count, const std::string &reason) {
   s_mock_rollback_res.has_rolled_back = has_rolled_back;
   s_mock_rollback_res.failed_slot = slot;
   s_mock_rollback_res.failed_version = ver;
-  s_mock_rollback_res.reason = "bootloop_detected";
+  s_mock_rollback_res.reason = reason;
   s_mock_rollback_res.rollback_count = rollback_count;
   s_mock_rollback_res.is_pending = has_rolled_back;
   s_ota_rtc.magic = OPENHVAC_OTA_RTC_MAGIC;
@@ -481,6 +513,11 @@ RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback() {
                         (static_cast<uint32_t>(app_desc.app_elf_sha256[2]) << 8)  |
                         (static_cast<uint32_t>(app_desc.app_elf_sha256[3]));
 
+  uint32_t fail_code = s_ota_rtc.last_fail_reset_code;
+  if (fail_code == 0 && nvs_ok) {
+    nvs_get_u32(handle, "last_fail_code", &fail_code);
+  }
+
   bool is_new_rollback = (fail_token != last_fail_tok);
   if (is_new_rollback) {
     rb_cnt++;
@@ -492,6 +529,9 @@ RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback() {
       nvs_set_u32(handle, "rb_cnt", rb_cnt);
       nvs_set_u32(handle, "last_fail_tok", last_fail_tok);
       nvs_set_u8(handle, "rb_pending", 1);
+      if (fail_code != 0) {
+        nvs_set_u32(handle, "last_fail_code", fail_code);
+      }
       nvs_commit(handle);
     }
   }
@@ -502,7 +542,7 @@ RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback() {
     res.has_rolled_back = true;
     res.failed_slot = last_invalid->label;
     res.failed_version = app_desc.version;
-    res.reason = "bootloop_detected";
+    res.reason = reset_reason_to_rollback_cause(fail_code);
     res.rollback_count = s_ota_rtc.rollback_count;
     res.is_pending = true;
 
@@ -513,8 +553,8 @@ RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback() {
              OtaSlotManager::get_running_partition_name(),
              res.failed_slot.c_str(), res.failed_version.c_str());
     fputs(line, stdout);
-    snprintf(line, sizeof(line), " Rollback count: %lu | Token: 0x%08lX (pending delivery to HA)\n",
-             (unsigned long) res.rollback_count, (unsigned long) fail_token);
+    snprintf(line, sizeof(line), " Rollback count: %lu | Cause: %s | Token: 0x%08lX (pending delivery to HA)\n",
+             (unsigned long) res.rollback_count, res.reason.c_str(), (unsigned long) fail_token);
     fputs(line, stdout);
     fputs("======================================================================\n\n", stdout);
     fflush(stdout);

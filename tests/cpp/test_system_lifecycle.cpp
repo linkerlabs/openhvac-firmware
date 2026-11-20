@@ -1,5 +1,6 @@
 #include "framework/test_framework.h"
 #include "modules/system_lifecycle.h"
+#include "modules/ota_slot_manager.h"
 #include "esphome/core/hal.h"
 #include <string>
 
@@ -129,6 +130,10 @@ TEST_CASE(system_lifecycle_stability_qualification_bounds) {
 
   // Critical hardware fault DEFERS qualification even past 30 seconds
   CHECK_FALSE(evaluate_stability_qualification(trial_uncommitted, 35000, false));
+
+  // Network proof-of-life: Wi-Fi disconnected DEFERS qualification even past 30 seconds
+  CHECK_FALSE(evaluate_stability_qualification(trial_uncommitted, 35000, true, false));
+  CHECK(evaluate_stability_qualification(trial_uncommitted, 35000, true, true));
 }
 
 TEST_CASE(system_lifecycle_loop_tick_integration) {
@@ -150,4 +155,26 @@ TEST_CASE(system_lifecycle_loop_tick_integration) {
 
   // Loop profiling accurately tracked the 20ms delta
   CHECK_EQ(sys.get_loop_time_ms(), 20u);
+}
+
+TEST_CASE(system_lifecycle_network_proof_of_life_resilience) {
+  SystemLifecycle::reset_rtc_for_test();
+  OtaSlotManager::reset_rtc_for_test();
+
+  OtaSlotManager::arm_trial_rollback(0x00010000u);
+  SystemLifecycle sys;
+  sys.init();
+  CHECK_EQ(sys.get_state(), LifecycleState::TRIAL_QUALIFYING);
+
+  // 1. Wi-Fi links at t=5s (record_wifi_connected)
+  sys.record_wifi_connected(5000, -62);
+
+  // 2. At t=35s, device experiences transient Wi-Fi packet drop (is_wifi_connected = false)
+  // But network proof-of-life was ALREADY confirmed on this session!
+  sys.poll_runtime(35000, true, false);
+
+  // System should successfully qualify and seal stability!
+  CHECK(sys.is_boot_marked_stable());
+  CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
+  CHECK_FALSE(OtaSlotManager::is_trial_active());
 }

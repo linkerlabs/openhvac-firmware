@@ -1,4 +1,5 @@
 #include "system_evaluator.h"
+#include "bus_monitor.h"
 #include "../openhvac_core.h"
 #include "system_info.h"
 
@@ -15,9 +16,11 @@ namespace openhvac_core {
 
 FlashVerdict evaluate_flash_verdict(bool ota_rolled_back, bool ota_trial, bool boot_stable,
                                    bool profile_mismatch, bool power_fault,
-                                   uint32_t brownout_count, int reset_reason_code) {
+                                   uint32_t brownout_count, int reset_reason_code,
+                                   const char *rollback_reason) {
   if (ota_rolled_back) {
-    return {"rolled_back", "ota_rollback_triggered"};
+    const char *reason = (rollback_reason && rollback_reason[0] != '\0') ? rollback_reason : "ota_rollback_triggered";
+    return {"rolled_back", reason};
   }
   if (ota_trial && !boot_stable) {
     return {"verifying", "none"};
@@ -32,6 +35,18 @@ FlashVerdict evaluate_flash_verdict(bool ota_rolled_back, bool ota_trial, bool b
     return {"degraded", "brownout_reset"};
   }
   return {"verified", "none"};
+}
+
+const char *evaluate_bus_verdict(BusState state) {
+  switch (state) {
+    case BusState::BOOT_GRACE:          return "boot_grace";
+    case BusState::SYNCED_ACTIVE:       return "synced";
+    case BusState::CABLE_DISCONNECTED:  return "cable_disconnected";
+    case BusState::POLARITY_INVERTED:   return "polarity_inverted";
+    case BusState::NOISY_OR_BAUD_FAULT: return "noisy";
+    case BusState::PROTOCOL_MISMATCH:   return "protocol_mismatch";
+    default:                            return "unknown";
+  }
 }
 
 const char *evaluate_bus_verdict(bool bus_silent, bool polarity_inverted, uint32_t framing_errors) {
@@ -82,17 +97,14 @@ SystemVerdict SystemVerdict::evaluate(const OpenHVACCore &core) {
       core.identity().is_profile_mismatch(),
       core.power().is_fault(),
       SystemLifecycle::get_brownout_count(),
-      core.lifecycle().get_reset_reason_code()
+      core.lifecycle().get_reset_reason_code(),
+      core.lifecycle().get_rollback_reason().c_str()
   );
   v.flash_status = fv.status;
   v.fail_reason = fv.fail_reason;
 
   // 2. Evaluate Bus Link State
-  v.bus_status = evaluate_bus_verdict(
-      core.bus().is_bus_silent(),
-      core.bus().is_polarity_inverted(),
-      core.bus().get_framing_errors()
-  );
+  v.bus_status = evaluate_bus_verdict(core.bus().get_state());
 
   // 3. Evaluate Power Integrity State
   v.power_status = evaluate_power_verdict(

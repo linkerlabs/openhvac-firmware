@@ -45,8 +45,8 @@ BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core) {
 BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
   return {
       v.bus_status,
-      core.bus().is_bus_silent(),
-      core.bus().is_polarity_inverted(),
+      core.bus().get_state() == BusState::CABLE_DISCONNECTED,
+      core.bus().get_state() == BusState::POLARITY_INVERTED || core.bus().is_polarity_inverted(),
       core.bus().get_framing_errors(),
       core.bus().get_parity_errors(),
   };

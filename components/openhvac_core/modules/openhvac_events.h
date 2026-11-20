@@ -75,7 +75,8 @@ struct PowerFaultEvent {
 struct BusLinkEvent {
   bool        is_connected{false};
   bool        polarity_inverted{false};
-  const char *reason{"cable_silent"};
+  const char *reason{"active"};
+  const char *bus_status{"synced"};
 };
 
 /**
@@ -121,6 +122,7 @@ struct StabilityQualifiedEvent {
 
 // Idiomatic C++ functional delegates (used by Core coordinator & peer listeners)
 using BusFrameCallback           = std::function<void(const BusFrameEvent &event)>;
+using BusLinkCallback            = std::function<void(const BusLinkEvent &event)>;
 using HvacOnlineCallback         = std::function<void(const HvacOnlineEvent &event)>;
 using WifiConnectedCallback      = std::function<void(const WifiConnectedEvent &event)>;
 using StabilityQualifiedCallback = std::function<void(const StabilityQualifiedEvent &event)>;

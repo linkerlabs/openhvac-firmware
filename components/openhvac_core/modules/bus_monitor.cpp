@@ -40,25 +40,25 @@ void BusMonitor::setup() {
 }
 
 void BusMonitor::set_baud(uint32_t baud) {
-#ifdef USE_ESP32
   this->hvac_cfg_.baud = baud;
+#ifdef USE_ESP32
   HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
   HvacConfigManager::save(this->hvac_cfg_);
 #endif
 }
 
 void BusMonitor::set_polarity(bool inv_rx, bool inv_tx) {
-#ifdef USE_ESP32
   this->hvac_cfg_.inv_rx = inv_rx ? 1 : 0;
   this->hvac_cfg_.inv_tx = inv_tx ? 1 : 0;
+#ifdef USE_ESP32
   HvacConfigManager::apply_inversion(static_cast<int>(this->uart_port_), inv_rx, inv_tx);
   HvacConfigManager::save(this->hvac_cfg_);
 #endif
 }
 
 void BusMonitor::set_parity(uint8_t parity) {
-#ifdef USE_ESP32
   this->hvac_cfg_.parity = parity;
+#ifdef USE_ESP32
   HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
   HvacConfigManager::save(this->hvac_cfg_);
 #endif
@@ -142,23 +142,125 @@ void BusMonitor::poll() {
 
 const char *bus_state_to_string(BusState state) {
   switch (state) {
-    case BusState::BOOT_GRACE:         return "Boot Grace";
-    case BusState::SYNCED_ACTIVE:      return "Synchronized Active";
-    case BusState::CABLE_DISCONNECTED: return "Cable Disconnected";
-    default:                           return "Unknown";
+    case BusState::BOOT_GRACE:          return "Boot Grace";
+    case BusState::SYNCED_ACTIVE:       return "Synchronized Active";
+    case BusState::CABLE_DISCONNECTED:  return "Cable Disconnected";
+    case BusState::POLARITY_INVERTED:   return "Polarity Inverted";
+    case BusState::NOISY_OR_BAUD_FAULT: return "Baud or Noise Fault";
+    case BusState::PROTOCOL_MISMATCH:   return "Protocol Mismatch";
+    default:                            return "Unknown";
   }
 }
 
+BusLinkEvent BusMonitor::get_link_event() const {
+  bool is_conn = (this->state_ == BusState::SYNCED_ACTIVE);
+  bool pol_inv = (this->state_ == BusState::POLARITY_INVERTED || this->is_polarity_inverted());
+  const char *reason = "active";
+  const char *status_str = "synced";
+
+  switch (this->state_) {
+    case BusState::CABLE_DISCONNECTED:
+      reason = "cable_disconnected";
+      status_str = "cable_disconnected";
+      break;
+    case BusState::POLARITY_INVERTED:
+      reason = "polarity_inverted";
+      status_str = "polarity_inverted";
+      break;
+    case BusState::NOISY_OR_BAUD_FAULT:
+      reason = "framing_fault";
+      status_str = "noisy";
+      break;
+    case BusState::PROTOCOL_MISMATCH:
+      reason = "protocol_mismatch";
+      status_str = "protocol_mismatch";
+      break;
+    case BusState::BOOT_GRACE:
+      reason = "boot_grace";
+      status_str = "boot_grace";
+      break;
+    case BusState::SYNCED_ACTIVE:
+    default:
+      reason = "active";
+      status_str = "synced";
+      break;
+  }
+  return {is_conn, pol_inv, reason, status_str};
+}
+
+void BusMonitor::notify_link_state_change() {
+  if (this->state_ == BusState::BOOT_GRACE || !this->link_callback_) {
+    return;
+  }
+  this->link_callback_(this->get_link_event());
+}
+
 void BusMonitor::loop(uint32_t boot_time_ms) {
-  (void) boot_time_ms;
   this->poll();
 
-  if (this->stats_.activity_count > 0 && !this->is_bus_silent()) {
-    this->state_ = BusState::SYNCED_ACTIVE;
-  } else if (this->is_bus_silent()) {
-    this->state_ = BusState::CABLE_DISCONNECTED;
+  uint32_t now = millis();
+  uint32_t ref_boot = (this->init_time_ms_ > 0) ? this->init_time_ms_ : boot_time_ms;
+  uint32_t uptime = (now >= ref_boot) ? (now - ref_boot) : now;
+  BusState prev_state = this->state_;
+
+  BusState candidate = BusState::BOOT_GRACE;
+
+  // 1. Cold boot grace window: waiting for initial HVAC handshake
+  if (uptime < timeouts::BOOT_HANDSHAKE_GRACE_MS && this->stats_.activity_count == 0) {
+    if (this->errors_.break_detect > 0) {
+      candidate = BusState::POLARITY_INVERTED;
+    } else if (this->errors_.framing > 5) {
+      candidate = BusState::NOISY_OR_BAUD_FAULT;
+    } else {
+      candidate = BusState::BOOT_GRACE;
+    }
+  } else if (this->stats_.activity_count == 0) {
+    // Grace period expired without any communication
+    if (this->errors_.break_detect > 0) {
+      candidate = BusState::POLARITY_INVERTED;
+    } else if (this->errors_.framing > 5) {
+      candidate = BusState::NOISY_OR_BAUD_FAULT;
+    } else {
+      candidate = BusState::CABLE_DISCONNECTED;
+    }
   } else {
-    this->state_ = BusState::BOOT_GRACE;
+    // Activity was previously seen (activity_count > 0)
+    bool silent = (now - this->stats_.last_activity_ms > timeouts::BUS_SILENT_THRESHOLD_MS);
+    if (silent) {
+      candidate = BusState::CABLE_DISCONNECTED;
+    } else if (this->errors_.break_detect > 0 || this->is_polarity_inverted()) {
+      candidate = BusState::POLARITY_INVERTED;
+    } else if (this->errors_.framing > 10) {
+      candidate = BusState::NOISY_OR_BAUD_FAULT;
+    } else if (this->protocol_mismatch_) {
+      candidate = BusState::PROTOCOL_MISMATCH;
+    } else {
+      candidate = BusState::SYNCED_ACTIVE;
+    }
+  }
+
+  // 2. Debounce transitions from SYNCED_ACTIVE into fault states (2000ms hysteresis)
+  if (candidate == BusState::SYNCED_ACTIVE || candidate == BusState::BOOT_GRACE) {
+    this->state_ = candidate;
+    this->fault_start_ms_ = 0;
+    this->pending_fault_state_ = candidate;
+  } else {
+    if (this->state_ == BusState::SYNCED_ACTIVE) {
+      if (this->pending_fault_state_ != candidate) {
+        this->pending_fault_state_ = candidate;
+        this->fault_start_ms_ = now;
+      } else if (now - this->fault_start_ms_ >= 2000) {
+        this->state_ = candidate;
+      }
+    } else {
+      this->state_ = candidate;
+      this->pending_fault_state_ = candidate;
+      this->fault_start_ms_ = now;
+    }
+  }
+
+  if (this->state_ != prev_state) {
+    this->notify_link_state_change();
   }
 }
 
@@ -184,6 +286,13 @@ void BusMonitor::mark_rx_activity() {
     }
   }
   this->mark_activity();
+  BusState prev = this->state_;
+  this->state_ = BusState::SYNCED_ACTIVE;
+  this->pending_fault_state_ = BusState::SYNCED_ACTIVE;
+  this->fault_start_ms_ = 0;
+  if (this->state_ != prev) {
+    this->notify_link_state_change();
+  }
 }
 
 void BusMonitor::snoop_tx(const uint8_t *data, size_t len) {
@@ -214,9 +323,11 @@ void BusMonitor::snoop_rx(const uint8_t *data, size_t len) {
 }
 
 bool BusMonitor::is_bus_silent(uint32_t timeout_ms) const {
-  // Grace period for initial HVAC handshake bootstrap after cold boot (first 30s)
   if (millis() < timeouts::BOOT_HANDSHAKE_GRACE_MS && this->stats_.activity_count == 0) {
     return false;
+  }
+  if (this->stats_.activity_count == 0) {
+    return true;
   }
   return (millis() - this->stats_.last_activity_ms > timeout_ms);
 }

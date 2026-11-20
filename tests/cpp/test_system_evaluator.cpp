@@ -1,5 +1,6 @@
 #include "framework/test_framework.h"
 #include "modules/system_evaluator.h"
+#include "modules/bus_monitor.h"
 #include <string>
 
 #ifndef ESP_RST_BROWNOUT
@@ -53,6 +54,14 @@ TEST_CASE(test_bus_verdict_evaluation) {
   // 4. Noisy bus (> 10 framing errors)
   CHECK_EQ(std::string(evaluate_bus_verdict(false, false, 11)), "noisy");
   CHECK_EQ(std::string(evaluate_bus_verdict(false, false, 10)), "synced");  // Boundary at 10
+
+  // 5. Typed BusState evaluation
+  CHECK_EQ(std::string(evaluate_bus_verdict(BusState::BOOT_GRACE)), "boot_grace");
+  CHECK_EQ(std::string(evaluate_bus_verdict(BusState::SYNCED_ACTIVE)), "synced");
+  CHECK_EQ(std::string(evaluate_bus_verdict(BusState::CABLE_DISCONNECTED)), "cable_disconnected");
+  CHECK_EQ(std::string(evaluate_bus_verdict(BusState::POLARITY_INVERTED)), "polarity_inverted");
+  CHECK_EQ(std::string(evaluate_bus_verdict(BusState::NOISY_OR_BAUD_FAULT)), "noisy");
+  CHECK_EQ(std::string(evaluate_bus_verdict(BusState::PROTOCOL_MISMATCH)), "protocol_mismatch");
 }
 
 TEST_CASE(test_power_verdict_evaluation) {

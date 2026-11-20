@@ -105,19 +105,25 @@ void EventDispatcher::dispatch_power_fault(const PowerFaultEvent &evt) {
 }
 
 void EventDispatcher::dispatch_bus_link(const BusLinkEvent &evt) {
+  const char *reason_str = evt.reason ? evt.reason : "";
   if (evt.is_connected == this->last_bus_connected_ &&
-      evt.polarity_inverted == this->last_polarity_inverted_) {
+      evt.polarity_inverted == this->last_polarity_inverted_ &&
+      this->last_bus_reason_ == reason_str) {
     return;  // Edge-triggered filter: suppress duplicate state reports
   }
   this->last_bus_connected_ = evt.is_connected;
   this->last_polarity_inverted_ = evt.polarity_inverted;
+  this->last_bus_reason_ = reason_str;
 
   std::map<std::string, std::string> data;
   data["mac"] = system_info::get_mac_address();
   data["event"] = evt.is_connected ? openhvac_event_type_to_str(OpenHvacEventType::BUS_CONNECTED)
                                    : openhvac_event_type_to_str(OpenHvacEventType::BUS_DISCONNECTED);
   data["polarity_inverted"] = evt.polarity_inverted ? "true" : "false";
-  data["reason"] = evt.reason ? evt.reason : "none";
+  data["reason"] = reason_str;
+  if (evt.bus_status && evt.bus_status[0] != '\0') {
+    data["bus_status"] = evt.bus_status;
+  }
 
   this->emit_event("openhvac_event", data);
 }
@@ -167,8 +173,9 @@ void EventDispatcher::reset_state_for_test() {
   this->pending_stability_slot_ = "ota_0";
   this->pending_stability_uptime_ = 30;
   this->last_power_fault_ = false;
-  this->last_bus_connected_ = true;
+  this->last_bus_connected_ = false;
   this->last_polarity_inverted_ = false;
+  this->last_bus_reason_ = "";
   this->mock_sink_ = nullptr;
 }
 #endif

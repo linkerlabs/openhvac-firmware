@@ -47,6 +47,24 @@ TEST_CASE(test_event_dispatcher_rollback_latching) {
   CHECK_EQ(captured_events[0].second.at("rollback_count"), "1");
 }
 
+TEST_CASE(test_event_dispatcher_rollback_with_silicon_reason) {
+  EventDispatcher dispatcher;
+  dispatcher.reset_state_for_test();
+
+  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
+  dispatcher.set_mock_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+    captured_events.emplace_back(event, data);
+  });
+
+  OtaRollbackEvent rb{"ota_1", "1.0.1", "ota_0", "panic_crash", 2};
+  dispatcher.dispatch_rollback(rb);
+  dispatcher.on_client_connected();
+
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK_EQ(captured_events[0].second.at("reason"), "panic_crash");
+  CHECK_EQ(captured_events[0].second.at("rollback_count"), "2");
+}
+
 TEST_CASE(test_event_dispatcher_stability_sealed) {
   EventDispatcher dispatcher;
   dispatcher.reset_state_for_test();
@@ -121,10 +139,24 @@ TEST_CASE(test_event_dispatcher_bus_link_edge_trigger) {
   CHECK_EQ(captured_events.size(), 1u);
 
   // Connected with polarity inverted
-  dispatcher.dispatch_bus_link({true, true, "polarity_inverted"});
+  dispatcher.dispatch_bus_link({true, true, "polarity_inverted", "polarity_inverted"});
   CHECK_EQ(captured_events.size(), 2u);
   CHECK_EQ(captured_events[1].second.at("event"), "bus_connected");
   CHECK_EQ(captured_events[1].second.at("polarity_inverted"), "true");
+
+  // Classified framing fault
+  dispatcher.dispatch_bus_link({false, false, "framing_fault", "noisy"});
+  CHECK_EQ(captured_events.size(), 3u);
+  CHECK_EQ(captured_events[2].second.at("event"), "bus_disconnected");
+  CHECK_EQ(captured_events[2].second.at("reason"), "framing_fault");
+  CHECK_EQ(captured_events[2].second.at("bus_status"), "noisy");
+
+  // Classified protocol mismatch
+  dispatcher.dispatch_bus_link({false, false, "protocol_mismatch", "protocol_mismatch"});
+  CHECK_EQ(captured_events.size(), 4u);
+  CHECK_EQ(captured_events[3].second.at("event"), "bus_disconnected");
+  CHECK_EQ(captured_events[3].second.at("reason"), "protocol_mismatch");
+  CHECK_EQ(captured_events[3].second.at("bus_status"), "protocol_mismatch");
 }
 
 TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {

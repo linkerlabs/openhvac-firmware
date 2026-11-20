@@ -70,7 +70,8 @@ LifecycleState evaluate_lifecycle_state(
 bool evaluate_stability_qualification(
     const OtaBootState &ota_state,
     uint32_t uptime_ms,
-    bool is_hardware_safe
+    bool is_hardware_safe,
+    bool is_wifi_connected = true
 );
 
 class SystemLifecycle {
@@ -84,12 +85,12 @@ class SystemLifecycle {
   void init();
 
   // Cooperative main loop tick: profiles loop execution and qualifies boot slot stability (> 30s)
-  void loop(uint32_t now, bool is_hardware_safe = true);
+  void loop(uint32_t now, bool is_hardware_safe = true, bool is_wifi_connected = true);
 
   // Status & Telemetry accessors
   LifecycleState get_state() const { return this->state_; }
   const char *get_state_name() const;
-  void poll_runtime(uint32_t uptime_ms, bool is_hardware_safe = true);
+  void poll_runtime(uint32_t uptime_ms, bool is_hardware_safe = true, bool is_wifi_connected = true);
   const char *get_reset_reason() const { return this->reset_info_.reason; }
   uint8_t get_reset_reason_code() const { return this->reset_info_.code; }
   const ResetInfo &get_reset_info() const { return this->reset_info_; }
@@ -130,6 +131,7 @@ class SystemLifecycle {
   const OtaBootState &get_ota_boot_state() const { return this->ota_state_; }
   const std::string &get_failed_slot() const { return this->failed_slot_; }
   const std::string &get_failed_ver() const { return this->failed_ver_; }
+  const std::string &get_rollback_reason() const { return this->rollback_reason_; }
   uint32_t get_rollback_count() const { return this->rollback_count_; }
   uint16_t get_trial_remaining_s(uint32_t now_ms = 0) const;
 
@@ -141,6 +143,7 @@ class SystemLifecycle {
   uint32_t boot_time_{0};
   std::string failed_slot_{""};
   std::string failed_ver_{""};
+  std::string rollback_reason_{"bootloop_detected"};
   uint32_t rollback_count_{0};
   LoopProfile loop_profile_{};
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};

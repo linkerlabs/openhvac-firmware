@@ -39,6 +39,7 @@ bool is_brand_compatible(const char *image_brand, const std::string &running_bra
 bool is_project_compatible(const std::string &project_name);
 bool should_trigger_trial_rollback(bool is_trial_active, bool is_pending_verify, uint32_t unstable_reboot_count);
 std::string resolve_inactive_slot_status(const SlotInspectionResult &res);
+const char *reset_reason_to_rollback_cause(uint32_t reset_code);
 
 class OtaSlotManager {
  public:
@@ -68,6 +69,8 @@ class OtaSlotManager {
   static void cancel_trial_rollback();
   static bool is_trial_active();
   static uint32_t get_fallback_address();
+  static void record_fail_reset_code(uint32_t reset_code);
+  static uint32_t get_fail_reset_code();
   static bool evaluate_trial_boot(uint32_t unstable_reboot_count);
   static bool commit_stable_slot();
   static RollbackDetectionResult detect_and_acknowledge_rollback();
@@ -77,7 +80,7 @@ class OtaSlotManager {
 
 #ifndef USE_ESP32
   static void reset_rtc_for_test();
-  static void set_mock_rollback_for_test(bool has_rolled_back, const std::string &slot = "ota_1", const std::string &ver = "1.0.1", uint32_t rollback_count = 1);
+  static void set_mock_rollback_for_test(bool has_rolled_back, const std::string &slot = "ota_1", const std::string &ver = "1.0.1", uint32_t rollback_count = 1, const std::string &reason = "bootloop_detected");
 #endif
 
  private:

@@ -120,18 +120,30 @@ On **Rev 1.0** (`OH-ESP32-R10`):
 
 ## 4. Silicon Lifecycle & Dual-OTA Rollback Supervisor
 
-### 4.1 Silicon RTC Memory Mechanics (`s_rtc_store`)
-A dedicated uninitialized RTC memory struct survives software reboots, task watchdogs, and brief voltage brownouts without flash wear:
+### 4.1 Silicon RTC Memory Mechanics
+Two dedicated uninitialized RTC memory structures survive software reboots, task watchdogs, and brief voltage brownouts without flash wear:
 
+1. **`SystemLifecycle` Crash Store (`s_rtc_store`)**:
 ```cpp
-RTC_NOINIT_ATTR static struct {
+OPENHVAC_RTC_ATTR static struct {
   uint32_t magic;                  // 0x48564143 ("HVAC")
   uint32_t brownout_count;         // Incremented on ESP_RST_BROWNOUT
   uint32_t boot_count;             // Lifetime boots since cold power-on
-  uint32_t unstable_reboot_count;  // Incremented on boot, cleared after 30s stable runtime
+  uint32_t unstable_reboot_count;  // Incremented on boot, cleared after 30s stable runtime + network proof-of-life
+  uint32_t prev_uptime_sec;        // Last recorded uptime in seconds before reset
+} s_rtc_store;
+```
+
+2. **`OtaSlotManager` Rollback & Trial Latch (`s_ota_rtc`)**:
+```cpp
+OPENHVAC_RTC_ATTR static struct {
+  uint32_t magic;                  // 0x4F544153 ("OTAS")
   uint32_t trial_active;           // 1 = Active trial OTA partition pending qualification
   uint32_t fallback_address;       // Physical flash offset of safe previous OTA partition
-} s_rtc_store;
+  uint32_t rollback_count;         // Lifetime hardware rollback incidents (cached from NVS)
+  uint32_t pending_alert;          // 1 = Unacknowledged rollback alert pending delivery to Home Assistant
+  uint32_t last_fail_reset_code;   // Silicon reset code of failing boot (ESP_RST_PANIC, TASK_WDT, etc.)
+} s_ota_rtc;
 ```
 
 ### 4.2 Lifecycle State Machine
@@ -141,26 +153,43 @@ stateDiagram-v2
     [*] --> BOOT_INIT : Reset
     BOOT_INIT --> PROVISIONING_CHECK : RTC & Reset Reason Decoded
     PROVISIONING_CHECK --> WIFI_CONNECTING : Provisioning Verified
-    PROVISIONING_CHECK --> ROLLBACK_TRIGGERED : Bootloop Detected (unstable_reboot >= 2)
+    PROVISIONING_CHECK --> ROLLBACK_TRIGGERED : Crash Loop Detected (unstable_reboot >= 2)
     WIFI_CONNECTING --> HVAC_DISCOVERY : Wi-Fi Connected & RF Dip Measured
-    HVAC_DISCOVERY --> TRIAL_QUALIFYING : AC Bus Detected
-    TRIAL_QUALIFYING --> COMMITTED_STABLE : Uptime >= 30s & No Hardware Faults
+    HVAC_DISCOVERY --> TRIAL_QUALIFYING : AC Bus Detected (if ota_state.is_trial)
+    
+    state TRIAL_QUALIFYING {
+        [*] --> Evaluating
+        Evaluating --> ExtendedProbation : Uptime >= 30s && Wi-Fi Disconnected (Router rebooting)
+        Evaluating --> FastTrackStable : Uptime >= 30s && Wi-Fi Connected
+        ExtendedProbation --> FastTrackStable : Wi-Fi Links Later (Anytime)
+    }
+
+    FastTrackStable --> COMMITTED_STABLE : commit_stable_slot() sealed in otadata
+    TRIAL_QUALIFYING --> ROLLBACK_TRIGGERED : CPU Panic / Watchdog Bite during probation
     TRIAL_QUALIFYING --> DEGRADED_OPERATION : Hardware Fault / Profile Mismatch
     DEGRADED_OPERATION --> COMMITTED_STABLE : Fault Cleared
 ```
 
-### 4.3 30-Second Stability Rollback Qualification
-When a new firmware image is flashed or safe slot swap is triggered:
-1. `s_rtc_store.trial_active` is set to `1` and `unstable_reboot_count` starts at `1`.
-2. If a crash or reboot occurs before 30 seconds:
-   - `unstable_reboot_count` reaches `2`.
-   - On the next boot, `SystemLifecycle::init()` immediately detects the unstable trial.
-   - It invokes `esp_ota_mark_app_invalid_rollback_and_reboot()`, permanently condemning the failing partition in `otadata` and restoring the fallback partition.
-3. If the image runs continuously for $\ge 30\text{ seconds}$ without brownouts or hardware safety faults:
-   - `SystemLifecycle::poll_runtime()` marks the image `VALID`.
-   - Calls `esp_ota_mark_app_valid_cancel_rollback()`.
-   - Resets `unstable_reboot_count = 0` and `trial_active = 0`.
-   - The slot is permanently committed.
+### 4.3 Decoupled Network Stability & Silicon Rollback Rules
+When a new firmware image is flashed via ESPHome OTA Protocol v2 (Port 3232) or manual slot swap:
+1. **Probation Tracking**: The image boots with `ota_state.is_trial = true` and `unstable_reboot_count` starts at `1`.
+2. **Silicon Crash Protection**:
+   - If a real crash, panic, or watchdog bite occurs before 30 seconds:
+     - `unstable_reboot_count` increments to `2`.
+     - The reset reason (`ESP_RST_PANIC`, `ESP_RST_TASK_WDT`, `ESP_RST_BROWNOUT`) is captured into `s_ota_rtc.last_fail_reset_code`.
+     - On the 2nd unstable boot, `SystemLifecycle::init()` detects the crash loop.
+     - `esp_ota_mark_app_invalid_rollback_and_reboot()` permanently condemns the partition in `otadata` and boots back into the safe slot `ota_0`.
+     - Upon booting `ota_0`, `detect_and_acknowledge_rollback()` reads `last_fail_reset_code`, persists it to NVS (`last_fail_code`), maps it to a canonical string (`panic_crash`, `task_watchdog`, `interrupt_watchdog`, `supply_brownout`), and fires `openhvac_event: ota_rollback` with that exact reason to Home Assistant.
+3. **Decoupled Network Stability (No False Rollbacks on Router Outages)**:
+   - If $t \ge 30\text{ seconds}$ elapses without hardware faults **and** Wi-Fi is connected:
+     - `SystemLifecycle::poll_runtime()` calls `OtaSlotManager::commit_stable_slot()`.
+     - `esp_ota_mark_app_valid_cancel_rollback()` permanently seals the slot in `otadata`.
+     - `unstable_reboot_count` is reset to `0`, `trial_active` is cleared, and `flash_stability_sealed` is emitted.
+   - If $t \ge 30\text{ seconds}$ elapses but Wi-Fi is **not** connected (e.g. router rebooting, bench-testing):
+     - The controller **does NOT roll back**.
+     - It remains in `TRIAL_QUALIFYING` extended probation.
+     - The moment Wi-Fi associates (minutes later when the router finishes booting), stability is sealed on the spot.
+     - If the network never appears, ESPHome's fallback Captive Portal AP (`OpenHVAC Setup`) activates at 60 seconds without destroying the firmware update.
 
 ### 4.4 BOOT Pin Recovery Window & Self-Calibration
 During early boot (the first 500ms), `ProvisioningGuard::evaluate_boot_window()` inspects `GPIO0` (BOOT pin):

@@ -184,6 +184,9 @@ TEST_CASE(test_bus_monitor_state_name_mapping) {
   CHECK_EQ(std::string(bus_state_to_string(BusState::BOOT_GRACE)), "Boot Grace");
   CHECK_EQ(std::string(bus_state_to_string(BusState::SYNCED_ACTIVE)), "Synchronized Active");
   CHECK_EQ(std::string(bus_state_to_string(BusState::CABLE_DISCONNECTED)), "Cable Disconnected");
+  CHECK_EQ(std::string(bus_state_to_string(BusState::POLARITY_INVERTED)), "Polarity Inverted");
+  CHECK_EQ(std::string(bus_state_to_string(BusState::NOISY_OR_BAUD_FAULT)), "Baud or Noise Fault");
+  CHECK_EQ(std::string(bus_state_to_string(BusState::PROTOCOL_MISMATCH)), "Protocol Mismatch");
   CHECK_EQ(std::string(bus_state_to_string(static_cast<BusState>(99))), "Unknown");
 }
 
@@ -209,9 +212,12 @@ TEST_CASE(test_bus_monitor_fsm_state_transitions) {
   CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);
   CHECK_EQ(std::string(bus.get_state_name()), "Synchronized Active");
 
-  // 4. Inactivity past 20s cable silence timeout -> transition to CABLE_DISCONNECTED
+  // 4. Inactivity past 20s cable silence timeout + 2s debounce window -> transition to CABLE_DISCONNECTED
   openhvac_test::set_millis(15000 + 20005);
-  bus.loop(boot_ms);
+  bus.loop(boot_ms);  // Fault detected, 2000ms debounce timer starts
+  CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);  // Still protected by debounce
+  openhvac_test::set_millis(15000 + 20005 + 2005);
+  bus.loop(boot_ms);  // Debounce window satisfied
   CHECK_EQ(bus.get_state(), BusState::CABLE_DISCONNECTED);
   CHECK_EQ(std::string(bus.get_state_name()), "Cable Disconnected");
 
@@ -258,6 +264,43 @@ TEST_CASE(test_bus_monitor_hvac_online_callback) {
   openhvac_test::set_millis(4000);
   bus.snoop_rx(rx_buf, sizeof(rx_buf));
   CHECK_EQ(callback_count, 1u);
+}
+
+TEST_CASE(test_bus_monitor_link_callback_dispatch) {
+  openhvac_test::set_millis(1000);
+  BusMonitor bus;
+  uint32_t boot_ms = 1000;
+
+  std::vector<BusLinkEvent> link_events;
+  bus.set_link_callback([&](const BusLinkEvent &ev) {
+    link_events.push_back(ev);
+  });
+
+  // 1. In BOOT_GRACE, link callback must NOT fire
+  bus.loop(boot_ms);
+  CHECK_EQ(link_events.size(), 0u);
+
+  // 2. Transition to SYNCED_ACTIVE on RX activity
+  uint8_t packet[] = {0x01, 0x02};
+  bus.snoop_rx(packet, sizeof(packet));
+  CHECK_EQ(link_events.size(), 1u);
+  if (!link_events.empty()) {
+    CHECK(link_events[0].is_connected);
+    CHECK_EQ(std::string(link_events[0].reason), "active");
+    CHECK_EQ(std::string(link_events[0].bus_status), "synced");
+  }
+
+  // 3. Transition to CABLE_DISCONNECTED after silence + 2s debounce
+  openhvac_test::set_millis(1000 + 20005);
+  bus.loop(boot_ms);
+  openhvac_test::set_millis(1000 + 20005 + 2005);
+  bus.loop(boot_ms);
+  CHECK_EQ(link_events.size(), 2u);
+  if (link_events.size() >= 2) {
+    CHECK_FALSE(link_events[1].is_connected);
+    CHECK_EQ(std::string(link_events[1].reason), "cable_disconnected");
+    CHECK_EQ(std::string(link_events[1].bus_status), "cable_disconnected");
+  }
 }
 
 TEST_CASE(test_bus_monitor_frame_callback_dispatch) {
@@ -328,4 +371,35 @@ TEST_CASE(test_bus_monitor_reconfigure_and_reset_api) {
   const auto &cfg_reset = bus.get_config();
   CHECK_EQ(cfg_reset.recipe, "standard");
   CHECK_EQ(cfg_reset.baud, 9600u);
+}
+
+TEST_CASE(test_bus_monitor_fault_classification) {
+  openhvac_test::set_millis(1000);
+  BusMonitor bus;
+  uint32_t boot_ms = 1000;
+
+  // 1. Polarity inversion via active configuration
+  bus.set_polarity(true, true);
+  uint8_t packet[] = {0x01, 0x02};
+  bus.snoop_rx(packet, sizeof(packet));
+  bus.loop(boot_ms);  // Starts debounce
+  openhvac_test::set_millis(3005);
+  bus.loop(boot_ms);  // 2000ms debounce satisfied
+  CHECK_EQ(bus.get_state(), BusState::POLARITY_INVERTED);
+  CHECK_EQ(std::string(bus.get_state_name()), "Polarity Inverted");
+
+  // 2. Protocol mismatch flag
+  bus.reset_config();
+  bus.snoop_rx(packet, sizeof(packet));
+  bus.set_protocol_mismatch(true);
+  bus.loop(boot_ms);  // Starts debounce
+  openhvac_test::set_millis(5010);
+  bus.loop(boot_ms);  // 2000ms debounce satisfied
+  CHECK_EQ(bus.get_state(), BusState::PROTOCOL_MISMATCH);
+  CHECK_EQ(std::string(bus.get_state_name()), "Protocol Mismatch");
+
+  // 3. Recovery when protocol mismatch is cleared
+  bus.set_protocol_mismatch(false);
+  bus.loop(boot_ms);
+  CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);
 }

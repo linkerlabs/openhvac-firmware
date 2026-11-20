@@ -6,6 +6,16 @@
 
 using namespace esphome::openhvac_core;
 
+TEST_CASE(test_reset_reason_to_rollback_cause) {
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(4)), "panic_crash");
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(5)), "interrupt_watchdog");
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(6)), "task_watchdog");
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(7)), "other_watchdog");
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(9)), "supply_brownout");
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(0xFE)), "wifi_timeout");
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(1)), "bootloop_detected");
+}
+
 TEST_CASE(test_rtc_latch_memory_mutators) {
   // 1. Cold boot simulation (uninitialized RTC RAM)
   OtaSlotManager::reset_rtc_for_test();
@@ -27,6 +37,11 @@ TEST_CASE(test_rtc_latch_memory_mutators) {
   CHECK(OtaSlotManager::is_trial_active());
   CHECK(OtaSlotManager::commit_stable_slot());
   CHECK_FALSE(OtaSlotManager::is_trial_active());
+
+  // 5. Silicon reset code recording
+  OtaSlotManager::record_fail_reset_code(6);  // ESP_RST_TASK_WDT
+  CHECK_EQ(OtaSlotManager::get_fail_reset_code(), 6u);
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(OtaSlotManager::get_fail_reset_code())), "task_watchdog");
 }
 
 TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
@@ -93,6 +108,17 @@ TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
     );
     CHECK_EQ(std::string(v.status), "rolled_back");
     CHECK_EQ(std::string(v.fail_reason), "ota_rollback_triggered");
+
+    // Concrete silicon failure reason propagation
+    FlashVerdict v_concrete = evaluate_flash_verdict(
+        boot3.is_ota_rolled_back(),
+        boot3.is_ota_trial(),
+        boot3.is_boot_marked_stable(),
+        false, false, 0, 0,
+        "panic_crash"
+    );
+    CHECK_EQ(std::string(v_concrete.status), "rolled_back");
+    CHECK_EQ(std::string(v_concrete.fail_reason), "panic_crash");
   }
 
   // =========================================================================
@@ -164,6 +190,41 @@ TEST_CASE(test_multi_boot_scenario_hardware_fault_deferral) {
   CHECK(OtaSlotManager::is_trial_active());  // Trial latch MUST NOT be cleared
 }
 
+TEST_CASE(test_multi_boot_scenario_extended_probation_waiting_for_wifi) {
+  SystemLifecycle::reset_rtc_for_test();
+  OtaSlotManager::reset_rtc_for_test();
+
+  // Maiden flight boot after OTA update
+  OtaSlotManager::arm_trial_rollback(0x00010000u);
+  SystemLifecycle boot;
+  boot.init();
+  CHECK_EQ(boot.get_state(), LifecycleState::TRIAL_QUALIFYING);
+
+  // t=45s: past 30s threshold and hardware is safe, BUT router/Wi-Fi is still offline!
+  boot.poll_runtime(45000, true, false);  // is_wifi_connected == false
+
+  // Crucial: Must NOT rollback! Remains in probation waiting for network
+  CHECK_FALSE(boot.is_boot_marked_stable());
+  CHECK_FALSE(boot.is_ota_rolled_back());
+  CHECK(OtaSlotManager::is_trial_active());
+  CHECK_EQ(boot.get_state(), LifecycleState::TRIAL_QUALIFYING);
+
+  // Even at t=120s (2 minutes later), still does NOT rollback due to external Wi-Fi
+  boot.poll_runtime(120000, true, false);
+  CHECK_FALSE(boot.is_boot_marked_stable());
+  CHECK_FALSE(boot.is_ota_rolled_back());
+  CHECK(OtaSlotManager::is_trial_active());
+
+  // t=130s: Router finishes rebooting! Wi-Fi connects!
+  boot.poll_runtime(130000, true, true);  // is_wifi_connected == true
+
+  // Immediately qualifies and permanently seals stability!
+  CHECK(boot.is_boot_marked_stable());
+  CHECK_EQ(boot.get_state(), LifecycleState::COMMITTED_STABLE);
+  CHECK_FALSE(OtaSlotManager::is_trial_active());
+  CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
+}
+
 TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
   SystemLifecycle::reset_rtc_for_test();
   OtaSlotManager::reset_rtc_for_test();
@@ -173,7 +234,7 @@ TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
   CHECK_FALSE(OtaSlotManager::is_rollback_pending());
 
   // 1. First boot after rollback incident: pending latch set
-  OtaSlotManager::set_mock_rollback_for_test(true, "ota_1", "v0.2.0", 1);
+  OtaSlotManager::set_mock_rollback_for_test(true, "ota_1", "v0.2.0", 1, "panic_crash");
   CHECK(OtaSlotManager::is_rollback_pending());
   CHECK_EQ(OtaSlotManager::get_rollback_count(), 1u);
 
@@ -184,6 +245,7 @@ TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
     CHECK_EQ(boot1.get_rollback_count(), 1u);
     CHECK_EQ(boot1.get_failed_slot(), "ota_1");
     CHECK_EQ(boot1.get_failed_ver(), "v0.2.0");
+    CHECK_EQ(boot1.get_rollback_reason(), "panic_crash");
   }
 
   // 2. Unacknowledged reboot: WiFi/HA was offline, board restarted

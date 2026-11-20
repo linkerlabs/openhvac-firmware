@@ -70,7 +70,8 @@ LifecycleState evaluate_lifecycle_state(
 bool evaluate_stability_qualification(
     const OtaBootState &ota_state,
     uint32_t uptime_ms,
-    bool is_hardware_safe
+    bool is_hardware_safe,
+    bool is_wifi_connected
 ) {
   if (!ota_state.is_trial || ota_state.is_stable) {
     return false;
@@ -79,6 +80,9 @@ bool evaluate_stability_qualification(
     return false;
   }
   if (!is_hardware_safe) {
+    return false;
+  }
+  if (!is_wifi_connected) {
     return false;
   }
   return true;
@@ -104,6 +108,29 @@ void SystemLifecycle::init() {
   }
   s_rtc_store.boot_count++;
   s_rtc_store.unstable_reboot_count++;
+
+#ifdef USE_ESP32
+  esp_reset_reason_t reason = esp_reset_reason();
+  switch (reason) {
+    case ESP_RST_POWERON:   this->reset_info_ = {static_cast<uint8_t>(reason), "Power On"}; break;
+    case ESP_RST_BROWNOUT:  
+      this->reset_info_ = {static_cast<uint8_t>(reason), "Supply Brownout"}; 
+      s_rtc_store.brownout_count++;
+      break;
+    case ESP_RST_TASK_WDT:  this->reset_info_ = {static_cast<uint8_t>(reason), "Task Watchdog"}; break;
+    case ESP_RST_INT_WDT:   this->reset_info_ = {static_cast<uint8_t>(reason), "Interrupt Watchdog"}; break;
+    case ESP_RST_PANIC:     this->reset_info_ = {static_cast<uint8_t>(reason), "Software Crash (Panic)"}; break;
+    case ESP_RST_SW:        this->reset_info_ = {static_cast<uint8_t>(reason), "Software Reboot"}; break;
+    default:                this->reset_info_ = {static_cast<uint8_t>(reason), "Other Reset"}; break;
+  }
+#else
+  this->reset_info_ = {0, "Standard Boot"};
+#endif
+
+  // If previous boot was unstable during active trial, preserve silicon reset code before rollback reboot
+  if (s_rtc_store.unstable_reboot_count > 1) {
+    OtaSlotManager::record_fail_reset_code(this->reset_info_.code);
+  }
 
   bool is_trial = false;
 #ifdef USE_ESP32
@@ -148,45 +175,31 @@ void SystemLifecycle::init() {
       this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
       this->failed_slot_ = rb.failed_slot;
       this->failed_ver_ = rb.failed_version;
+      this->rollback_reason_ = rb.reason;
       OtaSlotManager::cancel_trial_rollback();  // Clear latch so future boots are not falsely tainted
     }
   }
-
-#ifdef USE_ESP32
-  esp_reset_reason_t reason = esp_reset_reason();
-  switch (reason) {
-    case ESP_RST_POWERON:   this->reset_info_ = {static_cast<uint8_t>(reason), "Power On"}; break;
-    case ESP_RST_BROWNOUT:  
-      this->reset_info_ = {static_cast<uint8_t>(reason), "Supply Brownout"}; 
-      s_rtc_store.brownout_count++;
-      break;
-    case ESP_RST_TASK_WDT:  this->reset_info_ = {static_cast<uint8_t>(reason), "Task Watchdog"}; break;
-    case ESP_RST_INT_WDT:   this->reset_info_ = {static_cast<uint8_t>(reason), "Interrupt Watchdog"}; break;
-    case ESP_RST_PANIC:     this->reset_info_ = {static_cast<uint8_t>(reason), "Software Crash (Panic)"}; break;
-    case ESP_RST_SW:        this->reset_info_ = {static_cast<uint8_t>(reason), "Software Reboot"}; break;
-    default:                this->reset_info_ = {static_cast<uint8_t>(reason), "Other Reset"}; break;
-  }
-#else
-  this->reset_info_ = {0, "Standard Boot"};
-#endif
 }
 
-void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe) {
+void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe, bool is_wifi_connected) {
   // 0. Loop execution duration profiling & high-water mark
   this->loop_profile_.tick(now);
 
   // 1. 30-Second Stability Rollback Qualification (only for active OTA trials)
-  poll_runtime(now - this->boot_time_, is_hardware_safe);
+  poll_runtime(now - this->boot_time_, is_hardware_safe, is_wifi_connected);
 
   // 2. Update formal Lifecycle State via pure FSM evaluator
   this->state_ = evaluate_lifecycle_state(this->state_, this->ota_state_, is_hardware_safe);
 }
 
-void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe) {
+void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bool is_wifi_connected) {
   s_rtc_store.prev_uptime_sec = uptime_ms / 1000;
 
+  // Network proof-of-life: currently linked OR has successfully associated on this session
+  bool wifi_proven = is_wifi_connected || (this->wifi_boot_.assoc_ms > 0);
+
   // 1. Qualify and commit active post-OTA trial
-  if (evaluate_stability_qualification(this->ota_state_, uptime_ms, is_hardware_safe)) {
+  if (evaluate_stability_qualification(this->ota_state_, uptime_ms, is_hardware_safe, wifi_proven)) {
     this->ota_state_.is_stable = true;
     this->state_ = LifecycleState::COMMITTED_STABLE;
 
@@ -199,8 +212,8 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe) {
     }
   }
 
-  // 2. Reset reboot failsafe counter once stable runtime threshold is achieved
-  if (uptime_ms >= cal_constants::STABLE_RUNTIME_MS && is_hardware_safe) {
+  // 2. Reset reboot failsafe counter once stable runtime threshold is achieved AND network proof-of-life confirmed
+  if (uptime_ms >= cal_constants::STABLE_RUNTIME_MS && is_hardware_safe && wifi_proven) {
     if (s_rtc_store.unstable_reboot_count > 0) {
       s_rtc_store.unstable_reboot_count = 0;
       fputs("[SYSTEM] Stable runtime threshold reached (30s). Reboot failsafe counter reset.\n", stdout);

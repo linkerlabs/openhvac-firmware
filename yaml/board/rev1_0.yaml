@@ -33,3 +33,4 @@ status_led:
   pin:
     number: ${status_led_pin}
     inverted: false
+    ignore_strapping_warning: true

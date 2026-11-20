@@ -8,6 +8,7 @@ namespace esphome {
 namespace openhvac_core {
 
 class OpenHVACCore;
+enum class BusState : uint8_t;
 
 struct FlashVerdict {
   const char *status{"verified"};
@@ -17,7 +18,10 @@ struct FlashVerdict {
 // Pure functional evaluators for edge health scoring
 FlashVerdict evaluate_flash_verdict(bool ota_rolled_back, bool ota_trial, bool boot_stable,
                                    bool profile_mismatch, bool power_fault,
-                                   uint32_t brownout_count, int reset_reason_code);
+                                   uint32_t brownout_count, int reset_reason_code,
+                                   const char *rollback_reason = nullptr);
+
+const char *evaluate_bus_verdict(BusState state);
 
 const char *evaluate_bus_verdict(bool bus_silent, bool polarity_inverted, uint32_t framing_errors);
 
