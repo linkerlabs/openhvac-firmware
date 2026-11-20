@@ -278,3 +278,60 @@ TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
   SystemLifecycle::reset_rtc_for_test();
   OtaSlotManager::reset_rtc_for_test();
 }
+
+TEST_CASE(test_ota_fresh_image_token_sanitizes_stale_rtc_counters) {
+  SystemLifecycle::reset_rtc_for_test();
+  OtaSlotManager::reset_rtc_for_test();
+
+  // 1. Simulate prior firmware (token 0x11111111) that suffered multiple crashes
+  SystemLifecycle::set_mock_firmware_token(0x11111111u);
+  {
+    SystemLifecycle old_boot1;
+    old_boot1.init();
+    SystemLifecycle old_boot2;
+    old_boot2.init();
+    SystemLifecycle old_boot3;
+    old_boot3.init();
+    SystemLifecycle::set_mock_brownout_count(2);
+
+    CHECK_EQ(SystemLifecycle::get_boot_count(), 3u);
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 3u);
+    CHECK_EQ(SystemLifecycle::get_brownout_count(), 2u);
+  }
+
+  // 2. User flashes new OTA binary (token 0x22222222) and device soft-restarts into trial
+  SystemLifecycle::set_mock_firmware_token(0x22222222u);
+  OtaSlotManager::arm_trial_rollback(0x00010000u);
+
+  // 3. Maiden flight boot of the new OTA binary
+  {
+    SystemLifecycle new_flight;
+    new_flight.init();
+
+    // Stale RTC counters MUST be completely purged to fresh baseline!
+    CHECK_EQ(SystemLifecycle::get_firmware_token(), 0x22222222u);
+    CHECK_EQ(SystemLifecycle::get_boot_count(), 1u);
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
+    CHECK_EQ(SystemLifecycle::get_brownout_count(), 0u);
+
+    // CRUCIAL: Must NOT false-rollback on maiden flight!
+    CHECK_FALSE(new_flight.is_ota_rolled_back());
+    CHECK(new_flight.is_ota_trial());
+    CHECK_EQ(new_flight.get_state(), LifecycleState::TRIAL_QUALIFYING);
+  }
+
+  // 4. Same image crashes at t=2s (reboots without reaching 30s stability)
+  {
+    SystemLifecycle trial_crash_boot;
+    trial_crash_boot.init();  // Token is still 0x22222222
+
+    // Token match -> unstable reboot counter increments to 2!
+    CHECK_EQ(SystemLifecycle::get_boot_count(), 2u);
+    CHECK_EQ(trial_crash_boot.get_state(), LifecycleState::ROLLBACK_TRIGGERED);
+    CHECK(trial_crash_boot.is_ota_rolled_back());
+  }
+
+  // Clean up
+  SystemLifecycle::reset_rtc_for_test();
+  OtaSlotManager::reset_rtc_for_test();
+}

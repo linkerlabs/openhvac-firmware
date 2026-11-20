@@ -105,9 +105,12 @@ class SystemLifecycle {
   static uint32_t get_brownout_count();
   static uint32_t get_unstable_reboot_count();
   static uint32_t get_prev_uptime_sec();
+  static uint32_t get_firmware_token();
+  static uint32_t get_running_firmware_token();
 
 #ifndef USE_ESP32
   static void reset_rtc_for_test();
+  static void set_mock_firmware_token(uint32_t token);
   static void set_mock_brownout_count(uint32_t count);
 #endif
 

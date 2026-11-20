@@ -10,11 +10,13 @@
 #include <esp_attr.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
+#include <esp_app_desc.h>
 #endif
 
 // Survives software reboots, task watchdogs, and brief supply dips without flash wear
 OPENHVAC_RTC_ATTR static struct {
   uint32_t magic;
+  uint32_t firmware_token;
   uint32_t brownout_count;
   uint32_t boot_count;
   uint32_t unstable_reboot_count;
@@ -99,15 +101,23 @@ void SystemLifecycle::init() {
   this->rollback_count_ = 0;
   this->state_ = LifecycleState::BOOT_INIT;
 
-  if (s_rtc_store.magic != OPENHVAC_RTC_MAGIC) {
+  uint32_t current_token = get_running_firmware_token();
+  bool is_fresh_image = (s_rtc_store.magic != OPENHVAC_RTC_MAGIC || s_rtc_store.firmware_token != current_token);
+
+  if (is_fresh_image) {
+    // Maiden flight of a newly flashed OTA image, manual slot swap, or cold boot.
+    // Reset RTC RAM to a clean baseline so stale crash/reboot counters never falsely trigger rollback.
     s_rtc_store.magic = OPENHVAC_RTC_MAGIC;
+    s_rtc_store.firmware_token = current_token;
     s_rtc_store.brownout_count = 0;
-    s_rtc_store.boot_count = 0;
-    s_rtc_store.unstable_reboot_count = 0;
+    s_rtc_store.boot_count = 1;
+    s_rtc_store.unstable_reboot_count = 1;
     s_rtc_store.prev_uptime_sec = 0;
+  } else {
+    // Normal warm restart, crash recovery, or watchdog reboot of the same firmware image.
+    s_rtc_store.boot_count++;
+    s_rtc_store.unstable_reboot_count++;
   }
-  s_rtc_store.boot_count++;
-  s_rtc_store.unstable_reboot_count++;
 
 #ifdef USE_ESP32
   esp_reset_reason_t reason = esp_reset_reason();
@@ -248,13 +258,25 @@ uint32_t SystemLifecycle::get_prev_uptime_sec() {
   return s_rtc_store.magic == OPENHVAC_RTC_MAGIC ? s_rtc_store.prev_uptime_sec : 0;
 }
 
+uint32_t SystemLifecycle::get_firmware_token() {
+  return s_rtc_store.magic == OPENHVAC_RTC_MAGIC ? s_rtc_store.firmware_token : 0;
+}
+
 #ifndef USE_ESP32
+static uint32_t s_mock_firmware_token{OPENHVAC_RTC_MAGIC};
+
+void SystemLifecycle::set_mock_firmware_token(uint32_t token) {
+  s_mock_firmware_token = token;
+}
+
 void SystemLifecycle::reset_rtc_for_test() {
   s_rtc_store.magic = 0;
+  s_rtc_store.firmware_token = 0;
   s_rtc_store.boot_count = 0;
   s_rtc_store.brownout_count = 0;
   s_rtc_store.unstable_reboot_count = 0;
   s_rtc_store.prev_uptime_sec = 0;
+  s_mock_firmware_token = OPENHVAC_RTC_MAGIC;
 }
 
 void SystemLifecycle::set_mock_brownout_count(uint32_t count) {
@@ -262,6 +284,21 @@ void SystemLifecycle::set_mock_brownout_count(uint32_t count) {
   s_rtc_store.brownout_count = count;
 }
 #endif
+
+uint32_t SystemLifecycle::get_running_firmware_token() {
+#ifdef USE_ESP32
+  const esp_app_desc_t *app_desc = esp_ota_get_app_description();
+  if (app_desc != nullptr) {
+    return (static_cast<uint32_t>(app_desc->app_elf_sha256[0]) << 24) |
+           (static_cast<uint32_t>(app_desc->app_elf_sha256[1]) << 16) |
+           (static_cast<uint32_t>(app_desc->app_elf_sha256[2]) << 8)  |
+           (static_cast<uint32_t>(app_desc->app_elf_sha256[3]));
+  }
+  return 0;
+#else
+  return s_mock_firmware_token;
+#endif
+}
 
 void SystemLifecycle::record_wifi_connected(uint16_t assoc_ms, int8_t rssi) {
   this->wifi_boot_.assoc_ms = assoc_ms;
