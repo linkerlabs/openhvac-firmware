@@ -162,7 +162,9 @@ void OpenHVACCore::loop() {
 
   // 6. Event Dispatcher: Edge-triggered health transitions & pending alerts
   bool in_pwr_fault = this->power_monitor_.is_fault();
-  this->event_dispatcher_.dispatch_power_fault({in_pwr_fault, this->power_monitor_.get_max_dip_mv(), static_cast<uint32_t>(this->power_monitor_.sample_voltage() * 1000.0f)});
+  this->event_dispatcher_.dispatch_power_fault(
+      {in_pwr_fault, this->power_monitor_.get_max_dip_mv(), static_cast<uint32_t>(this->power_monitor_.sample_voltage() * 1000.0f)},
+      now);
 
   this->event_dispatcher_.loop(now);
 
@@ -170,7 +172,8 @@ void OpenHVACCore::loop() {
   BusState b_state = this->bus_monitor_.get_state();
   bool is_bus_fault = (b_state == BusState::POLARITY_INVERTED ||
                        b_state == BusState::NOISY_OR_BAUD_FAULT ||
-                       b_state == BusState::PROTOCOL_MISMATCH);
+                       b_state == BusState::PROTOCOL_MISMATCH || 
+                       b_state == BusState::CABLE_DISCONNECTED);
   this->status_led_.set_wifi_connected(is_wifi_connected);
   this->status_led_.set_hardware_fault(!is_hardware_safe);
   this->status_led_.set_bus_fault(is_bus_fault);

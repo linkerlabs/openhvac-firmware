@@ -140,6 +140,7 @@ class TestBoardProfiles(unittest.TestCase):
             "telemetry_streamer.h",
             "status_led_manager.cpp",
             "status_led_manager.h",
+            "egress_debouncer.h",
         ]
         for mod in expected_modules:
             self.assertTrue(

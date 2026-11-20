@@ -45,6 +45,11 @@ inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
   }
 }
 
+// Canonical Home Assistant event namespace identifiers
+static constexpr const char *HA_EVENT_PREFIX = "esphome.";
+static constexpr const char *HA_OPENHVAC_EVENT_TAG = "openhvac_event";
+static constexpr const char *HA_OPENHVAC_EVENT_NAME = "esphome.openhvac_event";
+
 // ==============================================================================
 // 2. Domain Event Payloads (POD Structs - Zero Heap Allocations)
 // ==============================================================================
@@ -64,9 +69,16 @@ struct OtaRollbackEvent {
  * Emitted when power rail integrity drops below safe margin or recovers.
  */
 struct PowerFaultEvent {
-  bool     in_fault{true};
+  bool     in_fault{false};
   int32_t  dip_mv{0};
   uint32_t supply_mv{0};
+
+  bool operator==(const PowerFaultEvent &other) const {
+    return this->in_fault == other.in_fault;
+  }
+  bool operator!=(const PowerFaultEvent &other) const {
+    return !(*this == other);
+  }
 };
 
 /**

@@ -6,6 +6,7 @@
 #include "modules/telemetry_dispatcher.h"
 #include "modules/bounded_json_writer.h"
 #include "mock_json.h"
+#include "esphome/core/hal.h"
 #include <string>
 #include <map>
 #include <vector>
@@ -38,7 +39,7 @@ TEST_CASE(test_event_dispatcher_rollback_latching) {
 
   CHECK_FALSE(dispatcher.has_pending_rollback());
   CHECK_EQ(captured_events.size(), 1u);
-  CHECK_EQ(captured_events[0].first, "openhvac_event");
+  CHECK_EQ(captured_events[0].first, HA_OPENHVAC_EVENT_NAME);
   CHECK_EQ(captured_events[0].second.at("event"), "ota_rollback");
   CHECK_EQ(captured_events[0].second.at("failed_slot"), "ota_1");
   CHECK_EQ(captured_events[0].second.at("failed_ver"), "1.0.1");
@@ -84,13 +85,14 @@ TEST_CASE(test_event_dispatcher_stability_sealed) {
 
   CHECK_FALSE(dispatcher.has_pending_stability());
   CHECK_EQ(captured_events.size(), 1u);
-  CHECK_EQ(captured_events[0].first, "openhvac_event");
+  CHECK_EQ(captured_events[0].first, HA_OPENHVAC_EVENT_NAME);
   CHECK_EQ(captured_events[0].second.at("event"), "flash_stability_sealed");
   CHECK_EQ(captured_events[0].second.at("slot"), "ota_0");
   CHECK_EQ(captured_events[0].second.at("uptime_s"), "30");
 }
 
 TEST_CASE(test_event_dispatcher_power_fault_edge_trigger) {
+  openhvac_test::set_millis(1000);
   EventDispatcher dispatcher;
   dispatcher.reset_state_for_test();
 
@@ -99,25 +101,74 @@ TEST_CASE(test_event_dispatcher_power_fault_edge_trigger) {
     captured_events.emplace_back(event, data);
   });
 
-  // Initial dispatch: in_fault = true
-  dispatcher.dispatch_power_fault({true, -320, 2980});
+  // Initial dispatch at t=1000: in_fault = true
+  dispatcher.dispatch_power_fault({true, -320, 2980}, 1000);
   CHECK_EQ(captured_events.size(), 1u);
   CHECK_EQ(captured_events[0].second.at("event"), "power_fault_triggered");
   CHECK_EQ(captured_events[0].second.at("dip_mv"), "-320");
   CHECK_EQ(captured_events[0].second.at("supply_mv"), "2980");
 
   // Duplicate in_fault = true must be suppressed by edge-trigger filter
-  dispatcher.dispatch_power_fault({true, -310, 2990});
+  dispatcher.dispatch_power_fault({true, -310, 2990}, 1100);
   CHECK_EQ(captured_events.size(), 1u);
 
+  // Advance time past 2.0s cooldown window
+  openhvac_test::set_millis(1000 + 2005);
+
   // Recovery: in_fault = false must trigger power_fault_cleared
-  dispatcher.dispatch_power_fault({false, -40, 3310});
+  dispatcher.dispatch_power_fault({false, -40, 3310}, 1000 + 2005);
   CHECK_EQ(captured_events.size(), 2u);
   CHECK_EQ(captured_events[1].second.at("event"), "power_fault_cleared");
 
   // Duplicate in_fault = false must be suppressed
-  dispatcher.dispatch_power_fault({false, -30, 3315});
+  dispatcher.dispatch_power_fault({false, -30, 3315}, 1000 + 2100);
   CHECK_EQ(captured_events.size(), 2u);
+}
+
+TEST_CASE(test_event_dispatcher_power_fault_rate_limiter_and_trailing_settled_latch) {
+  openhvac_test::set_millis(1000);
+  EventDispatcher dispatcher;
+  dispatcher.reset_state_for_test();
+  dispatcher.set_power_fault_cooldown(2000);
+
+  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
+  dispatcher.set_mock_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+    captured_events.emplace_back(event, data);
+  });
+
+  // 1. Initial fault at t=1000: leading-edge fires immediately (0ms latency)
+  dispatcher.dispatch_power_fault({true, -350, 2950}, 1000);
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK_EQ(captured_events[0].second.at("event"), "power_fault_triggered");
+  CHECK_FALSE(dispatcher.has_pending_power_fault());
+
+  // 2. Chatter within cooldown window: t=1200 power recovers -> latched, NOT fired immediately
+  dispatcher.dispatch_power_fault({false, -20, 3310}, 1200);
+  CHECK_EQ(captured_events.size(), 1u);  // Still only 1 event
+  CHECK(dispatcher.has_pending_power_fault());
+
+  // 3. Loop at t=1800 (cooldown not yet reached): trailing update remains latched
+  dispatcher.loop(1800);
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK(dispatcher.has_pending_power_fault());
+
+  // 4. Power dips again at t=1900 (bounces back to fault state):
+  // Since candidate matches the already-emitted state (in_fault=true), pending latch is cancelled!
+  dispatcher.dispatch_power_fault({true, -300, 2990}, 1900);
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK_FALSE(dispatcher.has_pending_power_fault());
+
+  // 5. Power recovers at t=2100 (still within 2000ms from t=1000 emission):
+  dispatcher.dispatch_power_fault({false, -10, 3320}, 2100);
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK(dispatcher.has_pending_power_fault());
+
+  // 6. Cooldown window expires: loop at t=3005 flushes the settled trailing state
+  dispatcher.loop(3005);
+  CHECK_EQ(captured_events.size(), 2u);
+  CHECK_EQ(captured_events[1].second.at("event"), "power_fault_cleared");
+  CHECK_EQ(captured_events[1].second.at("supply_mv"), "3320");
+  CHECK_FALSE(dispatcher.has_pending_power_fault());
 }
 
 TEST_CASE(test_event_dispatcher_bus_link_edge_trigger) {
@@ -157,6 +208,32 @@ TEST_CASE(test_event_dispatcher_bus_link_edge_trigger) {
   CHECK_EQ(captured_events[3].second.at("event"), "bus_disconnected");
   CHECK_EQ(captured_events[3].second.at("reason"), "protocol_mismatch");
   CHECK_EQ(captured_events[3].second.at("bus_status"), "protocol_mismatch");
+}
+
+TEST_CASE(test_event_dispatcher_defensive_prefix_guard) {
+  EventDispatcher dispatcher;
+  dispatcher.reset_state_for_test();
+
+  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured;
+  dispatcher.set_mock_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+    captured.emplace_back(event, data);
+  });
+
+  // 1. Un-prefixed event name must be automatically prefixed with "esphome."
+  dispatcher.emit_event_for_test("custom_alert", {{"status", "warning"}});
+  CHECK_EQ(captured.size(), 1u);
+  CHECK_EQ(captured[0].first, "esphome.custom_alert");
+  CHECK_EQ(captured[0].second.at("status"), "warning");
+
+  // 2. Already prefixed event must NOT be double-prefixed
+  dispatcher.emit_event_for_test("esphome.another_event", {{"val", "123"}});
+  CHECK_EQ(captured.size(), 2u);
+  CHECK_EQ(captured[1].first, "esphome.another_event");
+
+  // 3. Any third-party dotted domain must be preserved as-is
+  dispatcher.emit_event_for_test("custom_domain.ping", {});
+  CHECK_EQ(captured.size(), 3u);
+  CHECK_EQ(captured[2].first, "custom_domain.ping");
 }
 
 TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
