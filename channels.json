@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-19T12:59:08.397762+00:00",
+  "generated_at": "2026-11-20T08:09:09.199001+00:00",
   "brands": {
     "daikin": {
       "brand": "daikin",
@@ -36,16 +36,26 @@
       "protocol_port": "CN105",
       "stable": null,
       "prerelease": {
-        "version": "0.1.0-alpha.4",
+        "version": "0.1.0-alpha.5",
         "channel": "prerelease",
-        "tag": "mitsubishi/v0.1.0-alpha.4",
-        "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.4",
-        "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.4/openhvac-mitsubishi-0.1.0-alpha.4.ota.bin",
-        "sha256": "06607cafb5337c0517bd01b3ffd6080973a80675b094dfd5f9fd58df27f61e16",
-        "size_bytes": 1023728,
-        "published_at": "2026-11-19T12:59:08.346485+00:00"
+        "tag": "mitsubishi/v0.1.0-alpha.5",
+        "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.5",
+        "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.5/openhvac-mitsubishi-0.1.0-alpha.5.ota.bin",
+        "sha256": "ca1162b2bfd7ce3d0a9b2e10891c41922f403a294280b2b270308f92bc74f81a",
+        "size_bytes": 1024480,
+        "published_at": "2026-11-20T08:09:09.148302+00:00"
       },
       "history": [
+        {
+          "version": "0.1.0-alpha.5",
+          "channel": "prerelease",
+          "tag": "mitsubishi/v0.1.0-alpha.5",
+          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.5",
+          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.5/openhvac-mitsubishi-0.1.0-alpha.5.ota.bin",
+          "sha256": "ca1162b2bfd7ce3d0a9b2e10891c41922f403a294280b2b270308f92bc74f81a",
+          "size_bytes": 1024480,
+          "published_at": "2026-11-20T08:09:09.148302+00:00"
+        },
         {
           "version": "0.1.0-alpha.4",
           "channel": "prerelease",
