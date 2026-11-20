@@ -38,10 +38,6 @@ uart:
     sequence:
       - lambda: |-
           if (direction == uart::UART_DIRECTION_RX) {
-            id(core_system)->bus().mark_rx_activity();
-          }
-          if (!id(core_system)->telemetry().is_verbose_debug()) return;
-          if (direction == uart::UART_DIRECTION_RX) {
             id(core_system)->bus().snoop_rx(bytes.data(), bytes.size());
           } else {
             id(core_system)->bus().snoop_tx(bytes.data(), bytes.size());

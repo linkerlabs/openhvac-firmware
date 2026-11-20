@@ -160,8 +160,8 @@ BusLinkEvent BusMonitor::get_link_event() const {
 
   switch (this->state_) {
     case BusState::CABLE_DISCONNECTED:
-      reason = "cable_disconnected";
-      status_str = "cable_disconnected";
+      reason = this->disconnect_reason_;
+      status_str = (std::strcmp(this->disconnect_reason_, "timeout") == 0) ? "timeout" : "cable_disconnected";
       break;
     case BusState::POLARITY_INVERTED:
       reason = "polarity_inverted";
@@ -203,6 +203,12 @@ void BusMonitor::loop(uint32_t boot_time_ms) {
   uint32_t uptime = (now >= ref_boot) ? (now - ref_boot) : now;
   BusState prev_state = this->state_;
 
+  // Track pending transaction timeout
+  if (this->tx_in_flight_ && (now - this->last_tx_ms_ >= timeouts::TRANSACTION_TIMEOUT_MS)) {
+    this->tx_in_flight_ = false;
+    this->consecutive_dropped_polls_++;
+  }
+
   BusState candidate = BusState::BOOT_GRACE;
 
   // 1. Cold boot grace window: waiting for initial HVAC handshake
@@ -222,24 +228,32 @@ void BusMonitor::loop(uint32_t boot_time_ms) {
       candidate = BusState::NOISY_OR_BAUD_FAULT;
     } else {
       candidate = BusState::CABLE_DISCONNECTED;
+      this->disconnect_reason_ = "bus_silent";
     }
   } else {
     // Activity was previously seen (activity_count > 0)
     bool silent = (now - this->stats_.last_activity_ms > timeouts::BUS_SILENT_THRESHOLD_MS);
-    if (silent) {
-      candidate = BusState::CABLE_DISCONNECTED;
-    } else if (this->errors_.break_detect > 0 || this->is_polarity_inverted()) {
+    bool timeout = (this->consecutive_dropped_polls_ >= timeouts::CONSECUTIVE_DROPPED_POLLS_THRESHOLD);
+
+    if (this->errors_.break_detect > 0 || this->is_polarity_inverted()) {
       candidate = BusState::POLARITY_INVERTED;
     } else if (this->errors_.framing > 10) {
       candidate = BusState::NOISY_OR_BAUD_FAULT;
     } else if (this->protocol_mismatch_) {
       candidate = BusState::PROTOCOL_MISMATCH;
+    } else if (timeout) {
+      candidate = BusState::CABLE_DISCONNECTED;
+      this->disconnect_reason_ = "timeout";
+    } else if (silent) {
+      candidate = BusState::CABLE_DISCONNECTED;
+      this->disconnect_reason_ = "bus_silent";
     } else {
       candidate = BusState::SYNCED_ACTIVE;
+      this->disconnect_reason_ = "active";
     }
   }
 
-  // 2. Debounce transitions from SYNCED_ACTIVE into fault states (2000ms hysteresis)
+  // 2. Debounce transitions from SYNCED_ACTIVE into fault states
   if (candidate == BusState::SYNCED_ACTIVE || candidate == BusState::BOOT_GRACE) {
     this->state_ = candidate;
     this->fault_start_ms_ = 0;
@@ -249,7 +263,7 @@ void BusMonitor::loop(uint32_t boot_time_ms) {
       if (this->pending_fault_state_ != candidate) {
         this->pending_fault_state_ = candidate;
         this->fault_start_ms_ = now;
-      } else if (now - this->fault_start_ms_ >= 2000) {
+      } else if (now - this->fault_start_ms_ >= timeouts::FAULT_DEBOUNCE_MS) {
         this->state_ = candidate;
       }
     } else {
@@ -269,16 +283,37 @@ void BusMonitor::mark_activity() {
   this->stats_.activity_count++;
 }
 
+void BusMonitor::mark_tx_activity() {
+  uint32_t now = millis();
+  if (this->tx_in_flight_) {
+    this->consecutive_dropped_polls_++;
+  }
+  this->tx_in_flight_ = true;
+  this->last_tx_ms_ = now;
+}
+
 void BusMonitor::mark_rx_activity() {
+  uint32_t now = millis();
+  if (this->tx_in_flight_) {
+    this->tx_in_flight_ = false;
+    this->stats_.response_latency_ms = (now >= this->last_tx_ms_)
+                                           ? static_cast<uint16_t>(now - this->last_tx_ms_)
+                                           : 0;
+  }
+  this->consecutive_dropped_polls_ = 0;
+  this->disconnect_reason_ = "active";
+
   if (!this->stats_.hvac_online) {
     this->stats_.hvac_online = true;
-    uint32_t now = millis();
-    this->stats_.response_latency_ms = (now >= this->init_time_ms_)
-                                           ? static_cast<uint16_t>(now - this->init_time_ms_)
-                                           : 0;
+    uint16_t boot_latency = (now >= this->init_time_ms_)
+                                ? static_cast<uint16_t>(now - this->init_time_ms_)
+                                : 0;
+    if (this->stats_.response_latency_ms == 0) {
+      this->stats_.response_latency_ms = boot_latency;
+    }
     if (this->hvac_online_callback_) {
       HvacOnlineEvent ev{
-          .boot_latency_ms = this->stats_.response_latency_ms,
+          .boot_latency_ms = boot_latency,
           .uart_port = static_cast<int>(this->uart_port_),
           .sync_byte = this->stats_.sync_byte,
       };
@@ -296,6 +331,7 @@ void BusMonitor::mark_rx_activity() {
 }
 
 void BusMonitor::snoop_tx(const uint8_t *data, size_t len) {
+  this->mark_tx_activity();
   this->record_frame(BusDirection::TX, data, len);
   if (this->frame_callback_) {
     BusFrameEvent ev{
@@ -327,6 +363,9 @@ bool BusMonitor::is_bus_silent(uint32_t timeout_ms) const {
     return false;
   }
   if (this->stats_.activity_count == 0) {
+    return true;
+  }
+  if (this->state_ == BusState::CABLE_DISCONNECTED) {
     return true;
   }
   return (millis() - this->stats_.last_activity_ms > timeout_ms);

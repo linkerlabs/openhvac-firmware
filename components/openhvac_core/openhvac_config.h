@@ -34,8 +34,11 @@ static constexpr const char *ESPHOME_OTA_STR = "3232";
 namespace timeouts {
 static constexpr uint32_t DIAG_SERVER_WATCHDOG_MS  = 10000;  // 10s TCP sniffer inactivity watchdog
 static constexpr uint32_t PERIODIC_HEALTH_DUMP_MS  = 10000;  // 10s health telemetry cadence
-static constexpr uint32_t BUS_SILENT_THRESHOLD_MS  = 20000;  // 20s bus inactivity cable alert
+static constexpr uint32_t BUS_SILENT_THRESHOLD_MS  = 5000;   // 5s bus inactivity cable alert
 static constexpr uint32_t BOOT_HANDSHAKE_GRACE_MS  = 30000;  // 30s cold boot grace for initial HVAC bootstrap
+static constexpr uint32_t TRANSACTION_TIMEOUT_MS   = 1000;   // 1s transaction response timeout
+static constexpr uint8_t  CONSECUTIVE_DROPPED_POLLS_THRESHOLD = 3; // 3 consecutive timeouts before unresponsiveness
+static constexpr uint32_t FAULT_DEBOUNCE_MS        = 1000;   // 1s debounce hysteresis before declaring fault
 }  // namespace timeouts
 
 // ==============================================================================

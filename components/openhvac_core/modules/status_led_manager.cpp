@@ -8,64 +8,104 @@ void StatusLedManager::setup(int pin, bool inverted) {
   this->pin_ = pin;
   this->inverted_ = inverted;
   this->last_written_ = -1;
-  this->active_pattern_ = LedPattern::OFF;
+  this->wifi_connected_ = false;
+  this->hardware_fault_ = false;
+  this->bus_fault_ = false;
+  this->ota_trial_ = false;
+  this->last_wink_ms_ = 0;
+  this->override_mode_ = -1;
+  this->active_mode_ = StatusLedMode::OFF;
 
   if (this->pin_ >= 0) {
     openhvac_gpio_set_output(this->pin_);
   }
 }
 
-bool StatusLedManager::evaluate_pattern(LedPattern pattern, uint32_t now_ms) {
-  switch (pattern) {
-    case LedPattern::SOLID_ON:
+StatusLedMode StatusLedManager::resolve_active_mode() const {
+  // Manual override takes absolute precedence (e.g. factory jig / hardware diagnostics)
+  if (this->override_mode_ >= 0) {
+    return static_cast<StatusLedMode>(this->override_mode_);
+  }
+
+  // Priority 0 (Gate): Wi-Fi offline -> strictly yield to ESPHome native status_led (OFF)
+  if (!this->wifi_connected_) {
+    return StatusLedMode::OFF;
+  }
+
+  // Priority 1 (Highest Fault): Hardware voltage sag or board profile mismatch
+  if (this->hardware_fault_) {
+    return StatusLedMode::HARDWARE_FAULT;
+  }
+
+  // Priority 2 (Active Bus Error): Inverted polarity, severe framing noise, or protocol mismatch
+  if (this->bus_fault_) {
+    return StatusLedMode::BUS_FAULT;
+  }
+
+  // Priority 3 (Probation): Active post-OTA trial awaiting 30s stability qualification
+  if (this->ota_trial_) {
+    return StatusLedMode::OTA_TRIAL;
+  }
+
+  // Priority 4 (Default): Sealed healthy steady-state operation
+  return StatusLedMode::HEALTHY;
+}
+
+bool StatusLedManager::evaluate_pattern(StatusLedMode mode, uint32_t now_ms) {
+  switch (mode) {
+    case StatusLedMode::SOLID_ON:
       return true;
 
-    case LedPattern::OTA_TRIAL_DOUBLE_PULSE: {
+    case StatusLedMode::HEALTHY: {
+      // Option A "Telecom Avionics" Micro-Strobe: 40ms ON every 3000ms (1.3% duty cycle)
+      uint32_t phase = now_ms % 3000;
+      return phase < 40;
+    }
+
+    case StatusLedMode::OTA_TRIAL: {
       uint32_t phase = now_ms % 1000;
       // Rapid double-pulse: 100ms ON, 100ms OFF, 100ms ON, 700ms OFF
       return (phase < 100) || (phase >= 200 && phase < 300);
     }
 
-    case LedPattern::HARDWARE_FAULT_BLIP: {
+    case StatusLedMode::HARDWARE_FAULT: {
       uint32_t phase = now_ms % 1000;
       // Warning blip: 100ms ON, 900ms OFF
       return (phase < 100);
     }
 
-    case LedPattern::OFF:
+    case StatusLedMode::BUS_FAULT: {
+      uint32_t phase = now_ms % 1000;
+      // Triple blip: 50ms ON, 100ms OFF, 50ms ON, 100ms OFF, 50ms ON, 650ms OFF
+      return (phase < 50) || (phase >= 150 && phase < 200) || (phase >= 300 && phase < 350);
+    }
+
+    case StatusLedMode::OFF:
     default:
       return false;
   }
 }
 
-void StatusLedManager::update(uint32_t now_ms, bool is_wifi_connected,
-                              LifecycleState lifecycle_state, bool is_hardware_safe) {
+void StatusLedManager::tick(uint32_t now_ms) {
   if (this->pin_ < 0) {
     return;
   }
 
-  // 1. If Wi-Fi is NOT connected, ESPHome's native StatusLED actively owns the pin.
-  // We strictly yield and do not write to the pin to avoid pin-fighting or hijacking Wi-Fi feedback.
-  if (!is_wifi_connected) {
-    this->active_pattern_ = LedPattern::OFF;
+  this->active_mode_ = this->resolve_active_mode();
+
+  // If yielding to native Wi-Fi status_led, reset last_written_ to release pin ownership
+  if (this->active_mode_ == StatusLedMode::OFF) {
     this->last_written_ = -1;
     return;
   }
 
-  // 2. Wi-Fi IS connected: ESPHome's StatusLED called disable_loop() and yielded the pin.
-  // Select the appropriate operational pattern based on hardware and lifecycle state:
-  LedPattern target_pattern;
-  if (!is_hardware_safe) {
-    target_pattern = LedPattern::HARDWARE_FAULT_BLIP;
-  } else if (lifecycle_state == LifecycleState::TRIAL_QUALIFYING) {
-    target_pattern = LedPattern::OTA_TRIAL_DOUBLE_PULSE;
-  } else {
-    // Sealed and healthy operational steady state
-    target_pattern = LedPattern::SOLID_ON;
+  bool is_on = evaluate_pattern(this->active_mode_, now_ms);
+
+  // Option B: If in healthy steady state, an HVAC RX packet triggers a crisp 20ms micro-wink
+  if (this->active_mode_ == StatusLedMode::HEALTHY && (now_ms - this->last_wink_ms_ < 20)) {
+    is_on = true;
   }
 
-  this->active_pattern_ = target_pattern;
-  bool is_on = evaluate_pattern(target_pattern, now_ms);
   bool level = this->inverted_ ? !is_on : is_on;
   int8_t level_int = level ? 1 : 0;
 

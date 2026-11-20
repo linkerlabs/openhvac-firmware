@@ -65,6 +65,9 @@ void OpenHVACCore::setup() {
 
   // 4. Physical HVAC UART Bus & NVS Protocol Recipe
   this->bus_monitor_.set_frame_callback([this](const BusFrameEvent &e) {
+    if (e.dir == BusDirection::RX) {
+      this->status_led_.trigger_activity_wink(e.timestamp_ms);
+    }
     if (this->telemetry_.is_verbose_debug()) {
       this->telemetry_.log_uart_frame(bus_direction_str(e.dir), e.data, e.len);
     }
@@ -87,6 +90,8 @@ void OpenHVACCore::setup() {
 
   // 4c. High-Reliability Status LED Physical Indicator
   this->status_led_.setup(OPENHVAC_PIN_STATUS_LED);
+  this->status_led_.set_ota_trial(this->lifecycle_.is_ota_trial());
+  this->status_led_.set_hardware_fault(this->identity_.is_profile_mismatch() || this->power_monitor_.is_fault());
 #endif
 
   // 5. Observability: Climate State & Driver Logger Interceptors
@@ -95,6 +100,7 @@ void OpenHVACCore::setup() {
 
   // 5b. Wire Lifecycle & Bus Callbacks to Event Dispatcher
   this->lifecycle_.set_stability_callback([this](const StabilityQualifiedEvent &e) {
+    this->status_led_.set_ota_trial(false);
     this->event_dispatcher_.dispatch_stability_sealed(e.active_slot, e.uptime_ms / 1000);
   });
   this->bus_monitor_.set_link_callback([this](const BusLinkEvent &e) {
@@ -160,8 +166,15 @@ void OpenHVACCore::loop() {
 
   this->event_dispatcher_.loop(now);
 
-  // 7. Physical Status LED: Drives post-connection qualification & operational state
-  this->status_led_.update(now, is_wifi_connected, this->lifecycle_.get_state(), is_hardware_safe);
+  // 7. Physical Status LED: Priority Arbiter tick
+  BusState b_state = this->bus_monitor_.get_state();
+  bool is_bus_fault = (b_state == BusState::POLARITY_INVERTED ||
+                       b_state == BusState::NOISY_OR_BAUD_FAULT ||
+                       b_state == BusState::PROTOCOL_MISMATCH);
+  this->status_led_.set_wifi_connected(is_wifi_connected);
+  this->status_led_.set_hardware_fault(!is_hardware_safe);
+  this->status_led_.set_bus_fault(is_bus_fault);
+  this->status_led_.tick(now);
 #endif
 }
 

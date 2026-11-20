@@ -151,8 +151,11 @@ class BusMonitor {
   // Activity & Health
   void mark_activity();
   void mark_rx_activity();
+  void mark_tx_activity();
   bool is_bus_silent(uint32_t timeout_ms = timeouts::BUS_SILENT_THRESHOLD_MS) const;
   bool is_polarity_inverted() const { return this->hvac_cfg_.inv_rx != 0; }
+  uint8_t get_consecutive_dropped_polls() const { return this->consecutive_dropped_polls_; }
+  const char *get_disconnect_reason() const { return this->disconnect_reason_; }
 
   // Sniffer & Snoop API
   void snoop_tx(const uint8_t *data, size_t len);
@@ -201,6 +204,10 @@ class BusMonitor {
   bool protocol_mismatch_{false};
   uint32_t fault_start_ms_{0};
   BusState pending_fault_state_{BusState::BOOT_GRACE};
+  bool tx_in_flight_{false};
+  uint32_t last_tx_ms_{0};
+  uint8_t consecutive_dropped_polls_{0};
+  const char *disconnect_reason_{"active"};
 
   // Fixed rolling buffer of sniffer frames (Flight Recorder)
   static constexpr size_t MAX_SNIFFER_FRAMES = 8;

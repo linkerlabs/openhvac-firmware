@@ -153,8 +153,8 @@ TEST_CASE(test_bus_monitor_silence_and_cable_disconnect) {
   CHECK_EQ(bus.get_activity_count(), 1u);
   CHECK(bus.is_hvac_online());
 
-  // 4. Advance past 20s timeout without further activity
-  openhvac_test::set_millis(35000 + 20001);
+  // 4. Advance past 5s timeout without further activity
+  openhvac_test::set_millis(35000 + 5001);
   CHECK(bus.is_bus_silent());
 }
 
@@ -212,11 +212,11 @@ TEST_CASE(test_bus_monitor_fsm_state_transitions) {
   CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);
   CHECK_EQ(std::string(bus.get_state_name()), "Synchronized Active");
 
-  // 4. Inactivity past 20s cable silence timeout + 2s debounce window -> transition to CABLE_DISCONNECTED
-  openhvac_test::set_millis(15000 + 20005);
-  bus.loop(boot_ms);  // Fault detected, 2000ms debounce timer starts
+  // 4. Inactivity past 5s cable silence timeout + 1s debounce window -> transition to CABLE_DISCONNECTED
+  openhvac_test::set_millis(15000 + 5005);
+  bus.loop(boot_ms);  // Fault detected, 1000ms debounce timer starts
   CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);  // Still protected by debounce
-  openhvac_test::set_millis(15000 + 20005 + 2005);
+  openhvac_test::set_millis(15000 + 5005 + 1005);
   bus.loop(boot_ms);  // Debounce window satisfied
   CHECK_EQ(bus.get_state(), BusState::CABLE_DISCONNECTED);
   CHECK_EQ(std::string(bus.get_state_name()), "Cable Disconnected");
@@ -258,7 +258,7 @@ TEST_CASE(test_bus_monitor_hvac_online_callback) {
   CHECK(bus.is_hvac_online());
   CHECK_EQ(last_event.sync_byte, 0x52);
   CHECK_EQ(last_event.boot_latency_ms, 2500u);  // 3500 - 1000 init
-  CHECK_EQ(bus.get_response_latency_ms(), 2500u);
+  CHECK_EQ(bus.get_response_latency_ms(), 1500u);  // 3500 - 2000 tx latency
 
   // 3. Subsequent RX packets must NOT re-trigger callback (single-fire latch)
   openhvac_test::set_millis(4000);
@@ -290,15 +290,15 @@ TEST_CASE(test_bus_monitor_link_callback_dispatch) {
     CHECK_EQ(std::string(link_events[0].bus_status), "synced");
   }
 
-  // 3. Transition to CABLE_DISCONNECTED after silence + 2s debounce
-  openhvac_test::set_millis(1000 + 20005);
+  // 3. Transition to CABLE_DISCONNECTED after silence + 1s debounce
+  openhvac_test::set_millis(1000 + 5005);
   bus.loop(boot_ms);
-  openhvac_test::set_millis(1000 + 20005 + 2005);
+  openhvac_test::set_millis(1000 + 5005 + 1005);
   bus.loop(boot_ms);
   CHECK_EQ(link_events.size(), 2u);
   if (link_events.size() >= 2) {
     CHECK_FALSE(link_events[1].is_connected);
-    CHECK_EQ(std::string(link_events[1].reason), "cable_disconnected");
+    CHECK_EQ(std::string(link_events[1].reason), "bus_silent");
     CHECK_EQ(std::string(link_events[1].bus_status), "cable_disconnected");
   }
 }
@@ -402,4 +402,99 @@ TEST_CASE(test_bus_monitor_fault_classification) {
   bus.set_protocol_mismatch(false);
   bus.loop(boot_ms);
   CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);
+}
+
+TEST_CASE(test_bus_monitor_transaction_dropped_polls_timeout) {
+  openhvac_test::set_millis(1000);
+  BusMonitor bus;
+  uint32_t boot_ms = 1000;
+
+  std::vector<BusLinkEvent> link_events;
+  bus.set_link_callback([&](const BusLinkEvent &ev) {
+    link_events.push_back(ev);
+  });
+
+  // 1. Initial RX puts bus in SYNCED_ACTIVE
+  uint8_t rx_pkt[] = {0x52, 0x02, 0x00, 0x54};
+  bus.snoop_rx(rx_pkt, sizeof(rx_pkt));
+  bus.loop(boot_ms);
+  CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);
+  CHECK_EQ(bus.get_consecutive_dropped_polls(), 0u);
+  CHECK_EQ(link_events.size(), 1u);
+  CHECK(link_events[0].is_connected);
+  CHECK_EQ(std::string(link_events[0].reason), "active");
+
+  // 2. Poll 1 sent over TX -> in flight
+  openhvac_test::set_millis(2000);
+  uint8_t tx_pkt[] = {0x01, 0x03, 0x00, 0x04};
+  bus.snoop_tx(tx_pkt, sizeof(tx_pkt));
+  CHECK_EQ(bus.get_consecutive_dropped_polls(), 0u);
+
+  // Advance time past 1000ms transaction timeout without RX reply -> dropped poll 1
+  openhvac_test::set_millis(3005);
+  bus.loop(boot_ms);
+  CHECK_EQ(bus.get_consecutive_dropped_polls(), 1u);
+  CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);  // Not yet at threshold 3
+
+  // 3. Poll 2 sent over TX -> advance past timeout -> dropped poll 2
+  openhvac_test::set_millis(4000);
+  bus.snoop_tx(tx_pkt, sizeof(tx_pkt));
+  openhvac_test::set_millis(5005);
+  bus.loop(boot_ms);
+  CHECK_EQ(bus.get_consecutive_dropped_polls(), 2u);
+  CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);  // Still protected
+
+  // 4. Poll 3 sent over TX -> advance past timeout -> dropped poll 3 (threshold reached!)
+  openhvac_test::set_millis(6000);
+  bus.snoop_tx(tx_pkt, sizeof(tx_pkt));
+  openhvac_test::set_millis(7005);
+  bus.loop(boot_ms);  // Reaches threshold 3, debounce starts
+  CHECK_EQ(bus.get_consecutive_dropped_polls(), 3u);
+
+  // Advance past 1000ms debounce
+  openhvac_test::set_millis(7005 + 1005);
+  bus.loop(boot_ms);
+  CHECK_EQ(bus.get_state(), BusState::CABLE_DISCONNECTED);
+  CHECK_EQ(std::string(bus.get_disconnect_reason()), "timeout");
+
+  // Verify link event was dispatched with reason "timeout" and status "timeout"
+  CHECK_EQ(link_events.size(), 2u);
+  if (link_events.size() >= 2) {
+    CHECK_FALSE(link_events[1].is_connected);
+    CHECK_EQ(std::string(link_events[1].reason), "timeout");
+    CHECK_EQ(std::string(link_events[1].bus_status), "timeout");
+  }
+
+  // 5. Indoor unit recovers: RX response arrives
+  openhvac_test::set_millis(9000);
+  bus.snoop_rx(rx_pkt, sizeof(rx_pkt));
+  bus.loop(boot_ms);
+  CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);
+  CHECK_EQ(bus.get_consecutive_dropped_polls(), 0u);
+  CHECK_EQ(std::string(bus.get_disconnect_reason()), "active");
+
+  CHECK_EQ(link_events.size(), 3u);
+  if (link_events.size() >= 3) {
+    CHECK(link_events[2].is_connected);
+    CHECK_EQ(std::string(link_events[2].reason), "active");
+    CHECK_EQ(std::string(link_events[2].bus_status), "synced");
+  }
+}
+
+TEST_CASE(test_bus_monitor_transaction_latency_tracking) {
+  openhvac_test::set_millis(1000);
+  BusMonitor bus;
+
+  // TX sent at t=2000
+  openhvac_test::set_millis(2000);
+  uint8_t tx_pkt[] = {0x01, 0x02};
+  bus.snoop_tx(tx_pkt, sizeof(tx_pkt));
+
+  // RX reply arrives at t=2085 (85ms latency)
+  openhvac_test::set_millis(2085);
+  uint8_t rx_pkt[] = {0x03, 0x04};
+  bus.snoop_rx(rx_pkt, sizeof(rx_pkt));
+
+  CHECK_EQ(bus.get_response_latency_ms(), 85u);
+  CHECK_EQ(bus.get_consecutive_dropped_polls(), 0u);
 }
