@@ -5,7 +5,7 @@
 #include "esphome/core/hal.h"
 
 #include "board_profile.h"
-#include "modules/power_monitor.h"
+#include "modules/power_monitor/power_monitor.h"
 #include "modules/bus_monitor.h"
 #include "modules/diag_server.h"
 #include "modules/telemetry_streamer.h"

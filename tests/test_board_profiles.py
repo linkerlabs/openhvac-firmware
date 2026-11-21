@@ -86,10 +86,10 @@ class TestBoardProfiles(unittest.TestCase):
         evaluator_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "system_evaluator.cpp").read_text(encoding="utf-8")
         core_subsystem_sources = core_cpp + telemetry_cpp + dispatcher_h + dispatcher_cpp + evaluator_cpp
 
-        # Subsystem accessor pattern in core.yaml
+        # Subsystem accessor pattern in core.yaml and C++ coordinator
         self.assertIn("id(core_system)->power().sample_voltage()", core_yaml)
-        self.assertIn("id(core_system)->power().is_fault()", core_yaml)
-        self.assertIn("id(core_system)->bus().is_bus_silent()", core_yaml)
+        self.assertIn("core.power().is_fault()", core_subsystem_sources)
+        self.assertIn("core.bus().get_state()", core_subsystem_sources)
         self.assertIn("identity().is_profile_mismatch()", core_subsystem_sources)
 
         # On-demand telemetry action in common.yaml and C++ dispatcher
@@ -123,8 +123,11 @@ class TestBoardProfiles(unittest.TestCase):
             "flight_log_buffer.h",
             "hardware_identity.cpp",
             "hardware_identity.h",
-            "power_monitor.cpp",
-            "power_monitor.h",
+            "power_monitor/power_monitor.cpp",
+            "power_monitor/power_monitor.h",
+            "power_monitor/transient_valley_detector.h",
+            "power_monitor/analog_noise_analyzer.h",
+            "power_monitor/dc_signal_filter.h",
             "provisioning_guard.cpp",
             "provisioning_guard.h",
             "system_info.cpp",

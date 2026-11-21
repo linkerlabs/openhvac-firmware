@@ -5,7 +5,7 @@
 #include "modules/factory_calibration.h"
 #include "modules/system_lifecycle.h"
 #include "modules/system_info.h"
-#include "modules/power_monitor.h"
+#include "modules/power_monitor/power_monitor.h"
 #include "modules/bus_monitor.h"
 #include "modules/diag_server.h"
 #include "modules/telemetry_streamer.h"
@@ -161,9 +161,12 @@ void OpenHVACCore::loop() {
   this->telemetry_.loop(now, *this);
 
   // 6. Event Dispatcher: Edge-triggered health transitions & pending alerts
+  this->power_monitor_.sample_voltage();
   bool in_pwr_fault = this->power_monitor_.is_fault();
   this->event_dispatcher_.dispatch_power_fault(
-      {in_pwr_fault, this->power_monitor_.get_max_dip_mv(), static_cast<uint32_t>(this->power_monitor_.sample_voltage() * 1000.0f)},
+      {in_pwr_fault, this->power_monitor_.get_max_dip_mv(),
+       static_cast<uint32_t>(this->power_monitor_.get_last_voltage() * 1000.0f),
+       this->power_monitor_.get_fault_reason()},
       now);
 
   this->event_dispatcher_.loop(now);

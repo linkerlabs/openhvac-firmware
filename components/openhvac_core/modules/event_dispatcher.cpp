@@ -103,6 +103,9 @@ void EventDispatcher::emit_power_fault_domain_event(const PowerFaultEvent &evt) 
   std::map<std::string, std::string> data;
   data["dip_mv"] = std::to_string(evt.dip_mv);
   data["supply_mv"] = std::to_string(evt.supply_mv);
+  if (evt.reason != nullptr && evt.reason[0] != '\0') {
+    data["reason"] = evt.reason;
+  }
 
   this->emit_domain_event(evt.in_fault ? OpenHvacEventType::POWER_FAULT_TRIGGERED
                                        : OpenHvacEventType::POWER_FAULT_CLEARED,

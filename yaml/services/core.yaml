@@ -41,22 +41,3 @@ sensor:
     accuracy_decimals: 1
     update_interval: 60s
 
-# ==============================================================================
-# 2. CRITICAL HARDWARE & BUS SAFETY ALARMS
-# ==============================================================================
-binary_sensor:
-  # Electrical Power Rail Fault
-  - platform: template
-    name: "Power Supply Fault"
-    device_class: problem
-    entity_category: diagnostic
-    icon: "mdi:alert-octagon"
-    lambda: 'return id(core_system)->power().is_fault();'
-
-  # HVAC Physical Bus Connectivity Loss
-  - platform: template
-    name: "Bus Cable Disconnected"
-    device_class: problem
-    entity_category: diagnostic
-    icon: "mdi:cable-data"
-    lambda: 'return id(core_system)->bus().is_bus_silent();'

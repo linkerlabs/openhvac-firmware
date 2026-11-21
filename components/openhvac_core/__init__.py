@@ -1,3 +1,5 @@
+import importlib.resources
+from pathlib import Path
 import esphome.codegen as cg
 import esphome.config_validation as cv
 import esphome.loader as loader
@@ -7,7 +9,7 @@ from esphome.components.logger import request_log_listener
 from esphome.const import CONF_ID
 
 # Enable recursive file discovery for openhvac_core so ESPHome automatically
-# packages and compiles all headers and sources in modules/
+# packages and compiles all headers and sources in modules/ and nested subpackages.
 _orig_manifest_init = loader.ComponentManifest.__init__
 
 def _patched_manifest_init(self, module, recursive_sources=False):
@@ -16,6 +18,47 @@ def _patched_manifest_init(self, module, recursive_sources=False):
     _orig_manifest_init(self, module, recursive_sources)
 
 loader.ComponentManifest.__init__ = _patched_manifest_init
+
+_orig_resources = loader.ComponentManifest.resources
+
+def _walk_manifest_dir(entry, prefix=""):
+    for item in entry.iterdir():
+        if item.name == "__pycache__":
+            continue
+        rel = f"{prefix}/{item.name}" if prefix else item.name
+        if item.is_file():
+            yield item, rel
+        elif item.is_dir():
+            if item.joinpath("__init__.py").is_file():
+                continue
+            yield from _walk_manifest_dir(item, rel)
+
+def _patched_resources(self):
+    if not self.recursive_sources:
+        return _orig_resources.fget(self)
+
+    ret = []
+    filter_func = getattr(self.module, "FILTER_SOURCE_FILES", None)
+    excluded = set(filter_func()) if filter_func else set()
+    root = importlib.resources.files(self.package)
+
+    for child in root.iterdir():
+        name = child.name
+        if child.is_file():
+            if Path(name).suffix not in loader.SOURCE_FILE_EXTENSIONS or name in excluded:
+                continue
+            ret.append(loader.FileResource(self.package, name))
+        elif child.is_dir() and name != "__pycache__":
+            if child.joinpath("__init__.py").is_file():
+                continue
+            for sub, rel in _walk_manifest_dir(child, name):
+                if Path(sub.name).suffix not in loader.SOURCE_FILE_EXTENSIONS or rel in excluded:
+                    continue
+                ret.append(loader.FileResource(self.package, rel))
+
+    return ret
+
+loader.ComponentManifest.resources = property(_patched_resources)
 
 CODEOWNERS = ["@openhvac"]
 

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstddef>
+#include <cstring>
 #include <functional>
 
 namespace esphome {
@@ -69,12 +70,22 @@ struct OtaRollbackEvent {
  * Emitted when power rail integrity drops below safe margin or recovers.
  */
 struct PowerFaultEvent {
-  bool     in_fault{false};
-  int32_t  dip_mv{0};
-  uint32_t supply_mv{0};
+  bool        in_fault{false};
+  int32_t     dip_mv{0};
+  uint32_t    supply_mv{0};
+  const char *reason{"nominal"};
 
   bool operator==(const PowerFaultEvent &other) const {
-    return this->in_fault == other.in_fault;
+    if (this->in_fault != other.in_fault) {
+      return false;
+    }
+    if (this->reason == other.reason) {
+      return true;
+    }
+    if (this->reason != nullptr && other.reason != nullptr) {
+      return strcmp(this->reason, other.reason) == 0;
+    }
+    return false;
   }
   bool operator!=(const PowerFaultEvent &other) const {
     return !(*this == other);
