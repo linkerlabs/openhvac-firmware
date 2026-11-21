@@ -1,5 +1,5 @@
 #include "framework/test_framework.h"
-#include "modules/bounded_json_writer.h"
+#include "modules/utils/bounded_json_writer.h"
 #include "mock_json.h"
 #include <string>
 

@@ -1,0 +1,129 @@
+#include "factory_calibration.h"
+#include "openhvac_hal.h"
+#include <cstdio>
+
+namespace esphome {
+namespace openhvac_core {
+
+bool FactoryCalibration::evaluate_trigger_window(uint8_t boot_pin, int status_led_pin) {
+  openhvac_gpio_set_input_pullup(boot_pin);
+
+  if (status_led_pin >= 0) {
+    openhvac_gpio_set_output(status_led_pin);
+  }
+
+  uint32_t elapsed_ms = 0;
+  uint32_t continuous_low_ms = 0;
+  bool led_toggle = false;
+
+  while (elapsed_ms < cal_constants::WINDOW_DURATION_MS) {
+    bool is_low = !openhvac_gpio_read(boot_pin);
+
+    if (is_low) {
+      continuous_low_ms += cal_constants::SAMPLE_INTERVAL_MS;
+      if (continuous_low_ms >= cal_constants::HOLD_REQUIRED_MS) {
+        if (status_led_pin >= 0) {
+          openhvac_gpio_write(status_led_pin, true);
+        }
+        return true;
+      }
+    } else {
+      continuous_low_ms = 0;
+    }
+
+    if (status_led_pin >= 0 && (elapsed_ms % 60) == 0) {
+      led_toggle = !led_toggle;
+      openhvac_gpio_write(status_led_pin, led_toggle);
+    }
+
+    openhvac_delay_ms(cal_constants::SAMPLE_INTERVAL_MS);
+    elapsed_ms += cal_constants::SAMPLE_INTERVAL_MS;
+  }
+
+  if (status_led_pin >= 0) {
+    openhvac_gpio_write(status_led_pin, false);
+  }
+
+  return false;
+}
+
+CalibrationResult FactoryCalibration::execute_self_calibration(const BoardProfile *hw, int status_led_pin) {
+  CalibrationResult res{};
+  res.executed = true;
+
+  if (hw == nullptr || hw->adc_pin == 0xFF) {
+    res.success = false;
+    res.status_msg = "Invalid hardware profile or missing ADC pin";
+    fputs("[CAL:FAIL] Invalid hardware profile or missing ADC pin.\n", stdout);
+    fflush(stdout);
+    return res;
+  }
+
+  uint16_t target_v_mv = resolve_target_voltage_mv(hw);
+  res.target_voltage_mv = target_v_mv;
+
+  // Oversample ADC across several AC cycles to filter out power supply switching ripple
+  uint32_t sum_mv = 0;
+  for (uint16_t i = 0; i < cal_constants::CALIBRATION_SAMPLES; i++) {
+    sum_mv += openhvac_adc_sample_mv(hw->adc_pin);
+    openhvac_delay_ms(2);
+  }
+  uint32_t avg_pin_mv = sum_mv / cal_constants::CALIBRATION_SAMPLES;
+  res.measured_raw_mv = avg_pin_mv;
+
+  // Calculate actual divider ratio in milli-units: (V_target * 1000) / V_pin
+  uint32_t div_milli = compute_divider_ratio_milli(target_v_mv, avg_pin_mv);
+  if (div_milli == 0) {
+    res.success = false;
+    res.status_msg = "ADC voltage too low (rail unpowered / disconnected)";
+    char err_buf[96];
+    snprintf(err_buf, sizeof(err_buf), "[CAL:FAIL] Pin voltage too low (%u mV < 200 mV). Line unpowered!\n",
+             static_cast<unsigned int>(avg_pin_mv));
+    fputs(err_buf, stdout);
+    fflush(stdout);
+    return res;
+  }
+
+  if (!is_divider_in_bounds(div_milli)) {
+    res.success = false;
+    res.status_msg = "Calculated divider out of acceptable range (0.5x - 25.0x)";
+    char err_buf[96];
+    snprintf(err_buf, sizeof(err_buf), "[CAL:FAIL] Divider ratio %.3f out of bounds (0.5 - 25.0)!\n",
+             div_milli / 1000.0f);
+    fputs(err_buf, stdout);
+    fflush(stdout);
+    return res;
+  }
+
+  res.cal_divider_milli = static_cast<uint16_t>(div_milli);
+  res.cal_divider = static_cast<float>(div_milli) / 1000.0f;
+
+  res.success = true;
+  res.status_msg = "Calibrated in-memory";
+  char log_buf[140];
+  snprintf(log_buf, sizeof(log_buf),
+           "[CAL:PASS] Target=%u mV | MeasuredPin=%u mV | CalDivider=%.3f (Applied in-memory)\n",
+           static_cast<unsigned int>(res.target_voltage_mv),
+           static_cast<unsigned int>(res.measured_raw_mv),
+           res.cal_divider);
+  fputs(log_buf, stdout);
+  fflush(stdout);
+
+  // Visual Pass Indication: 3 rapid LED flashes then solid ON
+  if (status_led_pin >= 0) {
+    bool led_on = (hw != nullptr) ? !hw->led_inverted : true;
+    bool led_off = !led_on;
+    for (int i = 0; i < 3; i++) {
+      openhvac_gpio_write(status_led_pin, led_on);
+      openhvac_delay_ms(80);
+      openhvac_gpio_write(status_led_pin, led_off);
+      openhvac_delay_ms(80);
+    }
+    openhvac_gpio_write(status_led_pin, led_on);
+  }
+
+  return res;
+}
+
+}  // namespace openhvac_core
+}  // namespace esphome

@@ -1,0 +1,77 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <map>
+#include <functional>
+#include "openhvac_events.h"
+#include "egress_debouncer.h"
+#include "connection_latch.h"
+
+namespace esphome {
+namespace openhvac_core {
+
+class EventDispatcher {
+ public:
+  using EventSink = std::function<void(const std::string &event, const std::map<std::string, std::string> &data)>;
+  using ConnectionPredicate = std::function<bool()>;
+
+  EventDispatcher() = default;
+
+  void loop(uint32_t now);
+  void reset();
+
+  // Downstream Egress & Connection State Injection (Dependency Inversion)
+  void set_event_sink(EventSink sink) { this->sink_ = std::move(sink); }
+  void set_connection_predicate(ConnectionPredicate predicate) { this->connection_predicate_ = std::move(predicate); }
+
+  // Generic raw event emission (prepends default prefix if no namespace is present)
+  void emit_event(const std::string &event_name, const std::map<std::string, std::string> &data = {});
+
+  // Hook called when Home Assistant Native API client finishes TCP handshake
+  void on_client_connected();
+
+  // Typed Domain Event Dispatchers
+  void dispatch_rollback(const OtaRollbackEvent &evt);
+  void dispatch_stability_sealed(const StabilityQualifiedEvent &evt);
+  void dispatch_stability_sealed(const char *slot, uint32_t uptime_s);
+  void dispatch_profile_mismatch(const ProfileMismatchEvent &evt);
+  void dispatch_profile_mismatch(const char *expected, const char *detected);
+  void dispatch_power_fault(const PowerFaultEvent &evt, uint32_t now = 0);
+  void dispatch_bus_link(const BusLinkEvent &evt, uint32_t now = 0);
+
+  // Status & Latch Accessors
+  bool has_pending_rollback() const { return this->rollback_latch_.is_pending(); }
+  bool has_pending_stability() const { return this->stability_latch_.is_pending(); }
+  bool has_pending_profile_mismatch() const { return this->mismatch_latch_.is_pending(); }
+  bool has_pending_power_fault() const { return this->power_fault_debouncer_.is_pending(); }
+  bool has_pending_bus_link() const { return this->bus_link_debouncer_.is_pending(); }
+
+  void set_power_fault_cooldown(uint32_t ms) { this->power_fault_debouncer_.set_cooldown(ms); }
+  void set_bus_link_cooldown(uint32_t ms) { this->bus_link_debouncer_.set_cooldown(ms); }
+
+  const OtaRollbackEvent &get_pending_rollback() const { return this->rollback_latch_.get(); }
+  const StabilityQualifiedEvent &get_pending_stability() const { return this->stability_latch_.get(); }
+  const ProfileMismatchEvent &get_pending_profile_mismatch() const { return this->mismatch_latch_.get(); }
+
+ private:
+  template <typename T>
+  void emit(OpenHvacEventType type, const T &event);
+
+  bool is_api_connected() const;
+
+  EventSink sink_{nullptr};
+  ConnectionPredicate connection_predicate_{nullptr};
+
+  // Connection-gated one-shot latches for boot/lifecycle events
+  ConnectionLatch<OtaRollbackEvent>        rollback_latch_{};
+  ConnectionLatch<StabilityQualifiedEvent> stability_latch_{};
+  ConnectionLatch<ProfileMismatchEvent>    mismatch_latch_{};
+
+  // Modular per-topic egress rate-limiters & debouncers for recurring telemetry
+  EgressDebouncer<PowerFaultEvent>         power_fault_debouncer_{2000};
+  EgressDebouncer<BusLinkEvent>            bus_link_debouncer_{1000};
+};
+
+}  // namespace openhvac_core
+}  // namespace esphome

@@ -1,5 +1,5 @@
 #include "framework/test_framework.h"
-#include "modules/uart_sandbox.h"
+#include "modules/hvac/uart_sandbox.h"
 
 using namespace esphome::openhvac_core;
 

@@ -1,5 +1,5 @@
 #include "framework/test_framework.h"
-#include "modules/openhvac_math.h"
+#include "modules/utils/openhvac_math.h"
 #include <cmath>
 
 using namespace esphome::openhvac_core::math;

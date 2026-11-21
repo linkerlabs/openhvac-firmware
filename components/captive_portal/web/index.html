@@ -565,11 +565,11 @@
           </div>
           <div class="dropzone-label" id="drop-label-main">Choose .ota.bin file</div>
           <div class="dropzone-sub" id="drop-sub-main">Drag file here or click to browse</div>
-          <input type="file" id="ota-file-main" name="update" accept=".bin" style="display:none" onchange="onFileSelected(this, 'main')">
+          <input type="file" id="ota-file-main" name="update" accept=".ota.bin" style="display:none" onchange="onFileSelected(this, 'main')">
         </div>
         <button type="submit" class="btn-connect" id="btn-ota-main" disabled style="opacity:0.5">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v10M17 7l-5-5-5 5M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-          Flash Firmware (.bin)
+          Flash Firmware (.ota.bin)
         </button>
       </form>
 
@@ -661,14 +661,14 @@
     <!-- RECOVERY OTA ACCORDION (Only shown at the bottom in AP mode) -->
     <div class="accordion" id="ota-bottom-accordion">
       <div class="accordion-header" onclick="toggleAccordion('ota-bottom-accordion')">
-        <span>▸ Advanced: Offline Firmware Recovery (.bin)</span>
+        <span>▸ Advanced: Offline Firmware Recovery (.ota.bin)</span>
         <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
       </div>
       <div class="accordion-body">
         <p class="ota-desc">Upload a compiled OpenHVAC binary to re-flash the controller directly over AP mode.</p>
         <form method="POST" action="/update" enctype="multipart/form-data" onsubmit="handleOtaUpload(event, 'bottom')">
-          <input type="file" id="ota-file-bottom" name="update" accept=".bin" required onchange="onFileSelected(this, 'bottom')">
-          <button type="submit" class="btn-connect" id="btn-ota-bottom" style="margin-top:8px">Flash Firmware (.bin)</button>
+          <input type="file" id="ota-file-bottom" name="update" accept=".ota.bin" required onchange="onFileSelected(this, 'bottom')">
+          <button type="submit" class="btn-connect" id="btn-ota-bottom" style="margin-top:8px">Flash Firmware (.ota.bin)</button>
         </form>
         <div id="ota-progress-bottom" class="progress-wrap" style="display:none">
           <div class="progress-bar-bg"><div class="progress-bar-fill" id="ota-fill-bottom"></div></div>
@@ -767,6 +767,17 @@
       const btn = document.getElementById("btn-ota-" + target);
       if (input.files && input.files[0]) {
         const file = input.files[0];
+        if (!file.name.endsWith(".ota.bin")) {
+          alert("Invalid file: " + file.name + "\n\nPlease select an official OpenHVAC OTA binary (*.ota.bin).\n\nFactory binaries (*.factory.bin) contain bootloader and partition tables intended only for USB flashing via esptool.");
+          input.value = "";
+          if (label) label.textContent = "Choose .ota.bin file";
+          if (sub) sub.textContent = "Drag file here or click to browse";
+          if (btn) {
+            btn.disabled = true;
+            btn.style.opacity = "0.5";
+          }
+          return;
+        }
         if (label) label.textContent = file.name;
         if (sub) sub.textContent = (file.size / 1024).toFixed(1) + " KB ready to flash";
         if (btn) {

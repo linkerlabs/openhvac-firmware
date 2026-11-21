@@ -1,6 +1,6 @@
 #include "framework/test_framework.h"
-#include "modules/system_evaluator.h"
-#include "modules/bus_monitor.h"
+#include "modules/lifecycle/system_evaluator.h"
+#include "modules/hvac/bus_monitor.h"
 #include <string>
 
 #ifndef ESP_RST_BROWNOUT

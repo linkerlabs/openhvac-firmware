@@ -4,16 +4,16 @@
 #include "esphome/core/component.h"
 #include "esphome/core/hal.h"
 
-#include "board_profile.h"
-#include "modules/power_monitor/power_monitor.h"
-#include "modules/bus_monitor.h"
-#include "modules/diag_server.h"
-#include "modules/telemetry_streamer.h"
-#include "modules/system_lifecycle.h"
-#include "modules/ota_slot_manager.h"
-#include "modules/hardware_identity.h"
-#include "modules/event_dispatcher.h"
-#include "modules/status_led_manager.h"
+#include "modules/hardware/board_profile.h"
+#include "modules/power/power_monitor.h"
+#include "modules/hvac/bus_monitor.h"
+#include "modules/telemetry/diag_server.h"
+#include "modules/telemetry/telemetry_streamer.h"
+#include "modules/lifecycle/system_lifecycle.h"
+#include "modules/lifecycle/ota_slot_manager.h"
+#include "modules/hardware/hardware_identity.h"
+#include "modules/events/event_dispatcher.h"
+#include "modules/hardware/status_led_manager.h"
 
 #if __has_include("build_info.h")
 #include "build_info.h"
@@ -71,4 +71,4 @@ class OpenHVACCore : public Component {
 }  // namespace openhvac_core
 }  // namespace esphome
 
-#include "modules/telemetry_dispatcher.h"
+#include "modules/telemetry/telemetry_dispatcher.h"

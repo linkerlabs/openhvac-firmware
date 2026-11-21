@@ -1,5 +1,5 @@
 #include "framework/test_framework.h"
-#include "modules/diagnostic_tag_filter.h"
+#include "modules/telemetry/diagnostic_tag_filter.h"
 #include <string>
 
 using namespace esphome::openhvac_core;

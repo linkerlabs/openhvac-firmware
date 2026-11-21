@@ -1,0 +1,207 @@
+#include "system_info.h"
+#include "openhvac_math.h"
+#include "../../openhvac_config.h"
+#include <cstdio>
+#include <array>
+#include <cmath>
+
+#if __has_include("../../build_info.h")
+#include "../../build_info.h"
+#elif __has_include("build_info.h")
+#include "build_info.h"
+#elif __has_include("../../linter_defaults.h")
+#include "../../linter_defaults.h"
+#elif __has_include("linter_defaults.h")
+#include "linter_defaults.h"
+#endif
+
+#ifdef USE_ESP32
+#include "esphome/core/helpers.h"
+#include <esp_app_desc.h>
+#include <esp_netif.h>
+#if defined(USE_ESP32_VARIANT_ESP32)
+extern "C" {
+uint8_t temprature_sens_read();
+}
+#endif
+#endif
+
+#if defined(USE_NETWORK)
+#include "esphome/components/network/util.h"
+#endif
+
+#if defined(USE_WIFI)
+#include "esphome/components/wifi/wifi_component.h"
+#endif
+
+namespace esphome {
+namespace openhvac_core {
+namespace system_info {
+
+static INetworkStatusProvider *g_network_provider = nullptr;
+
+void set_network_status_provider(INetworkStatusProvider *provider) {
+  g_network_provider = provider;
+}
+
+#ifndef USE_ESP32
+static float g_mock_internal_temp = NAN;
+static std::string g_mock_elf_sha256 = "";
+
+void set_mock_internal_temp_c(float temp) {
+  g_mock_internal_temp = temp;
+}
+
+void set_mock_elf_sha256(const std::string &sha) {
+  g_mock_elf_sha256 = sha;
+}
+#endif
+
+std::string get_elf_sha256() {
+#ifndef USE_ESP32
+  if (!g_mock_elf_sha256.empty()) {
+    return g_mock_elf_sha256;
+  }
+#endif
+#ifdef USE_ESP32
+  const esp_app_desc_t *app_desc = esp_app_get_description();
+  if (app_desc != nullptr) {
+    char sha_buf[65] = {0};
+    for (size_t i = 0; i < 32; ++i) {
+      snprintf(&sha_buf[i * 2], 3, "%02x", app_desc->app_elf_sha256[i]);
+    }
+    sha_buf[64] = '\0';
+    return std::string(sha_buf);
+  }
+  // Fallback to minimal retrieval API if app_desc is unavailable
+  char sha_fallback[buffers::SHA256_HEX_LEN] = {0};
+  if (esp_app_get_elf_sha256(sha_fallback, sizeof(sha_fallback)) > 0) {
+    return std::string(sha_fallback);
+  }
+#endif
+  return "";
+}
+
+std::string get_short_sha() {
+  std::string sha = get_elf_sha256();
+  return sha.length() >= 8 ? sha.substr(0, 8) : "unknown";
+}
+
+std::string get_ip_address() {
+  if (g_network_provider != nullptr) {
+    return g_network_provider->get_network_status().ip;
+  }
+#ifdef USE_NETWORK
+  if (network::is_connected()) {
+    auto addrs = network::get_ip_addresses();
+    for (const auto &addr : addrs) {
+      if (addr.is_set() && addr.is_ip4()) {
+        char buf[network::IP_ADDRESS_BUFFER_SIZE];
+        addr.str_to(buf);
+        return std::string(buf);
+      }
+    }
+  }
+#endif
+#ifdef USE_ESP32
+  esp_netif_t *ap_netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+  if (ap_netif != nullptr) {
+    esp_netif_ip_info_t ip_info;
+    if (esp_netif_get_ip_info(ap_netif, &ip_info) == ESP_OK && ip_info.ip.addr != 0) {
+      char buf[32];
+      snprintf(buf, sizeof(buf), IPSTR " (AP Mode)", IP2STR(&ip_info.ip));
+      return std::string(buf);
+    }
+  }
+#endif
+  return "Offline / Connecting...";
+}
+
+std::string get_wifi_ssid() {
+  if (g_network_provider != nullptr) {
+    return g_network_provider->get_network_status().ssid;
+  }
+#if defined(USE_WIFI)
+  if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
+    std::array<char, wifi::SSID_BUFFER_SIZE> buf{};
+    const char *ssid = wifi::global_wifi_component->wifi_ssid_to(buf);
+    return (ssid != nullptr && ssid[0] != '\0') ? std::string(ssid) : "Unknown";
+  }
+#endif
+  return "Disconnected";
+}
+
+int8_t get_wifi_rssi() {
+  if (g_network_provider != nullptr) {
+    return g_network_provider->get_network_status().rssi;
+  }
+#if defined(USE_WIFI)
+  if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
+    return wifi::global_wifi_component->wifi_rssi();
+  }
+#endif
+  return -127;
+}
+
+std::string get_mac_address() {
+#if defined(USE_ESP32)
+  return get_mac_address_pretty();
+#else
+  return "AA:BB:CC:DD:EE:FF";
+#endif
+}
+
+std::string get_build_summary() {
+  return std::string(OPENHVAC_GIT_BRANCH) + "@" + OPENHVAC_GIT_COMMIT + " (" + __DATE__ " " + __TIME__ + ")";
+}
+
+std::string get_hvac_lib_summary() {
+#if defined(OPENHVAC_HVAC_INTEGRATION) && defined(OPENHVAC_HVAC_LIB_VERSION)
+  std::string integration = OPENHVAC_HVAC_INTEGRATION;
+  std::string ver = OPENHVAC_HVAC_LIB_VERSION;
+  if (ver.empty() || ver == "native") {
+    return integration + " (native)";
+  }
+  return integration + " @" + ver;
+#elif defined(OPENHVAC_HVAC_INTEGRATION)
+  return std::string(OPENHVAC_HVAC_INTEGRATION) + " (native)";
+#else
+  return "generic (native)";
+#endif
+}
+
+float get_internal_temp_c() {
+#ifndef USE_ESP32
+  if (std::isfinite(g_mock_internal_temp)) {
+    return g_mock_internal_temp;
+  }
+#endif
+#if defined(USE_ESP32) && defined(USE_ESP32_VARIANT_ESP32)
+  uint8_t raw = temprature_sens_read();
+  if (raw != 128) {
+    float temp = (raw - 32) / 1.8f;
+    return math::round_1dp(temp);
+  }
+#endif
+  return NAN;
+}
+
+const char *get_firmware_version() {
+#if defined(OPENHVAC_FIRMWARE_VERSION)
+  return OPENHVAC_FIRMWARE_VERSION;
+#else
+  return "dev";
+#endif
+}
+
+const char *get_brand() {
+#if defined(OPENHVAC_BRAND)
+  return OPENHVAC_BRAND;
+#else
+  return "generic";
+#endif
+}
+
+}  // namespace system_info
+}  // namespace openhvac_core
+}  // namespace esphome

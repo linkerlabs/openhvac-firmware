@@ -1,6 +1,6 @@
 #include "framework/test_framework.h"
-#include "modules/flight_log_buffer.h"
-#include "modules/diag_server.h"
+#include "modules/telemetry/flight_log_buffer.h"
+#include "modules/telemetry/diag_server.h"
 #include <cstring>
 #include <string>
 

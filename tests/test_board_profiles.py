@@ -80,10 +80,10 @@ class TestBoardProfiles(unittest.TestCase):
         core_yaml = (SERVICES_DIR / "core.yaml").read_text(encoding="utf-8")
         common_yaml = (SERVICES_DIR / "common.yaml").read_text(encoding="utf-8")
         core_cpp = (REPO_ROOT / "components" / "openhvac_core" / "openhvac_core.cpp").read_text(encoding="utf-8")
-        telemetry_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry_streamer.cpp").read_text(encoding="utf-8")
-        dispatcher_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry_dispatcher.h").read_text(encoding="utf-8")
-        dispatcher_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry_dispatcher.cpp").read_text(encoding="utf-8")
-        evaluator_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "system_evaluator.cpp").read_text(encoding="utf-8")
+        telemetry_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry" / "telemetry_streamer.cpp").read_text(encoding="utf-8")
+        dispatcher_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry" / "telemetry_dispatcher.h").read_text(encoding="utf-8")
+        dispatcher_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry" / "telemetry_dispatcher.cpp").read_text(encoding="utf-8")
+        evaluator_cpp = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "lifecycle" / "system_evaluator.cpp").read_text(encoding="utf-8")
         core_subsystem_sources = core_cpp + telemetry_cpp + dispatcher_h + dispatcher_cpp + evaluator_cpp
 
         # Subsystem accessor pattern in core.yaml and C++ coordinator
@@ -109,41 +109,72 @@ class TestBoardProfiles(unittest.TestCase):
         self.assertTrue(modules_dir.is_dir())
 
         expected_modules = [
-            "boot_banner.cpp",
-            "boot_banner.h",
-            "boot_diagnostics.cpp",
-            "boot_diagnostics.h",
-            "bus_monitor.cpp",
-            "bus_monitor.h",
-            "diag_server.cpp",
-            "diag_server.h",
-            "factory_calibration.cpp",
-            "factory_calibration.h",
-            "flight_log_buffer.cpp",
-            "flight_log_buffer.h",
-            "hardware_identity.cpp",
-            "hardware_identity.h",
-            "power_monitor/power_monitor.cpp",
-            "power_monitor/power_monitor.h",
-            "power_monitor/transient_valley_detector.h",
-            "power_monitor/analog_noise_analyzer.h",
-            "power_monitor/dc_signal_filter.h",
-            "provisioning_guard.cpp",
-            "provisioning_guard.h",
-            "system_info.cpp",
-            "system_info.h",
-            "system_lifecycle.cpp",
-            "system_lifecycle.h",
-            "system_evaluator.cpp",
-            "system_evaluator.h",
-            "bounded_json_writer.h",
-            "telemetry_dispatcher.cpp",
-            "telemetry_dispatcher.h",
-            "telemetry_streamer.cpp",
-            "telemetry_streamer.h",
-            "status_led_manager.cpp",
-            "status_led_manager.h",
-            "egress_debouncer.h",
+            # Hardware
+            "hardware/board_profile.h",
+            "hardware/board_profile.cpp",
+            "hardware/board_variants.h",
+            "hardware/factory_data.h",
+            "hardware/factory_calibration.h",
+            "hardware/factory_calibration.cpp",
+            "hardware/hardware_identity.h",
+            "hardware/hardware_identity.cpp",
+            "hardware/openhvac_descriptor.h",
+            "hardware/provisioning_guard.h",
+            "hardware/provisioning_guard.cpp",
+            "hardware/status_led_manager.h",
+            "hardware/status_led_manager.cpp",
+            "hardware/openhvac_hal.h",
+
+            # Power
+            "power/power_monitor.h",
+            "power/power_monitor.cpp",
+            "power/power_constants.h",
+            "power/dc_signal_filter.h",
+            "power/transient_valley_detector.h",
+            "power/analog_noise_analyzer.h",
+
+            # Lifecycle
+            "lifecycle/system_lifecycle.h",
+            "lifecycle/system_lifecycle.cpp",
+            "lifecycle/ota_slot_manager.h",
+            "lifecycle/ota_slot_manager.cpp",
+            "lifecycle/system_evaluator.h",
+            "lifecycle/system_evaluator.cpp",
+
+            # Events
+            "events/event_dispatcher.h",
+            "events/event_dispatcher.cpp",
+            "events/openhvac_events.h",
+            "events/connection_latch.h",
+            "events/egress_debouncer.h",
+
+            # Telemetry
+            "telemetry/telemetry_dispatcher.h",
+            "telemetry/telemetry_dispatcher.cpp",
+            "telemetry/telemetry_streamer.h",
+            "telemetry/telemetry_streamer.cpp",
+            "telemetry/diag_server.h",
+            "telemetry/diag_server.cpp",
+            "telemetry/flight_log_buffer.h",
+            "telemetry/flight_log_buffer.cpp",
+            "telemetry/diagnostic_tag_filter.h",
+            "telemetry/diagnostic_tag_filter.cpp",
+            "telemetry/boot_banner.h",
+            "telemetry/boot_banner.cpp",
+
+            # HVAC
+            "hvac/bus_monitor.h",
+            "hvac/bus_monitor.cpp",
+            "hvac/hvac_config.h",
+            "hvac/hvac_config.cpp",
+            "hvac/uart_sandbox.h",
+            "hvac/uart_sandbox.cpp",
+
+            # Utils
+            "utils/bounded_json_writer.h",
+            "utils/openhvac_math.h",
+            "utils/system_info.h",
+            "utils/system_info.cpp",
         ]
         for mod in expected_modules:
             self.assertTrue(
@@ -154,8 +185,8 @@ class TestBoardProfiles(unittest.TestCase):
     def test_bounded_json_guardrail_budget(self):
         """Enforce that TelemetryDispatcher uses BoundedJsonWriter with <= 512B stack budgets and <= 640B for all."""
         from toolchain.config import REPO_ROOT
-        dispatcher_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry_dispatcher.h").read_text(encoding="utf-8")
-        writer_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "bounded_json_writer.h").read_text(encoding="utf-8")
+        dispatcher_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry" / "telemetry_dispatcher.h").read_text(encoding="utf-8")
+        writer_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "utils" / "bounded_json_writer.h").read_text(encoding="utf-8")
 
         self.assertIn("BoundedJsonWriter", writer_h)
         self.assertIn("STACK_SAFE_LIMIT = 640", writer_h)

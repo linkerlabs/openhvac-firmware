@@ -1,3 +1,3 @@
 #pragma once
 
-#include "modules/diag_server.h"
+#include "modules/telemetry/diag_server.h"

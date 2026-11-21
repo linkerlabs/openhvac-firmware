@@ -1,5 +1,5 @@
 #include "framework/test_framework.h"
-#include "modules/status_led_manager.h"
+#include "modules/hardware/status_led_manager.h"
 
 using namespace esphome::openhvac_core;
 

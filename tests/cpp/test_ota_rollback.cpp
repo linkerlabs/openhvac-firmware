@@ -1,6 +1,6 @@
 #include "framework/test_framework.h"
-#include "modules/openhvac_descriptor.h"
-#include "modules/ota_slot_manager.h"
+#include "modules/hardware/openhvac_descriptor.h"
+#include "modules/lifecycle/ota_slot_manager.h"
 #include <cstring>
 #include <string>
 

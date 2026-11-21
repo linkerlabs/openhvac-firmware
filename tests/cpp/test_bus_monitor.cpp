@@ -1,5 +1,5 @@
 #include "framework/test_framework.h"
-#include "modules/bus_monitor.h"
+#include "modules/hvac/bus_monitor.h"
 #include "esphome/core/hal.h"
 #include <cstring>
 #include <string>

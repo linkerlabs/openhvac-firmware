@@ -1,5 +1,5 @@
 #include "framework/test_framework.h"
-#include "modules/factory_calibration.h"
+#include "modules/hardware/factory_calibration.h"
 
 using namespace esphome::openhvac_core;
 

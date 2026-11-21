@@ -1,5 +1,5 @@
 #define private public
-#include "modules/diag_server.h"
+#include "modules/telemetry/diag_server.h"
 #undef private
 #include <string>
 #include <vector>

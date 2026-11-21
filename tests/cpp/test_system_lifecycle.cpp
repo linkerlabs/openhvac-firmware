@@ -1,6 +1,6 @@
 #include "framework/test_framework.h"
-#include "modules/system_lifecycle.h"
-#include "modules/ota_slot_manager.h"
+#include "modules/lifecycle/system_lifecycle.h"
+#include "modules/lifecycle/ota_slot_manager.h"
 #include "esphome/core/hal.h"
 #include <string>
 

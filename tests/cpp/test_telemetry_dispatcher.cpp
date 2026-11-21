@@ -1,8 +1,8 @@
 #include "framework/test_framework.h"
 #include "mock_json.h"
-#include "modules/bounded_json_writer.h"
-#include "modules/telemetry_dispatcher.h"
-#include "modules/hardware_identity.h"
+#include "modules/utils/bounded_json_writer.h"
+#include "modules/telemetry/telemetry_dispatcher.h"
+#include "modules/hardware/hardware_identity.h"
 #include <cstring>
 #include <string>
 

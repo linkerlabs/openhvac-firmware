@@ -1,8 +1,8 @@
 #include "framework/test_framework.h"
-#include "modules/power_monitor/dc_signal_filter.h"
-#include "modules/power_monitor/transient_valley_detector.h"
-#include "modules/power_monitor/analog_noise_analyzer.h"
-#include "modules/power_monitor/power_monitor.h"
+#include "modules/power/dc_signal_filter.h"
+#include "modules/power/transient_valley_detector.h"
+#include "modules/power/analog_noise_analyzer.h"
+#include "modules/power/power_monitor.h"
 
 using namespace esphome::openhvac_core;
 

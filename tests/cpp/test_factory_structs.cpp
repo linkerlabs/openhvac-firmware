@@ -1,6 +1,6 @@
 #include "framework/test_framework.h"
-#include "board_profile.h"
-#include "factory_data.h"
+#include "modules/hardware/board_profile.h"
+#include "modules/hardware/factory_data.h"
 #include <cstring>
 
 using namespace esphome::openhvac_core;

@@ -1,5 +1,5 @@
 #include "framework/test_framework.h"
-#include "modules/hvac_config.h"
+#include "modules/hvac/hvac_config.h"
 #include <cstring>
 #include <string>
 

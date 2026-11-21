@@ -1,7 +1,7 @@
 #include "framework/test_framework.h"
-#include "modules/ota_slot_manager.h"
-#include "modules/system_lifecycle.h"
-#include "modules/system_evaluator.h"
+#include "modules/lifecycle/ota_slot_manager.h"
+#include "modules/lifecycle/system_lifecycle.h"
+#include "modules/lifecycle/system_evaluator.h"
 #include <string>
 
 using namespace esphome::openhvac_core;
