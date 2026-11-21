@@ -107,7 +107,7 @@ TEST_CASE(test_power_monitor_nominal_operation) {
   pwr.init(&hw);
 
   // Pin sees 1650 mV -> with 2.0x divider, rail is 3300 mV (3.30V)
-  pwr.inject_sample_for_test(1650);
+  pwr.process_sample_mv(1650);
 
   CHECK_EQ(pwr.get_state(), PowerRailState::NOMINAL);
   CHECK_FALSE(pwr.is_fault());
@@ -126,16 +126,16 @@ TEST_CASE(test_power_monitor_fast_attack_transient_sag_capture) {
   pwr.init(&hw);
 
   // Cold baseline at 3300 mV
-  pwr.inject_sample_for_test(1650);
+  pwr.process_sample_mv(1650);
   pwr.record_post_rf_voltage(3.30f);
   CHECK_EQ(pwr.get_max_dip_mv(), 0);
 
   // Inject a single-sample transient sag down to 2800 mV (pin sees 1400 mV)
-  pwr.inject_sample_for_test(1400);
+  pwr.process_sample_mv(1400);
   CHECK_EQ(pwr.get_max_dip_mv(), 500);
 
   // Rail immediately recovers on next sample
-  pwr.inject_sample_for_test(1650);
+  pwr.process_sample_mv(1650);
   // Fast-attack peak valley must remain latched!
   CHECK_EQ(pwr.get_max_dip_mv(), 500);
 }
@@ -152,12 +152,12 @@ TEST_CASE(test_power_monitor_floating_adc_detection) {
 
   // Simulate floating CMOS pin picking up 50Hz AC mains hum:
   // Alternating between ~250 mV and ~750 mV rail (pin: 125 mV and 375 mV)
-  pwr.inject_sample_for_test(125);  // 250 mV
-  pwr.inject_sample_for_test(375);  // 750 mV
-  pwr.inject_sample_for_test(130);  // 260 mV
-  pwr.inject_sample_for_test(370);  // 740 mV
-  pwr.inject_sample_for_test(120);  // 240 mV
-  pwr.inject_sample_for_test(380);  // 760 mV
+  pwr.process_sample_mv(125);  // 250 mV
+  pwr.process_sample_mv(375);  // 750 mV
+  pwr.process_sample_mv(130);  // 260 mV
+  pwr.process_sample_mv(370);  // 740 mV
+  pwr.process_sample_mv(120);  // 240 mV
+  pwr.process_sample_mv(380);  // 760 mV
 
   // Large spread (> 250mV) + crossings across 500mV boundary must trigger SENSOR_FLOATING
   CHECK_EQ(pwr.get_state(), PowerRailState::SENSOR_FLOATING);
@@ -178,7 +178,7 @@ TEST_CASE(test_power_monitor_unpowered_rail_detection) {
 
   // Steady low voltage: pin sees 50 mV (rail 100 mV) with zero noise
   for (int i = 0; i < 8; i++) {
-    pwr.inject_sample_for_test(50);
+    pwr.process_sample_mv(50);
   }
 
   CHECK_EQ(pwr.get_state(), PowerRailState::UNPOWERED);
@@ -200,7 +200,7 @@ TEST_CASE(test_power_monitor_undervoltage_brownout_detection) {
 
   // Steady undervoltage: pin sees 1400 mV (rail 2800 mV < 3000 mV)
   for (int i = 0; i < 8; i++) {
-    pwr.inject_sample_for_test(1400);
+    pwr.process_sample_mv(1400);
   }
 
   CHECK_EQ(pwr.get_state(), PowerRailState::BROWNOUT);
@@ -222,7 +222,7 @@ TEST_CASE(test_power_monitor_overvoltage_detection) {
 
   // Steady overvoltage: pin sees 1850 mV (rail 3700 mV > 3600 mV)
   for (int i = 0; i < 8; i++) {
-    pwr.inject_sample_for_test(1850);
+    pwr.process_sample_mv(1850);
   }
 
   CHECK_EQ(pwr.get_state(), PowerRailState::OVERVOLTAGE);
@@ -243,18 +243,44 @@ TEST_CASE(test_power_monitor_recovery_to_nominal) {
 
   // 1. Initially floating
   for (int i = 0; i < 6; i++) {
-    pwr.inject_sample_for_test((i % 2 == 0) ? 120 : 380);
+    pwr.process_sample_mv((i % 2 == 0) ? 120 : 380);
   }
   CHECK_EQ(pwr.get_state(), PowerRailState::SENSOR_FLOATING);
   CHECK(pwr.is_fault());
 
   // 2. Hardware voltage divider connected, rail stabilizes at 3300 mV
   for (int i = 0; i < 16; i++) {
-    pwr.inject_sample_for_test(1650);
+    pwr.process_sample_mv(1650);
   }
 
   CHECK_EQ(pwr.get_state(), PowerRailState::NOMINAL);
   CHECK_FALSE(pwr.is_fault());
   CHECK_EQ(std::string(pwr.get_fault_reason()), "nominal");
   CHECK_EQ(std::string(pwr.get_health_summary()), "Healthy");
+}
+
+TEST_CASE(test_power_monitor_as_event_conversion) {
+  BoardProfile hw{};
+  hw.adc_pin = 33;
+  hw.divider_ratio = 2.0f;
+  hw.min_operating_v = 3.0f;
+  hw.max_operating_v = 3.6f;
+
+  PowerMonitor pwr;
+  pwr.init(&hw);
+
+  pwr.process_sample_mv(1650);  // 3300 mV
+  PowerFaultEvent evt = pwr.as_event();
+  CHECK_FALSE(evt.in_fault);
+  CHECK_EQ(evt.dip_mv, 0);
+  CHECK(evt.supply_mv >= 3290 && evt.supply_mv <= 3310);
+  CHECK_EQ(std::string(evt.reason), "nominal");
+
+  // Trigger brownout
+  for (int i = 0; i < 8; i++) {
+    pwr.process_sample_mv(1300);  // 2600 mV
+  }
+  PowerFaultEvent fault_evt = pwr.as_event();
+  CHECK(fault_evt.in_fault);
+  CHECK_EQ(std::string(fault_evt.reason), "undervoltage");
 }

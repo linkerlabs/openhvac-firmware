@@ -7,6 +7,7 @@
 #include "dc_signal_filter.h"
 #include "transient_valley_detector.h"
 #include "analog_noise_analyzer.h"
+#include "../openhvac_events.h"
 #include "../../board_profile.h"
 
 namespace esphome {
@@ -37,10 +38,15 @@ class PowerMonitor {
 
   void init(const BoardProfile *hw);
   void setup(const BoardProfile *hw);
+  void loop() { this->sample_voltage(); }
   float sample_voltage();
+  void sample_post_rf();
   void process_sample_mv(uint32_t raw_pin_mv);
 
   float get_last_voltage() const { return this->dc_filter_.get(); }
+  uint32_t get_last_voltage_mv() const {
+    return static_cast<uint32_t>(this->dc_filter_.get() * power_constants::VOLTS_TO_MILLIVOLTS);
+  }
   float get_instantaneous_voltage() const { return this->instantaneous_voltage_; }
   uint16_t get_cold_voltage_mv() const { return this->valley_detector_.get_baseline(); }
   uint16_t get_post_rf_voltage_mv() const { return this->valley_detector_.get_post_rf_mv(); }
@@ -54,15 +60,21 @@ class PowerMonitor {
   const char *get_target_name() const;
   float get_divider() const;
 
-  // Sub-primitive accessors for advanced telemetry or testing
+  PowerFaultEvent as_event() const {
+    return {
+      this->is_fault(),
+      static_cast<int32_t>(this->get_max_dip_mv()),
+      this->get_last_voltage_mv(),
+      this->get_fault_reason()
+    };
+  }
+
+  // Sub-primitive accessors for advanced telemetry or diagnostics
   const TransientValleyDetector &get_valley_detector() const { return this->valley_detector_; }
   const AnalogNoiseAnalyzer<power_constants::DEFAULT_WINDOW_SIZE> &get_noise_analyzer() const { return this->noise_analyzer_; }
   const DcSignalFilter &get_dc_filter() const { return this->dc_filter_; }
 
-#ifndef USE_ESP32
-  void inject_sample_for_test(uint32_t raw_pin_mv) { this->process_sample_mv(raw_pin_mv); }
-  void reset_state_for_test();
-#endif
+  void reset();
 
  private:
   void classify_rail_state();

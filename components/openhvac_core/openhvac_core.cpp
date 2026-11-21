@@ -127,51 +127,45 @@ void OpenHVACCore::loop() {
   uint32_t now = millis();
 
 #ifdef USE_ESP32
-  // 1. Executive Lifecycle: Loop profiling & 30s stability rollback qualification
+  // 1. Physical Power Rail: Continuous ADC sampling & rail integrity classification
+  this->power_monitor_.loop();
+
+  // 2. Executive Lifecycle: Loop profiling & 30s stability rollback qualification
   bool is_hardware_safe = !this->identity_.is_profile_mismatch() && !this->power_monitor_.is_fault();
   bool is_wifi_connected = (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected());
   this->lifecycle_.loop(now, is_hardware_safe, is_wifi_connected);
 
-  // 2. Wi-Fi Association & RF Rail Dip Measurement
+  // 3. Wi-Fi Association & RF Rail Dip Measurement
   if (!this->wifi_rf_sampled_ && wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
     this->wifi_rf_sampled_ = true;
     uint16_t assoc_ms = static_cast<uint16_t>(now - this->lifecycle_.get_boot_time());
     int8_t rssi = static_cast<int8_t>(wifi::global_wifi_component->wifi_rssi());
     this->lifecycle_.record_wifi_connected(assoc_ms, rssi);
 
-    float v_post_rf = this->power_monitor_.sample_voltage();
-    this->power_monitor_.record_post_rf_voltage(v_post_rf);
-
+    this->power_monitor_.sample_post_rf();
     this->diag_server_.init(ports::DIAG_SERVER);
 
     // Proudly announce Wi-Fi connection and output machine-parseable marker on UART0
     BootBanner::dump_wifi_connected(*this, nullptr);
   }
 
-  // 3. Physical HVAC Comm Bus: UART statistics & frame observation
+  // 4. Physical HVAC Comm Bus: UART statistics & frame observation
   this->bus_monitor_.loop(this->lifecycle_.get_boot_time());
 
-  // 4. Out-of-band Diagnostic Server: Socket polling, client handshake, sniffer draining
+  // 5. Out-of-band Diagnostic Server: Socket polling, client handshake, sniffer draining
   this->diag_server_.loop();
   if (this->diag_server_.is_client_connected()) {
     this->bus_monitor_.drain_to(this->diag_server_);
   }
 
-  // 5. Observability: Periodic 10s health telemetry (emitted when verbose debug is active)
+  // 6. Observability: Periodic 10s health telemetry (emitted when verbose debug is active)
   this->telemetry_.loop(now, *this);
 
-  // 6. Event Dispatcher: Edge-triggered health transitions & pending alerts
-  this->power_monitor_.sample_voltage();
-  bool in_pwr_fault = this->power_monitor_.is_fault();
-  this->event_dispatcher_.dispatch_power_fault(
-      {in_pwr_fault, this->power_monitor_.get_max_dip_mv(),
-       static_cast<uint32_t>(this->power_monitor_.get_last_voltage() * 1000.0f),
-       this->power_monitor_.get_fault_reason()},
-      now);
-
+  // 7. Event Dispatcher: Edge-triggered health transitions & pending alerts
+  this->event_dispatcher_.dispatch_power_fault(this->power_monitor_.as_event(), now);
   this->event_dispatcher_.loop(now);
 
-  // 7. Physical Status LED: Priority Arbiter tick
+  // 8. Physical Status LED: Priority Arbiter tick
   BusState b_state = this->bus_monitor_.get_state();
   bool is_bus_fault = (b_state == BusState::POLARITY_INVERTED ||
                        b_state == BusState::NOISY_OR_BAUD_FAULT ||

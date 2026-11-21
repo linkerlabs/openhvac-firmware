@@ -5,16 +5,20 @@
 namespace esphome {
 namespace openhvac_core {
 
-void PowerMonitor::init(const BoardProfile *hw) {
-  this->hw_ = hw;
-  if (this->hw_ != nullptr && this->hw_->adc_pin != power_constants::INVALID_ADC_PIN) {
-    openhvac_gpio_set_input(this->hw_->adc_pin);
-  }
+void PowerMonitor::reset() {
   this->instantaneous_voltage_ = 0.0f;
   this->state_ = PowerRailState::NOMINAL;
   this->valley_detector_.reset();
   this->noise_analyzer_.reset();
   this->dc_filter_.reset();
+}
+
+void PowerMonitor::init(const BoardProfile *hw) {
+  this->hw_ = hw;
+  if (this->hw_ != nullptr && this->hw_->adc_pin != power_constants::INVALID_ADC_PIN) {
+    openhvac_gpio_set_input(this->hw_->adc_pin);
+  }
+  this->reset();
 }
 
 void PowerMonitor::setup(const BoardProfile *hw) {
@@ -31,6 +35,11 @@ void PowerMonitor::setup(const BoardProfile *hw) {
 
 void PowerMonitor::record_post_rf_voltage(float v_post_rf) {
   this->valley_detector_.record_post_rf(v_post_rf);
+}
+
+void PowerMonitor::sample_post_rf() {
+  float v_post = this->sample_voltage();
+  this->record_post_rf_voltage(v_post);
 }
 
 float PowerMonitor::sample_voltage() {
@@ -139,16 +148,6 @@ const char *PowerMonitor::get_target_name() const {
 float PowerMonitor::get_divider() const {
   return this->hw_ ? this->hw_->divider_ratio : this->fallback_divider_;
 }
-
-#ifndef USE_ESP32
-void PowerMonitor::reset_state_for_test() {
-  this->instantaneous_voltage_ = 0.0f;
-  this->state_ = PowerRailState::NOMINAL;
-  this->valley_detector_.reset();
-  this->noise_analyzer_.reset();
-  this->dc_filter_.reset();
-}
-#endif
 
 }  // namespace openhvac_core
 }  // namespace esphome
