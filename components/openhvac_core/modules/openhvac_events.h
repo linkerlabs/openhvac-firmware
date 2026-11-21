@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
+#include <string>
+#include <map>
 #include <functional>
 
 namespace esphome {
@@ -100,6 +102,23 @@ struct BusLinkEvent {
   bool        polarity_inverted{false};
   const char *reason{"active"};
   const char *bus_status{"synced"};
+
+  bool operator==(const BusLinkEvent &other) const {
+    if (this->is_connected != other.is_connected ||
+        this->polarity_inverted != other.polarity_inverted) {
+      return false;
+    }
+    auto streq = [](const char *a, const char *b) {
+      if (a == b) return true;
+      if (a != nullptr && b != nullptr) return strcmp(a, b) == 0;
+      return false;
+    };
+    return streq(this->reason, other.reason) && streq(this->bus_status, other.bus_status);
+  }
+
+  bool operator!=(const BusLinkEvent &other) const {
+    return !(*this == other);
+  }
 };
 
 /**
@@ -139,8 +158,66 @@ struct StabilityQualifiedEvent {
   const char *active_slot{"ota_0"};
 };
 
+/**
+ * Emitted when physical board silicon hardware is newer than firmware table.
+ */
+struct ProfileMismatchEvent {
+  const char *expected{"unknown"};
+  const char *detected{"unknown"};
+
+  bool operator==(const ProfileMismatchEvent &other) const {
+    auto streq = [](const char *a, const char *b) {
+      if (a == b) return true;
+      if (a != nullptr && b != nullptr) return strcmp(a, b) == 0;
+      return false;
+    };
+    return streq(this->expected, other.expected) && streq(this->detected, other.detected);
+  }
+  bool operator!=(const ProfileMismatchEvent &other) const {
+    return !(*this == other);
+  }
+};
+
 // ==============================================================================
-// 3. Callback Handler Type Aliases
+// 3. Domain Event Payload Serializers (Wire Formatter)
+// ==============================================================================
+
+inline void populate_event_payload(const OtaRollbackEvent &e, std::map<std::string, std::string> &data) {
+  data["failed_slot"] = (e.failed_slot && e.failed_slot[0]) ? e.failed_slot : "ota_1";
+  data["failed_ver"] = (e.failed_ver && e.failed_ver[0]) ? e.failed_ver : "unknown";
+  data["reverted_slot"] = (e.reverted_slot && e.reverted_slot[0]) ? e.reverted_slot : "ota_0";
+  data["reason"] = (e.reason && e.reason[0]) ? e.reason : "bootloop_detected";
+  data["rollback_count"] = std::to_string(e.rollback_count);
+}
+
+inline void populate_event_payload(const StabilityQualifiedEvent &e, std::map<std::string, std::string> &data) {
+  data["slot"] = (e.active_slot && e.active_slot[0]) ? e.active_slot : "ota_0";
+  data["uptime_s"] = std::to_string(e.uptime_ms / 1000);
+}
+
+inline void populate_event_payload(const ProfileMismatchEvent &e, std::map<std::string, std::string> &data) {
+  data["expected"] = (e.expected && e.expected[0]) ? e.expected : "unknown";
+  data["detected"] = (e.detected && e.detected[0]) ? e.detected : "unknown";
+}
+
+inline void populate_event_payload(const PowerFaultEvent &e, std::map<std::string, std::string> &data) {
+  data["dip_mv"] = std::to_string(e.dip_mv);
+  data["supply_mv"] = std::to_string(e.supply_mv);
+  if (e.reason != nullptr && e.reason[0] != '\0') {
+    data["reason"] = e.reason;
+  }
+}
+
+inline void populate_event_payload(const BusLinkEvent &e, std::map<std::string, std::string> &data) {
+  data["polarity_inverted"] = e.polarity_inverted ? "true" : "false";
+  data["reason"] = e.reason ? e.reason : "";
+  if (e.bus_status != nullptr && e.bus_status[0] != '\0') {
+    data["bus_status"] = e.bus_status;
+  }
+}
+
+// ==============================================================================
+// 4. Callback Handler Type Aliases
 // ==============================================================================
 
 // Idiomatic C++ functional delegates (used by Core coordinator & peer listeners)

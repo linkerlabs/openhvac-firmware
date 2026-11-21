@@ -15,10 +15,9 @@ using namespace esphome::openhvac_core;
 
 TEST_CASE(test_event_dispatcher_rollback_latching) {
   EventDispatcher dispatcher;
-  dispatcher.reset_state_for_test();
 
   std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
-  dispatcher.set_mock_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
     captured_events.emplace_back(event, data);
   });
 
@@ -50,10 +49,9 @@ TEST_CASE(test_event_dispatcher_rollback_latching) {
 
 TEST_CASE(test_event_dispatcher_rollback_with_silicon_reason) {
   EventDispatcher dispatcher;
-  dispatcher.reset_state_for_test();
 
   std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
-  dispatcher.set_mock_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
     captured_events.emplace_back(event, data);
   });
 
@@ -68,10 +66,9 @@ TEST_CASE(test_event_dispatcher_rollback_with_silicon_reason) {
 
 TEST_CASE(test_event_dispatcher_stability_sealed) {
   EventDispatcher dispatcher;
-  dispatcher.reset_state_for_test();
 
   std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
-  dispatcher.set_mock_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
     captured_events.emplace_back(event, data);
   });
 
@@ -94,10 +91,9 @@ TEST_CASE(test_event_dispatcher_stability_sealed) {
 TEST_CASE(test_event_dispatcher_power_fault_edge_trigger) {
   openhvac_test::set_millis(1000);
   EventDispatcher dispatcher;
-  dispatcher.reset_state_for_test();
 
   std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
-  dispatcher.set_mock_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
     captured_events.emplace_back(event, data);
   });
 
@@ -128,11 +124,10 @@ TEST_CASE(test_event_dispatcher_power_fault_edge_trigger) {
 TEST_CASE(test_event_dispatcher_power_fault_rate_limiter_and_trailing_settled_latch) {
   openhvac_test::set_millis(1000);
   EventDispatcher dispatcher;
-  dispatcher.reset_state_for_test();
   dispatcher.set_power_fault_cooldown(2000);
 
   std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
-  dispatcher.set_mock_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
     captured_events.emplace_back(event, data);
   });
 
@@ -172,68 +167,210 @@ TEST_CASE(test_event_dispatcher_power_fault_rate_limiter_and_trailing_settled_la
 }
 
 TEST_CASE(test_event_dispatcher_bus_link_edge_trigger) {
+  openhvac_test::set_millis(1000);
   EventDispatcher dispatcher;
-  dispatcher.reset_state_for_test();
+  dispatcher.set_bus_link_cooldown(1000);
 
   std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
-  dispatcher.set_mock_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
     captured_events.emplace_back(event, data);
   });
 
-  // Cable disconnected
-  dispatcher.dispatch_bus_link({false, false, "bus_silent"});
+  // Cable disconnected at t=1000
+  dispatcher.dispatch_bus_link({false, false, "bus_silent"}, 1000);
   CHECK_EQ(captured_events.size(), 1u);
   CHECK_EQ(captured_events[0].second.at("event"), "bus_disconnected");
 
   // Duplicate disconnected suppressed
-  dispatcher.dispatch_bus_link({false, false, "bus_silent"});
+  dispatcher.dispatch_bus_link({false, false, "bus_silent"}, 2050);
   CHECK_EQ(captured_events.size(), 1u);
 
-  // Connected with polarity inverted
-  dispatcher.dispatch_bus_link({true, true, "polarity_inverted", "polarity_inverted"});
+  // Connected with polarity inverted at t=2100 (after 1000ms cooldown)
+  dispatcher.dispatch_bus_link({true, true, "polarity_inverted", "polarity_inverted"}, 2100);
   CHECK_EQ(captured_events.size(), 2u);
   CHECK_EQ(captured_events[1].second.at("event"), "bus_connected");
   CHECK_EQ(captured_events[1].second.at("polarity_inverted"), "true");
 
-  // Classified framing fault
-  dispatcher.dispatch_bus_link({false, false, "framing_fault", "noisy"});
+  // Classified framing fault at t=3200
+  dispatcher.dispatch_bus_link({false, false, "framing_fault", "noisy"}, 3200);
   CHECK_EQ(captured_events.size(), 3u);
   CHECK_EQ(captured_events[2].second.at("event"), "bus_disconnected");
   CHECK_EQ(captured_events[2].second.at("reason"), "framing_fault");
   CHECK_EQ(captured_events[2].second.at("bus_status"), "noisy");
 
-  // Classified protocol mismatch
-  dispatcher.dispatch_bus_link({false, false, "protocol_mismatch", "protocol_mismatch"});
+  // Classified protocol mismatch at t=4300
+  dispatcher.dispatch_bus_link({false, false, "protocol_mismatch", "protocol_mismatch"}, 4300);
   CHECK_EQ(captured_events.size(), 4u);
   CHECK_EQ(captured_events[3].second.at("event"), "bus_disconnected");
   CHECK_EQ(captured_events[3].second.at("reason"), "protocol_mismatch");
   CHECK_EQ(captured_events[3].second.at("bus_status"), "protocol_mismatch");
 }
 
+TEST_CASE(test_event_dispatcher_bus_link_rate_limiter_and_trailing_settled_latch) {
+  openhvac_test::set_millis(1000);
+  EventDispatcher dispatcher;
+  dispatcher.set_bus_link_cooldown(1000);
+
+  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+    captured_events.emplace_back(event, data);
+  });
+
+  // 1. Initial link up at t=1000: leading-edge fires immediately (0ms latency)
+  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 1000);
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK_EQ(captured_events[0].second.at("event"), "bus_connected");
+  CHECK_FALSE(dispatcher.has_pending_bus_link());
+
+  // 2. Loose cable chatter within 1000ms cooldown:
+  // t=1200 disconnected -> latched, NOT fired immediately
+  dispatcher.dispatch_bus_link({false, false, "bus_silent", "offline"}, 1200);
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK(dispatcher.has_pending_bus_link());
+
+  // t=1400 connected again -> candidate matches emitted state -> cancelled!
+  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 1400);
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK_FALSE(dispatcher.has_pending_bus_link());
+
+  // t=1600 disconnected again -> latched
+  dispatcher.dispatch_bus_link({false, false, "cable_disconnected", "offline"}, 1600);
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK(dispatcher.has_pending_bus_link());
+
+  // 3. Loop at t=1800 (cooldown not expired): remains latched
+  dispatcher.loop(1800);
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK(dispatcher.has_pending_bus_link());
+
+  // 4. Cooldown window expires at t=2005 (1005ms after t=1000):
+  dispatcher.loop(2005);
+  CHECK_EQ(captured_events.size(), 2u);
+  CHECK_EQ(captured_events[1].second.at("event"), "bus_disconnected");
+  CHECK_EQ(captured_events[1].second.at("reason"), "cable_disconnected");
+  CHECK_FALSE(dispatcher.has_pending_bus_link());
+}
+
+TEST_CASE(test_event_dispatcher_profile_mismatch_connection_latching) {
+  EventDispatcher dispatcher;
+
+  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+    captured_events.emplace_back(event, data);
+  });
+
+  // 1. Dispatch profile mismatch during boot setup (while offline)
+  dispatcher.dispatch_profile_mismatch("rev1_0", "rev2_0_future");
+  CHECK(dispatcher.has_pending_profile_mismatch());
+  CHECK_EQ(captured_events.size(), 0u);  // Not fired yet while offline
+
+  // 2. Client connects: handshake flushes pending mismatch
+  dispatcher.on_client_connected();
+  CHECK_FALSE(dispatcher.has_pending_profile_mismatch());
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK_EQ(captured_events[0].first, HA_OPENHVAC_EVENT_NAME);
+  CHECK_EQ(captured_events[0].second.at("event"), "profile_mismatch");
+  CHECK_EQ(captured_events[0].second.at("expected"), "rev1_0");
+  CHECK_EQ(captured_events[0].second.at("detected"), "rev2_0_future");
+}
+
+TEST_CASE(test_event_dispatcher_channel_isolation_zero_priority_inversion) {
+  openhvac_test::set_millis(1000);
+  EventDispatcher dispatcher;
+  dispatcher.set_power_fault_cooldown(2000);
+  dispatcher.set_bus_link_cooldown(1000);
+
+  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+    captured_events.emplace_back(event, data);
+  });
+
+  // 1. Bus link event fires at t=1000
+  dispatcher.dispatch_bus_link({false, false, "cable_disconnected"}, 1000);
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK_EQ(captured_events[0].second.at("event"), "bus_disconnected");
+
+  // 2. Critical power fault triggers at t=1005 (only 5ms later):
+  // Must NOT be blocked or delayed by the recent bus link event!
+  dispatcher.dispatch_power_fault({true, -400, 2900, "undervoltage"}, 1005);
+  CHECK_EQ(captured_events.size(), 2u);
+  CHECK_EQ(captured_events[1].second.at("event"), "power_fault_triggered");
+  CHECK_EQ(captured_events[1].second.at("reason"), "undervoltage");
+}
+
 TEST_CASE(test_event_dispatcher_defensive_prefix_guard) {
   EventDispatcher dispatcher;
-  dispatcher.reset_state_for_test();
 
   std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured;
-  dispatcher.set_mock_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
     captured.emplace_back(event, data);
   });
 
   // 1. Un-prefixed event name must be automatically prefixed with "esphome."
-  dispatcher.emit_event_for_test("custom_alert", {{"status", "warning"}});
+  dispatcher.emit_event("custom_alert", {{"status", "warning"}});
   CHECK_EQ(captured.size(), 1u);
   CHECK_EQ(captured[0].first, "esphome.custom_alert");
   CHECK_EQ(captured[0].second.at("status"), "warning");
 
   // 2. Already prefixed event must NOT be double-prefixed
-  dispatcher.emit_event_for_test("esphome.another_event", {{"val", "123"}});
+  dispatcher.emit_event("esphome.another_event", {{"val", "123"}});
   CHECK_EQ(captured.size(), 2u);
   CHECK_EQ(captured[1].first, "esphome.another_event");
 
   // 3. Any third-party dotted domain must be preserved as-is
-  dispatcher.emit_event_for_test("custom_domain.ping", {});
+  dispatcher.emit_event("custom_domain.ping", {});
   CHECK_EQ(captured.size(), 3u);
   CHECK_EQ(captured[2].first, "custom_domain.ping");
+}
+
+TEST_CASE(test_event_dispatcher_lifecycle_reset) {
+  EventDispatcher dispatcher;
+  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured;
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+    captured.emplace_back(event, data);
+  });
+
+  // Latch several events while offline
+  dispatcher.dispatch_rollback({"ota_1", "1.0.1", "ota_0", "bootloop", 1});
+  dispatcher.dispatch_stability_sealed("ota_0", 30);
+  dispatcher.dispatch_profile_mismatch("rev1_0", "rev2_0");
+
+  CHECK(dispatcher.has_pending_rollback());
+  CHECK(dispatcher.has_pending_stability());
+  CHECK(dispatcher.has_pending_profile_mismatch());
+
+  // Execute clean lifecycle reset
+  dispatcher.reset();
+
+  CHECK_FALSE(dispatcher.has_pending_rollback());
+  CHECK_FALSE(dispatcher.has_pending_stability());
+  CHECK_FALSE(dispatcher.has_pending_profile_mismatch());
+  CHECK_FALSE(dispatcher.has_pending_power_fault());
+  CHECK_FALSE(dispatcher.has_pending_bus_link());
+}
+
+TEST_CASE(test_event_dispatcher_dynamic_connection_predicate) {
+  EventDispatcher dispatcher;
+  bool is_connected = false;
+  dispatcher.set_connection_predicate([&]() { return is_connected; });
+
+  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured;
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+    captured.emplace_back(event, data);
+  });
+
+  // 1. Dispatch while predicate returns false -> latched
+  dispatcher.dispatch_profile_mismatch("rev1_0", "rev2_0_future");
+  CHECK(dispatcher.has_pending_profile_mismatch());
+  CHECK_EQ(captured.size(), 0u);
+
+  // 2. Client connects: predicate returns true -> loop automatically flushes pending
+  is_connected = true;
+  dispatcher.loop(1000);
+
+  CHECK_FALSE(dispatcher.has_pending_profile_mismatch());
+  CHECK_EQ(captured.size(), 1u);
+  CHECK_EQ(captured[0].second.at("event"), "profile_mismatch");
 }
 
 TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {

@@ -6,85 +6,71 @@
 #include <functional>
 #include "openhvac_events.h"
 #include "egress_debouncer.h"
+#include "connection_latch.h"
 
 namespace esphome {
 namespace openhvac_core {
 
-class OpenHVACCore;
-
 class EventDispatcher {
  public:
+  using EventSink = std::function<void(const std::string &event, const std::map<std::string, std::string> &data)>;
+  using ConnectionPredicate = std::function<bool()>;
+
   EventDispatcher() = default;
 
-  void setup(OpenHVACCore *core) { this->core_ = core; }
   void loop(uint32_t now);
+  void reset();
+
+  // Downstream Egress & Connection State Injection (Dependency Inversion)
+  void set_event_sink(EventSink sink) { this->sink_ = std::move(sink); }
+  void set_connection_predicate(ConnectionPredicate predicate) { this->connection_predicate_ = std::move(predicate); }
+
+  // Generic raw event emission (prepends default prefix if no namespace is present)
+  void emit_event(const std::string &event_name, const std::map<std::string, std::string> &data = {});
 
   // Hook called when Home Assistant Native API client finishes TCP handshake
   void on_client_connected();
 
   // Typed Domain Event Dispatchers
   void dispatch_rollback(const OtaRollbackEvent &evt);
+  void dispatch_stability_sealed(const StabilityQualifiedEvent &evt);
   void dispatch_stability_sealed(const char *slot, uint32_t uptime_s);
-  void dispatch_power_fault(const PowerFaultEvent &evt, uint32_t now = 0);
-  void dispatch_bus_link(const BusLinkEvent &evt);
+  void dispatch_profile_mismatch(const ProfileMismatchEvent &evt);
   void dispatch_profile_mismatch(const char *expected, const char *detected);
+  void dispatch_power_fault(const PowerFaultEvent &evt, uint32_t now = 0);
+  void dispatch_bus_link(const BusLinkEvent &evt, uint32_t now = 0);
 
   // Status & Latch Accessors
-  bool has_pending_rollback() const { return this->has_pending_rollback_; }
-  bool has_pending_stability() const { return this->has_pending_stability_; }
+  bool has_pending_rollback() const { return this->rollback_latch_.is_pending(); }
+  bool has_pending_stability() const { return this->stability_latch_.is_pending(); }
+  bool has_pending_profile_mismatch() const { return this->mismatch_latch_.is_pending(); }
   bool has_pending_power_fault() const { return this->power_fault_debouncer_.is_pending(); }
-  void set_power_fault_cooldown(uint32_t ms) { this->power_fault_debouncer_.set_cooldown(ms); }
-  OtaRollbackEvent get_pending_rollback() const {
-    return {
-        this->pending_failed_slot_.c_str(),
-        this->pending_failed_ver_.c_str(),
-        this->pending_reverted_slot_.c_str(),
-        this->pending_reason_.c_str(),
-        this->pending_rollback_count_,
-    };
-  }
+  bool has_pending_bus_link() const { return this->bus_link_debouncer_.is_pending(); }
 
-#ifndef USE_ESP32
-  // Host SIL Testing Hook
-  using MockEventSink = std::function<void(const std::string &event, const std::map<std::string, std::string> &data)>;
-  void set_mock_event_sink(MockEventSink sink) { this->mock_sink_ = std::move(sink); }
-  void reset_state_for_test();
-  void emit_event_for_test(const std::string &name, const std::map<std::string, std::string> &data = {}) {
-    this->emit_event(name, data);
-  }
-#endif
+  void set_power_fault_cooldown(uint32_t ms) { this->power_fault_debouncer_.set_cooldown(ms); }
+  void set_bus_link_cooldown(uint32_t ms) { this->bus_link_debouncer_.set_cooldown(ms); }
+
+  const OtaRollbackEvent &get_pending_rollback() const { return this->rollback_latch_.get(); }
+  const StabilityQualifiedEvent &get_pending_stability() const { return this->stability_latch_.get(); }
+  const ProfileMismatchEvent &get_pending_profile_mismatch() const { return this->mismatch_latch_.get(); }
 
  private:
-  void emit_domain_event(OpenHvacEventType type, std::map<std::string, std::string> data = {});
-  void emit_power_fault_domain_event(const PowerFaultEvent &evt);
-  void emit_event(const std::string &event_name, const std::map<std::string, std::string> &data);
+  template <typename T>
+  void emit(OpenHvacEventType type, const T &event);
+
   bool is_api_connected() const;
 
-  OpenHVACCore *core_{nullptr};
+  EventSink sink_{nullptr};
+  ConnectionPredicate connection_predicate_{nullptr};
 
-  // Latch for events that occur before Home Assistant completes TCP connection (e.g. boot rollback)
-  bool has_pending_rollback_{false};
-  std::string pending_failed_slot_{"ota_1"};
-  std::string pending_failed_ver_{"unknown"};
-  std::string pending_reverted_slot_{"ota_0"};
-  std::string pending_reason_{"bootloop_detected"};
-  uint32_t pending_rollback_count_{0};
+  // Connection-gated one-shot latches for boot/lifecycle events
+  ConnectionLatch<OtaRollbackEvent>        rollback_latch_{};
+  ConnectionLatch<StabilityQualifiedEvent> stability_latch_{};
+  ConnectionLatch<ProfileMismatchEvent>    mismatch_latch_{};
 
-  bool has_pending_stability_{false};
-  std::string pending_stability_slot_{"ota_0"};
-  uint32_t pending_stability_uptime_{30};
-
-  // Modular egress rate-limiter & debouncer for power fault events (2.0s cooldown)
-  EgressDebouncer<PowerFaultEvent> power_fault_debouncer_{2000};
-
-  // Edge-trigger state filters (prevent duplicate spam)
-  bool last_bus_connected_{false};
-  bool last_polarity_inverted_{false};
-  std::string last_bus_reason_{""};
-
-#ifndef USE_ESP32
-  MockEventSink mock_sink_{nullptr};
-#endif
+  // Modular per-topic egress rate-limiters & debouncers for recurring telemetry
+  EgressDebouncer<PowerFaultEvent>         power_fault_debouncer_{2000};
+  EgressDebouncer<BusLinkEvent>            bus_link_debouncer_{1000};
 };
 
 }  // namespace openhvac_core

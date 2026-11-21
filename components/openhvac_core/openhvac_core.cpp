@@ -96,7 +96,6 @@ void OpenHVACCore::setup() {
 
   // 5. Observability: Climate State & Driver Logger Interceptors
   this->telemetry_.setup(&this->diag_server_);
-  this->event_dispatcher_.setup(this);
 
   // 5b. Wire Lifecycle & Bus Callbacks to Event Dispatcher
   this->lifecycle_.set_stability_callback([this](const StabilityQualifiedEvent &e) {
@@ -116,7 +115,7 @@ void OpenHVACCore::setup() {
   }
 
   if (this->identity_.is_profile_mismatch()) {
-    this->event_dispatcher_.dispatch_profile_mismatch(this->identity_.compiled.name.c_str(), this->identity_.board_name.c_str());
+    this->event_dispatcher_.dispatch_profile_mismatch({this->identity_.compiled.name.c_str(), this->identity_.board_name.c_str()});
   }
 
   // 6. Announce Unified Diagnostic & Identity Banner
