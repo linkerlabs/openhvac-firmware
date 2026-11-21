@@ -39,6 +39,11 @@ static constexpr uint32_t BOOT_HANDSHAKE_GRACE_MS  = 30000;  // 30s cold boot gr
 static constexpr uint32_t TRANSACTION_TIMEOUT_MS   = 1000;   // 1s transaction response timeout
 static constexpr uint8_t  CONSECUTIVE_DROPPED_POLLS_THRESHOLD = 3; // 3 consecutive timeouts before unresponsiveness
 static constexpr uint32_t FAULT_DEBOUNCE_MS        = 1000;   // 1s debounce hysteresis before declaring fault
+
+// Event Egress Rate Limiting & Debouncing Cadences (Milliseconds)
+static constexpr uint32_t DEFAULT_EGRESS_DEBOUNCE_MS = 1000;  // 1s fallback cooldown for rate limiters
+static constexpr uint32_t POWER_FAULT_DEBOUNCE_MS    = 2000;  // 2s rate limit on power fault events
+static constexpr uint32_t BUS_LINK_DEBOUNCE_MS       = 1000;  // 1s rate limit on HVAC bus link events
 }  // namespace timeouts
 
 // ==============================================================================

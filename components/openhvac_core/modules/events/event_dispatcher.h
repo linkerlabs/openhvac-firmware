@@ -4,6 +4,7 @@
 #include <string>
 #include <map>
 #include <functional>
+#include "../../openhvac_config.h"
 #include "openhvac_events.h"
 #include "egress_debouncer.h"
 #include "connection_latch.h"
@@ -69,8 +70,8 @@ class EventDispatcher {
   ConnectionLatch<ProfileMismatchEvent>    mismatch_latch_{};
 
   // Modular per-topic egress rate-limiters & debouncers for recurring telemetry
-  EgressDebouncer<PowerFaultEvent>         power_fault_debouncer_{2000};
-  EgressDebouncer<BusLinkEvent>            bus_link_debouncer_{1000};
+  EgressDebouncer<PowerFaultEvent>         power_fault_debouncer_{timeouts::POWER_FAULT_DEBOUNCE_MS};
+  EgressDebouncer<BusLinkEvent>            bus_link_debouncer_{timeouts::BUS_LINK_DEBOUNCE_MS};
 };
 
 }  // namespace openhvac_core

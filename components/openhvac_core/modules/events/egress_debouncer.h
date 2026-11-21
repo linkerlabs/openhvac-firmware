@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include "../../openhvac_config.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -19,7 +20,7 @@ namespace openhvac_core {
 template <typename T>
 class EgressDebouncer {
  public:
-  explicit EgressDebouncer(uint32_t cooldown_ms = 2000)
+  explicit EgressDebouncer(uint32_t cooldown_ms = timeouts::DEFAULT_EGRESS_DEBOUNCE_MS)
       : cooldown_ms_(cooldown_ms) {}
 
   void set_cooldown(uint32_t cooldown_ms) { this->cooldown_ms_ = cooldown_ms; }
@@ -99,7 +100,7 @@ class EgressDebouncer {
   const T &get_pending_state() const { return this->pending_state_; }
 
  private:
-  uint32_t cooldown_ms_{2000};
+  uint32_t cooldown_ms_{timeouts::DEFAULT_EGRESS_DEBOUNCE_MS};
   uint32_t last_emit_ms_{0};
   bool initialized_{false};
   bool has_pending_{false};

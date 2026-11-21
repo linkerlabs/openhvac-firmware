@@ -77,7 +77,7 @@ void EventDispatcher::dispatch_stability_sealed(const StabilityQualifiedEvent &e
 }
 
 void EventDispatcher::dispatch_stability_sealed(const char *slot, uint32_t uptime_s) {
-  this->dispatch_stability_sealed(StabilityQualifiedEvent{uptime_s * 1000, slot ? slot : "ota_0"});
+  this->dispatch_stability_sealed(StabilityQualifiedEvent{uptime_s * 1000, slot ? slot : event_defaults::SLOT_OTA_0});
 }
 
 void EventDispatcher::dispatch_profile_mismatch(const ProfileMismatchEvent &evt) {
@@ -88,8 +88,8 @@ void EventDispatcher::dispatch_profile_mismatch(const ProfileMismatchEvent &evt)
 }
 
 void EventDispatcher::dispatch_profile_mismatch(const char *expected, const char *detected) {
-  this->dispatch_profile_mismatch(ProfileMismatchEvent{expected ? expected : "unknown",
-                                                       detected ? detected : "unknown"});
+  this->dispatch_profile_mismatch(ProfileMismatchEvent{expected ? expected : event_defaults::UNKNOWN,
+                                                       detected ? detected : event_defaults::UNKNOWN});
 }
 
 void EventDispatcher::dispatch_power_fault(const PowerFaultEvent &evt, uint32_t now) {
@@ -115,8 +115,8 @@ void EventDispatcher::dispatch_bus_link(const BusLinkEvent &evt, uint32_t now) {
 template <typename T>
 void EventDispatcher::emit(OpenHvacEventType type, const T &event) {
   std::map<std::string, std::string> data;
-  data["mac"] = system_info::get_mac_address();
-  data["event"] = openhvac_event_type_to_str(type);
+  data[event_keys::MAC] = system_info::get_mac_address();
+  data[event_keys::EVENT] = openhvac_event_type_to_str(type);
   populate_event_payload(event, data);
   this->emit_event(HA_OPENHVAC_EVENT_NAME, data);
 }

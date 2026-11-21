@@ -53,6 +53,39 @@ static constexpr const char *HA_EVENT_PREFIX = "esphome.";
 static constexpr const char *HA_OPENHVAC_EVENT_TAG = "openhvac_event";
 static constexpr const char *HA_OPENHVAC_EVENT_NAME = "esphome.openhvac_event";
 
+// Wire payload dictionary keys (Home Assistant Native API event data map)
+namespace event_keys {
+static constexpr const char *MAC               = "mac";
+static constexpr const char *EVENT             = "event";
+static constexpr const char *FAILED_SLOT       = "failed_slot";
+static constexpr const char *FAILED_VER        = "failed_ver";
+static constexpr const char *REVERTED_SLOT     = "reverted_slot";
+static constexpr const char *REASON            = "reason";
+static constexpr const char *ROLLBACK_COUNT    = "rollback_count";
+static constexpr const char *SLOT              = "slot";
+static constexpr const char *UPTIME_S          = "uptime_s";
+static constexpr const char *EXPECTED          = "expected";
+static constexpr const char *DETECTED          = "detected";
+static constexpr const char *DIP_MV            = "dip_mv";
+static constexpr const char *SUPPLY_MV         = "supply_mv";
+static constexpr const char *POLARITY_INVERTED = "polarity_inverted";
+static constexpr const char *BUS_STATUS        = "bus_status";
+}  // namespace event_keys
+
+// Wire default fallback strings, partition labels & diagnostic sentinels
+namespace event_defaults {
+static constexpr const char *SLOT_OTA_0        = "ota_0";
+static constexpr const char *SLOT_OTA_1        = "ota_1";
+static constexpr const char *UNKNOWN           = "unknown";
+static constexpr const char *BOOTLOOP_DETECTED = "bootloop_detected";
+static constexpr const char *NOMINAL           = "nominal";
+static constexpr const char *ACTIVE            = "active";
+static constexpr const char *SYNCED            = "synced";
+static constexpr const char *HVAC_ONLINE       = "hvac_online";
+static constexpr const char *BOOL_TRUE         = "true";
+static constexpr const char *BOOL_FALSE        = "false";
+}  // namespace event_defaults
+
 // ==============================================================================
 // 2. Domain Event Payloads (POD Structs - Zero Heap Allocations)
 // ==============================================================================
@@ -61,10 +94,10 @@ static constexpr const char *HA_OPENHVAC_EVENT_NAME = "esphome.openhvac_event";
  * Emitted when bootloader rolls back an invalid/crashing trial slot.
  */
 struct OtaRollbackEvent {
-  const char *failed_slot{"ota_1"};
-  const char *failed_ver{"unknown"};
-  const char *reverted_slot{"ota_0"};
-  const char *reason{"bootloop_detected"};
+  const char *failed_slot{event_defaults::SLOT_OTA_1};
+  const char *failed_ver{event_defaults::UNKNOWN};
+  const char *reverted_slot{event_defaults::SLOT_OTA_0};
+  const char *reason{event_defaults::BOOTLOOP_DETECTED};
   uint32_t rollback_count{0};
 };
 
@@ -75,7 +108,7 @@ struct PowerFaultEvent {
   bool        in_fault{false};
   int32_t     dip_mv{0};
   uint32_t    supply_mv{0};
-  const char *reason{"nominal"};
+  const char *reason{event_defaults::NOMINAL};
 
   bool operator==(const PowerFaultEvent &other) const {
     if (this->in_fault != other.in_fault) {
@@ -100,8 +133,8 @@ struct PowerFaultEvent {
 struct BusLinkEvent {
   bool        is_connected{false};
   bool        polarity_inverted{false};
-  const char *reason{"active"};
-  const char *bus_status{"synced"};
+  const char *reason{event_defaults::ACTIVE};
+  const char *bus_status{event_defaults::SYNCED};
 
   bool operator==(const BusLinkEvent &other) const {
     if (this->is_connected != other.is_connected ||
@@ -136,7 +169,7 @@ struct BusFrameEvent {
  */
 struct HvacOnlineEvent {
   uint32_t boot_latency_ms{0};
-  int      uart_port{1};
+  int      uart_port{-1};
   uint8_t  sync_byte{0};
 };
 
@@ -155,15 +188,15 @@ struct WifiConnectedEvent {
  */
 struct StabilityQualifiedEvent {
   uint32_t uptime_ms{0};
-  const char *active_slot{"ota_0"};
+  const char *active_slot{event_defaults::SLOT_OTA_0};
 };
 
 /**
  * Emitted when physical board silicon hardware is newer than firmware table.
  */
 struct ProfileMismatchEvent {
-  const char *expected{"unknown"};
-  const char *detected{"unknown"};
+  const char *expected{event_defaults::UNKNOWN};
+  const char *detected{event_defaults::UNKNOWN};
 
   bool operator==(const ProfileMismatchEvent &other) const {
     auto streq = [](const char *a, const char *b) {
@@ -183,36 +216,36 @@ struct ProfileMismatchEvent {
 // ==============================================================================
 
 inline void populate_event_payload(const OtaRollbackEvent &e, std::map<std::string, std::string> &data) {
-  data["failed_slot"] = (e.failed_slot && e.failed_slot[0]) ? e.failed_slot : "ota_1";
-  data["failed_ver"] = (e.failed_ver && e.failed_ver[0]) ? e.failed_ver : "unknown";
-  data["reverted_slot"] = (e.reverted_slot && e.reverted_slot[0]) ? e.reverted_slot : "ota_0";
-  data["reason"] = (e.reason && e.reason[0]) ? e.reason : "bootloop_detected";
-  data["rollback_count"] = std::to_string(e.rollback_count);
+  data[event_keys::FAILED_SLOT] = (e.failed_slot && e.failed_slot[0]) ? e.failed_slot : event_defaults::SLOT_OTA_1;
+  data[event_keys::FAILED_VER] = (e.failed_ver && e.failed_ver[0]) ? e.failed_ver : event_defaults::UNKNOWN;
+  data[event_keys::REVERTED_SLOT] = (e.reverted_slot && e.reverted_slot[0]) ? e.reverted_slot : event_defaults::SLOT_OTA_0;
+  data[event_keys::REASON] = (e.reason && e.reason[0]) ? e.reason : event_defaults::BOOTLOOP_DETECTED;
+  data[event_keys::ROLLBACK_COUNT] = std::to_string(e.rollback_count);
 }
 
 inline void populate_event_payload(const StabilityQualifiedEvent &e, std::map<std::string, std::string> &data) {
-  data["slot"] = (e.active_slot && e.active_slot[0]) ? e.active_slot : "ota_0";
-  data["uptime_s"] = std::to_string(e.uptime_ms / 1000);
+  data[event_keys::SLOT] = (e.active_slot && e.active_slot[0]) ? e.active_slot : event_defaults::SLOT_OTA_0;
+  data[event_keys::UPTIME_S] = std::to_string(e.uptime_ms / 1000);
 }
 
 inline void populate_event_payload(const ProfileMismatchEvent &e, std::map<std::string, std::string> &data) {
-  data["expected"] = (e.expected && e.expected[0]) ? e.expected : "unknown";
-  data["detected"] = (e.detected && e.detected[0]) ? e.detected : "unknown";
+  data[event_keys::EXPECTED] = (e.expected && e.expected[0]) ? e.expected : event_defaults::UNKNOWN;
+  data[event_keys::DETECTED] = (e.detected && e.detected[0]) ? e.detected : event_defaults::UNKNOWN;
 }
 
 inline void populate_event_payload(const PowerFaultEvent &e, std::map<std::string, std::string> &data) {
-  data["dip_mv"] = std::to_string(e.dip_mv);
-  data["supply_mv"] = std::to_string(e.supply_mv);
+  data[event_keys::DIP_MV] = std::to_string(e.dip_mv);
+  data[event_keys::SUPPLY_MV] = std::to_string(e.supply_mv);
   if (e.reason != nullptr && e.reason[0] != '\0') {
-    data["reason"] = e.reason;
+    data[event_keys::REASON] = e.reason;
   }
 }
 
 inline void populate_event_payload(const BusLinkEvent &e, std::map<std::string, std::string> &data) {
-  data["polarity_inverted"] = e.polarity_inverted ? "true" : "false";
-  data["reason"] = e.reason ? e.reason : "";
+  data[event_keys::POLARITY_INVERTED] = e.polarity_inverted ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE;
+  data[event_keys::REASON] = e.reason ? e.reason : "";
   if (e.bus_status != nullptr && e.bus_status[0] != '\0') {
-    data["bus_status"] = e.bus_status;
+    data[event_keys::BUS_STATUS] = e.bus_status;
   }
 }
 

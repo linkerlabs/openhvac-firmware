@@ -373,6 +373,92 @@ TEST_CASE(test_event_dispatcher_dynamic_connection_predicate) {
   CHECK_EQ(captured[0].second.at("event"), "profile_mismatch");
 }
 
+TEST_CASE(test_egress_debouncer_standalone_and_constants) {
+  // 1. Verify timeouts constants
+  CHECK_EQ(timeouts::DEFAULT_EGRESS_DEBOUNCE_MS, 1000u);
+  CHECK_EQ(timeouts::POWER_FAULT_DEBOUNCE_MS, 2000u);
+  CHECK_EQ(timeouts::BUS_LINK_DEBOUNCE_MS, 1000u);
+
+  // 2. Verify event_keys wire literals
+  CHECK_EQ(std::string(event_keys::MAC), "mac");
+  CHECK_EQ(std::string(event_keys::EVENT), "event");
+  CHECK_EQ(std::string(event_keys::FAILED_SLOT), "failed_slot");
+  CHECK_EQ(std::string(event_keys::FAILED_VER), "failed_ver");
+  CHECK_EQ(std::string(event_keys::REVERTED_SLOT), "reverted_slot");
+  CHECK_EQ(std::string(event_keys::REASON), "reason");
+  CHECK_EQ(std::string(event_keys::ROLLBACK_COUNT), "rollback_count");
+  CHECK_EQ(std::string(event_keys::SLOT), "slot");
+  CHECK_EQ(std::string(event_keys::UPTIME_S), "uptime_s");
+  CHECK_EQ(std::string(event_keys::EXPECTED), "expected");
+  CHECK_EQ(std::string(event_keys::DETECTED), "detected");
+  CHECK_EQ(std::string(event_keys::DIP_MV), "dip_mv");
+  CHECK_EQ(std::string(event_keys::SUPPLY_MV), "supply_mv");
+  CHECK_EQ(std::string(event_keys::POLARITY_INVERTED), "polarity_inverted");
+  CHECK_EQ(std::string(event_keys::BUS_STATUS), "bus_status");
+
+  // 3. Verify event_defaults wire literals
+  CHECK_EQ(std::string(event_defaults::SLOT_OTA_0), "ota_0");
+  CHECK_EQ(std::string(event_defaults::SLOT_OTA_1), "ota_1");
+  CHECK_EQ(std::string(event_defaults::UNKNOWN), "unknown");
+  CHECK_EQ(std::string(event_defaults::BOOTLOOP_DETECTED), "bootloop_detected");
+  CHECK_EQ(std::string(event_defaults::NOMINAL), "nominal");
+  CHECK_EQ(std::string(event_defaults::ACTIVE), "active");
+  CHECK_EQ(std::string(event_defaults::SYNCED), "synced");
+  CHECK_EQ(std::string(event_defaults::HVAC_ONLINE), "hvac_online");
+  CHECK_EQ(std::string(event_defaults::BOOL_TRUE), "true");
+  CHECK_EQ(std::string(event_defaults::BOOL_FALSE), "false");
+
+  // 4. Standalone EgressDebouncer default constructor and state transitions
+  EgressDebouncer<int> debouncer;
+  CHECK_EQ(debouncer.get_cooldown(), timeouts::DEFAULT_EGRESS_DEBOUNCE_MS);
+  CHECK_FALSE(debouncer.is_initialized());
+  CHECK_FALSE(debouncer.is_pending());
+
+  int emitted_val = -1;
+  auto emit_fn = [&](const int &val) { emitted_val = val; };
+
+  // Leading-edge: first update at t=500 fires immediately
+  bool fired = debouncer.update(10, 500, emit_fn);
+  CHECK(fired);
+  CHECK_EQ(emitted_val, 10);
+  CHECK(debouncer.is_initialized());
+  CHECK_FALSE(debouncer.is_pending());
+
+  // Chatter within 1000ms cooldown (t=800): latched, not emitted
+  fired = debouncer.update(20, 800, emit_fn);
+  CHECK_FALSE(fired);
+  CHECK_EQ(emitted_val, 10);
+  CHECK(debouncer.is_pending());
+  CHECK_EQ(debouncer.get_pending_state(), 20);
+
+  // Bounce back to 10 at t=900: candidate matches emitted -> pending cancelled!
+  fired = debouncer.update(10, 900, emit_fn);
+  CHECK_FALSE(fired);
+  CHECK_FALSE(debouncer.is_pending());
+
+  // Update to 30 at t=1100 (still within cooldown < 1500ms): latched
+  fired = debouncer.update(30, 1100, emit_fn);
+  CHECK_FALSE(fired);
+  CHECK(debouncer.is_pending());
+
+  // Loop before expiration (t=1499): remains latched
+  bool flushed = debouncer.loop(1499, emit_fn);
+  CHECK_FALSE(flushed);
+  CHECK_EQ(emitted_val, 10);
+
+  // Loop after expiration (t=1501 >= 500 + 1000): flushed
+  flushed = debouncer.loop(1501, emit_fn);
+  CHECK(flushed);
+  CHECK_EQ(emitted_val, 30);
+  CHECK_FALSE(debouncer.is_pending());
+  CHECK_EQ(debouncer.get_emitted_state(), 30);
+
+  // Reset
+  debouncer.reset();
+  CHECK_FALSE(debouncer.is_initialized());
+  CHECK_FALSE(debouncer.is_pending());
+}
+
 TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   // 1. Reset RTC and set mock rollback condition from previous crash
   SystemLifecycle::reset_rtc_for_test();

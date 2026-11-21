@@ -76,7 +76,7 @@ void OpenHVACCore::setup() {
   this->bus_monitor_.set_hvac_online_callback([this](const HvacOnlineEvent &) {
     DiagServer *diag = this->diag_server_.is_client_connected() ? &this->diag_server_ : nullptr;
     BootBanner::dump_hvac_connected(*this, diag);
-    this->event_dispatcher_.dispatch_bus_link({true, false, "hvac_online"});
+    this->event_dispatcher_.dispatch_bus_link({true, false, event_defaults::HVAC_ONLINE});
   });
 
   this->bus_monitor_.setup();
@@ -107,9 +107,9 @@ void OpenHVACCore::setup() {
   });
 
   if (this->lifecycle_.is_ota_rolled_back()) {
-    const char *failed_slot = this->lifecycle_.get_failed_slot().empty() ? "ota_1" : this->lifecycle_.get_failed_slot().c_str();
-    const char *failed_ver = this->lifecycle_.get_failed_ver().empty() ? "unknown" : this->lifecycle_.get_failed_ver().c_str();
-    const char *reason = this->lifecycle_.get_rollback_reason().empty() ? "bootloop_detected" : this->lifecycle_.get_rollback_reason().c_str();
+    const char *failed_slot = this->lifecycle_.get_failed_slot().empty() ? event_defaults::SLOT_OTA_1 : this->lifecycle_.get_failed_slot().c_str();
+    const char *failed_ver = this->lifecycle_.get_failed_ver().empty() ? event_defaults::UNKNOWN : this->lifecycle_.get_failed_ver().c_str();
+    const char *reason = this->lifecycle_.get_rollback_reason().empty() ? event_defaults::BOOTLOOP_DETECTED : this->lifecycle_.get_rollback_reason().c_str();
     uint32_t rb_cnt = this->lifecycle_.get_rollback_count();
     this->event_dispatcher_.dispatch_rollback({failed_slot, failed_ver, this->ota_manager_.get_running_partition_name(), reason, rb_cnt});
   }
