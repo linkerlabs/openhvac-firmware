@@ -19,6 +19,7 @@ struct SlotInspectionResult {
   std::string compile_date{"N/A"};
   std::string project_name{"N/A"};
   std::string short_sha{"N/A"};
+  bool is_official{false};
   std::string rejection_reason{""};
 };
 

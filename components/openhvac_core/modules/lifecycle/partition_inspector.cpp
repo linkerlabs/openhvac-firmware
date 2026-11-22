@@ -148,19 +148,32 @@ SlotInspectionResult PartitionInspector::inspect_inactive_slot(const std::string
   OpenHvacBinaryDescriptor found_desc{};
   bool descriptor_found = false;
 
-  for (size_t offset = 0; offset < std::min((size_t)next->size, (size_t)(1024 * 1024)); offset += sizeof(buffer)) {
-    if (esp_partition_read(next, offset, buffer, sizeof(buffer)) != ESP_OK) {
-      break;
-    }
-    const auto *desc = find_descriptor_in_buffer(buffer, sizeof(buffer));
-    if (desc != nullptr) {
-      found_desc = *desc;
+  // Fast-path: Check known fixed offset in ESP32 app binary (0x120)
+  if (esp_partition_read(next, 0, buffer, sizeof(buffer)) == ESP_OK &&
+      sizeof(buffer) >= OPENHVAC_DESC_OFFSET_APP + sizeof(OpenHvacBinaryDescriptor)) {
+    const auto *candidate = reinterpret_cast<const OpenHvacBinaryDescriptor *>(buffer + OPENHVAC_DESC_OFFSET_APP);
+    if (is_descriptor_valid(*candidate)) {
+      found_desc = *candidate;
       descriptor_found = true;
-      break;
+    }
+  }
+
+  if (!descriptor_found) {
+    for (size_t offset = 0; offset < std::min((size_t)next->size, (size_t)(1024 * 1024)); offset += sizeof(buffer)) {
+      if (esp_partition_read(next, offset, buffer, sizeof(buffer)) != ESP_OK) {
+        break;
+      }
+      const auto *desc = find_descriptor_in_buffer(buffer, sizeof(buffer));
+      if (desc != nullptr) {
+        found_desc = *desc;
+        descriptor_found = true;
+        break;
+      }
     }
   }
 
   if (descriptor_found) {
+    res.is_official = is_official_build(found_desc);
     char brand_buf[sizeof(found_desc.brand) + 1];
     memcpy(brand_buf, found_desc.brand, sizeof(found_desc.brand));
     brand_buf[sizeof(found_desc.brand)] = '\0';

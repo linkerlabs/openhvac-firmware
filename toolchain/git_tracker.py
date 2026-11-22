@@ -1,5 +1,6 @@
 """Git repository status querying and build tracking header generation."""
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -203,12 +204,14 @@ def sync_build_info_header(board: str | None = None) -> Path:
         pass
 
     header_path = REPO_ROOT / "components" / "openhvac_core" / "build_info.h"
+    official_flag = 1 if os.environ.get("OPENHVAC_OFFICIAL_BUILD", "").lower() in ("1", "true", "yes") else 0
     content = f"""// Auto-generated build tracking header - DO NOT EDIT MANUALLY
 #pragma once
 
 #define OPENHVAC_GIT_COMMIT "{commit}{dirty_suffix}"
 #define OPENHVAC_GIT_BRANCH "{branch}"
 #define OPENHVAC_IS_DIRTY   {1 if dirty_flag else 0}
+#define OPENHVAC_OFFICIAL_BUILD {official_flag}
 
 // Hardware Profile Definitions extracted from yaml/board/{board_target}.yaml
 #define OPENHVAC_BOARD_NAME     "{board_name}"

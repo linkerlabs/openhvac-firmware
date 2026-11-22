@@ -34,6 +34,13 @@ TEST_CASE(test_descriptor_layout_and_magic) {
 
   CHECK(is_descriptor_valid(desc));
 
+  // Build origin flags
+  CHECK_FALSE(is_official_build(desc));
+  desc.flags = BUILD_FLAG_OFFICIAL;
+  CHECK(is_official_build(desc));
+  desc.flags = BUILD_FLAG_COMMUNITY;
+  CHECK_FALSE(is_official_build(desc));
+
   // Corrupted magic rejection
   desc.magic = 0xDEADBEEF;
   CHECK_FALSE(is_descriptor_valid(desc));

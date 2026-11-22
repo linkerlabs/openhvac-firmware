@@ -22,16 +22,25 @@
 #define OPENHVAC_GIT_COMMIT "unknown"
 #endif
 
+#ifndef OPENHVAC_OFFICIAL_BUILD
+#define OPENHVAC_OFFICIAL_BUILD 0
+#endif
+
 namespace esphome {
 namespace openhvac_core {
 
-// Immutable binary inventory descriptor embedded directly in .rodata
-__attribute__((used, section(".rodata.openhvac_desc")))
+// Immutable binary inventory descriptor embedded directly in .rodata_custom_desc
+#ifdef USE_ESP32
+__attribute__((used, section(".rodata_custom_desc")))
+#else
+__attribute__((used))
+#endif
 const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR = {
     .magic            = OPENHVAC_DESC_MAGIC,
     .struct_version   = 1,
     .hw_family        = 1,
-    .flags            = 0,
+    .flags            = (OPENHVAC_OFFICIAL_BUILD != 0) ? static_cast<uint16_t>(BUILD_FLAG_OFFICIAL)
+                                                       : static_cast<uint16_t>(BUILD_FLAG_COMMUNITY),
     .brand            = OPENHVAC_BRAND,
     .firmware_version = OPENHVAC_FIRMWARE_VERSION,
     .git_commit       = OPENHVAC_GIT_COMMIT,

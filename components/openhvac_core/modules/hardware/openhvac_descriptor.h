@@ -10,11 +10,20 @@ namespace openhvac_core {
 // "OHVC" in ASCII (0x4F485643) - Unique signature for OpenHVAC binary descriptor
 #define OPENHVAC_DESC_MAGIC 0x4F485643
 
+// Deterministic fixed offset in ESP32 app/OTA binary (24 + 8 + 256 = 288 / 0x120)
+constexpr size_t OPENHVAC_DESC_OFFSET_APP = 0x120;
+
+// Build origin & provenance flags
+enum OpenHvacBuildFlags : uint16_t {
+  BUILD_FLAG_COMMUNITY = 0,
+  BUILD_FLAG_OFFICIAL  = (1u << 0),  // 0x0001: LinkerLabs Official Release
+};
+
 struct __attribute__((packed, aligned(4))) OpenHvacBinaryDescriptor {
   uint32_t magic;                 // 0x4F485643 ("OHVC") [4 bytes]
   uint8_t  struct_version;        // 1                   [1 byte]
   uint8_t  hw_family;             // 1                   [1 byte]
-  uint16_t flags;                 // Reserved / flags    [2 bytes]
+  uint16_t flags;                 // OpenHvacBuildFlags  [2 bytes]
   char     brand[16];             // e.g. "mitsubishi"   [16 bytes]
   char     firmware_version[16];  // e.g. "0.1.0-alpha.1"[16 bytes]
   char     git_commit[16];        // e.g. "08b038e-dirty"[16 bytes]
@@ -24,8 +33,13 @@ struct __attribute__((packed, aligned(4))) OpenHvacBinaryDescriptor {
 
 static_assert(sizeof(OpenHvacBinaryDescriptor) == 80, "OpenHvacBinaryDescriptor must be exactly 80 bytes");
 
-// Immutable binary inventory descriptor embedded directly in .rodata
+// Immutable binary inventory descriptor embedded directly in .rodata_custom_desc
 extern const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR;
+
+// Fast predicate to check if a descriptor marks an official LinkerLabs release
+inline bool is_official_build(const OpenHvacBinaryDescriptor &desc) {
+  return (desc.flags & BUILD_FLAG_OFFICIAL) != 0;
+}
 
 // Prevents GNU linker --gc-sections from discarding the binary descriptor
 void anchor_openhvac_descriptor();

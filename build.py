@@ -174,6 +174,10 @@ Examples:
 
     args = parser.parse_args()
 
+    # Open-Source edition builds are strictly and automatically community builds
+    import os
+    os.environ["OPENHVAC_OFFICIAL_BUILD"] = "0"
+
     if args.test:
         import unittest
         from toolchain.test_runner_cpp import run_cpp_unit_tests

@@ -69,17 +69,16 @@ def inspect_binary(filepath: Path) -> dict | None:
     sha_str = elf_sha.hex()
     short_sha = sha_str[:8]
 
-    # Check for structured OpenHVAC binary descriptor in .rodata
+    # Check for structured OpenHVAC binary descriptor at fixed offset 0x120 or in .rodata
     desc_magic = struct.pack("<I", MAGIC_OPENHVAC_DESC)
     structured_desc = None
-    search_pos = 0
-    while True:
-        desc_offset = data.find(desc_magic, search_pos)
-        if desc_offset == -1 or len(data) < desc_offset + 80:
-            break
+
+    # Fast direct check at known offset in ESP-IDF app image (offset + 256)
+    fixed_desc_offset = offset + 256
+    if len(data) >= fixed_desc_offset + 80:
         try:
             d_magic, d_sver, d_hw, d_flags, d_brand, d_ver, d_git, d_date, d_time = struct.unpack(
-                "<IBBH16s16s16s12s12s", data[desc_offset : desc_offset + 80]
+                "<IBBH16s16s16s12s12s", data[fixed_desc_offset : fixed_desc_offset + 80]
             )
             brand_str = clean_str(d_brand)
             ver_str = clean_str(d_ver)
@@ -91,16 +90,53 @@ def inspect_binary(filepath: Path) -> dict | None:
                 and ver_str
                 and re.match(r"^[0-9]+\.[0-9]+", ver_str)
             ):
+                is_official = bool(d_flags & 0x0001)
                 structured_desc = {
                     "brand": brand_str,
                     "version": ver_str,
                     "git_commit": clean_str(d_git),
                     "timestamp": f"{clean_str(d_date)} {clean_str(d_time)}".strip(),
+                    "flags": d_flags,
+                    "is_official": is_official,
+                    "origin": "LinkerLabs Official Release" if is_official else "Community / DIY Build",
                 }
-                break
         except Exception:
             pass
-        search_pos = desc_offset + 4
+
+    if not structured_desc:
+        search_pos = 0
+        while True:
+            desc_offset = data.find(desc_magic, search_pos)
+            if desc_offset == -1 or len(data) < desc_offset + 80:
+                break
+            try:
+                d_magic, d_sver, d_hw, d_flags, d_brand, d_ver, d_git, d_date, d_time = struct.unpack(
+                    "<IBBH16s16s16s12s12s", data[desc_offset : desc_offset + 80]
+                )
+                brand_str = clean_str(d_brand)
+                ver_str = clean_str(d_ver)
+                if (
+                    d_magic == MAGIC_OPENHVAC_DESC
+                    and d_sver == 1
+                    and brand_str
+                    and re.match(r"^[a-zA-Z0-9_-]+$", brand_str)
+                    and ver_str
+                    and re.match(r"^[0-9]+\.[0-9]+", ver_str)
+                ):
+                    is_official = bool(d_flags & 0x0001)
+                    structured_desc = {
+                        "brand": brand_str,
+                        "version": ver_str,
+                        "git_commit": clean_str(d_git),
+                        "timestamp": f"{clean_str(d_date)} {clean_str(d_time)}".strip(),
+                        "flags": d_flags,
+                        "is_official": is_official,
+                        "origin": "LinkerLabs Official Release" if is_official else "Community / DIY Build",
+                    }
+                    break
+            except Exception:
+                pass
+            search_pos = desc_offset + 4
 
     # 1. Resolve HVAC Brand Target & Protocol Port from .rodata
     brand_key = "unknown"
@@ -177,6 +213,8 @@ def inspect_binary(filepath: Path) -> dict | None:
         "board_revision": board_rev,
         "build_timestamp": build_timestamp,
         "git_commit": git_commit,
+        "build_origin": structured_desc.get("origin", "Community / DIY Build") if structured_desc else "Community / DIY Build",
+        "is_official": structured_desc.get("is_official", False) if structured_desc else False,
         "esphome_core_version": core_ver,
         "idf_version": idf_str,
         "elf_sha256": sha_str,
@@ -198,6 +236,7 @@ def print_binary_info(filepath: Path):
     brand_disp = f"{info['brand_name']} ({info['protocol_port']})" if info.get("brand_name") != "Unknown" else info["brand"]
     print(f"  Brand Target     : {brand_disp}")
     print(f"  Firmware Version : {info['firmware_version']}")
+    print(f"  Build Origin     : {info.get('build_origin', 'Community / DIY Build')}")
     print(f"  Board Revision   : {info['board_revision']}")
     if info.get("build_timestamp") and info["build_timestamp"] != "unknown":
         print(f"  Build Timestamp  : {info['build_timestamp']}")
