@@ -43,6 +43,7 @@ def get_test_sources() -> list[str]:
         "tests/cpp/test_hvac_config.cpp",
         "tests/cpp/test_system_info.cpp",
         "tests/cpp/test_openhvac_math.cpp",
+        "tests/cpp/test_metric_recorder.cpp",
         "tests/cpp/test_uart_sandbox.cpp",
         "tests/cpp/test_event_dispatcher.cpp",
         "tests/cpp/test_power_monitor.cpp",

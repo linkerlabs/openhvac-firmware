@@ -11,6 +11,7 @@ void PowerMonitor::reset() {
   this->valley_detector_.reset();
   this->noise_analyzer_.reset();
   this->dc_filter_.reset();
+  this->voltage_window_.reset();
 }
 
 void PowerMonitor::init(const BoardProfile *hw) {
@@ -69,7 +70,10 @@ void PowerMonitor::process_sample_mv(uint32_t raw_pin_mv) {
   // 3. Feed DC Smoothing Filter (Single-pole IIR)
   this->dc_filter_.update(this->instantaneous_voltage_);
 
-  // 4. Update health state classification
+  // 4. Feed Windowed Metric Statistical Accumulator
+  this->voltage_window_.record(this->instantaneous_voltage_);
+
+  // 5. Update health state classification
   this->classify_rail_state();
 }
 

@@ -5,6 +5,8 @@
 #include <string>
 #include "diagnostic_tag_filter.h"
 #include "flight_log_buffer.h"
+#include "boot_banner.h"
+#include "../utils/metric_recorder.h"
 #include "esphome/components/climate/climate.h"
 
 namespace esphome {
@@ -34,7 +36,8 @@ class TelemetryStreamer {
   void intercept_log_message(uint8_t level, const char *tag, const char *message, size_t message_len);
   void log_uart_frame(const char *direction, const uint8_t *data, size_t len);
 
-  // Periodic telemetry loop (10s health telemetry when verbose_debug is true)
+  // Periodic telemetry loop (Health telemetry on timeouts::PERIODIC_HEALTH_DUMP_MS)
+  void loop(uint32_t now, OpenHVACCore &core);
   void loop(uint32_t now, const OpenHVACCore &core);
 
  private:
@@ -45,6 +48,13 @@ class TelemetryStreamer {
   bool verbose_debug_{false};
   bool in_log_callback_{false};
   uint32_t last_health_dump_ms_{0};
+  uint32_t last_sample_ms_{0};
+
+  // Streaming windowed statistical accumulators
+  WindowedMetric<uint32_t> heap_window_{};
+  WindowedMetric<uint32_t> max_block_window_{};
+  WindowedMetric<uint8_t> frag_window_{};
+  WindowedMetric<int8_t> rssi_window_{};
 };
 
 }  // namespace openhvac_core

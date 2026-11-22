@@ -4,6 +4,7 @@
 #include <string>
 #include "../hardware/provisioning_guard.h"
 #include "../events/openhvac_events.h"
+#include "../utils/metric_recorder.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -44,6 +45,7 @@ struct LoopProfile {
   uint32_t last_iteration_ms{0};
   uint32_t last_duration_ms{0};
   uint32_t max_duration_ms{0};
+  WindowedMetric<uint32_t> windowed{};
 
   void tick(uint32_t now) {
     if (this->last_iteration_ms > 0) {
@@ -51,6 +53,7 @@ struct LoopProfile {
       if (this->last_duration_ms > this->max_duration_ms) {
         this->max_duration_ms = this->last_duration_ms;
       }
+      this->windowed.record(this->last_duration_ms);
     }
     this->last_iteration_ms = now;
   }
@@ -120,6 +123,8 @@ class SystemLifecycle {
   const LoopProfile &get_loop_profile() const { return this->loop_profile_; }
   uint32_t get_loop_time_ms() const { return this->loop_profile_.last_duration_ms; }
   uint32_t get_max_loop_time_ms() const { return this->loop_profile_.max_duration_ms; }
+  MetricSnapshot<uint32_t> commit_loop_window() { return this->loop_profile_.windowed.commit_window(); }
+  const MetricSnapshot<uint32_t> &get_loop_stats() const { return this->loop_profile_.windowed.published(); }
   void reset_max_loop_time() { this->loop_profile_.reset_max(); }
 
   // Radio & Recovery Modes

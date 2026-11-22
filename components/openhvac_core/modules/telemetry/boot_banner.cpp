@@ -392,38 +392,129 @@ void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagServer *tcp_s
   }
 }
 
+void BootBanner::dump_health_telemetry(const SystemHealthTelemetry &health, DiagServer *tcp_stream, bool emit_log) {
+  char up_buf[32];
+  system_info::format_uptime(health.uptime_sec, up_buf, sizeof(up_buf));
+
+  // Extract Heap values
+  float heap_last = health.heap.last / 1024.0f;
+  float heap_min = health.heap.empty() ? heap_last : (health.heap.min / 1024.0f);
+  float heap_max = health.heap.empty() ? heap_last : (health.heap.max / 1024.0f);
+  float heap_avg = health.heap.empty() ? heap_last : (health.heap.avg / 1024.0f);
+  float life_min = health.lifetime_min_heap / 1024.0f;
+
+  // Extract MaxBlock values
+  float block_last = health.max_block.last / 1024.0f;
+  float block_min = health.max_block.empty() ? block_last : (health.max_block.min / 1024.0f);
+  float block_max = health.max_block.empty() ? block_last : (health.max_block.max / 1024.0f);
+  float block_avg = health.max_block.empty() ? block_last : (health.max_block.avg / 1024.0f);
+
+  // Extract Frag values
+  uint32_t frag_last = health.frag.last;
+  uint32_t frag_min = health.frag.empty() ? frag_last : health.frag.min;
+  uint32_t frag_max = health.frag.empty() ? frag_last : health.frag.max;
+  uint32_t frag_avg = health.frag.empty() ? frag_last : health.frag.avg;
+
+  // Extract Rail values
+  float rail_last = health.rail.last;
+  float rail_min = health.rail.empty() ? rail_last : health.rail.min;
+  float rail_max = health.rail.empty() ? rail_last : health.rail.max;
+  float rail_avg = health.rail.empty() ? rail_last : health.rail.avg;
+
+  // Extract Loop values
+  uint32_t loop_last = health.loop.last;
+  uint32_t loop_min = health.loop.empty() ? loop_last : health.loop.min;
+  uint32_t loop_max = health.loop.empty() ? loop_last : health.loop.max;
+  uint32_t loop_avg = health.loop.empty() ? loop_last : health.loop.avg;
+
+  // Extract RSSI values
+  int8_t rssi_last = health.rssi.last;
+  int8_t rssi_min = health.rssi.empty() ? rssi_last : health.rssi.min;
+  int8_t rssi_max = health.rssi.empty() ? rssi_last : health.rssi.max;
+  int8_t rssi_avg = health.rssi.empty() ? rssi_last : health.rssi.avg;
+
+  char line[128];
+
+  auto emit_line = [&](const char *str) {
+    if (emit_log) {
+      ESP_LOGI("openhvac.health", "%s", str);
+    } else if (tcp_stream != nullptr && tcp_stream->is_client_connected()) {
+      char tbuf[160];
+      snprintf(tbuf, sizeof(tbuf), "%s\r\n", str);
+      tcp_stream->send(tbuf);
+    }
+  };
+
+  emit_line("┌── [SYS-HEALTH TELEMETRY] ─────────────────────────────────────────────────────────────");
+
+  snprintf(line, sizeof(line), "│ Uptime   : %s | SoC Temp: %.1f°C | Task Stack Free: %u Bytes",
+           up_buf, health.core_temp_c, static_cast<unsigned int>(health.task_stack_free));
+  emit_line(line);
+
+  snprintf(line, sizeof(line), "│ Heap     : %5.1f KB (Min: %5.1f | Max: %5.1f | Avg: %5.1f | LifeMin: %5.1f KB)",
+           heap_last, heap_min, heap_max, heap_avg, life_min);
+  emit_line(line);
+
+  snprintf(line, sizeof(line), "│ MaxBlock : %5.1f KB (Min: %5.1f | Max: %5.1f | Avg: %5.1f KB)",
+           block_last, block_min, block_max, block_avg);
+  emit_line(line);
+
+  snprintf(line, sizeof(line), "│ Frag     : %5u %%  (Min: %5u | Max: %5u | Avg: %5u %%)",
+           static_cast<unsigned int>(frag_last),
+           static_cast<unsigned int>(frag_min),
+           static_cast<unsigned int>(frag_max),
+           static_cast<unsigned int>(frag_avg));
+  emit_line(line);
+
+  snprintf(line, sizeof(line), "│ Rail     : %5.2f V  (Min: %5.2f | Max: %5.2f | Avg: %5.2f V) | Dip: %+4d mV",
+           rail_last, rail_min, rail_max, rail_avg, health.voltage_dip_mv);
+  emit_line(line);
+
+  snprintf(line, sizeof(line), "│ Loop     : %5u ms (Min: %5u | Max: %5u | Avg: %5u ms | LifeMax: %u ms)",
+           static_cast<unsigned int>(loop_last),
+           static_cast<unsigned int>(loop_min),
+           static_cast<unsigned int>(loop_max),
+           static_cast<unsigned int>(loop_avg),
+           static_cast<unsigned int>(health.lifetime_max_loop));
+  emit_line(line);
+
+  if (health.rssi.empty() || rssi_last == 0) {
+    snprintf(line, sizeof(line), "│ Wi-Fi    : DISCONNECTED / NO SIGNAL");
+  } else {
+    snprintf(line, sizeof(line), "│ Wi-Fi    : %5d dBm(Min: %5d | Max: %5d | Avg: %5d dBm)",
+             rssi_last, rssi_min, rssi_max, rssi_avg);
+  }
+  emit_line(line);
+
+  emit_line("└────────────────────────────────────────────────────────────────────────────────────────");
+}
+
 void BootBanner::dump_health_telemetry(const OpenHVACCore &core, DiagServer *tcp_stream, bool emit_log) {
+  SystemHealthTelemetry health{};
 #ifdef USE_ESP32
   uint32_t free_heap = esp_get_free_heap_size();
-  uint32_t min_heap = esp_get_minimum_free_heap_size();
   uint32_t max_block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-  uint32_t stack_free = uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t);
-  float rail_v = core.power().get_last_voltage();
-  uint32_t uptime_sec = millis() / 1000;
-  int8_t rssi = system_info::get_wifi_rssi();
-  uint32_t loop_ms = core.lifecycle().get_loop_time_ms();
-  uint32_t max_loop_ms = core.lifecycle().get_max_loop_time_ms();
-  uint32_t frag_pct = 0;
+  health.heap = MetricSnapshot<uint32_t>::single(free_heap);
+  health.max_block = MetricSnapshot<uint32_t>::single(max_block);
   if (free_heap > 0 && max_block <= free_heap) {
-    frag_pct = static_cast<uint32_t>((1.0f - (static_cast<float>(max_block) / static_cast<float>(free_heap))) * 100.0f);
+    uint8_t frag = static_cast<uint8_t>((1.0f - (static_cast<float>(max_block) / static_cast<float>(free_heap))) * 100.0f);
+    health.frag = MetricSnapshot<uint8_t>::single(frag);
   }
-
-  char up_buf[32];
-  system_info::format_uptime(uptime_sec, up_buf, sizeof(up_buf));
-
-  if (emit_log) {
-    ESP_LOGI("openhvac.health",
-             "[SYS-HEALTH] Heap: %.1fKB (Min: %.1fKB | MaxBlock: %.1fKB | Frag: %u%%) | Rail: %.2fV | Loop: %ums | Up: %s | RSSI: %ddBm",
-             free_heap / 1024.0f,
-             min_heap / 1024.0f,
-             max_block / 1024.0f,
-             static_cast<unsigned int>(frag_pct),
-             rail_v,
-             static_cast<unsigned int>(loop_ms),
-             up_buf,
-             rssi);
-  }
+  health.lifetime_min_heap = esp_get_minimum_free_heap_size();
+  health.task_stack_free = uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t);
 #endif
+  health.rail = MetricSnapshot<float>::single(core.power().get_last_voltage());
+  health.loop = MetricSnapshot<uint32_t>::single(core.lifecycle().get_loop_time_ms());
+  health.lifetime_max_loop = core.lifecycle().get_max_loop_time_ms();
+  health.voltage_dip_mv = core.power().get_max_dip_mv();
+  health.core_temp_c = system_info::get_internal_temp_c();
+  int8_t rssi = system_info::get_wifi_rssi();
+  if (rssi != 0) {
+    health.rssi = MetricSnapshot<int8_t>::single(rssi);
+  }
+  health.uptime_sec = static_cast<uint32_t>(millis() / 1000);
+
+  dump_health_telemetry(health, tcp_stream, emit_log);
 }
 
 }  // namespace openhvac_core

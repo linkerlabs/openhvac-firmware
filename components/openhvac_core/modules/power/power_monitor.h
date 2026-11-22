@@ -9,6 +9,7 @@
 #include "analog_noise_analyzer.h"
 #include "../events/openhvac_events.h"
 #include "../hardware/board_profile.h"
+#include "../utils/metric_recorder.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -74,6 +75,8 @@ class PowerMonitor {
   const AnalogNoiseAnalyzer<power_constants::DEFAULT_WINDOW_SIZE> &get_noise_analyzer() const { return this->noise_analyzer_; }
   uint16_t get_noise_spread_mv() const { return this->noise_analyzer_.get_peak_to_peak_spread(); }
   const DcSignalFilter &get_dc_filter() const { return this->dc_filter_; }
+  WindowedMetric<float> &get_voltage_window() { return this->voltage_window_; }
+  const WindowedMetric<float> &get_voltage_window() const { return this->voltage_window_; }
 
   void reset();
 
@@ -89,6 +92,7 @@ class PowerMonitor {
   TransientValleyDetector valley_detector_{};
   AnalogNoiseAnalyzer<power_constants::DEFAULT_WINDOW_SIZE> noise_analyzer_{};
   DcSignalFilter dc_filter_{power_constants::DEFAULT_IIR_ALPHA};
+  WindowedMetric<float> voltage_window_{};
 };
 
 // ==============================================================================
@@ -102,8 +106,13 @@ static_assert(std::is_trivially_destructible<AnalogNoiseAnalyzer<power_constants
               "AnalogNoiseAnalyzer must be trivially destructible (zero heap allocations)");
 static_assert(std::is_trivially_destructible<PowerMonitor>::value,
               "PowerMonitor must be trivially destructible (zero heap allocations)");
+#ifdef USE_ESP32
 static_assert(sizeof(PowerMonitor) <= 128,
-              "PowerMonitor instance memory footprint exceeded 128-byte embedded budget");
+              "PowerMonitor instance memory footprint exceeded 128-byte embedded budget on ESP32");
+#else
+static_assert(sizeof(PowerMonitor) <= 144,
+              "PowerMonitor instance memory footprint exceeded 144-byte host budget");
+#endif
 
 }  // namespace openhvac_core
 }  // namespace esphome
