@@ -183,7 +183,7 @@ class TestBoardProfiles(unittest.TestCase):
             )
 
     def test_bounded_json_guardrail_budget(self):
-        """Enforce that TelemetryDispatcher uses BoundedJsonWriter with <= 512B stack budgets and <= 640B for all."""
+        """Enforce that TelemetryDispatcher uses BoundedJsonWriter with <= 512B stack budgets and strictly segregated slices."""
         from toolchain.config import REPO_ROOT
         dispatcher_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "telemetry" / "telemetry_dispatcher.h").read_text(encoding="utf-8")
         writer_h = (REPO_ROOT / "components" / "openhvac_core" / "modules" / "utils" / "bounded_json_writer.h").read_text(encoding="utf-8")
@@ -191,27 +191,31 @@ class TestBoardProfiles(unittest.TestCase):
         self.assertIn("BoundedJsonWriter", writer_h)
         self.assertIn("STACK_SAFE_LIMIT = 640", writer_h)
         self.assertIn("make_bounded_writer<512>", dispatcher_h)
-        self.assertIn("make_bounded_writer<640>", dispatcher_h)
         self.assertIn("BUDGET EXCEEDED", writer_h)
-        self.assertIn('route.empty() || route == "all"', dispatcher_h)
         self.assertIn('unknown_subpath', dispatcher_h)
 
-        # Parse all w.put(...) calls in slice serializers and verify worst-case JSON footprint
+        # Parse all w.put(...) calls in slice serializers and verify bounded JSON footprint
         import re
         import json
-        self.assertIn("BuildTelemetrySlice", dispatcher_h)
+        self.assertIn("StaticTelemetrySlice", dispatcher_h)
+        self.assertIn("LiveTelemetrySlice", dispatcher_h)
+        self.assertIn("OtaTelemetrySlice", dispatcher_h)
         self.assertIn("BusTelemetrySlice", dispatcher_h)
         self.assertIn("PowerTelemetrySlice", dispatcher_h)
-        self.assertIn("IdentityTelemetrySlice", dispatcher_h)
         self.assertIn("SystemTelemetrySlice", dispatcher_h)
 
         keys = list(dict.fromkeys(re.findall(r'w\.put\("([^"]+)"', dispatcher_h)))
-        self.assertGreaterEqual(len(keys), 20, "Expected at least 20 telemetry keys in telemetry slices")
+        self.assertGreaterEqual(len(keys), 25, "Expected at least 25 telemetry keys across all slices")
 
-        # Simulate worst-case values for each key
-        mock_payload = {k: "x" * 64 if "sig" in k else 999999 for k in keys}
-        serialized_len = len(json.dumps(mock_payload))
-        self.assertLess(serialized_len, 1024, f"Composite 'all' payload exceeded 1024B ceiling: {serialized_len}B")
+        # Parse each slice block and verify that every individual slice remains strictly within 512B budget
+        slice_blocks = re.findall(r'struct (\w+Slice)\s*\{.*?void serialize\(W &w\).*?\{(.*?)\n  \}', dispatcher_h, re.DOTALL)
+        self.assertGreaterEqual(len(slice_blocks), 6, "Expected at least 6 segregated slices")
+
+        for slice_name, block in slice_blocks:
+            slice_keys = list(dict.fromkeys(re.findall(r'w\.put\("([^"]+)"', block)))
+            mock_slice = {k: "x" * 64 if k == "auth_sig" else (True if k.startswith("is_") else 999999) for k in slice_keys}
+            slice_len = len(json.dumps(mock_slice))
+            self.assertLess(slice_len, 512, f"Slice {slice_name} exceeded 512B budget: {slice_len}B")
 
 
 if __name__ == "__main__":

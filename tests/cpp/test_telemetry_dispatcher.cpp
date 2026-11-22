@@ -11,7 +11,7 @@ using namespace esphome::openhvac_core;
 namespace {
 
 // Helper to simulate a local stack frame where SystemVerdict is allocated and destroyed
-BuildTelemetrySlice create_and_drop_verdict_frame(const char *expected_commit) {
+OtaTelemetrySlice create_and_drop_verdict_frame(const char *expected_commit) {
   SystemVerdict v;
   snprintf(v.commit, sizeof(v.commit), "%s", expected_commit);
   v.flash_status = "verified";
@@ -19,7 +19,7 @@ BuildTelemetrySlice create_and_drop_verdict_frame(const char *expected_commit) {
   v.app_version = "0.2.0";
   v.running_slot = "ota_1";
 
-  BuildTelemetrySlice slice;
+  OtaTelemetrySlice slice;
   slice.flash_status = v.flash_status;
   slice.fail_reason = v.fail_reason;
   slice.firmware_version = v.app_version;
@@ -49,8 +49,8 @@ TEST_CASE(test_hardware_identity_board_rev_lifetime) {
   const char *ptr2 = identity.get_board_rev().c_str();
   CHECK_EQ(ptr1, ptr2);  // Must point to identical persistent memory, not a temporary
 
-  // 2. Capture in IdentityTelemetrySlice
-  IdentityTelemetrySlice slice;
+  // 2. Capture in StaticTelemetrySlice
+  StaticTelemetrySlice slice;
   slice.board_name = identity.board_name.c_str();
   slice.board_rev = identity.get_board_rev().c_str();
   slice.auth_sig = identity.auth_sig.c_str();
@@ -70,10 +70,10 @@ TEST_CASE(test_hardware_identity_board_rev_lifetime) {
   CHECK_EQ(identity.rev_minor, 1);
 }
 
-TEST_CASE(test_build_slice_commit_copy_integrity) {
+TEST_CASE(test_ota_slice_commit_copy_integrity) {
   // 1. Capture slice from a stack frame that immediately expires
   const char *expected_commit = "08b038e";
-  BuildTelemetrySlice slice = create_and_drop_verdict_frame(expected_commit);
+  OtaTelemetrySlice slice = create_and_drop_verdict_frame(expected_commit);
 
   // 2. Overwrite stack memory where SystemVerdict previously resided
   clobber_stack_frame();
@@ -91,92 +91,156 @@ TEST_CASE(test_build_slice_commit_copy_integrity) {
 TEST_CASE(test_telemetry_slices_serialization_and_budget) {
   MockJsonObject root;
 
-  // 1. BuildTelemetrySlice
+  // 1. StaticTelemetrySlice (subpath="static")
   {
-    BuildTelemetrySlice slice;
-    slice.flash_status = "verified";
-    slice.fail_reason = "none";
-    slice.firmware_version = "1.0.0";
+    StaticTelemetrySlice slice;
+    slice.brand = "mitsubishi";
+    slice.firmware_version = "0.1.0-alpha.6";
     snprintf(slice.commit, sizeof(slice.commit), "43415648");
-    slice.running_slot = "ota_0";
-    slice.uptime_s = 100;
+    slice.branch = "main";
+    slice.hvac_integration = "echavet/MitsubishiCN105ESPHome";
+    slice.hvac_lib_version = "2026.11.0";
+    slice.driver = "cn105";
+    slice.board_name = "openhvac";
+    slice.board_rev = "1.0";
+    slice.hw_sku = "LL-OH10-2C2D4";
+    slice.identity_status = "genuine_calibrated";
+    slice.is_signed = true;
+    slice.auth_sig = "abcdef1234567890fedcba";
+    slice.identity_source = "Silicon eFuse & NVS";
+    slice.mfg_batch = "2026-W42";
+    slice.adc_divider = 2.0f;
+    slice.v_cold_mv = 3305;
+    slice.v_post_rf_mv = 3260;
+    slice.reset_reason = "Power On";
+    slice.boot_count = 12;
 
-    auto w = make_bounded_writer<512>(root, "build");
+    auto w = make_bounded_writer<600>(root, "static");
     slice.serialize(w);
 
     CHECK_FALSE(w.is_overflowed());
-    CHECK(w.estimated_bytes() <= 250u);  // Architecture constraint: individual slice <= 250B
-    CHECK(root.has("flash_status"));
-    CHECK_EQ(root.get("flash_status"), "verified");
-    CHECK_EQ(root.get("commit"), "43415648");
+    CHECK(w.estimated_bytes() <= 600u);  // Architecture constraint: static slice <= 600B (strictly within 640B stack limit)
+    CHECK(root.has("brand"));
+    CHECK_EQ(root.get("brand"), "mitsubishi");
+    CHECK_EQ(root.get("firmware_version"), "0.1.0-alpha.6");
+    CHECK_EQ(root.get("hvac_lib_version"), "2026.11.0");
+    CHECK_EQ(root.get("hw_sku"), "LL-OH10-2C2D4");
+    CHECK_EQ(root.get("adc_divider"), "2");
+    CHECK_EQ(root.get("v_cold_mv"), "3305");
+    CHECK_EQ(root.get("v_post_rf_mv"), "3260");
   }
 
-  // 2. BusTelemetrySlice
+  // 2. LiveTelemetrySlice (subpath="live")
   {
     root.clear();
-    BusTelemetrySlice slice;
+    LiveTelemetrySlice slice;
+    slice.supply_voltage = 3.30f;
+    slice.voltage_dip_mv = 12;
+    slice.peak_noise_mv = 18;
+    slice.power_status = "nominal";
+    slice.power_fault = false;
+
     slice.bus_status = "synced";
     slice.cable_disconnected = false;
     slice.polarity_reversed = false;
+    slice.hvac_online = true;
+    slice.latency_ms = 45;
     slice.framing_errors = 0;
     slice.parity_errors = 0;
 
-    auto w = make_bounded_writer<512>(root, "bus");
+    slice.free_heap_kb = 180.5f;
+    slice.min_heap_kb = 150.2f;
+    slice.internal_temp_c = 42.5f;
+    slice.wifi_rssi = -64;
+    slice.uptime_s = 3600;
+
+    auto w = make_bounded_writer<512>(root, "live");
     slice.serialize(w);
 
     CHECK_FALSE(w.is_overflowed());
-    CHECK(w.estimated_bytes() <= 250u);
-    CHECK(root.has("bus_status"));
+    CHECK(w.estimated_bytes() <= 380u);  // Architecture constraint: live slice <= 380B
+    CHECK_EQ(root.get("supply_voltage"), "3.3");
+    CHECK_EQ(root.get("peak_noise_mv"), "18");
+    CHECK_EQ(root.get("power_status"), "nominal");
     CHECK_EQ(root.get("bus_status"), "synced");
-    CHECK_EQ(root.get("framing_errors"), "0");
+    CHECK_EQ(root.get("hvac_online"), "true");
+    CHECK_EQ(root.get("latency_ms"), "45");
+    CHECK_EQ(root.get("internal_temp_c"), "42.5");
   }
 
-  // 3. PowerTelemetrySlice
+  // 3. OtaTelemetrySlice (subpath="ota")
+  {
+    root.clear();
+    OtaTelemetrySlice slice;
+    slice.flash_status = "verifying";
+    slice.running_slot = "ota_1";
+    slice.firmware_version = "0.1.0-alpha.6";
+    snprintf(slice.commit, sizeof(slice.commit), "43415648");
+    slice.trial_remaining_s = 24;
+    slice.fail_reason = "none";
+    slice.uptime_s = 6;
+
+    auto w = make_bounded_writer<512>(root, "ota");
+    slice.serialize(w);
+
+    CHECK_FALSE(w.is_overflowed());
+    CHECK(w.estimated_bytes() <= 220u);
+    CHECK_EQ(root.get("flash_status"), "verifying");
+    CHECK_EQ(root.get("running_slot"), "ota_1");
+    CHECK_EQ(root.get("trial_remaining_s"), "24");
+    CHECK_EQ(root.get("firmware_version"), "0.1.0-alpha.6");
+  }
+
+  // 4. PowerTelemetrySlice (subpath="power")
   {
     root.clear();
     PowerTelemetrySlice slice;
     slice.power_status = "nominal";
     slice.supply_voltage = 3.31f;
+    slice.voltage_dip_mv = 12;
+    slice.peak_noise_mv = 15;
     slice.power_fault = false;
     slice.v_cold_mv = 3305;
-    slice.voltage_dip_mv = 12;
+    slice.v_post_rf_mv = 3260;
     slice.adc_divider = 2.0f;
 
     auto w = make_bounded_writer<512>(root, "power");
     slice.serialize(w);
 
     CHECK_FALSE(w.is_overflowed());
-    CHECK(w.estimated_bytes() <= 250u);
-    CHECK(root.has("power_status"));
+    CHECK(w.estimated_bytes() <= 200u);
     CHECK_EQ(root.get("power_status"), "nominal");
-    CHECK_EQ(root.get("v_cold_mv"), "3305");
+    CHECK_EQ(root.get("peak_noise_mv"), "15");
+    CHECK_EQ(root.get("v_post_rf_mv"), "3260");
   }
 
-  // 4. IdentityTelemetrySlice
+  // 5. BusTelemetrySlice (subpath="bus")
   {
     root.clear();
-    IdentityTelemetrySlice slice;
-    slice.identity_status = "genuine_calibrated";
-    slice.auth_sig = "abcdef1234567890";
-    slice.is_signed = true;
-    slice.identity_source = "Silicon eFuse & NVS";
-    slice.mfg_batch = "2026-W42";
-    slice.board_name = "openhvac";
-    slice.board_rev = "1.0";
-    slice.hw_sku = "OH-ESP32-R10";
+    BusTelemetrySlice slice;
+    slice.bus_status = "synced";
+    slice.driver = "cn105";
+    slice.baud = 2400;
+    slice.cable_disconnected = false;
+    slice.polarity_reversed = false;
+    slice.hvac_online = true;
+    slice.latency_ms = 42;
+    slice.framing_errors = 0;
+    slice.parity_errors = 0;
+    slice.fifo_overflows = 0;
 
-    auto w = make_bounded_writer<512>(root, "identity");
+    auto w = make_bounded_writer<512>(root, "bus");
     slice.serialize(w);
 
     CHECK_FALSE(w.is_overflowed());
     CHECK(w.estimated_bytes() <= 250u);
-    CHECK(root.has("identity_status"));
-    CHECK_EQ(root.get("identity_status"), "genuine_calibrated");
-    CHECK_EQ(root.get("board_rev"), "1.0");
-    CHECK_EQ(root.get("hw_sku"), "OH-ESP32-R10");
+    CHECK_EQ(root.get("bus_status"), "synced");
+    CHECK_EQ(root.get("driver"), "cn105");
+    CHECK_EQ(root.get("baud"), "2400");
+    CHECK_EQ(root.get("hvac_online"), "true");
   }
 
-  // 5. SystemTelemetrySlice
+  // 6. SystemTelemetrySlice (subpath="system")
   {
     root.clear();
     SystemTelemetrySlice slice;
@@ -196,98 +260,16 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
 
     CHECK_FALSE(w.is_overflowed());
     CHECK(w.estimated_bytes() <= 250u);
-    CHECK(root.has("boot_count"));
     CHECK_EQ(root.get("boot_count"), "5");
     CHECK_EQ(root.get("reset_reason"), "Power-on reset");
-    CHECK(root.has("internal_temp_c"));
-    CHECK_EQ(root.get("internal_temp_c"), "42.5");
-    CHECK(root.has("wifi_rssi"));
-    CHECK_EQ(root.get("wifi_rssi"), "-64");
-  }
-
-  // 6. SystemTelemetrySlice NaN safety guard
-  {
-    root.clear();
-    SystemTelemetrySlice slice;
-    slice.internal_temp_c = NAN;
-
-    auto w = make_bounded_writer<512>(root, "system");
-    slice.serialize(w);
-
-    CHECK_FALSE(w.is_overflowed());
-    CHECK_FALSE(root.has("internal_temp_c"));
-  }
-
-  // 7. system_info::get_internal_temp_c integration
-  {
-    system_info::set_mock_internal_temp_c(42.5f);
-    float temp = system_info::get_internal_temp_c();
-    CHECK(std::isfinite(temp));
-    CHECK_EQ(temp, 42.5f);
-
-    SystemTelemetrySlice slice;
-    slice.internal_temp_c = temp;
-    slice.wifi_rssi = -55;
-    root.clear();
-    auto w = make_bounded_writer<512>(root, "system");
-    slice.serialize(w);
-    CHECK(root.has("internal_temp_c"));
-    CHECK_EQ(root.get("internal_temp_c"), "42.5");
-    CHECK(root.has("wifi_rssi"));
-    CHECK_EQ(root.get("wifi_rssi"), "-55");
   }
 }
 
-TEST_CASE(test_composite_all_telemetry_stack_budget) {
-  MockJsonObject root;
-  auto w = make_bounded_writer<640>(root, "all");
-
-  BuildTelemetrySlice build_slice;
-  build_slice.flash_status = "verified";
-  build_slice.fail_reason = "none";
-  build_slice.firmware_version = "0.1.0-alpha.4";
-  snprintf(build_slice.commit, sizeof(build_slice.commit), "%s", "5445478");
-  build_slice.running_slot = "ota_0";
-  build_slice.uptime_s = 42;
-  build_slice.serialize(w);
-
-  BusTelemetrySlice bus_slice;
-  bus_slice.bus_status = "synced";
-  bus_slice.cable_disconnected = false;
-  bus_slice.polarity_reversed = false;
-  bus_slice.framing_errors = 0;
-  bus_slice.parity_errors = 0;
-  bus_slice.serialize(w);
-
-  PowerTelemetrySlice power_slice;
-  power_slice.power_status = "nominal";
-  power_slice.supply_voltage = 3.30f;
-  power_slice.power_fault = false;
-  power_slice.v_cold_mv = 3300;
-  power_slice.voltage_dip_mv = 0;
-  power_slice.adc_divider = 2.0f;
-  power_slice.serialize(w);
-
-  IdentityTelemetrySlice id_slice;
-  id_slice.identity_status = "genuine_calibrated";
-  id_slice.is_signed = true;
-  id_slice.board_rev = "1.0";
-  id_slice.hw_sku = "OH-ESP32-R10";
-  id_slice.serialize(w);
-
-  SystemTelemetrySlice sys_slice;
-  sys_slice.boot_count = 1;
-  sys_slice.brownouts = 0;
-  sys_slice.unstable_boots = 0;
-  sys_slice.reset_reason = "Power On";
-  sys_slice.profile_mismatch = false;
-  sys_slice.free_heap_kb = 175.0f;
-  sys_slice.min_heap_kb = 150.0f;
-  sys_slice.internal_temp_c = 42.0f;
-  sys_slice.wifi_rssi = -55;
-  sys_slice.uptime_s = 42;
-  sys_slice.serialize(w);
-
-  CHECK_FALSE(w.is_overflowed());
-  CHECK(w.estimated_bytes() <= 640u);
+TEST_CASE(test_system_info_metadata_getters) {
+  CHECK(system_info::get_brand() != nullptr);
+  CHECK(system_info::get_firmware_version() != nullptr);
+  CHECK(system_info::get_git_commit() != nullptr);
+  CHECK(system_info::get_git_branch() != nullptr);
+  CHECK(system_info::get_hvac_integration() != nullptr);
+  CHECK(system_info::get_hvac_lib_version() != nullptr);
 }

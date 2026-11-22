@@ -60,6 +60,10 @@ float get_internal_temp_c();
 // Compiled metadata accessors
 const char *get_firmware_version();
 const char *get_brand();
+const char *get_git_commit();
+const char *get_git_branch();
+const char *get_hvac_integration();
+const char *get_hvac_lib_version();
 
 }  // namespace system_info
 }  // namespace openhvac_core

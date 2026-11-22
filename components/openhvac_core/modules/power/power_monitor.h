@@ -72,6 +72,7 @@ class PowerMonitor {
   // Sub-primitive accessors for advanced telemetry or diagnostics
   const TransientValleyDetector &get_valley_detector() const { return this->valley_detector_; }
   const AnalogNoiseAnalyzer<power_constants::DEFAULT_WINDOW_SIZE> &get_noise_analyzer() const { return this->noise_analyzer_; }
+  uint16_t get_noise_spread_mv() const { return this->noise_analyzer_.get_peak_to_peak_spread(); }
   const DcSignalFilter &get_dc_filter() const { return this->dc_filter_; }
 
   void reset();

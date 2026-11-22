@@ -202,6 +202,38 @@ const char *get_brand() {
 #endif
 }
 
+const char *get_git_commit() {
+#if defined(OPENHVAC_GIT_COMMIT)
+  return OPENHVAC_GIT_COMMIT;
+#else
+  return "unknown";
+#endif
+}
+
+const char *get_git_branch() {
+#if defined(OPENHVAC_GIT_BRANCH)
+  return OPENHVAC_GIT_BRANCH;
+#else
+  return "main";
+#endif
+}
+
+const char *get_hvac_integration() {
+#if defined(OPENHVAC_HVAC_INTEGRATION)
+  return OPENHVAC_HVAC_INTEGRATION;
+#else
+  return "generic";
+#endif
+}
+
+const char *get_hvac_lib_version() {
+#if defined(OPENHVAC_HVAC_LIB_VERSION)
+  return OPENHVAC_HVAC_LIB_VERSION;
+#else
+  return "";
+#endif
+}
+
 }  // namespace system_info
 }  // namespace openhvac_core
 }  // namespace esphome

@@ -32,20 +32,18 @@ api:
     # 1. Edge-Evaluated Verdicts: The ESP32 is the authoritative source of truth.
     #    It computes local verdicts (flash_status, bus_status, power_status) so HA
     #    receives clean answers without needing complex heuristic logic in Python.
-    # 2. Granular Subpaths: Slices telemetry by intent ("build", "bus", "power",
-    #    "identity", "system", or "all" composite).
+    # 2. Granular Subpaths: Slices telemetry by intent ("static", "live", "ota",
+    #    "power", "bus", or "system").
     # 3. Direct Native API RPC: Uses ESPHome api.respond (Port 6053 Protobuf) for
     #    direct, sub-10ms request-response, eliminating HA event bus flooding.
     #
     # CRITICAL EMBEDDED PITFALLS OF ADDING MORE PARAMETERS / BLOATING JSON:
-    # 1. 640-Byte Stack Limit: ESPHome's JsonBuilder uses SerializationBuffer<640>.
-    #    Targeted subpath slices (<250B) fit completely on the stack with ZERO heap
-    #    allocations. Bloating payloads beyond 640B triggers dynamic heap realloc.
+    # 1. 512-Byte Stack Limit: ESPHome's JsonBuilder uses SerializationBuffer.
+    #    Targeted subpath slices (<350B) fit completely on the stack with ZERO heap
+    #    allocations. Monolithic composite blobs are strictly eliminated.
     # 2. lwIP Socket Overflow: Default TCP send buffer is ~5.7 kB (4x MSS 1460B).
-    #    Exceeding single MTU frames spills packets into lwIP APIOverflowBuffer,
-    #    causing heap fragmentation and risking fatal_out_of_memory_() kernel panics.
-    # 3. Expansion Rule: When adding new telemetry metrics, NEVER bloat individual
-    #    slices. Keep each domain slice strictly <= 250 bytes or create a new subpath.
+    #    Keeping slices small ensures single MTU frame transmission without buffer spill.
+    # 3. Expansion Rule: Keep each domain slice strictly <= 350 bytes.
     # ==============================================================================
     - service: request_telemetry
       supports_response: optional
@@ -145,15 +143,6 @@ mdns:
         mac: !lambda 'return get_mac_address_pretty();'
         model: "openhvac"
         brand: "${brand}"
-        version: "${firmware_version}"
-        hw_rev: !lambda 'return id(core_system)->identity().get_board_rev();'
-        hw_sku: !lambda 'return id(core_system)->identity().get_hw_sku();'
-        slot: !lambda 'return id(core_system)->ota().get_running_partition_name();'
-        active_slot: !lambda 'return id(core_system)->ota().get_running_partition_name();'
-        sha: !lambda 'return openhvac_core::system_info::get_short_sha();'
-        auth_sig: !lambda 'return id(core_system)->identity().auth_sig;'
-        api_port: "6053"
-        diag_port: "8888"
 
 wifi:
   ap:

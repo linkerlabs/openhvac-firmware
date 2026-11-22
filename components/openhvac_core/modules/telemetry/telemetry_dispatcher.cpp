@@ -14,45 +14,96 @@
 namespace esphome {
 namespace openhvac_core {
 
-// 1. Build & OTA Flash Status Slice
-BuildTelemetrySlice BuildTelemetrySlice::capture(const OpenHVACCore &core) {
+// 1. Static Invariant Identity Slice
+StaticTelemetrySlice StaticTelemetrySlice::capture(const OpenHVACCore &core) {
   SystemVerdict v = SystemVerdict::evaluate(core);
   return capture(core, v);
 }
 
-BuildTelemetrySlice BuildTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
-  BuildTelemetrySlice slice;
-  slice.flash_status = v.flash_status;
-  slice.fail_reason = v.fail_reason;
+StaticTelemetrySlice StaticTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
+  StaticTelemetrySlice slice;
+  slice.brand = system_info::get_brand();
   slice.firmware_version = v.app_version;
   snprintf(slice.commit, sizeof(slice.commit), "%s", v.commit);
-  slice.running_slot = v.running_slot;
+  slice.branch = system_info::get_git_branch();
+  slice.hvac_integration = system_info::get_hvac_integration();
+  slice.hvac_lib_version = system_info::get_hvac_lib_version();
+  slice.driver = core.bus().get_config().driver().c_str();
+  slice.board_name = core.identity().board_name.c_str();
+  slice.board_rev = core.identity().get_board_rev().c_str();
+  slice.hw_sku = core.identity().get_hw_sku();
+  slice.identity_status = v.identity_status;
+  slice.is_signed = core.identity().is_hardware_signed();
+  slice.auth_sig = core.identity().auth_sig.c_str();
+  slice.identity_source = core.identity().source.c_str();
+  slice.mfg_batch = core.identity().mfg_batch.c_str();
+  slice.adc_divider = core.power().get_divider();
+  slice.v_cold_mv = core.power().get_cold_voltage_mv();
+  slice.v_post_rf_mv = core.power().get_post_rf_voltage_mv();
+  slice.reset_reason = core.lifecycle().get_reset_reason();
+  slice.boot_count = SystemLifecycle::get_boot_count();
+  return slice;
+}
+
+// 2. Real-Time Operational Telemetry Slice
+LiveTelemetrySlice LiveTelemetrySlice::capture(const OpenHVACCore &core) {
+  SystemVerdict v = SystemVerdict::evaluate(core);
+  return capture(core, v);
+}
+
+LiveTelemetrySlice LiveTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
+  LiveTelemetrySlice slice;
+  // Power Domain
+  slice.supply_voltage = math::round_2dp(core.power().get_last_voltage());
+  slice.voltage_dip_mv = static_cast<int32_t>(core.power().get_max_dip_mv());
+  slice.peak_noise_mv = core.power().get_noise_spread_mv();
+  slice.power_status = v.power_status;
+  slice.power_fault = core.power().is_fault();
+
+  // HVAC Bus Domain
+  slice.bus_status = v.bus_status;
+  slice.cable_disconnected = (core.bus().get_state() == BusState::CABLE_DISCONNECTED);
+  slice.polarity_reversed = (core.bus().get_state() == BusState::POLARITY_INVERTED || core.bus().is_polarity_inverted());
+  slice.hvac_online = core.bus().is_hvac_online();
+  slice.latency_ms = core.bus().get_response_latency_ms();
+  slice.framing_errors = core.bus().get_framing_errors();
+  slice.parity_errors = core.bus().get_parity_errors();
+
+  // System Domain
+#ifdef USE_ESP32
+  slice.free_heap_kb = math::round_1dp(esp_get_free_heap_size() / 1024.0f);
+  slice.min_heap_kb = math::round_1dp(esp_get_minimum_free_heap_size() / 1024.0f);
+#endif
+  slice.internal_temp_c = system_info::get_internal_temp_c();
+  slice.wifi_rssi = system_info::get_wifi_rssi();
   slice.uptime_s = static_cast<uint32_t>(millis() / 1000);
+
+  return slice;
+}
+
+// 3. Dual-OTA Partition & Boot Probation Lifecycle Slice
+OtaTelemetrySlice OtaTelemetrySlice::capture(const OpenHVACCore &core) {
+  SystemVerdict v = SystemVerdict::evaluate(core);
+  return capture(core, v);
+}
+
+OtaTelemetrySlice OtaTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
+  OtaTelemetrySlice slice;
+  slice.flash_status = v.flash_status;
+  slice.running_slot = v.running_slot;
+  slice.firmware_version = v.app_version;
+  snprintf(slice.commit, sizeof(slice.commit), "%s", v.commit);
+  slice.trial_remaining_s = core.lifecycle().get_trial_remaining_s();
+  slice.fail_reason = v.fail_reason;
   slice.failed_slot = core.lifecycle().get_failed_slot().c_str();
   slice.failed_ver = core.lifecycle().get_failed_ver().c_str();
   slice.rollback_count = OtaSlotManager::get_rollback_count();
   slice.rollback_pending = OtaSlotManager::is_rollback_pending();
-  slice.trial_remaining_s = core.lifecycle().get_trial_remaining_s();
+  slice.uptime_s = static_cast<uint32_t>(millis() / 1000);
   return slice;
 }
 
-// 2. Physical HVAC Bus Slice
-BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core) {
-  SystemVerdict v = SystemVerdict::evaluate(core);
-  return capture(core, v);
-}
-
-BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
-  return {
-      v.bus_status,
-      core.bus().get_state() == BusState::CABLE_DISCONNECTED,
-      core.bus().get_state() == BusState::POLARITY_INVERTED || core.bus().is_polarity_inverted(),
-      core.bus().get_framing_errors(),
-      core.bus().get_parity_errors(),
-  };
-}
-
-// 3. Power & Health Slice
+// 4. Granular Power Diagnostic Slice
 PowerTelemetrySlice PowerTelemetrySlice::capture(const OpenHVACCore &core) {
   SystemVerdict v = SystemVerdict::evaluate(core);
   return capture(core, v);
@@ -63,33 +114,37 @@ PowerTelemetrySlice PowerTelemetrySlice::capture(const OpenHVACCore &core, const
   return {
       v.power_status,
       v_supply,
+      static_cast<int32_t>(core.power().get_max_dip_mv()),
+      core.power().get_noise_spread_mv(),
       core.power().is_fault(),
       core.power().get_cold_voltage_mv(),
-      static_cast<int32_t>(core.power().get_max_dip_mv()),
+      core.power().get_post_rf_voltage_mv(),
       core.power().get_divider(),
   };
 }
 
-// 4. Silicon Identity Slice
-IdentityTelemetrySlice IdentityTelemetrySlice::capture(const OpenHVACCore &core) {
+// 5. Granular Physical HVAC Bus Diagnostic Slice
+BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core) {
   SystemVerdict v = SystemVerdict::evaluate(core);
   return capture(core, v);
 }
 
-IdentityTelemetrySlice IdentityTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
+BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
   return {
-      v.identity_status,
-      core.identity().auth_sig.c_str(),
-      core.identity().is_hardware_signed(),
-      core.identity().source.c_str(),
-      core.identity().mfg_batch.c_str(),
-      core.identity().board_name.c_str(),
-      core.identity().get_board_rev().c_str(),
-      core.identity().get_hw_sku(),
+      v.bus_status,
+      core.bus().get_config().driver().c_str(),
+      core.bus().get_config().baud,
+      core.bus().get_state() == BusState::CABLE_DISCONNECTED,
+      core.bus().get_state() == BusState::POLARITY_INVERTED || core.bus().is_polarity_inverted(),
+      core.bus().is_hvac_online(),
+      core.bus().get_response_latency_ms(),
+      core.bus().get_framing_errors(),
+      core.bus().get_parity_errors(),
+      core.bus().get_fifo_overflows(),
   };
 }
 
-// 5. System Lifecycle & Headroom Slice
+// 6. Granular System Lifecycle & Headroom Slice
 SystemTelemetrySlice SystemTelemetrySlice::capture(const OpenHVACCore &core) {
   float free_heap = 0.0f;
   float min_heap = 0.0f;

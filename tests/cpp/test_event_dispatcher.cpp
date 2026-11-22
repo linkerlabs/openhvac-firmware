@@ -483,7 +483,7 @@ TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   v.running_slot = "ota_0";
   snprintf(v.commit, sizeof(v.commit), "abcdef1");
 
-  BuildTelemetrySlice slice;
+  OtaTelemetrySlice slice;
   slice.flash_status = v.flash_status;
   slice.fail_reason = v.fail_reason;
   slice.firmware_version = v.app_version;
@@ -495,7 +495,7 @@ TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   slice.rollback_pending = OtaSlotManager::is_rollback_pending();
 
   MockJsonObject root;
-  auto writer = make_bounded_writer<256>(root, "flash");
+  auto writer = make_bounded_writer<256>(root, "ota");
   slice.serialize(writer);
 
   CHECK_EQ(root.get("flash_status"), "rolled_back");
