@@ -2,14 +2,14 @@
 
 #include <cstdint>
 #include <string>
+#include "ota_slot_manager.h"
+#include "system_rtc_store.h"
 #include "../hardware/provisioning_guard.h"
 #include "../events/openhvac_events.h"
 #include "../utils/metric_recorder.h"
 
 namespace esphome {
 namespace openhvac_core {
-
-#define OPENHVAC_RTC_MAGIC 0x48564143  // "HVAC" in ASCII
 
 enum class LifecycleState : uint8_t {
   BOOT_INIT = 0,
@@ -18,6 +18,7 @@ enum class LifecycleState : uint8_t {
   HVAC_DISCOVERY,
   TRIAL_QUALIFYING,
   COMMITTED_STABLE,
+  SAFE_RECOVERY,
   DEGRADED_OPERATION,
   ROLLBACK_TRIGGERED
 };
@@ -64,37 +65,6 @@ struct LoopProfile {
 // Pure FSM Evaluation Functions (Functional Core)
 const char *lifecycle_state_to_string(LifecycleState state);
 const char *reset_reason_str(uint8_t reason_code);
-
-// 6-Gate Router-Independent Boot Qualification Model
-struct BootQualificationMetrics {
-  uint32_t uptime_ms{0};
-  uint32_t unstable_reboot_count{0};
-  bool ota_component_ready{false};
-  bool wifi_component_ready{false};
-  uint32_t max_loop_delta_ms{0};
-  size_t min_free_dram{0};
-  size_t largest_free_block{0};
-  uint32_t stack_headroom_bytes{0};
-  bool is_hardware_safe{false};
-};
-
-enum class QualificationFailureReason : uint8_t {
-  NONE = 0,
-  UPTIME_SUBTHRESHOLD,
-  UNSTABLE_REBOOT_LOOP,
-  OTA_COMPONENT_FAILED,
-  WIFI_COMPONENT_FAILED,
-  SCHEDULER_STARVATION,
-  DRAM_STARVATION,
-  DRAM_FRAGMENTATION,
-  STACK_HEADROOM_LOW,
-  HARDWARE_RAIL_FAULT
-};
-
-const char *qualification_failure_reason_to_str(QualificationFailureReason reason);
-QualificationFailureReason evaluate_boot_qualification(const BootQualificationMetrics &m);
-bool is_boot_qualified(const BootQualificationMetrics &m);
-bool is_critical_qualification_failure(QualificationFailureReason r);
 
 LifecycleState evaluate_lifecycle_state(
     LifecycleState current_state,
@@ -164,6 +134,7 @@ class SystemLifecycle {
   bool is_no_radio_mode() const { return this->radio_mode_ == RadioMode::NO_RADIO_CAL; }
   bool is_recovery_override() const;
   static bool is_rtc_recovery_override();
+  bool is_safe_recovery() const { return this->state_ == LifecycleState::SAFE_RECOVERY; }
 
   // OTA Trial & Rollback status (evaluated once at boot, cached in RAM)
   bool is_ota_trial() const { return this->ota_state_.is_trial; }

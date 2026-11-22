@@ -50,12 +50,14 @@ void OpenHVACCore::loop() {
   // 2. Wi-Fi Association & Post-RF Rail Voltage Sampling (One-shot)
   this->handle_wifi_association(now);
 
-  // 3. Physical HVAC Comm Bus & Sniffer Draining
-  this->bus_monitor_.loop(this->lifecycle_.get_boot_time());
-  if (this->diag_server_.is_client_connected()) {
-    this->bus_monitor_.drain_to(this->diag_server_);
+  // 3. Physical HVAC Comm Bus & Sniffer Draining (Bypassed in Safe Recovery)
+  if (!this->lifecycle_.is_safe_recovery()) {
+    this->bus_monitor_.loop(this->lifecycle_.get_boot_time());
+    if (this->diag_server_.is_client_connected()) {
+      this->bus_monitor_.drain_to(this->diag_server_);
+    }
+    this->diag_server_.loop();
   }
-  this->diag_server_.loop();
 
   // 4. Observability & Periodic Health Telemetry
   this->telemetry_.loop(now, *this);

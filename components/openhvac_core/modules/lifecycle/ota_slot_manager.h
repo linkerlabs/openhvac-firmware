@@ -2,6 +2,8 @@
 
 #include <string>
 #include <cstdint>
+#include <cstddef>
+#include "system_rtc_store.h"
 
 #ifdef USE_ESP32
 #include <esp_partition.h>
@@ -34,12 +36,42 @@ struct RollbackDetectionResult {
   bool is_pending{false};
 };
 
+// 6-Gate Router-Independent Boot Qualification Model
+struct BootQualificationMetrics {
+  uint32_t uptime_ms{0};
+  uint32_t unstable_reboot_count{0};
+  bool ota_component_ready{false};
+  bool wifi_component_ready{false};
+  uint32_t max_loop_delta_ms{0};
+  size_t min_free_dram{0};
+  size_t largest_free_block{0};
+  uint32_t stack_headroom_bytes{0};
+  bool is_hardware_safe{false};
+};
+
+enum class QualificationFailureReason : uint8_t {
+  NONE = 0,
+  UPTIME_SUBTHRESHOLD,
+  UNSTABLE_REBOOT_LOOP,
+  OTA_COMPONENT_FAILED,
+  WIFI_COMPONENT_FAILED,
+  SCHEDULER_STARVATION,
+  DRAM_STARVATION,
+  DRAM_FRAGMENTATION,
+  STACK_HEADROOM_LOW,
+  HARDWARE_RAIL_FAULT
+};
+
 // Pure decision functions for OTA safety, brand integrity, and crash-loop rollback
 bool is_brand_compatible(const char *image_brand, const std::string &running_brand);
 bool is_project_compatible(const std::string &project_name);
 bool should_trigger_trial_rollback(bool is_trial_active, bool is_pending_verify, uint32_t unstable_reboot_count);
 std::string resolve_inactive_slot_status(const SlotInspectionResult &res);
 const char *reset_reason_to_rollback_cause(uint32_t reset_code);
+const char *qualification_failure_reason_to_str(QualificationFailureReason reason);
+QualificationFailureReason evaluate_boot_qualification(const BootQualificationMetrics &m);
+bool is_boot_qualified(const BootQualificationMetrics &m);
+bool is_critical_qualification_failure(QualificationFailureReason r);
 
 class OtaSlotManager {
  public:
@@ -77,6 +109,15 @@ class OtaSlotManager {
   static uint32_t get_rollback_count();
   static bool is_rollback_pending();
   static void acknowledge_rollback_alert();
+
+  // 6-Gate Qualification Pipeline
+  static BootQualificationMetrics gather_qualification_metrics(
+      uint32_t uptime_ms,
+      uint32_t max_loop_delta_ms,
+      bool is_hardware_safe,
+      bool is_wifi_connected,
+      uint16_t wifi_assoc_ms = 0);
+  static QualificationFailureReason process_trial_qualification(const BootQualificationMetrics &m);
 
 #ifndef USE_ESP32
   static void reset_rtc_for_test();

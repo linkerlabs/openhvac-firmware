@@ -51,12 +51,13 @@ static constexpr uint32_t BUS_LINK_DEBOUNCE_MS       = 1000;  // 1s rate limit o
 // Dual-OTA Trial & Boot Qualification Gate Thresholds
 // ==============================================================================
 namespace ota_constants {
-static constexpr uint32_t PROBATION_MS        = 30000; // 30s survival window for infant mortality
-static constexpr uint32_t LOOP_SETTLE_MS      = 5000;  // 5s setup burst settlement window
-static constexpr uint32_t MAX_LOOP_DELTA_MS   = 250;   // Max permissible single loop latency (ms)
-static constexpr size_t   MIN_FREE_DRAM       = 25600; // Min historical free internal DRAM (25 KB)
-static constexpr size_t   MIN_LARGEST_BLOCK   = 16384; // Min contiguous allocatable DRAM block (16 KB)
-static constexpr uint32_t MIN_STACK_HEADROOM  = 1024;  // Min loopTask FreeRTOS stack headroom (bytes)
+static constexpr uint32_t PROBATION_MS            = 30000; // 30s survival window for infant mortality
+static constexpr uint32_t LOOP_SETTLE_MS          = 5000;  // 5s setup burst settlement window
+static constexpr uint32_t MAX_LOOP_DELTA_MS       = 250;   // Max permissible single loop latency (ms)
+static constexpr size_t   MIN_FREE_DRAM           = 25600; // Min historical free internal DRAM (25 KB)
+static constexpr size_t   MIN_LARGEST_BLOCK       = 16384; // Min contiguous allocatable DRAM block (16 KB)
+static constexpr uint32_t MIN_STACK_HEADROOM      = 1024;  // Min loopTask FreeRTOS stack headroom (bytes)
+static constexpr uint32_t UNSTABLE_BOOT_THRESHOLD = 3;     // Reboots before entering Safe Baseline Recovery
 }  // namespace ota_constants
 
 // ==============================================================================
@@ -67,8 +68,6 @@ static constexpr uint8_t  BOOT_PIN                = 0;     // Standard ESP32 BOO
 static constexpr uint32_t WINDOW_DURATION_MS      = 500;   // Active window duration after reset (ms)
 static constexpr uint32_t HOLD_REQUIRED_MS        = 300;   // Minimum continuous LOW hold to trigger (ms)
 static constexpr uint32_t SAMPLE_INTERVAL_MS      = 10;    // Polling interval during window (ms)
-static constexpr uint32_t UNSTABLE_BOOT_THRESHOLD = 3;     // Reboots before 30s stable runtime that force Wi-Fi ON
-static constexpr uint32_t STABLE_RUNTIME_MS       = ota_constants::PROBATION_MS; // Uptime needed to mark boot stable & clear counter (ms)
 static constexpr uint16_t CALIBRATION_SAMPLES     = 128;   // Oversampled ADC measurements
 }  // namespace cal_constants
 

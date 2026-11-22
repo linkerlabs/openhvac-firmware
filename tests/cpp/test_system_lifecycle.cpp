@@ -13,6 +13,7 @@ TEST_CASE(system_lifecycle_state_name_mapping) {
   CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::HVAC_DISCOVERY)), "HVAC Discovery");
   CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::TRIAL_QUALIFYING)), "Trial Qualifying");
   CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::COMMITTED_STABLE)), "Committed Stable");
+  CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::SAFE_RECOVERY)), "Safe Recovery");
   CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::DEGRADED_OPERATION)), "Degraded (Fault/Mismatch)");
   CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::ROLLBACK_TRIGGERED)), "Rollback Triggered");
   CHECK_EQ(std::string(lifecycle_state_to_string(static_cast<LifecycleState>(99))), "Unknown");
@@ -266,4 +267,43 @@ TEST_CASE(test_6_gate_router_independent_boot_qualification) {
   g6_rail.is_hardware_safe = false;
   CHECK_EQ(evaluate_boot_qualification(g6_rail), QualificationFailureReason::HARDWARE_RAIL_FAULT);
   CHECK_FALSE(is_boot_qualified(g6_rail));
+}
+
+TEST_CASE(test_option_2_safe_baseline_recovery_on_stable_crashloop) {
+  SystemLifecycle::reset_rtc_for_test();
+
+  // Boot 1 (normal boot): unstable_reboot_count = 1
+  {
+    SystemLifecycle boot1;
+    boot1.init();
+    CHECK_EQ(boot1.get_state(), LifecycleState::COMMITTED_STABLE);
+    CHECK_FALSE(boot1.is_safe_recovery());
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
+  }
+
+  // Crash at t = 2s into Boot 2: unstable_reboot_count = 2
+  {
+    SystemLifecycle boot2;
+    boot2.init();
+    CHECK_EQ(boot2.get_state(), LifecycleState::COMMITTED_STABLE);
+    CHECK_FALSE(boot2.is_safe_recovery());
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 2u);
+  }
+
+  // Crash at t = 3s into Boot 3: unstable_reboot_count = 3 (threshold reached!)
+  {
+    SystemLifecycle boot3;
+    boot3.init();
+    // Option 2: enters SAFE_RECOVERY without partition hopping!
+    CHECK_EQ(boot3.get_state(), LifecycleState::SAFE_RECOVERY);
+    CHECK(boot3.is_safe_recovery());
+    CHECK_FALSE(boot3.is_ota_rolled_back());
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 3u);
+
+    // Survives past 30s with Wi-Fi: clears SAFE_RECOVERY back to COMMITTED_STABLE
+    boot3.poll_runtime(30000, true, true);
+    CHECK_EQ(boot3.get_state(), LifecycleState::COMMITTED_STABLE);
+    CHECK_FALSE(boot3.is_safe_recovery());
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
+  }
 }
