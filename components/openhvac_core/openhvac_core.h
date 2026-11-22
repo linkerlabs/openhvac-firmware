@@ -55,6 +55,17 @@ class OpenHVACCore : public Component {
   const StatusLedManager &led() const { return this->status_led_; }
 
  private:
+  // Phase-driven lifecycle orchestrators
+  void bootstrap_hardware();
+  void wire_subsystems();
+  void dispatch_boot_verdicts();
+
+  // Tick task handlers & state predicates
+  void handle_wifi_association(uint32_t now);
+  void update_status_led(uint32_t now, bool is_wifi_connected, bool is_hardware_safe);
+  bool is_hardware_safe() const;
+  bool is_wifi_connected() const;
+
   // Subsystems
   PowerMonitor power_monitor_;
   BusMonitor bus_monitor_;
@@ -70,5 +81,3 @@ class OpenHVACCore : public Component {
 
 }  // namespace openhvac_core
 }  // namespace esphome
-
-#include "modules/telemetry/telemetry_dispatcher.h"

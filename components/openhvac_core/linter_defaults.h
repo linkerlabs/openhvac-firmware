@@ -26,6 +26,12 @@
 #ifndef OPENHVAC_BOARD_REV
 #define OPENHVAC_BOARD_REV "1.0"
 #endif
+#ifndef OPENHVAC_BRAND
+#define OPENHVAC_BRAND "generic"
+#endif
+#ifndef OPENHVAC_FIRMWARE_VERSION
+#define OPENHVAC_FIRMWARE_VERSION "0.0.0"
+#endif
 
 // Explicit dummy pin placeholders (dummy 0 for IDE symbol indexing only)
 #ifndef OPENHVAC_PIN_HVAC_TX

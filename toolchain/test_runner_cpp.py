@@ -50,6 +50,7 @@ def get_test_sources() -> list[str]:
         "components/openhvac_core/modules/hardware/board_profile.cpp",
         "components/openhvac_core/modules/hardware/hardware_identity.cpp",
         "components/openhvac_core/modules/hardware/status_led_manager.cpp",
+        "components/openhvac_core/modules/hardware/openhvac_descriptor.cpp",
         "components/openhvac_core/modules/power/power_monitor.cpp",
         "components/openhvac_core/modules/lifecycle/system_lifecycle.cpp",
         "components/openhvac_core/modules/lifecycle/ota_slot_manager.cpp",

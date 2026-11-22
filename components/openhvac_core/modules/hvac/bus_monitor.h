@@ -180,6 +180,12 @@ class BusMonitor {
 
   BusState get_state() const { return this->state_; }
   const char *get_state_name() const { return bus_state_to_string(this->state_); }
+  bool is_bus_fault() const {
+    return this->state_ == BusState::POLARITY_INVERTED ||
+           this->state_ == BusState::NOISY_OR_BAUD_FAULT ||
+           this->state_ == BusState::PROTOCOL_MISMATCH ||
+           this->state_ == BusState::CABLE_DISCONNECTED;
+  }
   void set_protocol_mismatch(bool mismatch) { this->protocol_mismatch_ = mismatch; }
   bool is_protocol_mismatch() const { return this->protocol_mismatch_; }
 

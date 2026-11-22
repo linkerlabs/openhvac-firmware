@@ -1,4 +1,5 @@
 #include "telemetry_streamer.h"
+#include "telemetry_dispatcher.h"
 #include "diag_server.h"
 #include "boot_banner.h"
 #include "../../openhvac_core.h"

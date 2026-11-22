@@ -24,6 +24,12 @@ struct __attribute__((packed, aligned(4))) OpenHvacBinaryDescriptor {
 
 static_assert(sizeof(OpenHvacBinaryDescriptor) == 80, "OpenHvacBinaryDescriptor must be exactly 80 bytes");
 
+// Immutable binary inventory descriptor embedded directly in .rodata
+extern const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR;
+
+// Prevents GNU linker --gc-sections from discarding the binary descriptor
+void anchor_openhvac_descriptor();
+
 // Pure validation predicate for binary descriptor in flash rodata
 inline bool is_descriptor_valid(const OpenHvacBinaryDescriptor &desc) {
   if (desc.magic != static_cast<uint32_t>(OPENHVAC_DESC_MAGIC) || desc.struct_version != 1) {
