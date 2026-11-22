@@ -76,8 +76,10 @@ classDiagram
         +get_fail_reset_code() uint32_t
         +commit_stable_slot() bool
         +evaluate_trial_boot(unstable_count) bool
-        +gather_qualification_metrics(uptime, loop_delta, hw_safe, wifi) BootQualificationMetrics
+        +gather_qualification_metrics(uptime, loop_delta, wifi) BootQualificationMetrics
         +process_trial_qualification(m) QualificationFailureReason
+        +log_qualification_checkpoint(m) void
+        +log_qualification_scorecard(m, failure) void
         +detect_and_acknowledge_rollback() RollbackDetectionResult
     }
 
@@ -131,7 +133,7 @@ stateDiagram-v2
     }
 
     FastTrackStable --> COMMITTED_STABLE : commit_stable_slot() sealed in otadata
-    TRIAL_QUALIFYING --> ROLLBACK_TRIGGERED : Critical Failure (Low DRAM, Loop Latency Pegged, Stack Overflow, Brownout)
+    TRIAL_QUALIFYING --> ROLLBACK_TRIGGERED : Critical Failure (Low DRAM, Loop Latency Pegged, Stack Overflow, Crash Loop)
     ROLLBACK_TRIGGERED --> FallbackBoot : esp_ota_mark_app_invalid() & esp_restart()
     FallbackBoot --> COMMITTED_STABLE : Boots Safe Slot (ota_0) & Emits Alert
     SAFE_RECOVERY --> COMMITTED_STABLE : Uptime >= 30s with Wi-Fi Proven (Self-Healing Recovery)
@@ -141,7 +143,7 @@ stateDiagram-v2
 | :--- | :--- | :--- | :--- |
 | `BOOT_INIT` | Hardware reset / cold boot | Decodes silicon reset reason, validates RTC RAM | Transition to `PROVISIONING_CHECK` |
 | `PROVISIONING_CHECK` | RTC initialized | Verifies eFuse MAC and factory NVS | Enters `TRIAL_QUALIFYING`, `SAFE_RECOVERY`, or `COMMITTED_STABLE` |
-| `TRIAL_QUALIFYING` | Maiden boot of new OTA binary | Evaluates 6-gate model over 30s probation | Pass $\rightarrow$ `COMMITTED_STABLE`; Critical Fail $\rightarrow$ `ROLLBACK_TRIGGERED` |
+| `TRIAL_QUALIFYING` | Maiden boot of new OTA binary | Evaluates 5-gate model over 30s probation | Pass $\rightarrow$ `COMMITTED_STABLE`; Critical Fail $\rightarrow$ `ROLLBACK_TRIGGERED` |
 | `COMMITTED_STABLE` | Slot marked valid in otadata | Full operational capability (HVAC bus, telemetry, API) | Crash $\rightarrow$ Soft Reset |
 | `SAFE_RECOVERY` | Stable slot crashes $\ge 3$ times | HVAC UART bus suppressed; Wi-Fi & Port 3232 active; no slot hopping | $t \ge 30\,\text{s}$ stable runtime $\rightarrow$ `COMMITTED_STABLE` |
 | `DEGRADED_OPERATION`| 3.3V power rail droop | Flash and NVS writes blocked; EEPROM protected | Voltage returns to nominal |
@@ -171,8 +173,9 @@ sequenceDiagram
         Life->>Life: loop(now, hw_safe=true, wifi_connected=true)
     end
     Life->>Edge: gather_qualification_metrics(30000)
-    Edge-->>Life: 6-Gate Metrics (Loop < 250ms, DRAM > 25.6KB, Stack > 1KB)
+    Edge-->>Life: 5-Gate Metrics (Loop < 250ms, DRAM > 25.6KB, Stack > 1KB)
     Life->>Edge: process_trial_qualification(m)
+    Note over Edge: Emits Verbose 5-Gate Scorecard Banner to Serial Console
     Edge->>NVS: esp_ota_mark_app_valid_cancel_rollback()
     Life-->>HA: openhvac_event: {event: "flash_stability_sealed", slot: "ota_1", uptime_s: "30"}
     Note over Edge: GPIO2 Status LED: Telecom Avionics Micro-Strobe
@@ -284,7 +287,6 @@ struct BootQualificationMetrics {
   size_t min_free_dram{0};
   size_t largest_free_block{0};
   uint32_t stack_headroom_bytes{0};
-  bool is_hardware_safe{false};
 };
 
 enum class QualificationFailureReason : uint8_t {
@@ -296,8 +298,7 @@ enum class QualificationFailureReason : uint8_t {
   SCHEDULER_STARVATION,
   DRAM_STARVATION,
   DRAM_FRAGMENTATION,
-  STACK_HEADROOM_LOW,
-  HARDWARE_RAIL_FAULT
+  STACK_HEADROOM_LOW
 };
 
 // Pure Decision Evaluators
@@ -328,14 +329,15 @@ class OtaSlotManager {
   static bool is_rollback_pending();
   static void acknowledge_rollback_alert();
 
-  // 6-Gate Qualification Pipeline
+  // 5-Gate Qualification Pipeline & Verbose Scorecard
   static BootQualificationMetrics gather_qualification_metrics(
       uint32_t uptime_ms,
       uint32_t max_loop_delta_ms,
-      bool is_hardware_safe,
       bool is_wifi_connected,
       uint16_t wifi_assoc_ms = 0);
   static QualificationFailureReason process_trial_qualification(const BootQualificationMetrics &m);
+  static void log_qualification_checkpoint(const BootQualificationMetrics &m);
+  static void log_qualification_scorecard(const BootQualificationMetrics &m, QualificationFailureReason failure);
 };
 
 // SystemLifecycle Public Methods

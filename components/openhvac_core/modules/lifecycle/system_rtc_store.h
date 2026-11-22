@@ -32,11 +32,7 @@ struct SystemRtcStore {
   uint32_t last_fail_reset_code;
 };
 
-#ifdef USE_ESP32
-RTC_DATA_ATTR extern SystemRtcStore s_system_rtc;
-#else
 extern SystemRtcStore s_system_rtc;
-#endif
 
 void reset_system_rtc();
 

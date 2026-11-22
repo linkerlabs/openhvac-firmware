@@ -129,8 +129,8 @@ TEST_CASE(system_lifecycle_stability_qualification_bounds) {
   // Post-threshold qualifies
   CHECK(evaluate_stability_qualification(trial_uncommitted, 45000, true));
 
-  // Critical hardware fault DEFERS qualification even past 30 seconds
-  CHECK_FALSE(evaluate_stability_qualification(trial_uncommitted, 35000, false));
+  // Hardware power rail variations do NOT block stability qualification (ADC decoupled from OTA)
+  CHECK(evaluate_stability_qualification(trial_uncommitted, 35000, false));
 
   // Network proof-of-life: Wi-Fi disconnected DEFERS qualification even past 30 seconds
   CHECK_FALSE(evaluate_stability_qualification(trial_uncommitted, 35000, true, false));
@@ -196,7 +196,7 @@ TEST_CASE(system_lifecycle_network_proof_of_life_resilience) {
   CHECK_FALSE(OtaSlotManager::is_trial_active());
 }
 
-TEST_CASE(test_6_gate_router_independent_boot_qualification) {
+TEST_CASE(test_5_gate_router_independent_boot_qualification) {
   // Baseline valid metrics (Happy Path)
   BootQualificationMetrics valid{};
   valid.uptime_ms = ota_constants::PROBATION_MS; // 30000ms
@@ -207,9 +207,8 @@ TEST_CASE(test_6_gate_router_independent_boot_qualification) {
   valid.min_free_dram = 32000;                  // > 25600
   valid.largest_free_block = 20480;             // > 16384
   valid.stack_headroom_bytes = 2048;            // > 1024
-  valid.is_hardware_safe = true;
 
-  // 1. Happy Path: All 6 gates pass cleanly
+  // 1. Happy Path: All 5 gates pass cleanly
   CHECK_EQ(evaluate_boot_qualification(valid), QualificationFailureReason::NONE);
   CHECK(is_boot_qualified(valid));
   CHECK_EQ(std::string(qualification_failure_reason_to_str(QualificationFailureReason::NONE)), "Qualified Stable");
@@ -261,12 +260,6 @@ TEST_CASE(test_6_gate_router_independent_boot_qualification) {
   g5_stack.stack_headroom_bytes = 1023;
   CHECK_EQ(evaluate_boot_qualification(g5_stack), QualificationFailureReason::STACK_HEADROOM_LOW);
   CHECK_FALSE(is_boot_qualified(g5_stack));
-
-  // 7. Gate 6 Fail: Hardware power rail fault / brownout risk
-  BootQualificationMetrics g6_rail = valid;
-  g6_rail.is_hardware_safe = false;
-  CHECK_EQ(evaluate_boot_qualification(g6_rail), QualificationFailureReason::HARDWARE_RAIL_FAULT);
-  CHECK_FALSE(is_boot_qualified(g6_rail));
 }
 
 TEST_CASE(test_option_2_safe_baseline_recovery_on_stable_crashloop) {

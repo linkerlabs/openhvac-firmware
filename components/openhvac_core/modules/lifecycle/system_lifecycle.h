@@ -96,7 +96,7 @@ class SystemLifecycle {
   LifecycleState get_state() const { return this->state_; }
   const char *get_state_name() const;
   void poll_runtime(uint32_t uptime_ms, bool is_hardware_safe = true, bool is_wifi_connected = true);
-  BootQualificationMetrics gather_qualification_metrics(uint32_t uptime_ms, bool is_hardware_safe, bool is_wifi_connected = true) const;
+  BootQualificationMetrics gather_qualification_metrics(uint32_t uptime_ms, bool is_wifi_connected = true) const;
   const char *get_reset_reason() const { return this->reset_info_.reason; }
   uint8_t get_reset_reason_code() const { return this->reset_info_.code; }
   const ResetInfo &get_reset_info() const { return this->reset_info_; }
@@ -159,6 +159,7 @@ class SystemLifecycle {
   uint32_t rollback_count_{0};
   LoopProfile loop_profile_{};
   bool loop_settled_{false};
+  bool probation_checkpoint_logged_{false};
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
   StabilityQualifiedCallback stability_callback_{nullptr};
 };

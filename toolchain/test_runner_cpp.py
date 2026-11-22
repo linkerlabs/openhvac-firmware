@@ -55,6 +55,8 @@ def get_test_sources() -> list[str]:
         "components/openhvac_core/modules/power/power_monitor.cpp",
         "components/openhvac_core/modules/lifecycle/system_lifecycle.cpp",
         "components/openhvac_core/modules/lifecycle/ota_slot_manager.cpp",
+        "components/openhvac_core/modules/lifecycle/partition_inspector.cpp",
+        "components/openhvac_core/modules/lifecycle/boot_qualifier.cpp",
         "components/openhvac_core/modules/lifecycle/system_evaluator.cpp",
         "components/openhvac_core/modules/events/event_dispatcher.cpp",
         "components/openhvac_core/modules/telemetry/flight_log_buffer.cpp",

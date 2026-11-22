@@ -19,7 +19,7 @@ namespace openhvac_core {
 
 // Single unified RTC Fast RAM structure across the entire openhvac_core platform
 #ifdef USE_ESP32
-RTC_DATA_ATTR SystemRtcStore s_system_rtc{};
+RTC_NOINIT_ATTR SystemRtcStore s_system_rtc;
 #else
 SystemRtcStore s_system_rtc{};
 #endif
@@ -93,7 +93,6 @@ bool evaluate_stability_qualification(
   m.min_free_dram = ota_constants::MIN_FREE_DRAM + 1000;
   m.largest_free_block = ota_constants::MIN_LARGEST_BLOCK + 1000;
   m.stack_headroom_bytes = ota_constants::MIN_STACK_HEADROOM + 500;
-  m.is_hardware_safe = is_hardware_safe;
   return is_boot_qualified(m);
 }
 
@@ -108,6 +107,7 @@ void SystemLifecycle::init() {
   this->rollback_count_ = 0;
   this->loop_settled_ = false;
   this->state_ = LifecycleState::BOOT_INIT;
+  this->probation_checkpoint_logged_ = false;
 
   uint32_t current_token = get_running_firmware_token();
   bool is_fresh_image = (s_system_rtc.magic != OPENHVAC_RTC_MAGIC || s_system_rtc.firmware_token != current_token);
@@ -238,11 +238,10 @@ void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe, bool is_wifi_con
   this->state_ = evaluate_lifecycle_state(this->state_, this->ota_state_, is_hardware_safe);
 }
 
-BootQualificationMetrics SystemLifecycle::gather_qualification_metrics(uint32_t uptime_ms, bool is_hardware_safe, bool is_wifi_connected) const {
+BootQualificationMetrics SystemLifecycle::gather_qualification_metrics(uint32_t uptime_ms, bool is_wifi_connected) const {
   return OtaSlotManager::gather_qualification_metrics(
       uptime_ms,
       this->loop_profile_.max_duration_ms,
-      is_hardware_safe,
       is_wifi_connected,
       this->wifi_boot_.assoc_ms);
 }
@@ -250,10 +249,19 @@ BootQualificationMetrics SystemLifecycle::gather_qualification_metrics(uint32_t 
 void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bool is_wifi_connected) {
   s_system_rtc.prev_uptime_sec = uptime_ms / 1000;
 
-  // 1. Qualify and commit active post-OTA trial via 6-Gate Router-Independent Supervisor
+  // Mid-trial checkpoint log at 15s (only during active trial probation)
+  if (this->ota_state_.is_trial && !this->ota_state_.is_stable) {
+    if (!this->probation_checkpoint_logged_ && uptime_ms >= (ota_constants::PROBATION_MS / 2)) {
+      this->probation_checkpoint_logged_ = true;
+      BootQualificationMetrics cp = this->gather_qualification_metrics(uptime_ms, is_wifi_connected);
+      OtaSlotManager::log_qualification_checkpoint(cp);
+    }
+  }
+
+  // 1. Qualify and commit active post-OTA trial via 5-Gate Router-Independent Supervisor
   if (this->ota_state_.is_trial && !this->ota_state_.is_stable) {
     if (uptime_ms >= ota_constants::PROBATION_MS) {
-      BootQualificationMetrics m = this->gather_qualification_metrics(uptime_ms, is_hardware_safe, is_wifi_connected);
+      BootQualificationMetrics m = this->gather_qualification_metrics(uptime_ms, is_wifi_connected);
       QualificationFailureReason failure = OtaSlotManager::process_trial_qualification(m);
 
       if (failure == QualificationFailureReason::NONE) {
@@ -274,7 +282,7 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
 
   // 2. Reset reboot failsafe counter once stable runtime threshold is achieved AND network proof-of-life confirmed
   bool wifi_proven = is_wifi_connected || (this->wifi_boot_.assoc_ms > 0);
-  if (uptime_ms >= ota_constants::PROBATION_MS && is_hardware_safe && wifi_proven) {
+  if (uptime_ms >= ota_constants::PROBATION_MS && wifi_proven) {
     if (s_system_rtc.unstable_reboot_count > 0) {
       s_system_rtc.unstable_reboot_count = 0;
       fputs("[SYSTEM] Stable runtime threshold reached (30s). Reboot failsafe counter reset.\n", stdout);

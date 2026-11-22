@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <cstddef>
 #include "system_rtc_store.h"
+#include "partition_inspector.h"
+#include "boot_qualifier.h"
 
 #ifdef USE_ESP32
 #include <esp_partition.h>
@@ -11,21 +13,6 @@
 
 namespace esphome {
 namespace openhvac_core {
-
-struct SlotInspectionResult {
-  bool is_valid{false};
-  bool is_empty{false};
-  bool is_condemned{false};
-  bool brand_compatible{false};
-  bool is_safe_to_boot{false};
-  std::string active_slot{"unknown"};
-  std::string inactive_slot{"unknown"};
-  std::string version{"N/A"};
-  std::string compile_date{"N/A"};
-  std::string project_name{"N/A"};
-  std::string short_sha{"N/A"};
-  std::string rejection_reason{""};
-};
 
 struct RollbackDetectionResult {
   bool has_rolled_back{false};
@@ -36,42 +23,9 @@ struct RollbackDetectionResult {
   bool is_pending{false};
 };
 
-// 6-Gate Router-Independent Boot Qualification Model
-struct BootQualificationMetrics {
-  uint32_t uptime_ms{0};
-  uint32_t unstable_reboot_count{0};
-  bool ota_component_ready{false};
-  bool wifi_component_ready{false};
-  uint32_t max_loop_delta_ms{0};
-  size_t min_free_dram{0};
-  size_t largest_free_block{0};
-  uint32_t stack_headroom_bytes{0};
-  bool is_hardware_safe{false};
-};
-
-enum class QualificationFailureReason : uint8_t {
-  NONE = 0,
-  UPTIME_SUBTHRESHOLD,
-  UNSTABLE_REBOOT_LOOP,
-  OTA_COMPONENT_FAILED,
-  WIFI_COMPONENT_FAILED,
-  SCHEDULER_STARVATION,
-  DRAM_STARVATION,
-  DRAM_FRAGMENTATION,
-  STACK_HEADROOM_LOW,
-  HARDWARE_RAIL_FAULT
-};
-
-// Pure decision functions for OTA safety, brand integrity, and crash-loop rollback
-bool is_brand_compatible(const char *image_brand, const std::string &running_brand);
-bool is_project_compatible(const std::string &project_name);
+// Pure decision functions for rollback triggers and silicon reset cause
 bool should_trigger_trial_rollback(bool is_trial_active, bool is_pending_verify, uint32_t unstable_reboot_count);
-std::string resolve_inactive_slot_status(const SlotInspectionResult &res);
 const char *reset_reason_to_rollback_cause(uint32_t reset_code);
-const char *qualification_failure_reason_to_str(QualificationFailureReason reason);
-QualificationFailureReason evaluate_boot_qualification(const BootQualificationMetrics &m);
-bool is_boot_qualified(const BootQualificationMetrics &m);
-bool is_critical_qualification_failure(QualificationFailureReason r);
 
 class OtaSlotManager {
  public:
@@ -79,7 +33,7 @@ class OtaSlotManager {
 
   void set_brand(const std::string &brand) { this->brand_ = brand; }
 
-  // Runs full cryptographic and structural inspection on the inactive partition
+  // Runs full structural and cryptographic inspection on the inactive partition
   SlotInspectionResult inspect_inactive_slot() const;
 
   // Checks whether the inactive slot is valid, compatible, and safe to boot
@@ -110,14 +64,15 @@ class OtaSlotManager {
   static bool is_rollback_pending();
   static void acknowledge_rollback_alert();
 
-  // 6-Gate Qualification Pipeline
+  // 5-Gate Qualification Pipeline & Verbose Scorecard (Delegates to BootQualifier)
   static BootQualificationMetrics gather_qualification_metrics(
       uint32_t uptime_ms,
       uint32_t max_loop_delta_ms,
-      bool is_hardware_safe,
       bool is_wifi_connected,
       uint16_t wifi_assoc_ms = 0);
   static QualificationFailureReason process_trial_qualification(const BootQualificationMetrics &m);
+  static void log_qualification_checkpoint(const BootQualificationMetrics &m);
+  static void log_qualification_scorecard(const BootQualificationMetrics &m, QualificationFailureReason failure);
 
 #ifndef USE_ESP32
   static void reset_rtc_for_test();

@@ -172,22 +172,26 @@ TEST_CASE(test_multi_boot_scenario_happy_path_qualification) {
   CHECK_FALSE(next_boot.is_ota_trial());
 }
 
-TEST_CASE(test_multi_boot_scenario_hardware_fault_deferral) {
+TEST_CASE(test_multi_boot_scenario_hardware_fault_does_not_block_ota_qualification) {
   SystemLifecycle::reset_rtc_for_test();
   OtaSlotManager::reset_rtc_for_test();
 
-  // Maiden flight with power rail fault
+  // Maiden flight with power rail fault (e.g. buck rail ADC reading low)
   OtaSlotManager::arm_trial_rollback(0x00010000u);
   SystemLifecycle boot;
   boot.init();
   CHECK_EQ(boot.get_state(), LifecycleState::TRIAL_QUALIFYING);
 
-  // Runs past 30s (e.g. 45s), but hardware rail is in fault state!
-  boot.poll_runtime(45000, false);  // is_hardware_safe == false
+  // Runs past 30s (e.g. 45s) with is_hardware_safe == false
+  boot.poll_runtime(45000, false);
 
-  // Stability qualification MUST BE DEFERRED
-  CHECK_FALSE(boot.is_boot_marked_stable());
-  CHECK(OtaSlotManager::is_trial_active());  // Trial latch MUST NOT be cleared
+  // Stability qualification MUST SUCCEED (ADC power monitor has zero veto over OTA flash)
+  CHECK(boot.is_boot_marked_stable());
+  CHECK_FALSE(OtaSlotManager::is_trial_active());
+
+  // However, runtime lifecycle state reflects DEGRADED_OPERATION for telemetry/LED
+  boot.loop(45000, false, true);
+  CHECK_EQ(boot.get_state(), LifecycleState::DEGRADED_OPERATION);
 }
 
 TEST_CASE(test_multi_boot_scenario_extended_probation_waiting_for_wifi) {
