@@ -20,6 +20,8 @@
 `OtaSlotManager` and the lifecycle supervisor provide an unbrickable, enterprise-grade dual-bank firmware update engine for ESP32. It enforces:
 - **Ping-Pong Partition Integrity**: A/B flashing between `ota_0` and `ota_1` with ELF application descriptor parsing and cross-brand protocol validation.
 - **Hardware Failsafe Rollback**: Automatic bootloader failover (`esp_ota_mark_app_invalid_rollback_and_reboot()`) if an update experiences consecutive crashes, panics, or watchdog timeouts.
+- **Pure ESP-IDF Hardware Rollback (Zero ESPHome SafeMode Dependency)**: ESPHome `SafeMode` is completely disabled (`safe_mode: disabled: true`) in favor of direct ESP-IDF bootloader rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE: "y"`), avoiding split-brain image validation and unneeded AP boot loops.
+- **6-Gate Router-Independent Boot Qualification**: During the 30-second probation window, qualification validates board survivability, RAM headroom, loop latency, and local OTA listener readiness rather than router/cloud availability.
 - **Silicon Crash Reason Preservation**: Preserves the exact failing reset reason (`ESP_RST_PANIC`, `ESP_RST_TASK_WDT`, `ESP_RST_BROWNOUT`) across rollback reboots via RTC Fast RAM and NVS.
 - **Decoupled Network Stability**: Prevents false-positive rollbacks during router reboots or network outages by extending probation until network proof-of-life is confirmed.
 
@@ -101,13 +103,13 @@ stateDiagram-v2
 
     state TRIAL_QUALIFYING {
         [*] --> Evaluating
-        Evaluating --> ExtendedProbation : Uptime >= 30s && Wi-Fi Disconnected
-        Evaluating --> FastTrackStable : Uptime >= 30s && Wi-Fi Connected
+        Evaluating --> ExtendedProbation : Uptime >= 30s && Non-Critical Gate Incomplete (Wi-Fi Not Linked)
+        Evaluating --> FastTrackStable : Uptime >= 30s && All 6 Qualification Gates Pass
         ExtendedProbation --> FastTrackStable : Wi-Fi Links Later (Anytime)
     }
 
     FastTrackStable --> COMMITTED_STABLE : commit_stable_slot() sealed in otadata
-    TRIAL_QUALIFYING --> ROLLBACK_TRIGGERED : CPU Panic / Watchdog Bite during probation
+    TRIAL_QUALIFYING --> ROLLBACK_TRIGGERED : Critical Failure (Low DRAM, Loop Latency Pegged, Stack Overflow, Brownout)
     ROLLBACK_TRIGGERED --> FallbackBoot : esp_ota_mark_app_invalid() & esp_restart()
     FallbackBoot --> COMMITTED_STABLE : Boots Safe Slot (ota_0) & Emits Alert
 ```
@@ -215,7 +217,35 @@ sequenceDiagram
 ```cpp
 namespace esphome::openhvac_core {
 
-// Pure Decision Evaluator
+// Qualification Gates Data & Status
+struct BootQualificationMetrics {
+  uint32_t uptime_ms{0};
+  bool hardware_safe{false};
+  bool setup_completed{false};
+  bool wifi_component_ready{false};
+  uint32_t max_loop_delta_ms{0};
+  size_t min_free_dram{0};
+  size_t largest_free_block{0};
+  uint32_t stack_high_watermark_bytes{0};
+};
+
+enum class QualificationFailureReason : uint8_t {
+  NONE = 0,
+  UPTIME_NOT_REACHED,
+  SETUP_INCOMPLETE,
+  HARDWARE_RAIL_UNSAFE,
+  LOOP_LATENCY_EXCEEDED,
+  DRAM_EXHAUSTED,
+  DRAM_FRAGMENTED,
+  STACK_HEADROOM_LOW,
+  WIFI_NOT_READY,
+};
+
+// Pure Decision Evaluators
+QualificationFailureReason evaluate_boot_qualification(const BootQualificationMetrics &m);
+bool is_boot_qualified(const BootQualificationMetrics &m);
+bool is_critical_qualification_failure(QualificationFailureReason reason);
+const char *qualification_failure_to_string(QualificationFailureReason reason);
 const char *reset_reason_to_rollback_cause(uint32_t reset_code);
 bool should_trigger_trial_rollback(bool is_trial_active, bool is_pending_verify, uint32_t unstable_reboot_count);
 bool evaluate_stability_qualification(const OtaBootState &ota_state, uint32_t uptime_ms, bool is_hardware_safe, bool is_wifi_connected = true);

@@ -194,3 +194,76 @@ TEST_CASE(system_lifecycle_network_proof_of_life_resilience) {
   CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
   CHECK_FALSE(OtaSlotManager::is_trial_active());
 }
+
+TEST_CASE(test_6_gate_router_independent_boot_qualification) {
+  // Baseline valid metrics (Happy Path)
+  BootQualificationMetrics valid{};
+  valid.uptime_ms = ota_constants::PROBATION_MS; // 30000ms
+  valid.unstable_reboot_count = 1;
+  valid.ota_component_ready = true;
+  valid.wifi_component_ready = true;
+  valid.max_loop_delta_ms = 45;                  // < 250ms
+  valid.min_free_dram = 32000;                  // > 25600
+  valid.largest_free_block = 20480;             // > 16384
+  valid.stack_headroom_bytes = 2048;            // > 1024
+  valid.is_hardware_safe = true;
+
+  // 1. Happy Path: All 6 gates pass cleanly
+  CHECK_EQ(evaluate_boot_qualification(valid), QualificationFailureReason::NONE);
+  CHECK(is_boot_qualified(valid));
+  CHECK_EQ(std::string(qualification_failure_reason_to_str(QualificationFailureReason::NONE)), "Qualified Stable");
+
+  // 2. Gate 1 Fail: Uptime sub-threshold (< 30s)
+  BootQualificationMetrics g1_uptime = valid;
+  g1_uptime.uptime_ms = 29999;
+  CHECK_EQ(evaluate_boot_qualification(g1_uptime), QualificationFailureReason::UPTIME_SUBTHRESHOLD);
+  CHECK_FALSE(is_boot_qualified(g1_uptime));
+
+  // Gate 1 Fail: Unstable reboot loop (reboot count >= 2)
+  BootQualificationMetrics g1_loop = valid;
+  g1_loop.unstable_reboot_count = 2;
+  CHECK_EQ(evaluate_boot_qualification(g1_loop), QualificationFailureReason::UNSTABLE_REBOOT_LOOP);
+  CHECK_FALSE(is_boot_qualified(g1_loop));
+
+  // 3. Gate 2 Fail: Core OTA component failed / socket unallocated
+  BootQualificationMetrics g2_ota = valid;
+  g2_ota.ota_component_ready = false;
+  CHECK_EQ(evaluate_boot_qualification(g2_ota), QualificationFailureReason::OTA_COMPONENT_FAILED);
+  CHECK_FALSE(is_boot_qualified(g2_ota));
+
+  // Gate 2 Fail: Wi-Fi driver / PHY failed
+  BootQualificationMetrics g2_wifi = valid;
+  g2_wifi.wifi_component_ready = false;
+  CHECK_EQ(evaluate_boot_qualification(g2_wifi), QualificationFailureReason::WIFI_COMPONENT_FAILED);
+  CHECK_FALSE(is_boot_qualified(g2_wifi));
+
+  // 4. Gate 3 Fail: Scheduler starvation (main loop execution >= 250ms)
+  BootQualificationMetrics g3_starved = valid;
+  g3_starved.max_loop_delta_ms = 250;
+  CHECK_EQ(evaluate_boot_qualification(g3_starved), QualificationFailureReason::SCHEDULER_STARVATION);
+  CHECK_FALSE(is_boot_qualified(g3_starved));
+
+  // 5. Gate 4 Fail: Total internal DRAM starvation (< 25.6KB)
+  BootQualificationMetrics g4_dram = valid;
+  g4_dram.min_free_dram = 25599;
+  CHECK_EQ(evaluate_boot_qualification(g4_dram), QualificationFailureReason::DRAM_STARVATION);
+  CHECK_FALSE(is_boot_qualified(g4_dram));
+
+  // Gate 4 Fail: Heap fragmentation (largest free contiguous block < 16KB)
+  BootQualificationMetrics g4_frag = valid;
+  g4_frag.largest_free_block = 16383;
+  CHECK_EQ(evaluate_boot_qualification(g4_frag), QualificationFailureReason::DRAM_FRAGMENTATION);
+  CHECK_FALSE(is_boot_qualified(g4_frag));
+
+  // 6. Gate 5 Fail: FreeRTOS loopTask stack headroom low (< 1024 bytes)
+  BootQualificationMetrics g5_stack = valid;
+  g5_stack.stack_headroom_bytes = 1023;
+  CHECK_EQ(evaluate_boot_qualification(g5_stack), QualificationFailureReason::STACK_HEADROOM_LOW);
+  CHECK_FALSE(is_boot_qualified(g5_stack));
+
+  // 7. Gate 6 Fail: Hardware power rail fault / brownout risk
+  BootQualificationMetrics g6_rail = valid;
+  g6_rail.is_hardware_safe = false;
+  CHECK_EQ(evaluate_boot_qualification(g6_rail), QualificationFailureReason::HARDWARE_RAIL_FAULT);
+  CHECK_FALSE(is_boot_qualified(g6_rail));
+}

@@ -114,6 +114,12 @@ api:
               - logger.set_level: INFO
               - lambda: 'id(core_system)->telemetry().set_verbose_debug(false);'
 
+# Disable ESPHome built-in Safe Mode to completely eliminate SPI flash wear,
+# 10-boot delays, and split-brain image validation. OpenHVAC OtaSlotManager
+# strictly enforces native Dual-Bank A/B rollback with 0-flash-wear RTC Fast RAM.
+safe_mode:
+  disabled: true
+
 # Secure Over-The-Air firmware updates (Port 3232: ESPHome Native OTA v2)
 ota:
   - platform: esphome
