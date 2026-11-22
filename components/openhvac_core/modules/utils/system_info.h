@@ -45,8 +45,11 @@ int8_t get_wifi_rssi();
 // Reads 64-character SHA-256 hash of the compiled ELF binary
 std::string get_elf_sha256();
 
-// Returns first 8 characters of the ELF SHA-256 hash
+// Returns first 8 characters of the ELF SHA-256 hash (heap-allocated std::string)
 std::string get_short_sha();
+
+// Zero-allocation short SHA copy into caller-provided stack buffer (minimum 9 bytes)
+bool get_short_sha(char *out_buf, size_t out_len);
 
 // Formats compiled Git branch, commit, and date/time summary
 std::string get_build_summary();

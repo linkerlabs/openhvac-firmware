@@ -114,11 +114,11 @@ void EventDispatcher::dispatch_bus_link(const BusLinkEvent &evt, uint32_t now) {
 
 template <typename T>
 void EventDispatcher::emit(OpenHvacEventType type, const T &event) {
-  std::map<std::string, std::string> data;
-  data[event_keys::MAC] = system_info::get_mac_address();
-  data[event_keys::EVENT] = openhvac_event_type_to_str(type);
-  populate_event_payload(event, data);
-  this->emit_event(HA_OPENHVAC_EVENT_NAME, data);
+  StaticEventPayload<8> payload;
+  payload.put(event_keys::MAC, system_info::get_mac_address().c_str());
+  payload.put(event_keys::EVENT, openhvac_event_type_to_str(type));
+  populate_event_payload(event, payload);
+  this->emit_event(HA_OPENHVAC_EVENT_NAME, payload.to_map());
 }
 
 // Explicit template instantiations for all domain event types

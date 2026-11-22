@@ -346,7 +346,7 @@ void SystemLifecycle::set_mock_brownout_count(uint32_t count) {
 
 uint32_t SystemLifecycle::get_running_firmware_token() {
 #ifdef USE_ESP32
-  const esp_app_desc_t *app_desc = esp_ota_get_app_description();
+  const esp_app_desc_t *app_desc = esp_app_get_description();
   if (app_desc != nullptr) {
     return (static_cast<uint32_t>(app_desc->app_elf_sha256[0]) << 24) |
            (static_cast<uint32_t>(app_desc->app_elf_sha256[1]) << 16) |

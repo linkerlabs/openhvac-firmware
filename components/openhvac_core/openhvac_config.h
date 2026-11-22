@@ -61,6 +61,18 @@ static constexpr uint32_t UNSTABLE_BOOT_THRESHOLD = 3;     // Reboots before ent
 }  // namespace ota_constants
 
 // ==============================================================================
+// Hardware Health, Bus Noise & Voltage Anomaly Thresholds
+// ==============================================================================
+namespace thresholds {
+static constexpr int32_t  RF_SAG_WARNING_MV        = 250; // Post-RF connection voltage dip threshold (mV)
+static constexpr uint32_t MAX_FRAMING_ERRORS_NOISE = 10;  // Threshold to classify bus as noisy
+}  // namespace thresholds
+
+namespace led_timings {
+static constexpr uint32_t RX_WINK_DURATION_MS      = 20;  // Subtle optical wink on HVAC packet RX (ms)
+}  // namespace led_timings
+
+// ==============================================================================
 // Factory Calibration & Boot Failsafe Configuration
 // ==============================================================================
 namespace cal_constants {

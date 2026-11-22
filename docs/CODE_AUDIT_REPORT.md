@@ -138,3 +138,84 @@ Before connecting to your production HVAC unit:
    - Verify `[SYS-HEALTH TELEMETRY]` shows `Loop: ~12ms`, `Rail: 3.28V`, `Heap: > 170KB`.
 5. [ ] **Observe HVAC Comm Sync**:
    - Status LED: Look for steady micro-strobe (40ms flash every 3s) and subtle 20ms winks on received HVAC frames.
+
+---
+
+## 5. Final Phased Refactoring & Warning Elimination Plan
+
+This phased plan incorporates all compiler warning resolutions, structural cleanups, and embedded zero-allocation hardening prior to wide deployment.
+
+```mermaid
+flowchart LR
+    P0["Phase 0<br/><b>Warnings & Gating</b><br/>• Fix -Wattributes<br/>• Fix -Wdeprecated<br/>• Fix Header Collision"] --> P1["Phase 1<br/><b>Zero-Alloc Strings</b><br/>• Fixed Git SHA buffer<br/>• Fixed Board Rev buffer<br/>• Zero temp std::string"]
+    P1 --> P2["Phase 2<br/><b>Config Centralization</b><br/>• RF Sag threshold (250mV)<br/>• Framing errors (10)<br/>• RX wink duration (20ms)"]
+    P2 --> P3["Phase 3<br/><b>Zero-Alloc Events</b><br/>• StaticEventPayload<br/>• Eliminate std::map<br/>• Zero heap node churn"]
+    P3 --> P4["Phase 4<br/><b>Verification & Release</b><br/>• 55 Python + 140 C++ tests<br/>• Docker compilation<br/>• Binary inspection"]
+```
+
+### Phase 0: Compilation Gating & Warning Elimination (Immediate Gating)
+* **Goal**: 100% clean build with zero compilation errors and zero compiler warnings.
+1. **Fix Warning 1 — RTC Section Attribute Collision (`-Wattributes`)**:
+   - In `system_rtc_store.h`: Remove `RTC_DATA_ATTR` from the `extern` declaration (`extern SystemRtcStore s_system_rtc;`).
+   - In `system_lifecycle.cpp`: Retain `RTC_DATA_ATTR` strictly on the single definition (`RTC_DATA_ATTR SystemRtcStore s_system_rtc{};`).
+   - *Eliminates*: GCC preprocessor `__COUNTER__` mismatch (`.rtc.data.3` vs `.rtc.data.4`).
+2. **Fix Warning 2 — ESP-IDF v5.5 Deprecated App Description (`-Wdeprecated-declarations`)**:
+   - In `system_lifecycle.cpp:341`: Replace legacy `esp_ota_get_app_description()` with modern ESP-IDF v5 API `esp_app_get_description()`.
+3. **Resolve Single Source of Truth for 6-Gate Boot Qualification**:
+   - Anchor `struct BootQualificationMetrics` and `enum class QualificationFailureReason` definitively in `system_lifecycle.h`.
+   - Remove duplicate definitions and declarations from `ota_slot_manager.h` and `ota_slot_manager.cpp`.
+4. **Verification Gate**:
+   - Run `python production/build_production.py --test` (55 Python + 140 C++ tests).
+   - Run `python build.py --brand mitsubishi -a config`.
+
+---
+
+### Phase 1: Zero-Allocation Strings & Identifiers
+* **Goal**: Eliminate temporary heap malloc/free churn during boot and runtime telemetry queries.
+1. **Fixed-Buffer Git SHA & ELF Identification**:
+   - In `system_info.h`: Replace heap-allocating `std::string get_short_sha()` with a zero-allocation copy into a caller-provided fixed buffer (`char out[9]`) or return a direct pointer into `.rodata` / `esp_app_desc_t`.
+   - In `system_evaluator.cpp`: Populate `v.commit` directly with zero temporary `std::string` instantiation.
+2. **Fixed-Buffer Board Revision**:
+   - In `hardware_identity.h`: Replace `std::string board_rev` with `char board_rev[8]{"1.0"}`.
+   - Replace string concatenation (`std::to_string(maj) + "." + std::to_string(min)`) with stack-bounded `snprintf(this->board_rev, sizeof(this->board_rev), "%u.%u", maj, min)`.
+
+---
+
+### Phase 2: Configuration & Threshold Centralization
+* **Goal**: Eradicate magic numbers and establish `openhvac_config.h` as the single source of truth for hardware and bus thresholds.
+1. **Centralize Thresholds in `openhvac_config.h`**:
+   ```cpp
+   namespace thresholds {
+   static constexpr int32_t  RF_SAG_WARNING_MV        = 250; // Post-RF connection voltage dip threshold
+   static constexpr uint32_t MAX_FRAMING_ERRORS_NOISE = 10;  // Threshold to classify bus as noisy
+   }
+   namespace led_timings {
+   static constexpr uint32_t RX_WINK_DURATION_MS      = 20;  // Subtle optical wink on HVAC packet RX
+   }
+   ```
+2. **Refactor Call Sites**:
+   - `system_evaluator.cpp`: Replace literals `10` and `250` with `thresholds::MAX_FRAMING_ERRORS_NOISE` and `thresholds::RF_SAG_WARNING_MV`.
+   - `status_led_manager.cpp`: Replace literal `20` with `led_timings::RX_WINK_DURATION_MS`.
+
+---
+
+### Phase 3: Zero-Allocation Event Dispatching
+* **Goal**: Protect internal DRAM from heap fragmentation during Home Assistant API event emission.
+1. **Static Bounded Event Payload**:
+   - Implement `StaticEventPayload<CAPACITY = 8>` (analogous to `BoundedJsonWriter`): A stack-allocated array of key-value pairs (`const char* key`, `char val[32]` or `const char* val`) with zero dynamic heap allocation.
+2. **Refactor Event Emission**:
+   - Update `openhvac_events.h` (`populate_event_payload`) and `event_dispatcher.cpp` to use this bounded payload instead of `std::map<std::string, std::string>`.
+   - Result: Emitting power sag warnings or bus link status creates zero heap nodes.
+
+---
+
+### Phase 4: Full Dual-Target Verification & Hardware Pre-Release Packaging
+1. **Automated Test Run**:
+   - Run `python production/build_production.py --test` (verify 100% pass across all Python and C++ SIL tests).
+2. **Docker Binary Build**:
+   - Compile production firmware: `python build.py --brand mitsubishi`.
+3. **Artifact Inspection**:
+   - Run `python build.py --inspect dist/mitsubishi/openhvac-mitsubishi-*.factory.bin` to verify ESP-IDF partition tables, flash layout, and SRAM budget.
+4. **Final Deployment Guide**:
+   - Provide direct flashing commands and bench verification instructions.
+

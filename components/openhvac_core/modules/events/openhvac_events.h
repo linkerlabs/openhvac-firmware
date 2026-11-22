@@ -215,6 +215,99 @@ struct ProfileMismatchEvent {
 // 3. Domain Event Payload Serializers (Wire Formatter)
 // ==============================================================================
 
+/**
+ * @brief Zero-Allocation Fixed Stack Event Payload Container.
+ *
+ * Enforces compile-time bounded size and zero heap allocations for event formatting.
+ */
+template <size_t CAPACITY = 8>
+struct StaticEventPayload {
+  struct Entry {
+    const char *key{nullptr};
+    char val[48]{0};
+  };
+
+  Entry entries[CAPACITY]{};
+  size_t count{0};
+
+  void put(const char *key, const char *val) {
+    if (this->count < CAPACITY && key != nullptr) {
+      this->entries[this->count].key = key;
+      if (val != nullptr) {
+        snprintf(this->entries[this->count].val, sizeof(this->entries[this->count].val), "%s", val);
+      } else {
+        this->entries[this->count].val[0] = '\0';
+      }
+      this->count++;
+    }
+  }
+
+  void put(const char *key, int32_t val) {
+    if (this->count < CAPACITY && key != nullptr) {
+      this->entries[this->count].key = key;
+      snprintf(this->entries[this->count].val, sizeof(this->entries[this->count].val), "%d", static_cast<int>(val));
+      this->count++;
+    }
+  }
+
+  void put(const char *key, uint32_t val) {
+    if (this->count < CAPACITY && key != nullptr) {
+      this->entries[this->count].key = key;
+      snprintf(this->entries[this->count].val, sizeof(this->entries[this->count].val), "%u", static_cast<unsigned int>(val));
+      this->count++;
+    }
+  }
+
+  std::map<std::string, std::string> to_map() const {
+    std::map<std::string, std::string> m;
+    for (size_t i = 0; i < this->count; ++i) {
+      if (this->entries[i].key != nullptr) {
+        m[this->entries[i].key] = this->entries[i].val;
+      }
+    }
+    return m;
+  }
+};
+
+template <size_t N>
+inline void populate_event_payload(const OtaRollbackEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::FAILED_SLOT, (e.failed_slot && e.failed_slot[0]) ? e.failed_slot : event_defaults::SLOT_OTA_1);
+  data.put(event_keys::FAILED_VER, (e.failed_ver && e.failed_ver[0]) ? e.failed_ver : event_defaults::UNKNOWN);
+  data.put(event_keys::REVERTED_SLOT, (e.reverted_slot && e.reverted_slot[0]) ? e.reverted_slot : event_defaults::SLOT_OTA_0);
+  data.put(event_keys::REASON, (e.reason && e.reason[0]) ? e.reason : event_defaults::BOOTLOOP_DETECTED);
+  data.put(event_keys::ROLLBACK_COUNT, e.rollback_count);
+}
+
+template <size_t N>
+inline void populate_event_payload(const StabilityQualifiedEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::SLOT, (e.active_slot && e.active_slot[0]) ? e.active_slot : event_defaults::SLOT_OTA_0);
+  data.put(event_keys::UPTIME_S, e.uptime_ms / 1000);
+}
+
+template <size_t N>
+inline void populate_event_payload(const ProfileMismatchEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::EXPECTED, (e.expected && e.expected[0]) ? e.expected : event_defaults::UNKNOWN);
+  data.put(event_keys::DETECTED, (e.detected && e.detected[0]) ? e.detected : event_defaults::UNKNOWN);
+}
+
+template <size_t N>
+inline void populate_event_payload(const PowerFaultEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::DIP_MV, e.dip_mv);
+  data.put(event_keys::SUPPLY_MV, e.supply_mv);
+  if (e.reason != nullptr && e.reason[0] != '\0') {
+    data.put(event_keys::REASON, e.reason);
+  }
+}
+
+template <size_t N>
+inline void populate_event_payload(const BusLinkEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::POLARITY_INVERTED, e.polarity_inverted ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE);
+  data.put(event_keys::REASON, e.reason ? e.reason : "");
+  if (e.bus_status != nullptr && e.bus_status[0] != '\0') {
+    data.put(event_keys::BUS_STATUS, e.bus_status);
+  }
+}
+
 inline void populate_event_payload(const OtaRollbackEvent &e, std::map<std::string, std::string> &data) {
   data[event_keys::FAILED_SLOT] = (e.failed_slot && e.failed_slot[0]) ? e.failed_slot : event_defaults::SLOT_OTA_1;
   data[event_keys::FAILED_VER] = (e.failed_ver && e.failed_ver[0]) ? e.failed_ver : event_defaults::UNKNOWN;

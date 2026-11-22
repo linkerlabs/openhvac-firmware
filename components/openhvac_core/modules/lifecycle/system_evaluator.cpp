@@ -56,7 +56,7 @@ const char *evaluate_bus_verdict(bool bus_silent, bool polarity_inverted, uint32
   if (polarity_inverted) {
     return "polarity_inverted";
   }
-  if (framing_errors > 10) {
+  if (framing_errors > thresholds::MAX_FRAMING_ERRORS_NOISE) {
     return "noisy";
   }
   return "synced";
@@ -66,7 +66,7 @@ const char *evaluate_power_verdict(bool power_fault, int32_t max_dip_mv) {
   if (power_fault) {
     return "brownout_risk";
   }
-  if (max_dip_mv > 250) {
+  if (max_dip_mv > thresholds::RF_SAG_WARNING_MV) {
     return "rf_sag_warning";
   }
   return "nominal";
@@ -87,7 +87,7 @@ SystemVerdict SystemVerdict::evaluate(const OpenHVACCore &core) {
 
   v.running_slot = core.ota().get_running_partition_name();
   v.app_version = system_info::get_firmware_version();
-  snprintf(v.commit, sizeof(v.commit), "%s", system_info::get_short_sha().c_str());
+  system_info::get_short_sha(v.commit, sizeof(v.commit));
 
   // 1. Evaluate Flash & Rollback Status (100% RAM-backed via SystemLifecycle)
   FlashVerdict fv = evaluate_flash_verdict(

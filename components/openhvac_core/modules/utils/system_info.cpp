@@ -2,6 +2,7 @@
 #include "openhvac_math.h"
 #include "../../openhvac_config.h"
 #include <cstdio>
+#include <cstring>
 #include <array>
 #include <cmath>
 
@@ -82,9 +83,35 @@ std::string get_elf_sha256() {
   return "";
 }
 
+bool get_short_sha(char *out_buf, size_t out_len) {
+  if (out_buf == nullptr || out_len < buffers::SHORT_SHA_LEN) {
+    return false;
+  }
+#ifndef USE_ESP32
+  if (!g_mock_elf_sha256.empty()) {
+    size_t copy_len = std::min(g_mock_elf_sha256.length(), static_cast<size_t>(8));
+    std::memcpy(out_buf, g_mock_elf_sha256.c_str(), copy_len);
+    out_buf[copy_len] = '\0';
+    return true;
+  }
+#endif
+#ifdef USE_ESP32
+  const esp_app_desc_t *app_desc = esp_app_get_description();
+  if (app_desc != nullptr) {
+    snprintf(out_buf, out_len, "%02x%02x%02x%02x",
+             app_desc->app_elf_sha256[0], app_desc->app_elf_sha256[1],
+             app_desc->app_elf_sha256[2], app_desc->app_elf_sha256[3]);
+    return true;
+  }
+#endif
+  snprintf(out_buf, out_len, "unknown");
+  return false;
+}
+
 std::string get_short_sha() {
-  std::string sha = get_elf_sha256();
-  return sha.length() >= 8 ? sha.substr(0, 8) : "unknown";
+  char buf[buffers::SHORT_SHA_LEN];
+  get_short_sha(buf, sizeof(buf));
+  return std::string(buf);
 }
 
 std::string get_ip_address() {
