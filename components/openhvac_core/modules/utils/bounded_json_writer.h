@@ -60,6 +60,11 @@ class BoundedJsonWriter {
       this->root_[key] = val;
     }
   }
+  void put(const char *key, uint8_t val) {
+    if (this->check_and_charge(key, 3)) {
+      this->root_[key] = val;
+    }
+  }
 
   // Floating point values
   void put(const char *key, float val) {

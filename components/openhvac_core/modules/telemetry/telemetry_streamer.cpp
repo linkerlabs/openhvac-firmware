@@ -127,8 +127,9 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
     // B. If a live telnet client is currently connected, stream the log immediately in real-time
     if (this->diag_ != nullptr && this->diag_->is_client_connected()) {
       char buf[320];
-      int len = snprintf(buf, sizeof(buf), "[+%06.3fs] [HVAC-LIB] (%s) %.*s\r\n",
-                         millis() / 1000.0f, tag, static_cast<int>(std::min(message_len, sizeof(buf) - 64)), message);
+      const char *domain = (strncasecmp(tag, "openhvac", 8) == 0) ? "PLATFORM" : "HVAC-LIB";
+      int len = snprintf(buf, sizeof(buf), "[+%06.3fs] [%s] (%s) %.*s\r\n",
+                         millis() / 1000.0f, domain, tag, static_cast<int>(std::min(message_len, sizeof(buf) - 64)), message);
       if (len > 0) {
         size_t safe_len = std::min(static_cast<size_t>(len), sizeof(buf) - 1);
         // Guarantee CRLF termination even under truncation
@@ -145,11 +146,9 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
 }
 
 void TelemetryStreamer::loop(uint32_t now, const OpenHVACCore &core) {
-  if (this->verbose_debug_) {
-    if (now - this->last_health_dump_ms_ >= timeouts::PERIODIC_HEALTH_DUMP_MS) {
-      this->last_health_dump_ms_ = now;
-      BootBanner::dump_health_telemetry(core, this->diag_, true);
-    }
+  if (now - this->last_health_dump_ms_ >= timeouts::PERIODIC_HEALTH_DUMP_MS) {
+    this->last_health_dump_ms_ = now;
+    BootBanner::dump_health_telemetry(core, this->diag_, true);
   }
 }
 

@@ -202,6 +202,50 @@ const char *get_brand() {
 #endif
 }
 
+size_t format_uptime(uint32_t uptime_sec, char *buf, size_t buf_len) {
+  if (buf == nullptr || buf_len == 0) {
+    return 0;
+  }
+  uint32_t days = uptime_sec / 86400;
+  uint32_t rem = uptime_sec % 86400;
+  uint32_t hours = rem / 3600;
+  rem = rem % 3600;
+  uint32_t mins = rem / 60;
+  uint32_t secs = rem % 60;
+
+  int written = 0;
+  if (days > 0) {
+    written = snprintf(buf, buf_len, "%ud %02uh %02um %02us",
+                       static_cast<unsigned int>(days),
+                       static_cast<unsigned int>(hours),
+                       static_cast<unsigned int>(mins),
+                       static_cast<unsigned int>(secs));
+  } else if (hours > 0) {
+    written = snprintf(buf, buf_len, "%uh %02um %02us",
+                       static_cast<unsigned int>(hours),
+                       static_cast<unsigned int>(mins),
+                       static_cast<unsigned int>(secs));
+  } else if (mins > 0) {
+    written = snprintf(buf, buf_len, "%um %02us",
+                       static_cast<unsigned int>(mins),
+                       static_cast<unsigned int>(secs));
+  } else {
+    written = snprintf(buf, buf_len, "%us", static_cast<unsigned int>(secs));
+  }
+
+  if (written < 0) {
+    buf[0] = '\0';
+    return 0;
+  }
+  return static_cast<size_t>(std::min(static_cast<size_t>(written), buf_len - 1));
+}
+
+std::string format_uptime(uint32_t uptime_sec) {
+  char buf[32];
+  format_uptime(uptime_sec, buf, sizeof(buf));
+  return std::string(buf);
+}
+
 const char *get_git_commit() {
 #if defined(OPENHVAC_GIT_COMMIT)
   return OPENHVAC_GIT_COMMIT;

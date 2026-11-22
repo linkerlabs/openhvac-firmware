@@ -124,7 +124,17 @@ bool DiagnosticTagFilter::matches(const char *tag) const {
     return false;
   }
 
-  // 1. Hard anti-recursion safety guard: NEVER match our own component logs
+  // 1. Explicitly permit authorized OpenHVAC platform telemetry & diagnostic tags
+  if (strncasecmp(tag, "openhvac.health", 15) == 0 ||
+      strncasecmp(tag, "openhvac.banner", 15) == 0 ||
+      strncasecmp(tag, "openhvac.bus", 12) == 0 ||
+      strncasecmp(tag, "openhvac.events", 15) == 0 ||
+      strncasecmp(tag, "openhvac.power", 14) == 0 ||
+      strncasecmp(tag, "openhvac.diag_server", 20) == 0) {
+    return true;
+  }
+
+  // 2. Hard anti-recursion safety guard: suppress generic internal openhvac logs
   if (strncasecmp(tag, "openhvac", 8) == 0) {
     return false;
   }

@@ -150,6 +150,8 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
 
     slice.free_heap_kb = 180.5f;
     slice.min_heap_kb = 150.2f;
+    slice.free_block_kb = 165.4f;
+    slice.heap_frag_pct = 8;
     slice.internal_temp_c = 42.5f;
     slice.wifi_rssi = -64;
     slice.uptime_s = 3600;
@@ -158,13 +160,17 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.serialize(w);
 
     CHECK_FALSE(w.is_overflowed());
-    CHECK(w.estimated_bytes() <= 380u);  // Architecture constraint: live slice <= 380B
+    CHECK(w.estimated_bytes() <= 512u);  // Architecture constraint: live slice <= 512B capacity
     CHECK_EQ(root.get("supply_voltage"), "3.3");
     CHECK_EQ(root.get("peak_noise_mv"), "18");
     CHECK_EQ(root.get("power_status"), "nominal");
     CHECK_EQ(root.get("bus_status"), "synced");
     CHECK_EQ(root.get("hvac_online"), "true");
     CHECK_EQ(root.get("latency_ms"), "45");
+    CHECK_EQ(root.get("free_heap_kb"), "180.5");
+    CHECK_EQ(root.get("min_heap_kb"), "150.2");
+    CHECK_EQ(root.get("free_block_kb"), "165.4");
+    CHECK_EQ(root.get("heap_frag_pct"), "8");
     CHECK_EQ(root.get("internal_temp_c"), "42.5");
   }
 
@@ -251,6 +257,8 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.profile_mismatch = false;
     slice.free_heap_kb = 180.5f;
     slice.min_heap_kb = 150.2f;
+    slice.free_block_kb = 165.4f;
+    slice.heap_frag_pct = 8;
     slice.internal_temp_c = 42.5f;
     slice.wifi_rssi = -64;
     slice.uptime_s = 3600;
@@ -259,9 +267,13 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.serialize(w);
 
     CHECK_FALSE(w.is_overflowed());
-    CHECK(w.estimated_bytes() <= 250u);
+    CHECK(w.estimated_bytes() <= 320u);  // Architecture constraint: system slice <= 320B (< 512B capacity)
     CHECK_EQ(root.get("boot_count"), "5");
     CHECK_EQ(root.get("reset_reason"), "Power-on reset");
+    CHECK_EQ(root.get("free_heap_kb"), "180.5");
+    CHECK_EQ(root.get("min_heap_kb"), "150.2");
+    CHECK_EQ(root.get("free_block_kb"), "165.4");
+    CHECK_EQ(root.get("heap_frag_pct"), "8");
   }
 }
 
@@ -272,4 +284,20 @@ TEST_CASE(test_system_info_metadata_getters) {
   CHECK(system_info::get_git_branch() != nullptr);
   CHECK(system_info::get_hvac_integration() != nullptr);
   CHECK(system_info::get_hvac_lib_version() != nullptr);
+
+  // Verify format_uptime helper across seconds, minutes, hours, and days
+  char buf[32];
+  system_info::format_uptime(45, buf, sizeof(buf));
+  CHECK_EQ(std::string(buf), "45s");
+
+  system_info::format_uptime(1076, buf, sizeof(buf));
+  CHECK_EQ(std::string(buf), "17m 56s");
+
+  system_info::format_uptime(3725, buf, sizeof(buf));
+  CHECK_EQ(std::string(buf), "1h 02m 05s");
+
+  system_info::format_uptime(90065, buf, sizeof(buf));
+  CHECK_EQ(std::string(buf), "1d 01h 01m 05s");
+
+  CHECK_EQ(system_info::format_uptime(1076), "17m 56s");
 }

@@ -9,6 +9,7 @@
 
 #ifdef USE_ESP32
 #include <esp_system.h>
+#include <esp_heap_caps.h>
 #endif
 
 namespace esphome {
@@ -71,8 +72,15 @@ LiveTelemetrySlice LiveTelemetrySlice::capture(const OpenHVACCore &core, const S
 
   // System Domain
 #ifdef USE_ESP32
-  slice.free_heap_kb = math::round_1dp(esp_get_free_heap_size() / 1024.0f);
-  slice.min_heap_kb = math::round_1dp(esp_get_minimum_free_heap_size() / 1024.0f);
+  uint32_t free_h = esp_get_free_heap_size();
+  uint32_t min_h = esp_get_minimum_free_heap_size();
+  uint32_t max_b = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  slice.free_heap_kb = math::round_1dp(free_h / 1024.0f);
+  slice.min_heap_kb = math::round_1dp(min_h / 1024.0f);
+  slice.free_block_kb = math::round_1dp(max_b / 1024.0f);
+  if (free_h > 0 && max_b <= free_h) {
+    slice.heap_frag_pct = static_cast<uint8_t>((1.0f - (static_cast<float>(max_b) / static_cast<float>(free_h))) * 100.0f);
+  }
 #endif
   slice.internal_temp_c = system_info::get_internal_temp_c();
   slice.wifi_rssi = system_info::get_wifi_rssi();
@@ -148,11 +156,20 @@ BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core, const Sys
 SystemTelemetrySlice SystemTelemetrySlice::capture(const OpenHVACCore &core) {
   float free_heap = 0.0f;
   float min_heap = 0.0f;
+  float free_block = 0.0f;
+  uint8_t frag_pct = 0;
   float internal_temp = system_info::get_internal_temp_c();
   int8_t rssi = system_info::get_wifi_rssi();
 #ifdef USE_ESP32
-  free_heap = math::round_1dp(esp_get_free_heap_size() / 1024.0f);
-  min_heap = math::round_1dp(esp_get_minimum_free_heap_size() / 1024.0f);
+  uint32_t free_h = esp_get_free_heap_size();
+  uint32_t min_h = esp_get_minimum_free_heap_size();
+  uint32_t max_b = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  free_heap = math::round_1dp(free_h / 1024.0f);
+  min_heap = math::round_1dp(min_h / 1024.0f);
+  free_block = math::round_1dp(max_b / 1024.0f);
+  if (free_h > 0 && max_b <= free_h) {
+    frag_pct = static_cast<uint8_t>((1.0f - (static_cast<float>(max_b) / static_cast<float>(free_h))) * 100.0f);
+  }
 #endif
   return {
       SystemLifecycle::get_boot_count(),
@@ -162,6 +179,8 @@ SystemTelemetrySlice SystemTelemetrySlice::capture(const OpenHVACCore &core) {
       core.identity().is_profile_mismatch(),
       free_heap,
       min_heap,
+      free_block,
+      frag_pct,
       internal_temp,
       rssi,
       static_cast<uint32_t>(millis() / 1000),

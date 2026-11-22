@@ -96,6 +96,8 @@ struct LiveTelemetrySlice {
   // System Domain
   float free_heap_kb{0.0f};
   float min_heap_kb{0.0f};
+  float free_block_kb{0.0f};
+  uint8_t heap_frag_pct{0};
   float internal_temp_c{NAN};
   int8_t wifi_rssi{-127};
   uint32_t uptime_s{0};
@@ -119,10 +121,12 @@ struct LiveTelemetrySlice {
     w.put("framing_errors", this->framing_errors);
     w.put("parity_errors", this->parity_errors);
 
-#ifdef USE_ESP32
-    w.put("free_heap_kb", this->free_heap_kb);
-    w.put("min_heap_kb", this->min_heap_kb);
-#endif
+    if (this->free_heap_kb > 0.0f) {
+      w.put("free_heap_kb", this->free_heap_kb);
+      w.put("min_heap_kb", this->min_heap_kb);
+      w.put("free_block_kb", this->free_block_kb);
+      w.put("heap_frag_pct", this->heap_frag_pct);
+    }
     if (std::isfinite(this->internal_temp_c)) {
       w.put("internal_temp_c", this->internal_temp_c);
     }
@@ -244,6 +248,8 @@ struct SystemTelemetrySlice {
   bool profile_mismatch{false};
   float free_heap_kb{0.0f};
   float min_heap_kb{0.0f};
+  float free_block_kb{0.0f};
+  uint8_t heap_frag_pct{0};
   float internal_temp_c{NAN};
   int8_t wifi_rssi{-127};
   uint32_t uptime_s{0};
@@ -257,10 +263,12 @@ struct SystemTelemetrySlice {
     w.put("unstable_boots", this->unstable_boots);
     w.put("reset_reason", this->reset_reason);
     w.put("profile_mismatch", this->profile_mismatch);
-#ifdef USE_ESP32
-    w.put("free_heap_kb", this->free_heap_kb);
-    w.put("min_heap_kb", this->min_heap_kb);
-#endif
+    if (this->free_heap_kb > 0.0f) {
+      w.put("free_heap_kb", this->free_heap_kb);
+      w.put("min_heap_kb", this->min_heap_kb);
+      w.put("free_block_kb", this->free_block_kb);
+      w.put("heap_frag_pct", this->heap_frag_pct);
+    }
     if (std::isfinite(this->internal_temp_c)) {
       w.put("internal_temp_c", this->internal_temp_c);
     }
@@ -296,7 +304,7 @@ class TelemetryDispatcher {
   template <typename T>
   static void populate_response(T &root, const OpenHVACCore &core, const std::string &subpath) {
     if (subpath == "static") {
-      auto w = make_bounded_writer<600>(root, "static");
+      auto w = make_bounded_writer<640>(root, "static");
       StaticTelemetrySlice::capture(core).serialize(w);
       return;
     }

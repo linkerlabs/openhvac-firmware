@@ -54,6 +54,15 @@ std::string get_build_summary();
 // Formats compiled HVAC integration and library version summary
 std::string get_hvac_lib_summary();
 
+// Formats uptime seconds into a human-readable, nicely packed string.
+// Adaptive formats:
+//   >= 1 day:   "1d 04h 12m 30s"
+//   >= 1 hour:  "4h 12m 30s"
+//   >= 1 min:   "17m 56s"
+//   < 1 min:    "45s"
+size_t format_uptime(uint32_t uptime_sec, char *buf, size_t buf_len);
+std::string format_uptime(uint32_t uptime_sec);
+
 // Queries on-chip SoC internal die temperature in Celsius (returns NAN if unavailable)
 float get_internal_temp_c();
 

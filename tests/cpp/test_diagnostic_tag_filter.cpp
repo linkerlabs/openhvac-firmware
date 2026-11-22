@@ -115,3 +115,20 @@ TEST_CASE(diagnostic_tag_filter_null_and_empty_edge_cases) {
   CHECK_EQ(filter.size(), 0u);
   CHECK_FALSE(filter.matches("uart"));
 }
+
+TEST_CASE(diagnostic_tag_filter_openhvac_platform_tags_permitted) {
+  DiagnosticTagFilter filter;
+  filter.set_tags("CN105");
+
+  // Authorized platform telemetry tags match even if not explicitly in brand CSV
+  CHECK(filter.matches("openhvac.health"));
+  CHECK(filter.matches("openhvac.banner"));
+  CHECK(filter.matches("openhvac.bus"));
+  CHECK(filter.matches("openhvac.power"));
+  CHECK(filter.matches("openhvac.events"));
+  CHECK(filter.matches("openhvac.diag_server"));
+
+  // Generic internal openhvac tags remain suppressed to prevent recursion
+  CHECK_FALSE(filter.matches("openhvac.telemetry"));
+  CHECK_FALSE(filter.matches("openhvac.internal"));
+}

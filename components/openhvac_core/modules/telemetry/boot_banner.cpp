@@ -408,34 +408,20 @@ void BootBanner::dump_health_telemetry(const OpenHVACCore &core, DiagServer *tcp
     frag_pct = static_cast<uint32_t>((1.0f - (static_cast<float>(max_block) / static_cast<float>(free_heap))) * 100.0f);
   }
 
-  if (emit_log) {
-    ESP_LOGD("openhvac.health",
-             "[SYS-HEALTH] Heap: %u B (Min: %u B | Frag: %u%%) | Loop: %u ms (Max: %u ms) | Stack: %u B free | Rail: %.2fV | Up: %us | RSSI: %d dBm",
-             static_cast<unsigned int>(free_heap),
-             static_cast<unsigned int>(min_heap),
-             static_cast<unsigned int>(frag_pct),
-             static_cast<unsigned int>(loop_ms),
-             static_cast<unsigned int>(max_loop_ms),
-             static_cast<unsigned int>(stack_free),
-             rail_v,
-             static_cast<unsigned int>(uptime_sec),
-             rssi);
-  }
+  char up_buf[32];
+  system_info::format_uptime(uptime_sec, up_buf, sizeof(up_buf));
 
-  if (tcp_stream != nullptr && tcp_stream->is_client_connected()) {
-    char buf[256];
-    snprintf(buf, sizeof(buf),
-             "[+%06.3fs] [SYS-HEALTH] Heap: %.1fKB (Frag: %u%% | Min: %.1fKB) | Loop: %ums (Max: %ums) | Stack: %uB | Rail: %.2fV | RSSI: %ddBm\r\n",
-             millis() / 1000.0f,
+  if (emit_log) {
+    ESP_LOGI("openhvac.health",
+             "[SYS-HEALTH] Heap: %.1fKB (Min: %.1fKB | MaxBlock: %.1fKB | Frag: %u%%) | Rail: %.2fV | Loop: %ums | Up: %s | RSSI: %ddBm",
              free_heap / 1024.0f,
-             static_cast<unsigned int>(frag_pct),
              min_heap / 1024.0f,
-             static_cast<unsigned int>(loop_ms),
-             static_cast<unsigned int>(max_loop_ms),
-             static_cast<unsigned int>(stack_free),
+             max_block / 1024.0f,
+             static_cast<unsigned int>(frag_pct),
              rail_v,
+             static_cast<unsigned int>(loop_ms),
+             up_buf,
              rssi);
-    tcp_stream->send(buf);
   }
 #endif
 }
