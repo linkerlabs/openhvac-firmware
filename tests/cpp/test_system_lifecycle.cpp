@@ -155,6 +155,22 @@ TEST_CASE(system_lifecycle_loop_tick_integration) {
 
   // Loop profiling accurately tracked the 20ms delta
   CHECK_EQ(sys.get_loop_time_ms(), 20u);
+
+  // Tick loop at t=150ms (delta 30ms)
+  sys.loop(150, true);
+  CHECK_EQ(sys.get_loop_time_ms(), 30u);
+
+  // Verify encapsulated statistical window commit & stats
+  auto snap = sys.commit_loop_window();
+  CHECK_EQ(snap.count, 2u);
+  CHECK_EQ(snap.min, 20u);
+  CHECK_EQ(snap.max, 30u);
+  CHECK_EQ(snap.avg, 25u);
+  CHECK_EQ(snap.last, 30u);
+
+  const auto &stats = sys.get_loop_stats();
+  CHECK_EQ(stats.count, 2u);
+  CHECK_EQ(stats.avg, 25u);
 }
 
 TEST_CASE(system_lifecycle_network_proof_of_life_resilience) {

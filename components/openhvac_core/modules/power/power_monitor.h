@@ -75,8 +75,8 @@ class PowerMonitor {
   const AnalogNoiseAnalyzer<power_constants::DEFAULT_WINDOW_SIZE> &get_noise_analyzer() const { return this->noise_analyzer_; }
   uint16_t get_noise_spread_mv() const { return this->noise_analyzer_.get_peak_to_peak_spread(); }
   const DcSignalFilter &get_dc_filter() const { return this->dc_filter_; }
-  WindowedMetric<float> &get_voltage_window() { return this->voltage_window_; }
-  const WindowedMetric<float> &get_voltage_window() const { return this->voltage_window_; }
+  MetricSnapshot<float> commit_voltage_window() { return this->voltage_window_.commit_window(); }
+  const MetricSnapshot<float> &get_voltage_stats() const { return this->voltage_window_.published(); }
 
   void reset();
 

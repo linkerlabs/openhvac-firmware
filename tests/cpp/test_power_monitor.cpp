@@ -284,3 +284,27 @@ TEST_CASE(test_power_monitor_as_event_conversion) {
   CHECK(fault_evt.in_fault);
   CHECK_EQ(std::string(fault_evt.reason), "undervoltage");
 }
+
+TEST_CASE(test_power_monitor_windowed_voltage_stats) {
+  BoardProfile hw{};
+  hw.adc_pin = 33;
+  hw.divider_ratio = 2.0f;
+
+  PowerMonitor pwr;
+  pwr.init(&hw);
+
+  pwr.process_sample_mv(1600);  // 3.20 V
+  pwr.process_sample_mv(1700);  // 3.40 V
+  pwr.process_sample_mv(1650);  // 3.30 V
+
+  auto snap = pwr.commit_voltage_window();
+  CHECK_EQ(snap.count, 3u);
+  CHECK(std::abs(snap.min - 3.20f) < 0.01f);
+  CHECK(std::abs(snap.max - 3.40f) < 0.01f);
+  CHECK(std::abs(snap.avg - 3.30f) < 0.01f);
+  CHECK(std::abs(snap.last - 3.30f) < 0.01f);
+
+  const auto &pub = pwr.get_voltage_stats();
+  CHECK_EQ(pub.count, 3u);
+  CHECK(std::abs(pub.avg - 3.30f) < 0.01f);
+}

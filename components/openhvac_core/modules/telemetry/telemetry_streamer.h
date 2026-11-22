@@ -22,8 +22,8 @@ class TelemetryStreamer {
   void set_diagnostic_tags(const std::string &tags) { this->tag_filter_.set_tags(tags); }
   const DiagnosticTagFilter &get_tag_filter() const { return this->tag_filter_; }
 
-  FlightLogBuffer &get_flight_log() { return this->flight_log_; }
   const FlightLogBuffer &get_flight_log() const { return this->flight_log_; }
+  void dump_flight_log(DiagServer &stream) { this->flight_log_.dump_to(stream); }
 
   bool is_verbose_debug() const { return this->verbose_debug_; }
   void set_verbose_debug(bool enable);

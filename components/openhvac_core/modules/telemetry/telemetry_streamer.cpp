@@ -183,8 +183,8 @@ void TelemetryStreamer::loop(uint32_t now, OpenHVACCore &core) {
     health.max_block = this->max_block_window_.commit_window();
     health.frag = this->frag_window_.commit_window();
     health.rssi = this->rssi_window_.commit_window();
-    health.loop = core.lifecycle().get_loop_window().commit_window();
-    health.rail = core.power().get_voltage_window().commit_window();
+    health.loop = core.lifecycle().commit_loop_window();
+    health.rail = core.power().commit_voltage_window();
 
 #ifdef USE_ESP32
     health.lifetime_min_heap = esp_get_minimum_free_heap_size();

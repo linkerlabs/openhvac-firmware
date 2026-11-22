@@ -127,7 +127,7 @@ void OpenHVACCore::wire_subsystems() {
   // 3. Out-of-band Diagnostic Server on-connect snapshot
   this->diag_server_.set_on_connect([this](DiagServer &stream) {
     BootBanner::dump(*this, &stream);
-    this->telemetry_.get_flight_log().dump_to(stream);
+    this->telemetry_.dump_flight_log(stream);
     this->bus_monitor_.dump_history_to(stream);
   });
 

@@ -135,7 +135,6 @@ class BusMonitor {
 
   // Dynamic Protocol Configuration
   const HvacProtocolConfig &get_config() const { return this->hvac_cfg_; }
-  HvacProtocolConfig &get_config() { return this->hvac_cfg_; }
   void set_baud(uint32_t baud);
   void set_polarity(bool inv_rx, bool inv_tx);
   void set_parity(uint8_t parity);
