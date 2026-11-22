@@ -1,4 +1,5 @@
 #include "framework/test_framework.h"
+#include "test_helpers.h"
 #include "modules/events/event_dispatcher.h"
 #include "modules/events/openhvac_events.h"
 #include "modules/lifecycle/ota_slot_manager.h"
@@ -460,10 +461,9 @@ TEST_CASE(test_egress_debouncer_standalone_and_constants) {
 }
 
 TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
-  // 1. Reset RTC and set mock rollback condition from previous crash
-  SystemLifecycle::reset_rtc_for_test();
-  OtaSlotManager::reset_rtc_for_test();
-  OtaSlotManager::set_mock_rollback_for_test(true, "ota_1", "1.0.1", 2);
+  // 1. Reset RTC and set rollback condition from previous crash
+  test::reset_test_rtc();
+  test::simulate_rollback_incident("ota_1", "v0.2.0", 2, 4);
 
   SystemLifecycle lifecycle;
   lifecycle.init();
@@ -471,7 +471,7 @@ TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   CHECK(lifecycle.is_ota_rolled_back());
   CHECK_EQ(std::string(lifecycle.get_state_name()), "Rollback Triggered");
   CHECK_EQ(lifecycle.get_failed_slot(), "ota_1");
-  CHECK_EQ(lifecycle.get_failed_ver(), "1.0.1");
+  CHECK_EQ(lifecycle.get_failed_ver(), "v0.2.0");
   CHECK_EQ(lifecycle.get_rollback_count(), 2u);
   CHECK(OtaSlotManager::is_rollback_pending());
 
@@ -502,13 +502,11 @@ TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   CHECK_EQ(root.get("fail_reason"), "ota_rollback_triggered");
   CHECK_EQ(root.get("running_slot"), "ota_0");
   CHECK_EQ(root.get("failed_slot"), "ota_1");
-  CHECK_EQ(root.get("failed_ver"), "1.0.1");
+  CHECK_EQ(root.get("failed_ver"), "v0.2.0");
   CHECK_EQ(root.get("rollback_cnt"), "2");
 
-  // Clean up mock state
+  // Clean up state
   OtaSlotManager::acknowledge_rollback_alert();
   CHECK_FALSE(OtaSlotManager::is_rollback_pending());
-  OtaSlotManager::set_mock_rollback_for_test(false, "", "", 0);
-  SystemLifecycle::reset_rtc_for_test();
-  OtaSlotManager::reset_rtc_for_test();
+  test::reset_test_rtc();
 }

@@ -45,24 +45,9 @@ void set_network_status_provider(INetworkStatusProvider *provider) {
   g_network_provider = provider;
 }
 
-#ifndef USE_ESP32
-static float g_mock_internal_temp = NAN;
-static std::string g_mock_elf_sha256 = "";
-
-void set_mock_internal_temp_c(float temp) {
-  g_mock_internal_temp = temp;
-}
-
-void set_mock_elf_sha256(const std::string &sha) {
-  g_mock_elf_sha256 = sha;
-}
-#endif
-
 std::string get_elf_sha256() {
 #ifndef USE_ESP32
-  if (!g_mock_elf_sha256.empty()) {
-    return g_mock_elf_sha256;
-  }
+  return "0000000000000000000000000000000000000000000000000000000000000000";
 #endif
 #ifdef USE_ESP32
   const esp_app_desc_t *app_desc = esp_app_get_description();
@@ -88,12 +73,8 @@ bool get_short_sha(char *out_buf, size_t out_len) {
     return false;
   }
 #ifndef USE_ESP32
-  if (!g_mock_elf_sha256.empty()) {
-    size_t copy_len = std::min(g_mock_elf_sha256.length(), static_cast<size_t>(8));
-    std::memcpy(out_buf, g_mock_elf_sha256.c_str(), copy_len);
-    out_buf[copy_len] = '\0';
-    return true;
-  }
+  snprintf(out_buf, out_len, "00000000");
+  return true;
 #endif
 #ifdef USE_ESP32
   const esp_app_desc_t *app_desc = esp_app_get_description();
@@ -198,11 +179,6 @@ std::string get_hvac_lib_summary() {
 }
 
 float get_internal_temp_c() {
-#ifndef USE_ESP32
-  if (std::isfinite(g_mock_internal_temp)) {
-    return g_mock_internal_temp;
-  }
-#endif
 #if defined(USE_ESP32) && defined(USE_ESP32_VARIANT_ESP32)
   uint8_t raw = temprature_sens_read();
   if (raw != 128) {

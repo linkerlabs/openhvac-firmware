@@ -59,19 +59,9 @@ std::string resolve_inactive_slot_status(const SlotInspectionResult &res) {
 
 SlotInspectionResult PartitionInspector::inspect_inactive_slot(const std::string &running_brand) {
 #ifndef USE_ESP32
-  SlotInspectionResult mock_res;
-  mock_res.active_slot = "ota_0";
-  mock_res.inactive_slot = "ota_1";
-  mock_res.version = "1.0.1";
-  mock_res.compile_date = "Nov 22 2026";
-  mock_res.project_name = identity::CANONICAL_PROJECT_NAME;
-  mock_res.short_sha = "a1b2c3d4";
-  mock_res.is_valid = true;
-  mock_res.is_empty = false;
-  mock_res.is_condemned = false;
-  mock_res.brand_compatible = true;
-  mock_res.is_safe_to_boot = true;
-  return mock_res;
+  SlotInspectionResult res;
+  res.rejection_reason = "Host environment (physical flash partition unavailable)";
+  return res;
 #else
   SlotInspectionResult res;
   const esp_partition_t *running = esp_ota_get_running_partition();

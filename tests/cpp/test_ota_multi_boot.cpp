@@ -1,4 +1,5 @@
 #include "framework/test_framework.h"
+#include "test_helpers.h"
 #include "modules/lifecycle/ota_slot_manager.h"
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/lifecycle/system_evaluator.h"
@@ -18,7 +19,7 @@ TEST_CASE(test_reset_reason_to_rollback_cause) {
 
 TEST_CASE(test_rtc_latch_memory_mutators) {
   // 1. Cold boot simulation (uninitialized RTC RAM)
-  OtaSlotManager::reset_rtc_for_test();
+  test::reset_test_rtc();
   CHECK_FALSE(OtaSlotManager::is_trial_active());
   CHECK_EQ(OtaSlotManager::get_fallback_address(), 0u);
 
@@ -46,8 +47,7 @@ TEST_CASE(test_rtc_latch_memory_mutators) {
 
 TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
   // Reset simulated silicon state
-  SystemLifecycle::reset_rtc_for_test();
-  OtaSlotManager::reset_rtc_for_test();
+  test::reset_test_rtc();
 
   // =========================================================================
   // BOOT 1: Baseline running slot ota_0 (v1.0.0, stable)
@@ -125,10 +125,13 @@ TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
   // BOOT 4: Healed Recovery Session on ota_0 (Sticky Latch Immunity)
   // =========================================================================
   {
+    // Telemetry/HA acknowledges the rollback alert before next clean boot
+    OtaSlotManager::acknowledge_rollback_alert();
+
     SystemLifecycle boot4;
     boot4.init();
     CHECK_EQ(SystemLifecycle::get_boot_count(), 4u);
-    // Since trial latch was cleared, next boot is clean and stable
+    // Since trial latch was cleared and alert acknowledged, next boot is clean and stable
     CHECK_EQ(boot4.get_state(), LifecycleState::COMMITTED_STABLE);
     CHECK_FALSE(boot4.is_ota_trial());
     CHECK_FALSE(boot4.is_ota_rolled_back());
@@ -136,8 +139,7 @@ TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
 }
 
 TEST_CASE(test_multi_boot_scenario_happy_path_qualification) {
-  SystemLifecycle::reset_rtc_for_test();
-  OtaSlotManager::reset_rtc_for_test();
+  test::reset_test_rtc();
 
   // User flashed update: trial armed
   OtaSlotManager::arm_trial_rollback(0x00010000u);
@@ -173,8 +175,7 @@ TEST_CASE(test_multi_boot_scenario_happy_path_qualification) {
 }
 
 TEST_CASE(test_multi_boot_scenario_hardware_fault_does_not_block_ota_qualification) {
-  SystemLifecycle::reset_rtc_for_test();
-  OtaSlotManager::reset_rtc_for_test();
+  test::reset_test_rtc();
 
   // Maiden flight with power rail fault (e.g. buck rail ADC reading low)
   OtaSlotManager::arm_trial_rollback(0x00010000u);
@@ -195,8 +196,7 @@ TEST_CASE(test_multi_boot_scenario_hardware_fault_does_not_block_ota_qualificati
 }
 
 TEST_CASE(test_multi_boot_scenario_extended_probation_waiting_for_wifi) {
-  SystemLifecycle::reset_rtc_for_test();
-  OtaSlotManager::reset_rtc_for_test();
+  test::reset_test_rtc();
 
   // Maiden flight boot after OTA update
   OtaSlotManager::arm_trial_rollback(0x00010000u);
@@ -230,15 +230,14 @@ TEST_CASE(test_multi_boot_scenario_extended_probation_waiting_for_wifi) {
 }
 
 TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
-  SystemLifecycle::reset_rtc_for_test();
-  OtaSlotManager::reset_rtc_for_test();
+  test::reset_test_rtc();
 
   // Baseline: no rollbacks
   CHECK_EQ(OtaSlotManager::get_rollback_count(), 0u);
   CHECK_FALSE(OtaSlotManager::is_rollback_pending());
 
   // 1. First boot after rollback incident: pending latch set
-  OtaSlotManager::set_mock_rollback_for_test(true, "ota_1", "v0.2.0", 1, "panic_crash");
+  test::simulate_rollback_incident("ota_1", "v0.2.0", 1, 4);
   CHECK(OtaSlotManager::is_rollback_pending());
   CHECK_EQ(OtaSlotManager::get_rollback_count(), 1u);
 
@@ -270,7 +269,6 @@ TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
   CHECK_EQ(OtaSlotManager::get_rollback_count(), 1u);  // Lifetime counter preserved!
 
   // 4. Subsequent boot after acknowledgment
-  OtaSlotManager::set_mock_rollback_for_test(false, "", "", 1);
   {
     SystemLifecycle boot3;
     boot3.init();
@@ -279,24 +277,21 @@ TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
   }
 
   // Clean up
-  SystemLifecycle::reset_rtc_for_test();
-  OtaSlotManager::reset_rtc_for_test();
+  test::reset_test_rtc();
 }
 
 TEST_CASE(test_ota_fresh_image_token_sanitizes_stale_rtc_counters) {
-  SystemLifecycle::reset_rtc_for_test();
-  OtaSlotManager::reset_rtc_for_test();
+  test::reset_test_rtc();
 
   // 1. Simulate prior firmware (token 0x11111111) that suffered multiple crashes
-  SystemLifecycle::set_mock_firmware_token(0x11111111u);
   {
     SystemLifecycle old_boot1;
-    old_boot1.init();
+    old_boot1.init(0x11111111u);
     SystemLifecycle old_boot2;
-    old_boot2.init();
+    old_boot2.init(0x11111111u);
     SystemLifecycle old_boot3;
-    old_boot3.init();
-    SystemLifecycle::set_mock_brownout_count(2);
+    old_boot3.init(0x11111111u);
+    s_system_rtc.brownout_count = 2;
 
     CHECK_EQ(SystemLifecycle::get_boot_count(), 3u);
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 3u);
@@ -304,13 +299,12 @@ TEST_CASE(test_ota_fresh_image_token_sanitizes_stale_rtc_counters) {
   }
 
   // 2. User flashes new OTA binary (token 0x22222222) and device soft-restarts into trial
-  SystemLifecycle::set_mock_firmware_token(0x22222222u);
   OtaSlotManager::arm_trial_rollback(0x00010000u);
 
   // 3. Maiden flight boot of the new OTA binary
   {
     SystemLifecycle new_flight;
-    new_flight.init();
+    new_flight.init(0x22222222u);
 
     // Stale RTC counters MUST be completely purged to fresh baseline!
     CHECK_EQ(SystemLifecycle::get_firmware_token(), 0x22222222u);
@@ -327,7 +321,7 @@ TEST_CASE(test_ota_fresh_image_token_sanitizes_stale_rtc_counters) {
   // 4. Same image crashes at t=2s (reboots without reaching 30s stability)
   {
     SystemLifecycle trial_crash_boot;
-    trial_crash_boot.init();  // Token is still 0x22222222
+    trial_crash_boot.init(0x22222222u);  // Token is still 0x22222222
 
     // Token match -> unstable reboot counter increments to 2!
     CHECK_EQ(SystemLifecycle::get_boot_count(), 2u);
@@ -336,6 +330,5 @@ TEST_CASE(test_ota_fresh_image_token_sanitizes_stale_rtc_counters) {
   }
 
   // Clean up
-  SystemLifecycle::reset_rtc_for_test();
-  OtaSlotManager::reset_rtc_for_test();
+  test::reset_test_rtc();
 }

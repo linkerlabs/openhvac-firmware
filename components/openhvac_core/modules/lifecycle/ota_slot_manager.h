@@ -74,11 +74,6 @@ class OtaSlotManager {
   static void log_qualification_checkpoint(const BootQualificationMetrics &m);
   static void log_qualification_scorecard(const BootQualificationMetrics &m, QualificationFailureReason failure);
 
-#ifndef USE_ESP32
-  static void reset_rtc_for_test();
-  static void set_mock_rollback_for_test(bool has_rolled_back, const std::string &slot = "ota_1", const std::string &ver = "1.0.1", uint32_t rollback_count = 1, const std::string &reason = "bootloop_detected");
-#endif
-
  private:
 #if defined(OPENHVAC_BRAND)
   std::string brand_{OPENHVAC_BRAND};

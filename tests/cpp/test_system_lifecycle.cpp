@@ -1,4 +1,5 @@
 #include "framework/test_framework.h"
+#include "test_helpers.h"
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/lifecycle/ota_slot_manager.h"
 #include "esphome/core/hal.h"
@@ -175,8 +176,7 @@ TEST_CASE(system_lifecycle_loop_tick_integration) {
 }
 
 TEST_CASE(system_lifecycle_network_proof_of_life_resilience) {
-  SystemLifecycle::reset_rtc_for_test();
-  OtaSlotManager::reset_rtc_for_test();
+  test::reset_test_rtc();
 
   OtaSlotManager::arm_trial_rollback(0x00010000u);
   SystemLifecycle sys;
@@ -263,7 +263,7 @@ TEST_CASE(test_5_gate_router_independent_boot_qualification) {
 }
 
 TEST_CASE(test_option_2_safe_baseline_recovery_on_stable_crashloop) {
-  SystemLifecycle::reset_rtc_for_test();
+  test::reset_test_rtc();
 
   // Boot 1 (normal boot): unstable_reboot_count = 1
   {

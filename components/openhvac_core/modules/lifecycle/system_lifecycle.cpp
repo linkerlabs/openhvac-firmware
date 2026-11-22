@@ -100,7 +100,7 @@ const char *SystemLifecycle::get_state_name() const {
   return lifecycle_state_to_string(this->state_);
 }
 
-void SystemLifecycle::init() {
+void SystemLifecycle::init(uint32_t current_token) {
   this->ota_state_ = {};
   this->reset_info_ = {0, "Standard Boot"};
   this->wifi_boot_ = {};
@@ -109,14 +109,13 @@ void SystemLifecycle::init() {
   this->state_ = LifecycleState::BOOT_INIT;
   this->probation_checkpoint_logged_ = false;
 
-  uint32_t current_token = get_running_firmware_token();
   bool is_fresh_image = (s_system_rtc.magic != OPENHVAC_RTC_MAGIC || s_system_rtc.firmware_token != current_token);
 
   if (is_fresh_image) {
     // Maiden flight of a newly flashed OTA image, manual slot swap, or cold power-on.
     // Preserve active trial latch or unacknowledged rollback state if set prior to this boot.
     bool keep_trial = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC && s_system_rtc.trial_active == 1);
-    uint32_t fallback = keep_trial ? s_system_rtc.fallback_address : 0;
+    uint32_t fallback = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.fallback_address : 0;
     uint32_t prev_rollback_count = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.rollback_count : 0;
     uint32_t prev_pending_alert = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.pending_alert : 0;
     uint32_t prev_fail_code = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.last_fail_reset_code : 0;
@@ -209,7 +208,7 @@ void SystemLifecycle::init() {
   } else {
     // 3. Inspect NVS and otadata for an unacknowledged rollback from a previous crash
     RollbackDetectionResult rb = OtaSlotManager::detect_and_acknowledge_rollback();
-    this->rollback_count_ = rb.rollback_count;
+    this->rollback_count_ = OtaSlotManager::get_rollback_count();
     if (rb.has_rolled_back) {
       this->ota_state_.is_rolled_back = true;
       this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
@@ -326,24 +325,6 @@ uint32_t SystemLifecycle::get_firmware_token() {
   return s_system_rtc.magic == OPENHVAC_RTC_MAGIC ? s_system_rtc.firmware_token : 0;
 }
 
-#ifndef USE_ESP32
-static uint32_t s_mock_firmware_token{OPENHVAC_RTC_MAGIC};
-
-void SystemLifecycle::set_mock_firmware_token(uint32_t token) {
-  s_mock_firmware_token = token;
-}
-
-void SystemLifecycle::reset_rtc_for_test() {
-  reset_system_rtc();
-  s_mock_firmware_token = OPENHVAC_RTC_MAGIC;
-}
-
-void SystemLifecycle::set_mock_brownout_count(uint32_t count) {
-  s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
-  s_system_rtc.brownout_count = count;
-}
-#endif
-
 uint32_t SystemLifecycle::get_running_firmware_token() {
 #ifdef USE_ESP32
   const esp_app_desc_t *app_desc = esp_app_get_description();
@@ -355,7 +336,7 @@ uint32_t SystemLifecycle::get_running_firmware_token() {
   }
   return 0;
 #else
-  return s_mock_firmware_token;
+  return OPENHVAC_RTC_MAGIC;
 #endif
 }
 

@@ -63,23 +63,12 @@ TEST_CASE(system_info_compiled_metadata_and_summaries) {
   CHECK_FALSE(hvac_lib.empty());
 }
 
-TEST_CASE(system_info_mock_hardware_hooks) {
-  // Mock internal temperature
-  system_info::set_mock_internal_temp_c(38.2f);
-  float temp = system_info::get_internal_temp_c();
-  CHECK(std::isfinite(temp));
-  CHECK_EQ(temp, 38.2f);
-
-  // Clear mock temperature
-  system_info::set_mock_internal_temp_c(NAN);
+TEST_CASE(system_info_host_platform_fallbacks) {
+  // On host SIL (no physical hardware sensor), internal temp returns NAN cleanly
   CHECK_FALSE(std::isfinite(system_info::get_internal_temp_c()));
 
-  // Mock ELF SHA256 and short SHA
-  system_info::set_mock_elf_sha256("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
-  CHECK_EQ(system_info::get_short_sha(), "01234567");
-  CHECK_EQ(system_info::get_elf_sha256().length(), 64u);
-
-  // Clear mock SHA
-  system_info::set_mock_elf_sha256("");
-  CHECK_EQ(system_info::get_short_sha(), "unknown");
+  // ELF SHA256 returns standard host 64-character hash
+  std::string sha = system_info::get_elf_sha256();
+  CHECK_EQ(sha.length(), 64u);
+  CHECK_EQ(system_info::get_short_sha(), "00000000");
 }

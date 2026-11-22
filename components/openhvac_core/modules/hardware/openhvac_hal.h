@@ -5,7 +5,7 @@
 // ==============================================================================
 // OpenHVAC Hardware Abstraction Layer (HAL)
 // Preprocessed at compile-time to decouple core business logic from framework
-// APIs (ESP-IDF native drivers vs Arduino core vs Mock testing environment).
+// APIs (ESP-IDF native drivers vs Arduino core vs Native Host SIL test harness).
 // ==============================================================================
 
 #if defined(USE_ESP_IDF)
@@ -171,7 +171,7 @@ inline uint32_t openhvac_adc_sample_mv(int pin) {
 
 #else
 
-// Mock fallback for native host compilation or test runners
+// Host platform stubs for native SIL test runners
 inline void openhvac_gpio_set_output(int pin) {}
 inline void openhvac_gpio_set_input(int pin) {}
 inline void openhvac_gpio_set_input_pullup(int pin) {}

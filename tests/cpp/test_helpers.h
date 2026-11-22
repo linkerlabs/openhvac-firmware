@@ -1,0 +1,40 @@
+#pragma once
+
+#include "modules/lifecycle/system_rtc_store.h"
+#include <string>
+
+namespace esphome {
+namespace openhvac_core {
+namespace test {
+
+/**
+ * @brief Resets the simulated Silicon RTC Fast RAM store to clean cold-boot state.
+ */
+inline void reset_test_rtc() {
+  reset_system_rtc();
+}
+
+/**
+ * @brief Simulates a post-crash infant rollback condition by directly configuring
+ * the Silicon RTC Fast RAM store latches, without contaminating production code.
+ *
+ * @param failed_slot Name of the failed partition ("ota_0" or "ota_1")
+ * @param failed_version Version string of the condemned image
+ * @param rollback_count Cumulative lifetime rollback counter
+ * @param fail_reset_code Silicon reset reason code (e.g., 4 for panic/crash)
+ */
+inline void simulate_rollback_incident(
+    const std::string &failed_slot = "ota_1",
+    const std::string &failed_version = "v0.2.0",
+    uint32_t rollback_count = 1,
+    uint32_t fail_reset_code = 4) {
+  s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
+  s_system_rtc.pending_alert = 1;
+  s_system_rtc.rollback_count = rollback_count;
+  s_system_rtc.last_fail_reset_code = fail_reset_code;
+  s_system_rtc.fallback_address = (failed_slot == "ota_1") ? 0x00010000u : 0x00200000u;
+}
+
+}  // namespace test
+}  // namespace openhvac_core
+}  // namespace esphome

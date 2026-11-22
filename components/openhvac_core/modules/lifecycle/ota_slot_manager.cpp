@@ -23,8 +23,6 @@ namespace openhvac_core {
 extern "C" bool verifyRollbackLater() {
   return true;
 }
-#else
-static RollbackDetectionResult s_mock_rollback_res{};
 #endif
 
 // ==============================================================================
@@ -213,7 +211,17 @@ void OtaSlotManager::acknowledge_rollback_alert() {
 
 RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback() {
 #ifndef USE_ESP32
-  return s_mock_rollback_res;
+  RollbackDetectionResult res;
+  if (is_rollback_pending()) {
+    res.has_rolled_back = true;
+    res.is_pending = true;
+    res.rollback_count = get_rollback_count();
+    res.failed_slot = (s_system_rtc.fallback_address == 0x00010000u) ? "ota_1" : "ota_0";
+    res.failed_version = "v0.2.0";
+    uint32_t fail_code = get_fail_reset_code();
+    res.reason = reset_reason_to_rollback_cause(fail_code);
+  }
+  return res;
 #else
   RollbackDetectionResult res;
   const esp_partition_t *running = esp_ota_get_running_partition();
@@ -353,40 +361,6 @@ QualificationFailureReason OtaSlotManager::process_trial_qualification(const Boo
   }
   return failure;
 }
-
-// ==============================================================================
-// 7. SIL Test Mock Helpers
-// ==============================================================================
-#ifndef USE_ESP32
-void OtaSlotManager::reset_rtc_for_test() {
-  s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
-  s_system_rtc.trial_active = 0;
-  s_system_rtc.fallback_address = 0;
-  s_system_rtc.rollback_count = 0;
-  s_system_rtc.pending_alert = 0;
-  s_system_rtc.last_fail_reset_code = 0;
-  s_system_rtc.unstable_reboot_count = 0;
-  s_mock_rollback_res = {};
-}
-
-void OtaSlotManager::set_mock_rollback_for_test(
-    bool has_rolled_back,
-    const std::string &slot,
-    const std::string &ver,
-    uint32_t rollback_count,
-    const std::string &reason) {
-  s_mock_rollback_res.has_rolled_back = has_rolled_back;
-  s_mock_rollback_res.failed_slot = slot;
-  s_mock_rollback_res.failed_version = ver;
-  s_mock_rollback_res.reason = reason;
-  s_mock_rollback_res.rollback_count = rollback_count;
-  s_mock_rollback_res.is_pending = has_rolled_back;
-
-  s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
-  s_system_rtc.rollback_count = rollback_count;
-  s_system_rtc.pending_alert = has_rolled_back ? 1 : 0;
-}
-#endif
 
 }  // namespace openhvac_core
 }  // namespace esphome

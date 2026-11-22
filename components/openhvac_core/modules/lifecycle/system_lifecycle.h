@@ -87,7 +87,9 @@ class SystemLifecycle {
   RadioMode setup(int status_led_pin, RadioMode current_mode);
 
   // Initializes RTC memory, decodes reset reason, and tracks consecutive boots
-  void init();
+  // Initializes boot diagnostics, RTC sanity checks, and rollback latch inspection.
+  // Optional current_token parameter allows Clean Dependency Injection for test scenarios.
+  void init(uint32_t current_token = get_running_firmware_token());
 
   // Cooperative main loop tick: profiles loop execution and qualifies boot slot stability (> 30s)
   void loop(uint32_t now, bool is_hardware_safe = true, bool is_wifi_connected = true);
@@ -113,12 +115,6 @@ class SystemLifecycle {
   static uint32_t get_prev_uptime_sec();
   static uint32_t get_firmware_token();
   static uint32_t get_running_firmware_token();
-
-#ifndef USE_ESP32
-  static void reset_rtc_for_test();
-  static void set_mock_firmware_token(uint32_t token);
-  static void set_mock_brownout_count(uint32_t count);
-#endif
 
   // Execution timings & profiling
   uint32_t get_boot_time() const { return this->boot_time_; }
