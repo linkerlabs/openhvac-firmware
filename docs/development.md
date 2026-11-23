@@ -14,8 +14,7 @@ openhvac-firmware/
 ├── yaml/
 │   ├── board/
 │   │   ├── partitions.csv      # 4MB flash partition table (for official hardware)
-│   │   ├── rev1_0.yaml         # Official LinkerLabs Rev 1.0 hardware profile
-│   │   └── diy_esp32.yaml      # Generic DIY ESP32 DevKit profile
+│   │   └── rev1_0.yaml         # Unified hardware board profile
 │   ├── services/
 │   │   ├── common.yaml         # WiFi, Captive Portal, Native HA API, OTA, telemetry
 │   │   └── core.yaml           # OpenHVAC Core supervisor, power monitor & bus watchdogs
@@ -62,11 +61,8 @@ python build.py --brand mitsubishi -a config
 
 ### Compilation
 ```bash
-# Compile a single brand for official LinkerLabs hardware
+# Compile a single brand
 python build.py --brand mitsubishi
-
-# Compile for a generic DIY ESP32 DevKit
-python build.py --brand mitsubishi --board diy_esp32
 
 # Compile all brands in batch
 python build.py --brand all

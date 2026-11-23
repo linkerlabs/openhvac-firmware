@@ -42,7 +42,7 @@ To build a DIY OpenHVAC controller, you will need:
  └───────────────────┘                  └───────────────────┘                 └───────────────────┘
 ```
 
-### Pin Mapping Table (Default `diy_esp32` Profile)
+### Pin Mapping Table (Hardware Profile `rev1_0`)
 
 | ESP32 Pin | Function | Connects To |
 | :--- | :--- | :--- |
@@ -52,6 +52,7 @@ To build a DIY OpenHVAC controller, you will need:
 | **`3V3`**    | 3.3V Reference | Level Shifter **LV** (Low-Voltage reference pin) |
 | **`GND`**    | Ground | Common Ground (HVAC GND, Level Shifter GND, ESP32 GND) |
 | **`VIN`**    | 5V Power Input | Buck regulator output (or USB 5V during bench testing) |
+| **`GPIO33`** | Buck ADC Monitor | Optional: Connect to 3.3V rail via 2x 100kΩ divider (or leave unconnected) |
 
 ---
 
@@ -67,12 +68,10 @@ To build a DIY OpenHVAC controller, you will need:
 
 ---
 
-## 🛠️ Board Profiles: `diy_esp32` vs `rev1_0`
+## 🛠️ Hardware Profile
 
-OpenHVAC includes two pre-configured hardware profiles in `yaml/board/`:
-
-* **`rev1_0`** *(Default)*: For the official LinkerLabs PCB. Includes hardware rail monitoring on `GPIO33` (ADC divider) and manufacturing diagnostic routines.
-* **`diy_esp32`**: For DIY builds using standard ESP32 development boards. Omits the buck ADC requirement while keeping standard UART2 pins (`GPIO16`/`GPIO17`) and status LED (`GPIO2`).
+OpenHVAC uses a single unified hardware board profile: **`rev1_0`**.
+Because the physical pinout of the custom OpenHVAC PCB was intentionally designed to use standard ESP32 development board pins (UART2 on `GPIO16`/`GPIO17`, LED on `GPIO2`), you don't need any special DIY profile. The default build targets work directly with off-the-shelf ESP32 DevKits.
 
 ---
 
@@ -103,10 +102,10 @@ pip install esphome
 python build.py --list
 
 # 3. Validate syntax without compiling
-python build.py --brand mitsubishi --board diy_esp32 -a config
+python build.py --brand mitsubishi -a config
 
 # 4. Compile and flash directly to your connected ESP32
-python build.py --brand mitsubishi --board diy_esp32 -a run
+python build.py --brand mitsubishi -a run
 ```
 
 ---
@@ -136,7 +135,7 @@ Once your device is connected to Wi-Fi, you can adopt it into your Home Assistan
 
 ## 🔧 Customizing Pins
 
-If your DIY ESP32 board uses different pins for UART, you can override them in `yaml/board/diy_esp32.yaml`:
+If your DIY ESP32 board uses different pins for UART, you can override them in `yaml/board/rev1_0.yaml`:
 
 ```yaml
 substitutions:

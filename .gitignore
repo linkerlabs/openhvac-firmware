@@ -2,6 +2,7 @@
 .build/
 .esphome/
 dist/
+out/
 build/
 archives/
 *.zip

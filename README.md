@@ -146,9 +146,9 @@ Instead of fragmenting the codebase into separate binary builds for each PCB rev
 ### 2. DIY & Self-Built
 
 OpenHVAC is 100% open-source! If you prefer to assemble your own module using a generic ESP32 development board (NodeMCU-32S, ESP32-WROOM-32, etc.) and a level shifter:
-* Select the **`diy_esp32`** board profile.
+* Standard pinouts are 100% compatible with the unified `rev1_0` board profile.
 * Follow our step-by-step **[Community & DIY Guide](docs/diy-guide.md)** for bill of materials, schematics, and level shifter wiring.
-* Compile and flash directly using `python build.py --brand <brand> --board diy_esp32`.
+* Compile and flash directly using `python build.py --brand <brand>`.
 
 ---
 
@@ -175,11 +175,8 @@ python build.py --list
 # Validate configuration syntax without compiling
 python build.py --brand mitsubishi -a config
 
-# Compile universal firmware for official LinkerLabs hardware
+# Compile universal firmware for your brand
 python build.py --brand mitsubishi
-
-# Compile firmware for generic DIY ESP32 hardware
-python build.py --brand mitsubishi --board diy_esp32
 
 # Compile and immediately upload to a connected device
 python build.py --brand mitsubishi -a run

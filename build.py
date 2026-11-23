@@ -39,6 +39,7 @@ from toolchain.config import (
     BUILD_DIR,
     DEFAULT_ESPHOME_TAG,
     DIST_DIR,
+    OUT_DIR,
     REPO_ROOT,
     format_duration,
     get_app_name,
@@ -90,13 +91,20 @@ def run_esphome_command(
 
 
 def clean_build_artifacts() -> None:
-    """Removes temporary .build directory."""
+    """Removes temporary .build and out directories."""
+    cleaned = False
     if BUILD_DIR.exists():
         log_info(f"Cleaning {BUILD_DIR}...")
         shutil.rmtree(BUILD_DIR, ignore_errors=True)
         log_success("Build directory cleaned.")
-    else:
-        log_info("Build directory is already clean.")
+        cleaned = True
+    if OUT_DIR.exists():
+        log_info(f"Cleaning {OUT_DIR}...")
+        shutil.rmtree(OUT_DIR, ignore_errors=True)
+        log_success("Output directory cleaned.")
+        cleaned = True
+    if not cleaned:
+        log_info("Build and output directories are already clean.")
 
 
 def main() -> int:
@@ -110,7 +118,7 @@ def main() -> int:
 Examples:
   python build.py                           # Build all brands for default board (Rev 1.0)
   python build.py --brand mitsubishi        # Build Mitsubishi for Rev 1.0 hardware
-  python build.py --brand daikin --board diy_esp32 # Build Daikin for generic ESP32 DevKit
+  python build.py --brand daikin            # Build Daikin for Rev 1.0 hardware
   python build.py --brand mitsubishi -a config     # Validate YAML syntax only
   python build.py --brand mitsubishi -a run        # Compile and flash to connected ESP32 over USB
   python build.py --brand mitsubishi --size # Inspect Flash, SRAM, and partition budget
@@ -300,30 +308,65 @@ Examples:
                     print_memory_tile(mem_analysis)
 
                     bin_dir = get_brand_binary_dir(target)
+                    app_name = get_app_name(target)
+                    out_brand_dir = OUT_DIR / target
+                    out_brand_dir.mkdir(parents=True, exist_ok=True)
+
                     if bin_dir.exists():
                         map_file = generate_memory_map_file(mem_analysis, bin_dir / "memory_map.txt")
+                        generate_memory_map_file(mem_analysis, out_brand_dir / "memory_map.txt")
                         log_info(f"Memory map checker report generated: {map_file.relative_to(REPO_ROOT)}")
 
                     dist_brand_dir = DIST_DIR / target
                     if dist_brand_dir.exists():
                         generate_memory_map_file(mem_analysis, dist_brand_dir / "memory_map.txt")
 
-                    # Flashing instructions for developer / end-user
-                    app_name = get_app_name(target)
+                    # Stage compiled binaries into out/<brand>/
                     factory_candidates = [
                         bin_dir / "firmware.factory.bin",
                         bin_dir / f"{app_name}.factory.bin",
                         bin_dir / "openhvac.factory.bin",
                     ]
-                    factory_bin = max((c for c in factory_candidates if c.exists()), key=lambda p: p.stat().st_mtime, default=None)
-                    if factory_bin and factory_bin.exists():
+                    ota_candidates = [
+                        bin_dir / "firmware.ota.bin",
+                        bin_dir / f"{app_name}.bin",
+                        bin_dir / "openhvac.bin",
+                    ]
+                    factory_src = max((c for c in factory_candidates if c.exists()), key=lambda p: p.stat().st_mtime, default=None)
+                    ota_src = max((c for c in ota_candidates if c.exists()), key=lambda p: p.stat().st_mtime, default=None)
+
+                    # Clean previous binary artifacts in out/<brand>/ to keep it neat
+                    for old_bin in out_brand_dir.glob("*.bin"):
                         try:
-                            rel_bin = str(factory_bin.relative_to(REPO_ROOT)).replace("\\", "/")
+                            old_bin.unlink()
+                        except Exception:
+                            pass
+
+                    factory_dest = None
+                    ota_dest = None
+                    if factory_src and factory_src.exists():
+                        factory_dest = out_brand_dir / f"openhvac-{target}-{ver}.factory.bin"
+                        shutil.copy2(factory_src, factory_dest)
+
+                    if ota_src and ota_src.exists():
+                        ota_dest = out_brand_dir / f"openhvac-{target}-{ver}.ota.bin"
+                        shutil.copy2(ota_src, ota_dest)
+
+                    # Flashing instructions for developer / end-user
+                    if factory_dest and factory_dest.exists():
+                        try:
+                            rel_bin = str(factory_dest.relative_to(REPO_ROOT)).replace("\\", "/")
                         except ValueError:
-                            rel_bin = str(factory_bin).replace("\\", "/")
+                            rel_bin = str(factory_dest).replace("\\", "/")
                         print()
                         print(f"{Colors.BOLD}{Colors.CYAN}--- Firmware Flashing Guide ---{Colors.RESET}")
                         print(f"  • Factory Binary : {Colors.GREEN}{rel_bin}{Colors.RESET}")
+                        if ota_dest and ota_dest.exists():
+                            try:
+                                rel_ota = str(ota_dest.relative_to(REPO_ROOT)).replace("\\", "/")
+                            except ValueError:
+                                rel_ota = str(ota_dest).replace("\\", "/")
+                            print(f"  • OTA Binary     : {Colors.CYAN}{rel_ota}{Colors.RESET}")
                         print(f"  • Flash via USB  : {Colors.YELLOW}esptool.py --chip esp32 write_flash 0x0 {rel_bin}{Colors.RESET}")
                         print()
                 except Exception as e:

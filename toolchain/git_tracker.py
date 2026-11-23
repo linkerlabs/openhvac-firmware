@@ -141,8 +141,8 @@ def is_git_dirty() -> bool:
             if len(parts) < 2:
                 continue
             fpath = parts[1].replace("\\", "/").strip('"')
-            # Ignore fleet distribution catalogs, generated dist artifacts, and temporary configs
-            if fpath in ("channels.json", "dist") or fpath.startswith(("dist/", ".build/")):
+            # Ignore fleet distribution catalogs, generated dist/out artifacts, and temporary configs
+            if fpath in ("channels.json", "dist", "out") or fpath.startswith(("dist/", ".build/", "out/")):
                 continue
             return True
         return False
