@@ -30,6 +30,8 @@ esp32:
     sdkconfig_options:
       CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE: "y"
       CONFIG_APP_ROLLBACK_ENABLE: "y"
+    advanced:
+      enable_ota_rollback: false
   partitions: ../../yaml/board/partitions.csv
 
 status_led:
