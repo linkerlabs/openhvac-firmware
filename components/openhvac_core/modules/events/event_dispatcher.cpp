@@ -8,6 +8,7 @@
 #ifdef USE_ESP32
 #include "esphome/core/log.h"
 #if defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
+#include "esphome/components/api/api_server.h"
 #include "esphome/components/api/custom_api_device.h"
 #endif
 #endif
@@ -20,8 +21,8 @@ static const char *const TAG = "openhvac.events";
 #endif
 
 void EventDispatcher::loop(uint32_t now) {
-  // If any connection-gated boot alert is pending, flush once API completes handshake
-  if (this->is_api_connected()) {
+  // If any connection-gated boot alert is pending, flush once API completes state subscription
+  if (this->has_pending_boot_alerts() && this->is_api_connected()) {
     this->on_client_connected();
   }
 
@@ -197,7 +198,7 @@ bool EventDispatcher::is_api_connected() const {
     return this->connection_predicate_();
   }
 #if defined(USE_ESP32) && defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
-  return api::global_api_server != nullptr && api::global_api_server->is_connected();
+  return api::global_api_server != nullptr && api::global_api_server->is_connected_with_state_subscription();
 #else
   return false;
 #endif
@@ -215,7 +216,7 @@ void EventDispatcher::emit_event(const std::string &event_name, const std::map<s
   }
 
 #if defined(USE_ESP32) && defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
-  if (api::global_api_server != nullptr && api::global_api_server->is_connected()) {
+  if (this->is_api_connected()) {
     api::CustomAPIDevice capi;
     capi.fire_homeassistant_event(target_event, data);
   }

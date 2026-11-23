@@ -21,9 +21,6 @@ logger:
 api:
   reboot_timeout: 15min
   homeassistant_services: true
-  on_client_connected:
-    - lambda: |-
-        id(core_system)->events().on_client_connected();
   services:
     # ==============================================================================
     # DO NOT REMOVE / ARCHITECTURAL INVARIANT: Granular Request/Response Dispatcher

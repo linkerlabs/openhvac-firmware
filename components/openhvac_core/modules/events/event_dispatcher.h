@@ -53,6 +53,11 @@ class EventDispatcher {
   bool has_pending_trial_started() const { return this->trial_started_latch_.is_pending(); }
   bool has_pending_safe_recovery() const { return this->safe_recovery_latch_.is_pending(); }
   bool has_pending_profile_mismatch() const { return this->mismatch_latch_.is_pending(); }
+  bool has_pending_boot_alerts() const {
+    return this->has_pending_rollback() || this->has_pending_stability() ||
+           this->has_pending_trial_started() || this->has_pending_safe_recovery() ||
+           this->has_pending_profile_mismatch();
+  }
   bool has_pending_power_fault() const { return this->power_fault_debouncer_.is_pending(); }
   bool has_pending_bus_link() const { return this->bus_link_debouncer_.is_pending(); }
 

@@ -447,6 +447,7 @@ TEST_CASE(test_event_dispatcher_dynamic_connection_predicate) {
   // 1. Dispatch while predicate returns false -> latched
   dispatcher.dispatch_profile_mismatch("rev1_0", "rev2_0_future");
   CHECK(dispatcher.has_pending_profile_mismatch());
+  CHECK(dispatcher.has_pending_boot_alerts());
   CHECK_EQ(captured.size(), 0u);
 
   // 2. Client connects: predicate returns true -> loop automatically flushes pending
@@ -454,6 +455,7 @@ TEST_CASE(test_event_dispatcher_dynamic_connection_predicate) {
   dispatcher.loop(1000);
 
   CHECK_FALSE(dispatcher.has_pending_profile_mismatch());
+  CHECK_FALSE(dispatcher.has_pending_boot_alerts());
   CHECK_EQ(captured.size(), 1u);
   CHECK_EQ(captured[0].second.at("event"), "profile_mismatch");
 }
