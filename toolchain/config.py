@@ -56,7 +56,6 @@ else:
 YAML_ROOT = REPO_ROOT / "yaml"
 SERVICES_DIR = YAML_ROOT / "services"
 DIST_DIR = REPO_ROOT / "dist"
-OUT_DIR = REPO_ROOT / "out"
 ARCHIVES_DIR = REPO_ROOT / "archives"
 BUILD_DIR = REPO_ROOT / ".build"
 CONFIGS_DIR = BUILD_DIR / "configs"

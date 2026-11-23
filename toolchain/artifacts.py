@@ -1,0 +1,78 @@
+"""Unified artifact staging and management for OpenHVAC firmware builds."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+from typing import NamedTuple
+
+from .config import (
+    DIST_DIR,
+    get_app_name,
+    get_brand_binary_dir,
+)
+
+
+class StagedArtifacts(NamedTuple):
+    brand: str
+    board: str
+    version: str
+    brand_dist: Path
+    factory_bin: Path
+    ota_bin: Path
+
+
+def stage_brand_artifacts(brand: str, board: str, version: str) -> StagedArtifacts:
+    """
+    Finds compiled binaries for a brand/board and stages them into dist/<brand>/
+    with fully qualified, self-describing names.
+    Shared by both build.py (DIY developer CLI) and production pipelines.
+    """
+    brand_dist = DIST_DIR / brand
+    brand_dist.mkdir(parents=True, exist_ok=True)
+
+    binary_dir = get_brand_binary_dir(brand)
+    app_name = get_app_name(brand)
+
+    # Locate compiled factory and OTA binaries (supports standard, project-named, and ESPHome aliases)
+    factory_candidates = [
+        binary_dir / "firmware.factory.bin",
+        binary_dir / f"{app_name}.factory.bin",
+        binary_dir / "openhvac.factory.bin",
+    ]
+    ota_candidates = [
+        binary_dir / "firmware.ota.bin",
+        binary_dir / f"{app_name}.bin",
+        binary_dir / "openhvac.bin",
+    ]
+
+    factory_src = max((c for c in factory_candidates if c.exists()), key=lambda p: p.stat().st_mtime, default=None)
+    ota_src = max((c for c in ota_candidates if c.exists()), key=lambda p: p.stat().st_mtime, default=None)
+
+    if not factory_src or not ota_src:
+        raise FileNotFoundError(f"Could not locate compiled binaries for '{brand}' in {binary_dir}")
+
+    # Clean previous binary artifacts for this brand to keep dist/<brand>/ neat
+    for old_bin in brand_dist.glob("*.bin"):
+        try:
+            old_bin.unlink()
+        except Exception:
+            pass
+
+    factory_name = f"openhvac-{brand}-{version}.factory.bin"
+    ota_name = f"openhvac-{brand}-{version}.ota.bin"
+
+    factory_dest = brand_dist / factory_name
+    ota_dest = brand_dist / ota_name
+
+    shutil.copy2(factory_src, factory_dest)
+    shutil.copy2(ota_src, ota_dest)
+
+    return StagedArtifacts(
+        brand=brand,
+        board=board,
+        version=version,
+        brand_dist=brand_dist,
+        factory_bin=factory_dest,
+        ota_bin=ota_dest,
+    )
