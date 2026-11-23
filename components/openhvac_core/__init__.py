@@ -112,6 +112,7 @@ async def to_code(config):
         cg.add_build_flag("-Wl,--wrap=uart_param_config")
         cg.add_build_flag("-Wl,--wrap=uart_set_pin")
         cg.add_build_flag("-Wl,--wrap=uart_set_baudrate")
+        cg.add_build_flag("-Wl,--wrap=uart_set_line_inverse")
         cg.add_build_flag("-Wl,--wrap=uart_driver_delete")
         cg.add_build_flag("-Wl,--wrap=gpio_reset_pin")
 

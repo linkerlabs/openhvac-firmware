@@ -111,9 +111,9 @@ TEST_CASE(test_uart_sandbox_gpio_reset_permitted) {
   CHECK_FALSE(UartSandbox::is_gpio_reset_permitted(2));   // Status LED / Strapping pin
   CHECK_FALSE(UartSandbox::is_gpio_reset_permitted(33));  // Buck ADC 3.3V rail monitor
 
-  // 2. Designated HVAC Bus Pins (100% permitted for guest drivers)
-  CHECK(UartSandbox::is_gpio_reset_permitted(16));  // HVAC RX
-  CHECK(UartSandbox::is_gpio_reset_permitted(17));  // HVAC TX
+  // 2. Designated HVAC Bus Pins (Protected from runtime reset to prevent 0xE0/0xC0 glitch frames)
+  CHECK_FALSE(UartSandbox::is_gpio_reset_permitted(16));  // HVAC RX
+  CHECK_FALSE(UartSandbox::is_gpio_reset_permitted(17));  // HVAC TX
 
   // 3. General purpose user pins (100% permitted)
   CHECK(UartSandbox::is_gpio_reset_permitted(4));

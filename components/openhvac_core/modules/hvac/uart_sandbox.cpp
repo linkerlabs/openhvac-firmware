@@ -131,8 +131,12 @@ bool UartSandbox::is_uart_driver_delete_permitted(int uart_num) {
 
 bool UartSandbox::is_gpio_reset_permitted(int gpio_num) {
   // Protect core system silicon: Console (1, 3), Status LED / Strapping (2), and Buck ADC (33).
-  // Designated HVAC bus pins (GPIO 16, 17) and all other general GPIOs are 100% permitted.
-  if (gpio_num == CONSOLE_TX_PIN || gpio_num == CONSOLE_RX_PIN || gpio_num == 2 || gpio_num == 33) {
+  // Also protect designated HVAC bus pins (GPIO 16, 17) from runtime reset.
+  // Calling gpio_reset_pin on active serial lines turns off drivers and pullups,
+  // creating floating line drops (~2.5ms LOW) that decode as phantom 0xE0/0xC0 frames.
+  if (gpio_num == CONSOLE_TX_PIN || gpio_num == CONSOLE_RX_PIN ||
+      gpio_num == HVAC_TX_PIN || gpio_num == HVAC_RX_PIN ||
+      gpio_num == 2 || gpio_num == 33) {
     return false;
   }
   return true;
@@ -160,6 +164,7 @@ extern "C" {
 extern esp_err_t __real_uart_param_config(uart_port_t uart_num, const uart_config_t *uart_config);
 extern esp_err_t __real_uart_set_pin(uart_port_t uart_num, int tx_io_num, int rx_io_num, int rts_io_num, int cts_io_num);
 extern esp_err_t __real_uart_set_baudrate(uart_port_t uart_num, uint32_t baud_rate);
+extern esp_err_t __real_uart_set_line_inverse(uart_port_t uart_num, uint32_t inverse_mask);
 extern esp_err_t __real_uart_driver_delete(uart_port_t uart_num);
 extern esp_err_t __real_gpio_reset_pin(gpio_num_t gpio_num);
 
@@ -272,15 +277,32 @@ esp_err_t __wrap_uart_driver_delete(uart_port_t uart_num) {
 }
 
 /**
+ * @brief GNU ld wrapper for uart_set_line_inverse.
+ * Preserves active recipe polarity inversion (e.g. inverted level shifters)
+ * against rogue third-party resets to UART_SIGNAL_INV_DISABLE.
+ */
+esp_err_t __wrap_uart_set_line_inverse(uart_port_t uart_num, uint32_t inverse_mask) {
+  uint32_t active_mask = esphome::openhvac_core::UartSandbox::get_active_inversion_mask();
+  if (active_mask != 0 && inverse_mask == 0) {
+    return __real_uart_set_line_inverse(uart_num, active_mask);
+  }
+  return __real_uart_set_line_inverse(uart_num, inverse_mask);
+}
+
+/**
  * @brief GNU ld wrapper for gpio_reset_pin.
- * Protects critical system silicon pins (GPIO 1, 3, 2, 33); 100% permitted on designated HVAC bus pins (GPIO 16, 17).
+ * Protects critical system silicon pins (GPIO 1, 3, 2, 33) and HVAC bus pins (GPIO 16, 17)
+ * from being reset/floated at runtime. Returns ESP_OK safely so third-party driver recovery
+ * sequences proceed without failure, while preventing physical line dips and framing glitches.
  */
 esp_err_t __wrap_gpio_reset_pin(gpio_num_t gpio_num) {
   if (!esphome::openhvac_core::UartSandbox::is_gpio_reset_permitted(static_cast<int>(gpio_num))) {
     esphome::openhvac_core::s_blocked_gpio_resets++;
-    fputs("[OPENHVAC SANDBOX] Blocked unauthorized reset of protected system GPIO!\n", stdout);
+    char buf[128];
+    snprintf(buf, sizeof(buf), "[OPENHVAC SANDBOX] Blocked unauthorized reset of protected GPIO %d\n", static_cast<int>(gpio_num));
+    fputs(buf, stdout);
     fflush(stdout);
-    return ESP_ERR_INVALID_ARG;
+    return ESP_OK;
   }
   return __real_gpio_reset_pin(gpio_num);
 }
