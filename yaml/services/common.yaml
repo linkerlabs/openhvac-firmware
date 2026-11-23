@@ -99,6 +99,11 @@ api:
             }
             fputs("[SYSTEM] User requested slot swap via API. Executing guarded switch...\n", stdout);
             fflush(stdout);
+            id(core_system)->events().dispatch_slot_swap_initiated(
+                id(core_system)->ota().get_running_partition_name(),
+                id(core_system)->ota().get_inactive_slot_name().c_str(),
+                id(core_system)->ota().get_inactive_slot_version().c_str()
+            );
             id(core_system)->ota().execute_safe_slot_swap();
     - service: set_verbose_debug
       variables:

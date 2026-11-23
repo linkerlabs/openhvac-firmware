@@ -142,6 +142,10 @@ void OpenHVACCore::wire_subsystems() {
     this->event_dispatcher_.dispatch_stability_sealed(e.active_slot, e.uptime_ms / 1000);
   });
 
+  this->lifecycle_.set_recovery_cleared_callback([this](const char *slot, uint32_t uptime_s) {
+    this->event_dispatcher_.dispatch_safe_recovery_cleared(slot, uptime_s);
+  });
+
   this->bus_monitor_.set_link_callback([this](const BusLinkEvent &e) {
     this->event_dispatcher_.dispatch_bus_link(e);
   });
@@ -149,6 +153,21 @@ void OpenHVACCore::wire_subsystems() {
 }
 
 void OpenHVACCore::dispatch_boot_verdicts() {
+  if (this->lifecycle_.is_ota_trial()) {
+    const char *slot = this->ota_manager_.get_running_partition_name();
+    std::string ver = system_info::get_firmware_version();
+    uint16_t probation_s = ota_constants::PROBATION_S;
+    uint32_t boot_cnt = SystemLifecycle::get_boot_count();
+    this->event_dispatcher_.dispatch_trial_started({slot, ver.c_str(), probation_s, boot_cnt});
+  }
+
+  if (this->lifecycle_.is_safe_recovery()) {
+    const char *slot = this->ota_manager_.get_running_partition_name();
+    uint32_t crashes = SystemLifecycle::get_unstable_reboot_count();
+    const char *reason = this->lifecycle_.get_reset_reason();
+    this->event_dispatcher_.dispatch_safe_recovery_entered({slot, crashes, reason, true});
+  }
+
   if (this->lifecycle_.is_ota_rolled_back()) {
     const char *failed_slot = this->lifecycle_.get_failed_slot().empty()
                                   ? event_defaults::SLOT_OTA_1

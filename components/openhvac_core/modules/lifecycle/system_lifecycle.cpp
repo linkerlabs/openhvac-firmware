@@ -291,6 +291,9 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
       this->state_ = LifecycleState::COMMITTED_STABLE;
       fputs("[SYSTEM] Safe Recovery cleared after reaching stable runtime.\n", stdout);
       fflush(stdout);
+      if (this->recovery_cleared_callback_) {
+        this->recovery_cleared_callback_(OtaSlotManager::get_running_partition_name(), uptime_ms / 1000);
+      }
     }
   }
 }

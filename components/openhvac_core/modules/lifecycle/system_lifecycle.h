@@ -107,6 +107,7 @@ class SystemLifecycle {
   const WifiBootMetrics &get_wifi_boot_metrics() const { return this->wifi_boot_; }
   void record_wifi_connected(uint16_t assoc_ms, int8_t rssi);
   void set_stability_callback(StabilityQualifiedCallback cb) { this->stability_callback_ = std::move(cb); }
+  void set_recovery_cleared_callback(SafeRecoveryClearedCallback cb) { this->recovery_cleared_callback_ = std::move(cb); }
 
   // Silicon RTC Crash & Reboot Counters (survives soft reboots)
   static uint32_t get_boot_count();
@@ -158,6 +159,7 @@ class SystemLifecycle {
   bool probation_checkpoint_logged_{false};
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
   StabilityQualifiedCallback stability_callback_{nullptr};
+  SafeRecoveryClearedCallback recovery_cleared_callback_{nullptr};
 };
 
 }  // namespace openhvac_core

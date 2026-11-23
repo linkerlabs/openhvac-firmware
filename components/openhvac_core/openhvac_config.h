@@ -52,6 +52,7 @@ static constexpr uint32_t BUS_LINK_DEBOUNCE_MS       = 1000;  // 1s rate limit o
 // ==============================================================================
 namespace ota_constants {
 static constexpr uint32_t PROBATION_MS            = 30000; // 30s survival window for infant mortality
+static constexpr uint16_t PROBATION_S             = 30;    // 30s survival window in seconds
 static constexpr uint32_t LOOP_SETTLE_MS          = 5000;  // 5s setup burst settlement window
 static constexpr uint32_t MAX_LOOP_DELTA_MS       = 250;   // Max permissible single loop latency (ms)
 static constexpr size_t   MIN_FREE_DRAM           = 25600; // Min historical free internal DRAM (25 KB)

@@ -89,6 +89,90 @@ TEST_CASE(test_event_dispatcher_stability_sealed) {
   CHECK_EQ(captured_events[0].second.at("uptime_s"), "30");
 }
 
+TEST_CASE(test_event_dispatcher_trial_started_latching) {
+  EventDispatcher dispatcher;
+
+  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+    captured_events.emplace_back(event, data);
+  });
+
+  // 1. Dispatch while API is offline (boot time)
+  OtaTrialStartedEvent trial{"ota_1", "v1.2.0", 30, 1};
+  dispatcher.dispatch_trial_started(trial);
+
+  CHECK(dispatcher.has_pending_trial_started());
+  CHECK_EQ(std::string(dispatcher.get_pending_trial_started().slot), "ota_1");
+  CHECK_EQ(std::string(dispatcher.get_pending_trial_started().version), "v1.2.0");
+  CHECK_EQ(dispatcher.get_pending_trial_started().probation_s, 30u);
+  CHECK_EQ(captured_events.size(), 0u);
+
+  // 2. Client connects: flushes latched event
+  dispatcher.on_client_connected();
+
+  CHECK_FALSE(dispatcher.has_pending_trial_started());
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK_EQ(captured_events[0].first, HA_OPENHVAC_EVENT_NAME);
+  CHECK_EQ(captured_events[0].second.at("event"), "ota_trial_started");
+  CHECK_EQ(captured_events[0].second.at("slot"), "ota_1");
+  CHECK_EQ(captured_events[0].second.at("version"), "v1.2.0");
+  CHECK_EQ(captured_events[0].second.at("probation_s"), "30");
+  CHECK_EQ(captured_events[0].second.at("boot_count"), "1");
+}
+
+TEST_CASE(test_event_dispatcher_safe_recovery_latching_and_cleared) {
+  EventDispatcher dispatcher;
+
+  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+    captured_events.emplace_back(event, data);
+  });
+
+  // 1. Enter Safe Recovery at boot (offline)
+  SafeRecoveryEnteredEvent rec{"ota_0", 3, "Software Crash (Panic)", true};
+  dispatcher.dispatch_safe_recovery_entered(rec);
+
+  CHECK(dispatcher.has_pending_safe_recovery());
+  CHECK_EQ(std::string(dispatcher.get_pending_safe_recovery().slot), "ota_0");
+  CHECK_EQ(dispatcher.get_pending_safe_recovery().unstable_boots, 3u);
+  CHECK_EQ(captured_events.size(), 0u);
+
+  // 2. Client connects: flushes safe recovery entered event
+  dispatcher.on_client_connected();
+
+  CHECK_FALSE(dispatcher.has_pending_safe_recovery());
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK_EQ(captured_events[0].second.at("event"), "safe_recovery_entered");
+  CHECK_EQ(captured_events[0].second.at("slot"), "ota_0");
+  CHECK_EQ(captured_events[0].second.at("unstable_boots"), "3");
+  CHECK_EQ(captured_events[0].second.at("reset_reason"), "Software Crash (Panic)");
+  CHECK_EQ(captured_events[0].second.at("bus_suppressed"), "true");
+
+  // 3. Device survives 30s in Safe Recovery: dispatches safe_recovery_cleared
+  dispatcher.dispatch_safe_recovery_cleared("ota_0", 30);
+  CHECK_EQ(captured_events.size(), 2u);
+  CHECK_EQ(captured_events[1].second.at("event"), "safe_recovery_cleared");
+  CHECK_EQ(captured_events[1].second.at("slot"), "ota_0");
+  CHECK_EQ(captured_events[1].second.at("uptime_s"), "30");
+}
+
+TEST_CASE(test_event_dispatcher_slot_swap_initiated) {
+  EventDispatcher dispatcher;
+
+  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
+  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+    captured_events.emplace_back(event, data);
+  });
+
+  dispatcher.dispatch_slot_swap_initiated("ota_0", "ota_1", "v1.1.0");
+
+  CHECK_EQ(captured_events.size(), 1u);
+  CHECK_EQ(captured_events[0].second.at("event"), "ota_slot_swap_initiated");
+  CHECK_EQ(captured_events[0].second.at("from_slot"), "ota_0");
+  CHECK_EQ(captured_events[0].second.at("target_slot"), "ota_1");
+  CHECK_EQ(captured_events[0].second.at("target_version"), "v1.1.0");
+}
+
 TEST_CASE(test_event_dispatcher_power_fault_edge_trigger) {
   openhvac_test::set_millis(1000);
   EventDispatcher dispatcher;

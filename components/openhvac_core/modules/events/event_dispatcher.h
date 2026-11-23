@@ -36,6 +36,12 @@ class EventDispatcher {
   void dispatch_rollback(const OtaRollbackEvent &evt);
   void dispatch_stability_sealed(const StabilityQualifiedEvent &evt);
   void dispatch_stability_sealed(const char *slot, uint32_t uptime_s);
+  void dispatch_trial_started(const OtaTrialStartedEvent &evt);
+  void dispatch_safe_recovery_entered(const SafeRecoveryEnteredEvent &evt);
+  void dispatch_safe_recovery_cleared(const SafeRecoveryClearedEvent &evt);
+  void dispatch_safe_recovery_cleared(const char *slot, uint32_t uptime_s);
+  void dispatch_slot_swap_initiated(const OtaSlotSwapInitiatedEvent &evt);
+  void dispatch_slot_swap_initiated(const char *from_slot, const char *target_slot, const char *target_version);
   void dispatch_profile_mismatch(const ProfileMismatchEvent &evt);
   void dispatch_profile_mismatch(const char *expected, const char *detected);
   void dispatch_power_fault(const PowerFaultEvent &evt, uint32_t now = 0);
@@ -44,6 +50,8 @@ class EventDispatcher {
   // Status & Latch Accessors
   bool has_pending_rollback() const { return this->rollback_latch_.is_pending(); }
   bool has_pending_stability() const { return this->stability_latch_.is_pending(); }
+  bool has_pending_trial_started() const { return this->trial_started_latch_.is_pending(); }
+  bool has_pending_safe_recovery() const { return this->safe_recovery_latch_.is_pending(); }
   bool has_pending_profile_mismatch() const { return this->mismatch_latch_.is_pending(); }
   bool has_pending_power_fault() const { return this->power_fault_debouncer_.is_pending(); }
   bool has_pending_bus_link() const { return this->bus_link_debouncer_.is_pending(); }
@@ -53,6 +61,8 @@ class EventDispatcher {
 
   const OtaRollbackEvent &get_pending_rollback() const { return this->rollback_latch_.get(); }
   const StabilityQualifiedEvent &get_pending_stability() const { return this->stability_latch_.get(); }
+  const OtaTrialStartedEvent &get_pending_trial_started() const { return this->trial_started_latch_.get(); }
+  const SafeRecoveryEnteredEvent &get_pending_safe_recovery() const { return this->safe_recovery_latch_.get(); }
   const ProfileMismatchEvent &get_pending_profile_mismatch() const { return this->mismatch_latch_.get(); }
 
  private:
@@ -67,6 +77,8 @@ class EventDispatcher {
   // Connection-gated one-shot latches for boot/lifecycle events
   ConnectionLatch<OtaRollbackEvent>        rollback_latch_{};
   ConnectionLatch<StabilityQualifiedEvent> stability_latch_{};
+  ConnectionLatch<OtaTrialStartedEvent>    trial_started_latch_{};
+  ConnectionLatch<SafeRecoveryEnteredEvent> safe_recovery_latch_{};
   ConnectionLatch<ProfileMismatchEvent>    mismatch_latch_{};
 
   // Modular per-topic egress rate-limiters & debouncers for recurring telemetry

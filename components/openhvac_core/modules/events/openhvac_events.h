@@ -26,6 +26,10 @@ inline const char *bus_direction_str(BusDirection dir) {
 enum class OpenHvacEventType : uint8_t {
   OTA_ROLLBACK,
   FLASH_STABILITY_SEALED,
+  OTA_TRIAL_STARTED,
+  SAFE_RECOVERY_ENTERED,
+  SAFE_RECOVERY_CLEARED,
+  OTA_SLOT_SWAP_INITIATED,
   POWER_FAULT_TRIGGERED,
   POWER_FAULT_CLEARED,
   BUS_DISCONNECTED,
@@ -38,6 +42,10 @@ inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
   switch (type) {
     case OpenHvacEventType::OTA_ROLLBACK:           return "ota_rollback";
     case OpenHvacEventType::FLASH_STABILITY_SEALED: return "flash_stability_sealed";
+    case OpenHvacEventType::OTA_TRIAL_STARTED:      return "ota_trial_started";
+    case OpenHvacEventType::SAFE_RECOVERY_ENTERED:  return "safe_recovery_entered";
+    case OpenHvacEventType::SAFE_RECOVERY_CLEARED:  return "safe_recovery_cleared";
+    case OpenHvacEventType::OTA_SLOT_SWAP_INITIATED: return "ota_slot_swap_initiated";
     case OpenHvacEventType::POWER_FAULT_TRIGGERED:  return "power_fault_triggered";
     case OpenHvacEventType::POWER_FAULT_CLEARED:    return "power_fault_cleared";
     case OpenHvacEventType::BUS_DISCONNECTED:       return "bus_disconnected";
@@ -70,6 +78,15 @@ static constexpr const char *DIP_MV            = "dip_mv";
 static constexpr const char *SUPPLY_MV         = "supply_mv";
 static constexpr const char *POLARITY_INVERTED = "polarity_inverted";
 static constexpr const char *BUS_STATUS        = "bus_status";
+static constexpr const char *VERSION           = "version";
+static constexpr const char *PROBATION_S       = "probation_s";
+static constexpr const char *BOOT_COUNT        = "boot_count";
+static constexpr const char *UNSTABLE_BOOTS    = "unstable_boots";
+static constexpr const char *RESET_REASON      = "reset_reason";
+static constexpr const char *BUS_SUPPRESSED    = "bus_suppressed";
+static constexpr const char *FROM_SLOT         = "from_slot";
+static constexpr const char *TARGET_SLOT       = "target_slot";
+static constexpr const char *TARGET_VERSION    = "target_version";
 }  // namespace event_keys
 
 // Wire default fallback strings, partition labels & diagnostic sentinels
@@ -211,6 +228,43 @@ struct ProfileMismatchEvent {
   }
 };
 
+/**
+ * Emitted when newly flashed firmware boots into a trial probation window.
+ */
+struct OtaTrialStartedEvent {
+  const char *slot{event_defaults::SLOT_OTA_1};
+  const char *version{event_defaults::UNKNOWN};
+  uint16_t    probation_s{30};
+  uint32_t    boot_count{1};
+};
+
+/**
+ * Emitted when committed image crashes 3+ times and enters Safe Recovery mode.
+ */
+struct SafeRecoveryEnteredEvent {
+  const char *slot{event_defaults::SLOT_OTA_0};
+  uint32_t    unstable_boots{3};
+  const char *reset_reason{event_defaults::BOOTLOOP_DETECTED};
+  bool        bus_suppressed{true};
+};
+
+/**
+ * Emitted when firmware in Safe Recovery qualifies stability and clears recovery mode.
+ */
+struct SafeRecoveryClearedEvent {
+  const char *slot{event_defaults::SLOT_OTA_0};
+  uint32_t    uptime_s{30};
+};
+
+/**
+ * Emitted when user initiates a safe partition switch via API.
+ */
+struct OtaSlotSwapInitiatedEvent {
+  const char *from_slot{event_defaults::SLOT_OTA_0};
+  const char *target_slot{event_defaults::SLOT_OTA_1};
+  const char *target_version{event_defaults::UNKNOWN};
+};
+
 // ==============================================================================
 // 3. Domain Event Payload Serializers (Wire Formatter)
 // ==============================================================================
@@ -308,6 +362,35 @@ inline void populate_event_payload(const BusLinkEvent &e, StaticEventPayload<N> 
   }
 }
 
+template <size_t N>
+inline void populate_event_payload(const OtaTrialStartedEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::SLOT, (e.slot && e.slot[0]) ? e.slot : event_defaults::SLOT_OTA_1);
+  data.put(event_keys::VERSION, (e.version && e.version[0]) ? e.version : event_defaults::UNKNOWN);
+  data.put(event_keys::PROBATION_S, static_cast<uint32_t>(e.probation_s));
+  data.put(event_keys::BOOT_COUNT, e.boot_count);
+}
+
+template <size_t N>
+inline void populate_event_payload(const SafeRecoveryEnteredEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::SLOT, (e.slot && e.slot[0]) ? e.slot : event_defaults::SLOT_OTA_0);
+  data.put(event_keys::UNSTABLE_BOOTS, e.unstable_boots);
+  data.put(event_keys::RESET_REASON, (e.reset_reason && e.reset_reason[0]) ? e.reset_reason : event_defaults::BOOTLOOP_DETECTED);
+  data.put(event_keys::BUS_SUPPRESSED, e.bus_suppressed ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE);
+}
+
+template <size_t N>
+inline void populate_event_payload(const SafeRecoveryClearedEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::SLOT, (e.slot && e.slot[0]) ? e.slot : event_defaults::SLOT_OTA_0);
+  data.put(event_keys::UPTIME_S, e.uptime_s);
+}
+
+template <size_t N>
+inline void populate_event_payload(const OtaSlotSwapInitiatedEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::FROM_SLOT, (e.from_slot && e.from_slot[0]) ? e.from_slot : event_defaults::SLOT_OTA_0);
+  data.put(event_keys::TARGET_SLOT, (e.target_slot && e.target_slot[0]) ? e.target_slot : event_defaults::SLOT_OTA_1);
+  data.put(event_keys::TARGET_VERSION, (e.target_version && e.target_version[0]) ? e.target_version : event_defaults::UNKNOWN);
+}
+
 inline void populate_event_payload(const OtaRollbackEvent &e, std::map<std::string, std::string> &data) {
   data[event_keys::FAILED_SLOT] = (e.failed_slot && e.failed_slot[0]) ? e.failed_slot : event_defaults::SLOT_OTA_1;
   data[event_keys::FAILED_VER] = (e.failed_ver && e.failed_ver[0]) ? e.failed_ver : event_defaults::UNKNOWN;
@@ -342,6 +425,31 @@ inline void populate_event_payload(const BusLinkEvent &e, std::map<std::string, 
   }
 }
 
+inline void populate_event_payload(const OtaTrialStartedEvent &e, std::map<std::string, std::string> &data) {
+  data[event_keys::SLOT] = (e.slot && e.slot[0]) ? e.slot : event_defaults::SLOT_OTA_1;
+  data[event_keys::VERSION] = (e.version && e.version[0]) ? e.version : event_defaults::UNKNOWN;
+  data[event_keys::PROBATION_S] = std::to_string(e.probation_s);
+  data[event_keys::BOOT_COUNT] = std::to_string(e.boot_count);
+}
+
+inline void populate_event_payload(const SafeRecoveryEnteredEvent &e, std::map<std::string, std::string> &data) {
+  data[event_keys::SLOT] = (e.slot && e.slot[0]) ? e.slot : event_defaults::SLOT_OTA_0;
+  data[event_keys::UNSTABLE_BOOTS] = std::to_string(e.unstable_boots);
+  data[event_keys::RESET_REASON] = (e.reset_reason && e.reset_reason[0]) ? e.reset_reason : event_defaults::BOOTLOOP_DETECTED;
+  data[event_keys::BUS_SUPPRESSED] = e.bus_suppressed ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE;
+}
+
+inline void populate_event_payload(const SafeRecoveryClearedEvent &e, std::map<std::string, std::string> &data) {
+  data[event_keys::SLOT] = (e.slot && e.slot[0]) ? e.slot : event_defaults::SLOT_OTA_0;
+  data[event_keys::UPTIME_S] = std::to_string(e.uptime_s);
+}
+
+inline void populate_event_payload(const OtaSlotSwapInitiatedEvent &e, std::map<std::string, std::string> &data) {
+  data[event_keys::FROM_SLOT] = (e.from_slot && e.from_slot[0]) ? e.from_slot : event_defaults::SLOT_OTA_0;
+  data[event_keys::TARGET_SLOT] = (e.target_slot && e.target_slot[0]) ? e.target_slot : event_defaults::SLOT_OTA_1;
+  data[event_keys::TARGET_VERSION] = (e.target_version && e.target_version[0]) ? e.target_version : event_defaults::UNKNOWN;
+}
+
 // ==============================================================================
 // 4. Callback Handler Type Aliases
 // ==============================================================================
@@ -352,6 +460,7 @@ using BusLinkCallback            = std::function<void(const BusLinkEvent &event)
 using HvacOnlineCallback         = std::function<void(const HvacOnlineEvent &event)>;
 using WifiConnectedCallback      = std::function<void(const WifiConnectedEvent &event)>;
 using StabilityQualifiedCallback = std::function<void(const StabilityQualifiedEvent &event)>;
+using SafeRecoveryClearedCallback = std::function<void(const char *slot, uint32_t uptime_s)>;
 
 // Low-overhead C function pointer delegates (for zero-heap contexts / ISR / HAL)
 using BusFrameCallbackFn         = void (*)(const BusFrameEvent &event, void *context);

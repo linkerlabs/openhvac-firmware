@@ -54,6 +54,21 @@ void EventDispatcher::on_client_connected() {
 #endif
   });
 
+  this->trial_started_latch_.flush([this](const OtaTrialStartedEvent &e) {
+    this->emit(OpenHvacEventType::OTA_TRIAL_STARTED, e);
+#ifdef USE_ESP32
+    ESP_LOGI(TAG, "Dispatched pending OTA trial started event to Home Assistant (slot: %s, ver: %s)", e.slot, e.version);
+#endif
+  });
+
+  this->safe_recovery_latch_.flush([this](const SafeRecoveryEnteredEvent &e) {
+    this->emit(OpenHvacEventType::SAFE_RECOVERY_ENTERED, e);
+#ifdef USE_ESP32
+    ESP_LOGW(TAG, "Dispatched pending safe recovery entered event to Home Assistant (slot: %s, crashes: %u)",
+             e.slot, (unsigned int) e.unstable_boots);
+#endif
+  });
+
   this->mismatch_latch_.flush([this](const ProfileMismatchEvent &e) {
     this->emit(OpenHvacEventType::PROFILE_MISMATCH, e);
 #ifdef USE_ESP32
@@ -78,6 +93,39 @@ void EventDispatcher::dispatch_stability_sealed(const StabilityQualifiedEvent &e
 
 void EventDispatcher::dispatch_stability_sealed(const char *slot, uint32_t uptime_s) {
   this->dispatch_stability_sealed(StabilityQualifiedEvent{uptime_s * 1000, slot ? slot : event_defaults::SLOT_OTA_0});
+}
+
+void EventDispatcher::dispatch_trial_started(const OtaTrialStartedEvent &evt) {
+  this->trial_started_latch_.set(evt);
+  if (this->is_api_connected()) {
+    this->on_client_connected();
+  }
+}
+
+void EventDispatcher::dispatch_safe_recovery_entered(const SafeRecoveryEnteredEvent &evt) {
+  this->safe_recovery_latch_.set(evt);
+  if (this->is_api_connected()) {
+    this->on_client_connected();
+  }
+}
+
+void EventDispatcher::dispatch_safe_recovery_cleared(const SafeRecoveryClearedEvent &evt) {
+  this->emit(OpenHvacEventType::SAFE_RECOVERY_CLEARED, evt);
+}
+
+void EventDispatcher::dispatch_safe_recovery_cleared(const char *slot, uint32_t uptime_s) {
+  this->dispatch_safe_recovery_cleared(SafeRecoveryClearedEvent{slot ? slot : event_defaults::SLOT_OTA_0, uptime_s});
+}
+
+void EventDispatcher::dispatch_slot_swap_initiated(const OtaSlotSwapInitiatedEvent &evt) {
+  this->emit(OpenHvacEventType::OTA_SLOT_SWAP_INITIATED, evt);
+}
+
+void EventDispatcher::dispatch_slot_swap_initiated(const char *from_slot, const char *target_slot, const char *target_version) {
+  this->dispatch_slot_swap_initiated(OtaSlotSwapInitiatedEvent{
+      from_slot ? from_slot : event_defaults::SLOT_OTA_0,
+      target_slot ? target_slot : event_defaults::SLOT_OTA_1,
+      target_version ? target_version : event_defaults::UNKNOWN});
 }
 
 void EventDispatcher::dispatch_profile_mismatch(const ProfileMismatchEvent &evt) {
@@ -124,6 +172,10 @@ void EventDispatcher::emit(OpenHvacEventType type, const T &event) {
 // Explicit template instantiations for all domain event types
 template void EventDispatcher::emit<OtaRollbackEvent>(OpenHvacEventType, const OtaRollbackEvent &);
 template void EventDispatcher::emit<StabilityQualifiedEvent>(OpenHvacEventType, const StabilityQualifiedEvent &);
+template void EventDispatcher::emit<OtaTrialStartedEvent>(OpenHvacEventType, const OtaTrialStartedEvent &);
+template void EventDispatcher::emit<SafeRecoveryEnteredEvent>(OpenHvacEventType, const SafeRecoveryEnteredEvent &);
+template void EventDispatcher::emit<SafeRecoveryClearedEvent>(OpenHvacEventType, const SafeRecoveryClearedEvent &);
+template void EventDispatcher::emit<OtaSlotSwapInitiatedEvent>(OpenHvacEventType, const OtaSlotSwapInitiatedEvent &);
 template void EventDispatcher::emit<ProfileMismatchEvent>(OpenHvacEventType, const ProfileMismatchEvent &);
 template void EventDispatcher::emit<PowerFaultEvent>(OpenHvacEventType, const PowerFaultEvent &);
 template void EventDispatcher::emit<BusLinkEvent>(OpenHvacEventType, const BusLinkEvent &);
@@ -131,6 +183,8 @@ template void EventDispatcher::emit<BusLinkEvent>(OpenHvacEventType, const BusLi
 void EventDispatcher::reset() {
   this->rollback_latch_.reset();
   this->stability_latch_.reset();
+  this->trial_started_latch_.reset();
+  this->safe_recovery_latch_.reset();
   this->mismatch_latch_.reset();
   this->power_fault_debouncer_.reset();
   this->bus_link_debouncer_.reset();
