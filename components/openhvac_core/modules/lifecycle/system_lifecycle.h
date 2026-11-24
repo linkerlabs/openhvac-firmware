@@ -157,6 +157,7 @@ class SystemLifecycle {
   LoopProfile loop_profile_{};
   bool loop_settled_{false};
   bool probation_checkpoint_logged_{false};
+  uint32_t last_probation_eval_ms_{0};
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
   StabilityQualifiedCallback stability_callback_{nullptr};
   SafeRecoveryClearedCallback recovery_cleared_callback_{nullptr};

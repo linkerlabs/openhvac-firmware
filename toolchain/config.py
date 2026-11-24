@@ -92,6 +92,60 @@ HA_INTEGRATION_DOMAIN = "linkerlabs"
 HA_CUSTOM_COMPONENTS_DIR = "custom_components"
 HA_RELEASES_DIR = "releases"
 
+# -----------------------------------------------------------------------------
+# Rogue Firmware Test Profiles (Production Bench Testing)
+# -----------------------------------------------------------------------------
+ROGUE_FAULT_PROFILES = {
+    "boot_panic": {
+        "code": 1,
+        "macro": "FAULT_BOOT_PANIC",
+        "description": "Early abort() / NULL pointer dereference in setup()",
+        "expected_verdict": "ABORTED",
+        "expected_reset_code": 4,  # ESP_RST_PANIC
+        "max_duration_s": 3,
+    },
+    "twdt_freeze": {
+        "code": 2,
+        "macro": "FAULT_TWDT_FREEZE",
+        "description": "Infinite spinlock in loop() triggering hardware Task Watchdog",
+        "expected_verdict": "ABORTED",
+        "expected_reset_code": 6,  # ESP_RST_TASK_WDT
+        "max_duration_s": 8,
+    },
+    "dram_starvation": {
+        "code": 3,
+        "macro": "FAULT_DRAM_STARVATION",
+        "description": "Memory leak exhausting internal DRAM below 25.6 KB threshold",
+        "expected_verdict": "INVALID",
+        "expected_reset_code": 6,  # Gate 6 DRAM_STARVATION
+        "max_duration_s": 35,
+    },
+    "scheduler_peg": {
+        "code": 4,
+        "macro": "FAULT_SCHEDULER_PEG",
+        "description": "Cooperative loop latency delay exceeding 250 ms threshold",
+        "expected_verdict": "INVALID",
+        "expected_reset_code": 5,  # Gate 5 SCHEDULER_STARVATION
+        "max_duration_s": 35,
+    },
+    "wifi_blackout": {
+        "code": 5,
+        "macro": "FAULT_WIFI_BLACKOUT",
+        "description": "Offline Wi-Fi simulation triggering 5-minute extended probation ceiling",
+        "expected_verdict": "INVALID",
+        "expected_reset_code": 0xFE,  # wifi_timeout
+        "max_duration_s": 315,
+    },
+    "safe_recovery_loop": {
+        "code": 6,
+        "macro": "FAULT_SAFE_RECOVERY_LOOP",
+        "description": "3 consecutive post-commit crashes triggering Option 2 Safe Recovery",
+        "expected_verdict": "SAFE_RECOVERY",
+        "expected_reset_code": 4,
+        "max_duration_s": 45,
+    },
+}
+
 
 # -----------------------------------------------------------------------------
 # Canonical Path Resolution Helpers

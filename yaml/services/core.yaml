@@ -3,6 +3,9 @@
 # Hardware Identity, Power Monitoring, UART Physical Layer Watchdog & Diagnostics
 # ==============================================================================
 
+substitutions:
+  fault_injection: "none"
+
 openhvac_core:
   id: core_system
   climate_id: hvac_unit
@@ -13,6 +16,7 @@ openhvac_core:
   hvac_integration: "${hvac_integration}"
   hvac_lib_version: "${hvac_lib_version}"
   diagnostic_tags: "${hvac_diagnostic_tags}"
+  fault_injection: "${fault_injection}"
 
 # ==============================================================================
 # 1. PRIMARY NUMERIC SENSORS

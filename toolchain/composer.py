@@ -22,10 +22,16 @@ def ensure_captive_portal_packed() -> None:
         pack_portal()
 
 
-def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path:
+def compose_target(
+    brand: str,
+    board: str,
+    version: str,
+    timestamp: str,
+    fault_type: str | None = None,
+) -> Path:
     """
     Synthesizes Board + Services + Brand into an ESPHome target config.
-    Writes to .build/configs/<brand>-<board>.yaml
+    Writes to .build/configs/<brand>-<board>[-fault-<fault>].yaml
     """
     board_file = BOARD_DIR / f"{board}.yaml"
     if not board_file.exists():
@@ -46,11 +52,15 @@ def compose_target(brand: str, board: str, version: str, timestamp: str) -> Path
         with open(board_clean_file, "w", encoding="utf-8") as f:
             f.write(sanitized_board_yaml)
 
-    composed_file = CONFIGS_DIR / f"{brand}-{board}.yaml"
+    fault_suffix = f"-fault-{fault_type.replace('_', '-')}" if fault_type else ""
+    composed_file = CONFIGS_DIR / f"{brand}-{board}{fault_suffix}.yaml"
 
-    app_name = get_app_name(brand)
+    base_app_name = get_app_name(brand)
+    app_name = f"{base_app_name}{fault_suffix}"
     brand_title = brand.replace("_", " ").title()
     friendly_name = f"{brand_title} - OpenHVAC"
+    version_str = version
+    fault_val = fault_type if fault_type else "none"
 
     # Composed YAML content
     # Note: Relative !include paths reference from .build/configs/ back to yaml/
@@ -66,7 +76,8 @@ substitutions:
   brand: "{brand}"
   board_name: "{nvs_data['board_name']}"
   board_rev: "{nvs_data['board_rev']}"
-  firmware_version: "{version}"
+  firmware_version: "{version_str}"
+  fault_injection: "{fault_val}"
 
 packages:
   board: !include board_{board}.yaml

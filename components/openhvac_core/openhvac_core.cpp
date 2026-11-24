@@ -1,4 +1,5 @@
 #include "openhvac_core.h"
+#include "modules/diagnostics/fault_injector.h"
 #include "openhvac_config.h"
 #include "modules/telemetry/boot_banner.h"
 #include "modules/hardware/provisioning_guard.h"
@@ -31,6 +32,8 @@ static const char *const TAG = "openhvac.core";
 
 void OpenHVACCore::setup() {
 #ifdef USE_ESP32
+  FaultInjector::init();
+  FaultInjector::on_setup_stage();
   this->bootstrap_hardware();
   this->wire_subsystems();
   this->dispatch_boot_verdicts();
@@ -40,6 +43,7 @@ void OpenHVACCore::setup() {
 void OpenHVACCore::loop() {
 #ifdef USE_ESP32
   uint32_t now = millis();
+  FaultInjector::on_loop_tick(now);
 
   // 1. Executive Hardware & Silicon Lifecycle Pacing
   this->power_monitor_.loop();

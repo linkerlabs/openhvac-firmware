@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstring>
 #include "system_rtc_store.h"
+#include "../diagnostics/fault_injector.h"
 
 #ifdef USE_ESP32
 #include "esphome/core/application.h"
@@ -88,7 +89,7 @@ BootQualificationMetrics BootQualifier::gather_metrics(
   m.unstable_reboot_count = unstable_reboot_count;
   m.max_loop_delta_ms = max_loop_delta_ms;
 
-  bool wifi_proven = is_wifi_connected || (wifi_assoc_ms > 0);
+  bool wifi_proven = (is_wifi_connected || (wifi_assoc_ms > 0)) && !FaultInjector::is_wifi_blackout_active();
 
 #ifdef USE_ESP32
   // 1. ESPHome core infrastructure state

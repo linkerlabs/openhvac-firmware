@@ -108,6 +108,7 @@ void SystemLifecycle::init(uint32_t current_token) {
   this->loop_settled_ = false;
   this->state_ = LifecycleState::BOOT_INIT;
   this->probation_checkpoint_logged_ = false;
+  this->last_probation_eval_ms_ = 0;
 
   bool is_fresh_image = (s_system_rtc.magic != OPENHVAC_RTC_MAGIC || s_system_rtc.firmware_token != current_token);
 
@@ -260,22 +261,46 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
   // 1. Qualify and commit active post-OTA trial via 5-Gate Router-Independent Supervisor
   if (this->ota_state_.is_trial && !this->ota_state_.is_stable) {
     if (uptime_ms >= ota_constants::PROBATION_MS) {
-      BootQualificationMetrics m = this->gather_qualification_metrics(uptime_ms, is_wifi_connected);
-      QualificationFailureReason failure = OtaSlotManager::process_trial_qualification(m);
+      bool wifi_proven_trial = is_wifi_connected || (this->wifi_boot_.assoc_ms > 0);
 
-      if (failure == QualificationFailureReason::NONE) {
-        this->ota_state_.is_stable = true;
-        this->state_ = LifecycleState::COMMITTED_STABLE;
+      // Extended probation ceiling: If Wi-Fi fails to link within 5 minutes (300s),
+      // escalate to critical failure to prevent orphaning the device offline permanently.
+      if (uptime_ms >= ota_constants::EXTENDED_PROBATION_MAX_MS && !wifi_proven_trial) {
+        fputs("\n[CRITICAL] Extended probation ceiling (300s) reached without network proof-of-life!\n"
+              "[CRITICAL] Condemning trial slot for Wi-Fi blackout and initiating hardware rollback...\n\n", stdout);
+        fflush(stdout);
 
-        if (this->stability_callback_) {
-          StabilityQualifiedEvent evt{uptime_ms, OtaSlotManager::get_running_partition_name()};
-          this->stability_callback_(evt);
-        }
-      } else if (is_critical_qualification_failure(failure)) {
+        OtaSlotManager::record_fail_reset_code(0xFE);  // wifi_timeout
         this->ota_state_.is_rolled_back = true;
         this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
+#ifdef USE_ESP32
+        esp_ota_mark_app_invalid_rollback_and_reboot();
+#endif
+        return;
       }
-      // Non-critical (e.g. Wi-Fi router rebooting): Remains in extended probation!
+
+      // Throttle probation evaluation to once every 5 seconds (5000ms)
+      if (this->last_probation_eval_ms_ == 0 ||
+          (uptime_ms - this->last_probation_eval_ms_ >= ota_constants::PROBATION_RETRY_INTERVAL_MS)) {
+        this->last_probation_eval_ms_ = uptime_ms;
+
+        BootQualificationMetrics m = this->gather_qualification_metrics(uptime_ms, is_wifi_connected);
+        QualificationFailureReason failure = OtaSlotManager::process_trial_qualification(m);
+
+        if (failure == QualificationFailureReason::NONE) {
+          this->ota_state_.is_stable = true;
+          this->state_ = LifecycleState::COMMITTED_STABLE;
+
+          if (this->stability_callback_) {
+            StabilityQualifiedEvent evt{uptime_ms, OtaSlotManager::get_running_partition_name()};
+            this->stability_callback_(evt);
+          }
+        } else if (is_critical_qualification_failure(failure)) {
+          this->ota_state_.is_rolled_back = true;
+          this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
+        }
+        // Non-critical (e.g. Wi-Fi router rebooting): Remains in extended probation until Wi-Fi links or 5-min ceiling!
+      }
     }
   }
 

@@ -74,6 +74,7 @@ CONF_BOARD_REV = "board_rev"
 CONF_HVAC_INTEGRATION = "hvac_integration"
 CONF_HVAC_LIB_VERSION = "hvac_lib_version"
 CONF_DIAGNOSTIC_TAGS = "diagnostic_tags"
+CONF_FAULT_INJECTION = "fault_injection"
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -87,6 +88,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_HVAC_INTEGRATION, default="generic"): cv.string,
         cv.Optional(CONF_HVAC_LIB_VERSION, default=""): cv.string,
         cv.Optional(CONF_DIAGNOSTIC_TAGS, default=""): cv.string,
+        cv.Optional(CONF_FAULT_INJECTION, default="none"): cv.string,
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -132,6 +134,11 @@ async def to_code(config):
     cg.add_define("OPENHVAC_BOARD_REV", board_rev)
     cg.add_define("OPENHVAC_HVAC_INTEGRATION", config[CONF_HVAC_INTEGRATION])
     cg.add_define("OPENHVAC_HVAC_LIB_VERSION", config[CONF_HVAC_LIB_VERSION])
+
+    fault_type = config.get(CONF_FAULT_INJECTION, "none")
+    if fault_type and fault_type != "none":
+        cg.add_define("OPENHVAC_FAULT_INJECTION")
+        cg.add_define(f"OPENHVAC_FAULT_{fault_type.upper()}")
 
     cg.add(var.identity().set_compiled_profile(config[CONF_BOARD_NAME], board_rev))
     if CONF_DIAGNOSTIC_TAGS in config and config[CONF_DIAGNOSTIC_TAGS]:

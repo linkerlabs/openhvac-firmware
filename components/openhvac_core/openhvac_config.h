@@ -59,6 +59,8 @@ static constexpr size_t   MIN_FREE_DRAM           = 25600; // Min historical fre
 static constexpr size_t   MIN_LARGEST_BLOCK       = 16384; // Min contiguous allocatable DRAM block (16 KB)
 static constexpr uint32_t MIN_STACK_HEADROOM      = 1024;  // Min loopTask FreeRTOS stack headroom (bytes)
 static constexpr uint32_t UNSTABLE_BOOT_THRESHOLD = 3;     // Reboots before entering Safe Baseline Recovery
+static constexpr uint32_t EXTENDED_PROBATION_MAX_MS    = 300000; // 5 min maximum extended probation for Wi-Fi recovery
+static constexpr uint32_t PROBATION_RETRY_INTERVAL_MS = 5000;   // 5s evaluation throttle during extended probation
 }  // namespace ota_constants
 
 // ==============================================================================
