@@ -260,6 +260,14 @@ TEST_CASE(test_5_gate_router_independent_boot_qualification) {
   g5_stack.stack_headroom_bytes = 1023;
   CHECK_EQ(evaluate_boot_qualification(g5_stack), QualificationFailureReason::STACK_HEADROOM_LOW);
   CHECK_FALSE(is_boot_qualified(g5_stack));
+
+  // 7. Gate Precedence: Silicon/Memory integrity strictly precedes external Wi-Fi status
+  BootQualificationMetrics dual_fail = valid;
+  dual_fail.wifi_component_ready = false;  // Wi-Fi is down
+  dual_fail.min_free_dram = 20000;         // DRAM is ALSO starved (< 25.6KB)
+  // Must fail fast on DRAM_STARVATION, NOT WIFI_COMPONENT_FAILED!
+  CHECK_EQ(evaluate_boot_qualification(dual_fail), QualificationFailureReason::DRAM_STARVATION);
+  CHECK(is_critical_qualification_failure(evaluate_boot_qualification(dual_fail)));
 }
 
 TEST_CASE(test_option_2_safe_baseline_recovery_on_stable_crashloop) {

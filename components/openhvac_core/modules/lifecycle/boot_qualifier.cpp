@@ -39,15 +39,7 @@ QualificationFailureReason evaluate_boot_qualification(const BootQualificationMe
   if (m.unstable_reboot_count >= 2) {
     return QualificationFailureReason::UNSTABLE_REBOOT_LOOP;
   }
-  if (!m.ota_component_ready) {
-    return QualificationFailureReason::OTA_COMPONENT_FAILED;
-  }
-  if (!m.wifi_component_ready) {
-    return QualificationFailureReason::WIFI_COMPONENT_FAILED;
-  }
-  if (m.max_loop_delta_ms >= ota_constants::MAX_LOOP_DELTA_MS) {
-    return QualificationFailureReason::SCHEDULER_STARVATION;
-  }
+  // Silicon & Memory Integrity (Critical Fail-Fast)
   if (m.min_free_dram < ota_constants::MIN_FREE_DRAM) {
     return QualificationFailureReason::DRAM_STARVATION;
   }
@@ -56,6 +48,18 @@ QualificationFailureReason evaluate_boot_qualification(const BootQualificationMe
   }
   if (m.stack_headroom_bytes < ota_constants::MIN_STACK_HEADROOM) {
     return QualificationFailureReason::STACK_HEADROOM_LOW;
+  }
+  // Scheduler Execution Latency (Critical Fail-Fast)
+  if (m.max_loop_delta_ms >= ota_constants::MAX_LOOP_DELTA_MS) {
+    return QualificationFailureReason::SCHEDULER_STARVATION;
+  }
+  // ESPHome Infrastructure
+  if (!m.ota_component_ready) {
+    return QualificationFailureReason::OTA_COMPONENT_FAILED;
+  }
+  // External Network Carrier (Tolerates temporary home router reboots via extended probation)
+  if (!m.wifi_component_ready) {
+    return QualificationFailureReason::WIFI_COMPONENT_FAILED;
   }
   return QualificationFailureReason::NONE;
 }

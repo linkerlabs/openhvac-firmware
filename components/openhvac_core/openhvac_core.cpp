@@ -43,7 +43,7 @@ void OpenHVACCore::setup() {
 void OpenHVACCore::loop() {
 #ifdef USE_ESP32
   uint32_t now = millis();
-  FaultInjector::on_loop_tick(now);
+  FaultInjector::on_loop_tick(now, this->lifecycle_.is_safe_recovery());
 
   // 1. Executive Hardware & Silicon Lifecycle Pacing
   this->power_monitor_.loop();

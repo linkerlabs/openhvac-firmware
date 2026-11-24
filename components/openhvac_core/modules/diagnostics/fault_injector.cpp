@@ -24,7 +24,7 @@ void FaultInjector::init() {
   trigger_delay_ms_ = 0;
 #elif defined(OPENHVAC_FAULT_TWDT_FREEZE)
   active_fault_ = FaultType::TWDT_FREEZE;
-  trigger_delay_ms_ = 5000;
+  trigger_delay_ms_ = 10000;
 #elif defined(OPENHVAC_FAULT_DRAM_STARVATION)
   active_fault_ = FaultType::DRAM_STARVATION;
   trigger_delay_ms_ = 2000;
@@ -61,8 +61,19 @@ void FaultInjector::on_setup_stage() {
   }
 }
 
-void FaultInjector::on_loop_tick(uint32_t now_ms) {
+void FaultInjector::on_loop_tick(uint32_t now_ms, bool is_safe_recovery) {
   if (active_fault_ == FaultType::NONE) return;
+
+  // Option 2 Rescue Mode Guard: If device is in Safe Recovery Mode,
+  // NEVER inject faults. Safe Recovery is the dedicated lifeboat for OTA rescue!
+  if (is_safe_recovery) {
+    if (!triggered_) {
+      fputs("\n[FAULT INJECTION] Safe Recovery Mode active: fault injection disarmed for rescue OTA.\n", stdout);
+      fflush(stdout);
+      triggered_ = true;
+    }
+    return;
+  }
 
   if (setup_time_ms_ == 0) {
     setup_time_ms_ = now_ms;
@@ -76,7 +87,7 @@ void FaultInjector::on_loop_tick(uint32_t now_ms) {
         fputs("\n[FAULT INJECTION] Executing Profile 2: TWDT_FREEZE (Infinite loop)\n", stdout);
         fflush(stdout);
         while (true) {
-          // Spin without yielding to FreeRTOS loopTask; hardware TWDT will fire in 5000ms
+          // Spin without yielding to FreeRTOS loopTask; hardware TWDT will fire in ~15s
         }
       }
       break;
@@ -84,10 +95,12 @@ void FaultInjector::on_loop_tick(uint32_t now_ms) {
     case FaultType::DRAM_STARVATION:
 #ifdef USE_ESP32
       if (!triggered_) {
-        fputs("\n[FAULT INJECTION] Executing Profile 3: DRAM_STARVATION (Leaking Heap < 20KB)\n", stdout);
+        fputs("\n[FAULT INJECTION] Executing Profile 3: DRAM_STARVATION (Leaking Heap < 24KB)\n", stdout);
         fflush(stdout);
-        while (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > 16384) {
-          volatile void *p = malloc(2048);
+        // Leak DRAM down to ~22KB (below 25.6KB MIN_FREE_DRAM threshold, but leaving lwIP breathing room)
+        while (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > 22528) {
+          volatile void *p = malloc(1024);
+          if (!p) break;
           (void)p;
         }
         triggered_ = true;
@@ -103,10 +116,14 @@ void FaultInjector::on_loop_tick(uint32_t now_ms) {
 #endif
       break;
 
+    case FaultType::WIFI_BLACKOUT:
+      // Controlled via is_wifi_blackout_active() -> blocks proof of life in boot_qualifier
+      break;
+
     case FaultType::SAFE_RECOVERY_LOOP:
       if (!triggered_) {
         triggered_ = true;
-        fputs("\n[FAULT INJECTION] Executing Profile 6: SAFE_RECOVERY_LOOP (Crashing committed image)\n", stdout);
+        fputs("\n[FAULT INJECTION] Executing Profile 6: SAFE_RECOVERY_LOOP (Post-commit panic)\n", stdout);
         fflush(stdout);
         abort();
       }
@@ -119,4 +136,5 @@ void FaultInjector::on_loop_tick(uint32_t now_ms) {
 
 }  // namespace openhvac_core
 }  // namespace esphome
-#endif
+
+#endif  // OPENHVAC_FAULT_INJECTION

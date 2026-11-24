@@ -21,7 +21,7 @@ class FaultInjector {
  public:
   static void init();
   static void on_setup_stage();
-  static void on_loop_tick(uint32_t now_ms);
+  static void on_loop_tick(uint32_t now_ms, bool is_safe_recovery = false);
   static bool is_wifi_blackout_active();
 
  private:
@@ -38,7 +38,7 @@ class FaultInjector {
  public:
   static void init() {}
   static void on_setup_stage() {}
-  static void on_loop_tick(uint32_t) {}
+  static void on_loop_tick(uint32_t, bool = false) {}
   static bool is_wifi_blackout_active() { return false; }
 };
 

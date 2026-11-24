@@ -57,7 +57,7 @@ class TestProductionRogueSuite(unittest.TestCase):
 
     def test_test_suite_manifest_generation(self):
         """Verifies that test_suite_manifest.json is generated cleanly with all expected keys."""
-        brand = "mitsubishi"
+        brand = "mock_test_brand"
         board = "rev1_0"
         version = "0.1.0-alpha.6"
 
