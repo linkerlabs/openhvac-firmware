@@ -33,3 +33,5 @@ components/openhvac_core/build_info.h
 # Local Agent instructions
 agents.md
 AGENTS.md
+production/reports/*
+
