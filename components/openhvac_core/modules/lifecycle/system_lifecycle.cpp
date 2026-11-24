@@ -3,6 +3,7 @@
 #include "system_rtc_store.h"
 #include "../../openhvac_config.h"
 #include "../hardware/openhvac_hal.h"
+#include "../diagnostics/fault_injector.h"
 #include "esphome/core/hal.h"
 #include <cstdio>
 
@@ -203,7 +204,6 @@ void SystemLifecycle::init(uint32_t current_token) {
 
   // 2. Check if current boot is an active trial that failed to reach stable runtime
   if (OtaSlotManager::evaluate_trial_boot(s_system_rtc.unstable_reboot_count)) {
-    s_system_rtc.unstable_reboot_count = 0;
     this->ota_state_.is_rolled_back = true;
     this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
   } else {
@@ -261,7 +261,7 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
   // 1. Qualify and commit active post-OTA trial via 5-Gate Router-Independent Supervisor
   if (this->ota_state_.is_trial && !this->ota_state_.is_stable) {
     if (uptime_ms >= ota_constants::PROBATION_MS) {
-      bool wifi_proven_trial = is_wifi_connected || (this->wifi_boot_.assoc_ms > 0);
+      bool wifi_proven_trial = (is_wifi_connected || (this->wifi_boot_.assoc_ms > 0)) && !FaultInjector::is_wifi_blackout_active();
 
       // Extended probation ceiling: If Wi-Fi fails to link within 5 minutes (300s),
       // escalate to critical failure to prevent orphaning the device offline permanently.
@@ -273,6 +273,11 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
         OtaSlotManager::record_fail_reset_code(0xFE);  // wifi_timeout
         this->ota_state_.is_rolled_back = true;
         this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
+        if (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) {
+          s_system_rtc.rollback_count++;
+          s_system_rtc.pending_alert = 1;
+          s_system_rtc.trial_active = 0;
+        }
 #ifdef USE_ESP32
         esp_ota_mark_app_invalid_rollback_and_reboot();
 #endif

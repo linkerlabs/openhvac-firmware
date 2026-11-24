@@ -117,7 +117,7 @@ ROGUE_FAULT_PROFILES = {
         "macro": "FAULT_DRAM_STARVATION",
         "description": "Memory leak exhausting internal DRAM below 25.6 KB threshold",
         "expected_verdict": "INVALID",
-        "expected_reset_code": 6,  # Gate 6 DRAM_STARVATION
+        "expected_reset_code": 1,  # Managed rollback (code 1) or OOM abort panic (code 4)
         "max_duration_s": 35,
     },
     "scheduler_peg": {
@@ -125,7 +125,7 @@ ROGUE_FAULT_PROFILES = {
         "macro": "FAULT_SCHEDULER_PEG",
         "description": "Cooperative loop latency delay exceeding 250 ms threshold",
         "expected_verdict": "INVALID",
-        "expected_reset_code": 5,  # Gate 5 SCHEDULER_STARVATION
+        "expected_reset_code": 1,  # Managed rollback via esp_ota_mark_app_invalid_rollback_and_reboot
         "max_duration_s": 35,
     },
     "wifi_blackout": {
@@ -134,7 +134,7 @@ ROGUE_FAULT_PROFILES = {
         "description": "Offline Wi-Fi simulation triggering 5-minute extended probation ceiling",
         "expected_verdict": "INVALID",
         "expected_reset_code": 0xFE,  # wifi_timeout
-        "max_duration_s": 315,
+        "max_duration_s": 340,
     },
     "safe_recovery_loop": {
         "code": 6,

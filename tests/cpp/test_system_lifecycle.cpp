@@ -308,3 +308,44 @@ TEST_CASE(test_option_2_safe_baseline_recovery_on_stable_crashloop) {
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
   }
 }
+
+TEST_CASE(test_trial_rollback_and_fallback_slot_token_diversity_clean_slate) {
+  test::reset_test_rtc();
+
+  // 1. Simulate an active trial on Candidate Slot B with Token 0xCAFEBABE
+  const uint32_t candidate_token = 0xCAFEBABEu;
+  const uint32_t golden_token = 0xDEADBEEFu;
+
+  s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
+  s_system_rtc.firmware_token = candidate_token;
+  OtaSlotManager::arm_trial_rollback(0x10000);  // Fallback to ota_0
+  s_system_rtc.unstable_reboot_count = 2;
+
+  // evaluate_trial_boot evaluates trial with count == 2 -> triggers rollback!
+  bool rollback_triggered = OtaSlotManager::evaluate_trial_boot(s_system_rtc.unstable_reboot_count);
+  CHECK(rollback_triggered);
+  CHECK_EQ(s_system_rtc.pending_alert, 1u);
+  CHECK_EQ(s_system_rtc.trial_active, 0u);
+  CHECK_EQ(s_system_rtc.rollback_count, 1u);
+
+  // 2. Hardware bootloader rolls back and boots Golden Baseline (Token 0xDEADBEEF).
+  // Golden slot's SystemLifecycle::init() evaluates is_fresh_image via natural token diversity.
+  SystemLifecycle golden_sys;
+  golden_sys.init(golden_token);
+
+  // Clean Architecture Verification:
+  // - Counter is naturally reset to 1 by receiver's init() without synthetic hacks
+  // - Rollback alert and count are safely preserved and acknowledged
+  // - Slot is NOT falsely quarantined into Safe Recovery
+  CHECK_EQ(s_system_rtc.firmware_token, golden_token);
+  CHECK_EQ(s_system_rtc.unstable_reboot_count, 1u);
+  CHECK_EQ(s_system_rtc.boot_count, 1u);
+  CHECK_EQ(s_system_rtc.rollback_count, 1u);
+  CHECK(golden_sys.is_ota_rolled_back());
+  CHECK_EQ(golden_sys.get_state(), LifecycleState::ROLLBACK_TRIGGERED);
+  CHECK_EQ(s_system_rtc.pending_alert, 1u);  // Preserved until client/HA acknowledgment
+
+  // Acknowledgment by client/HA clears the pending alert
+  OtaSlotManager::acknowledge_rollback_alert();
+  CHECK_EQ(s_system_rtc.pending_alert, 0u);
+}

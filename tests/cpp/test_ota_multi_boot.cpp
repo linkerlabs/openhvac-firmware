@@ -49,12 +49,15 @@ TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
   // Reset simulated silicon state
   test::reset_test_rtc();
 
+  const uint32_t token_ota0 = 0x1000u;
+  const uint32_t token_ota1 = 0x2000u;
+
   // =========================================================================
   // BOOT 1: Baseline running slot ota_0 (v1.0.0, stable)
   // =========================================================================
   {
     SystemLifecycle boot1;
-    boot1.init();
+    boot1.init(token_ota0);
     CHECK_EQ(SystemLifecycle::get_boot_count(), 1u);
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
     CHECK_EQ(boot1.get_state(), LifecycleState::COMMITTED_STABLE);
@@ -74,8 +77,8 @@ TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
   // =========================================================================
   {
     SystemLifecycle boot2;
-    boot2.init();
-    CHECK_EQ(SystemLifecycle::get_boot_count(), 2u);
+    boot2.init(token_ota1);
+    CHECK_EQ(SystemLifecycle::get_boot_count(), 1u);
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
     CHECK_EQ(boot2.get_state(), LifecycleState::TRIAL_QUALIFYING);
     CHECK(boot2.is_ota_trial());
@@ -91,13 +94,13 @@ TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
   // =========================================================================
   {
     SystemLifecycle boot3;
-    boot3.init();
-    CHECK_EQ(SystemLifecycle::get_boot_count(), 3u);
+    boot3.init(token_ota1);
+    CHECK_EQ(SystemLifecycle::get_boot_count(), 2u);
     // 2nd unstable boot during active trial triggers rollback!
     CHECK_EQ(boot3.get_state(), LifecycleState::ROLLBACK_TRIGGERED);
     CHECK(boot3.is_ota_rolled_back());
     CHECK_FALSE(OtaSlotManager::is_trial_active());  // Latch cleared
-    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 2u);
 
     // Telemetry slice evaluation reflects the rollback verdict
     FlashVerdict v = evaluate_flash_verdict(
@@ -122,19 +125,28 @@ TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
   }
 
   // =========================================================================
-  // BOOT 4: Healed Recovery Session on ota_0 (Sticky Latch Immunity)
+  // BOOT 4: Healed Recovery Session on ota_0 (Token Diversity Clean Slate)
   // =========================================================================
   {
-    // Telemetry/HA acknowledges the rollback alert before next clean boot
+    SystemLifecycle boot4;
+    boot4.init(token_ota0);
+    CHECK_EQ(SystemLifecycle::get_boot_count(), 1u);
+    // Token diversity naturally resets unstable_reboot_count = 1 on Golden Baseline!
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
+    // Detects and acknowledges the previous rollback event cleanly
+    CHECK_EQ(boot4.get_state(), LifecycleState::ROLLBACK_TRIGGERED);
+    CHECK(boot4.is_ota_rolled_back());
+    CHECK_FALSE(boot4.is_ota_trial());
+
+    // Telemetry/Home Assistant client connects and acknowledges the rollback alert
     OtaSlotManager::acknowledge_rollback_alert();
 
-    SystemLifecycle boot4;
-    boot4.init();
-    CHECK_EQ(SystemLifecycle::get_boot_count(), 4u);
-    // Since trial latch was cleared and alert acknowledged, next boot is clean and stable
-    CHECK_EQ(boot4.get_state(), LifecycleState::COMMITTED_STABLE);
-    CHECK_FALSE(boot4.is_ota_trial());
-    CHECK_FALSE(boot4.is_ota_rolled_back());
+    // Subsequent normal warm reboot after acknowledgment sits cleanly in COMMITTED_STABLE
+    SystemLifecycle boot5;
+    boot5.init(token_ota0);
+    CHECK_EQ(boot5.get_state(), LifecycleState::COMMITTED_STABLE);
+    CHECK_FALSE(boot5.is_ota_trial());
+    CHECK_FALSE(boot5.is_ota_rolled_back());
   }
 }
 

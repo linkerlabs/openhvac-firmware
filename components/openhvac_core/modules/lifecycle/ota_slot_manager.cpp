@@ -355,6 +355,11 @@ QualificationFailureReason OtaSlotManager::process_trial_qualification(const Boo
     }
   } else if (is_critical_qualification_failure(failure)) {
     record_fail_reset_code(static_cast<uint32_t>(failure));
+    if (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) {
+      s_system_rtc.rollback_count++;
+      s_system_rtc.pending_alert = 1;
+      s_system_rtc.trial_active = 0;
+    }
 #ifdef USE_ESP32
     esp_ota_mark_app_invalid_rollback_and_reboot();
 #endif
