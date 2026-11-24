@@ -4,6 +4,7 @@
 #include "partition_inspector.h"
 #include "boot_qualifier.h"
 #include "system_rtc_store.h"
+#include <esp_system.h>
 
 #ifdef USE_ESP32
 #include <esp_ota_ops.h>
@@ -33,14 +34,16 @@ bool should_trigger_trial_rollback(bool is_trial_active, bool is_pending_verify,
 }
 
 const char *reset_reason_to_rollback_cause(uint32_t reset_code) {
-  switch (reset_code) {
-    case 4: /* ESP_RST_PANIC */    return "panic_crash";
-    case 5: /* ESP_RST_INT_WDT */   return "interrupt_watchdog";
-    case 6: /* ESP_RST_TASK_WDT */  return "task_watchdog";
-    case 7: /* ESP_RST_WDT */       return "other_watchdog";
-    case 9: /* ESP_RST_BROWNOUT */  return "supply_brownout";
-    case 0xFE:                      return "wifi_timeout";
-    default:                        return "bootloop_detected";
+  if (reset_code == 0xFE) {
+    return "wifi_timeout";
+  }
+  switch (static_cast<esp_reset_reason_t>(reset_code)) {
+    case ESP_RST_PANIC:     return "panic_crash";
+    case ESP_RST_INT_WDT:   return "interrupt_watchdog";
+    case ESP_RST_TASK_WDT:  return "task_watchdog";
+    case ESP_RST_WDT:       return "other_watchdog";
+    case ESP_RST_BROWNOUT:  return "supply_brownout";
+    default:                return "bootloop_detected";
   }
 }
 

@@ -349,3 +349,59 @@ TEST_CASE(test_trial_rollback_and_fallback_slot_token_diversity_clean_slate) {
   OtaSlotManager::acknowledge_rollback_alert();
   CHECK_EQ(s_system_rtc.pending_alert, 0u);
 }
+
+TEST_CASE(test_brownout_reset_decoupled_from_unstable_reboot_count) {
+  // Clean Architecture Verification:
+  // Analog Brownout (ESP_RST_BROWNOUT) is an external electrical transient
+  // (compressor inrush, weak buck rail, building power sag).
+  // It increments brownout_count for power telemetry but MUST NEVER increment
+  // unstable_reboot_count, protecting devices against false rollbacks and false
+  // Safe Recovery lockouts.
+
+  s_system_rtc = {};
+  const uint32_t token = 0xA1B2C3D4;
+  SystemLifecycle sys;
+
+  // Boot 1: Maiden flight cold boot with brownout
+  test::set_simulated_reset_reason(ESP_RST_BROWNOUT);
+  sys.init(token);
+  CHECK_EQ(s_system_rtc.firmware_token, token);
+  CHECK_EQ(s_system_rtc.boot_count, 1u);
+  CHECK_EQ(s_system_rtc.brownout_count, 1u);
+  CHECK_EQ(s_system_rtc.unstable_reboot_count, 1u);
+  CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
+
+  // Boot 2: Consecutive brownout sag
+  sys.init(token);
+  CHECK_EQ(s_system_rtc.boot_count, 2u);
+  CHECK_EQ(s_system_rtc.brownout_count, 2u);
+  CHECK_EQ(s_system_rtc.unstable_reboot_count, 1u);  // Decoupled: unchanged!
+  CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
+
+  // Boot 3: 3rd consecutive brownout sag - MUST NOT trigger Safe Recovery!
+  sys.init(token);
+  CHECK_EQ(s_system_rtc.boot_count, 3u);
+  CHECK_EQ(s_system_rtc.brownout_count, 3u);
+  CHECK_EQ(s_system_rtc.unstable_reboot_count, 1u);  // Still 1!
+  CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
+
+  // Boot 4: Software crash (Panic) DOES increment unstable_reboot_count
+  test::set_simulated_reset_reason(ESP_RST_PANIC);
+  sys.init(token);
+  CHECK_EQ(s_system_rtc.boot_count, 4u);
+  CHECK_EQ(s_system_rtc.brownout_count, 3u);  // Preserved
+  CHECK_EQ(s_system_rtc.unstable_reboot_count, 2u);
+  CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
+
+  // Boot 5: 2nd Software crash (Task WDT) -> Reaches strike 3 -> Safe Recovery
+  test::set_simulated_reset_reason(ESP_RST_TASK_WDT);
+  sys.init(token);
+  CHECK_EQ(s_system_rtc.boot_count, 5u);
+  CHECK_EQ(s_system_rtc.brownout_count, 3u);
+  CHECK_EQ(s_system_rtc.unstable_reboot_count, 3u);
+  CHECK_EQ(sys.get_state(), LifecycleState::SAFE_RECOVERY);
+
+  // Reset mock back to default for subsequent tests
+  test::reset_simulated_reset_reason();
+}
+

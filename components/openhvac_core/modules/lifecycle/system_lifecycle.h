@@ -4,6 +4,7 @@
 #include <string>
 #include "ota_slot_manager.h"
 #include "system_rtc_store.h"
+#include <esp_system.h>
 #include "../hardware/provisioning_guard.h"
 #include "../events/openhvac_events.h"
 #include "../utils/metric_recorder.h"
@@ -38,8 +39,10 @@ struct WifiBootMetrics {
 
 // Silicon reset reason and hardware code (zero dynamic heap allocation)
 struct ResetInfo {
-  uint8_t code{0};
-  const char *reason{"Standard Boot"};
+  esp_reset_reason_t reason{ESP_RST_UNKNOWN};
+  const char *description{"Standard Boot"};
+
+  uint8_t raw_code() const { return static_cast<uint8_t>(this->reason); }
 };
 
 struct LoopProfile {
@@ -99,8 +102,9 @@ class SystemLifecycle {
   const char *get_state_name() const;
   void poll_runtime(uint32_t uptime_ms, bool is_hardware_safe = true, bool is_wifi_connected = true);
   BootQualificationMetrics gather_qualification_metrics(uint32_t uptime_ms, bool is_wifi_connected = true) const;
-  const char *get_reset_reason() const { return this->reset_info_.reason; }
-  uint8_t get_reset_reason_code() const { return this->reset_info_.code; }
+  const char *get_reset_reason() const { return this->reset_info_.description; }
+  uint8_t get_reset_reason_code() const { return this->reset_info_.raw_code(); }
+  esp_reset_reason_t get_esp_reset_reason() const { return this->reset_info_.reason; }
   const ResetInfo &get_reset_info() const { return this->reset_info_; }
   uint16_t get_wifi_assoc_ms() const { return this->wifi_boot_.assoc_ms; }
   int8_t get_initial_rssi() const { return this->wifi_boot_.initial_rssi; }

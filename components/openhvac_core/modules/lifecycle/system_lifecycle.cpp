@@ -103,13 +103,25 @@ const char *SystemLifecycle::get_state_name() const {
 
 void SystemLifecycle::init(uint32_t current_token) {
   this->ota_state_ = {};
-  this->reset_info_ = {0, "Standard Boot"};
   this->wifi_boot_ = {};
   this->rollback_count_ = 0;
   this->loop_settled_ = false;
   this->state_ = LifecycleState::BOOT_INIT;
   this->probation_checkpoint_logged_ = false;
   this->last_probation_eval_ms_ = 0;
+
+  this->reset_info_.reason = esp_reset_reason();
+  switch (this->reset_info_.reason) {
+    case ESP_RST_POWERON:   this->reset_info_.description = "Power On"; break;
+    case ESP_RST_BROWNOUT:  this->reset_info_.description = "Supply Brownout"; break;
+    case ESP_RST_TASK_WDT:  this->reset_info_.description = "Task Watchdog"; break;
+    case ESP_RST_INT_WDT:   this->reset_info_.description = "Interrupt Watchdog"; break;
+    case ESP_RST_PANIC:     this->reset_info_.description = "Software Crash (Panic)"; break;
+    case ESP_RST_SW:        this->reset_info_.description = "Software Reboot"; break;
+    case ESP_RST_DEEPSLEEP: this->reset_info_.description = "Deep Sleep Wakeup"; break;
+    case ESP_RST_EXT:       this->reset_info_.description = "External Pin Reset"; break;
+    default:                this->reset_info_.description = "Standard Boot"; break;
+  }
 
   bool is_fresh_image = (s_system_rtc.magic != OPENHVAC_RTC_MAGIC || s_system_rtc.firmware_token != current_token);
 
@@ -124,7 +136,7 @@ void SystemLifecycle::init(uint32_t current_token) {
 
     s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
     s_system_rtc.firmware_token = current_token;
-    s_system_rtc.brownout_count = 0;
+    s_system_rtc.brownout_count = (this->reset_info_.reason == ESP_RST_BROWNOUT) ? 1 : 0;
     s_system_rtc.boot_count = 1;
     s_system_rtc.unstable_reboot_count = 1;
     s_system_rtc.prev_uptime_sec = 0;
@@ -136,30 +148,19 @@ void SystemLifecycle::init(uint32_t current_token) {
   } else {
     // Normal warm restart, crash recovery, or watchdog reboot of the same firmware image.
     s_system_rtc.boot_count++;
-    s_system_rtc.unstable_reboot_count++;
-  }
-
-#ifdef USE_ESP32
-  esp_reset_reason_t reason = esp_reset_reason();
-  switch (reason) {
-    case ESP_RST_POWERON:   this->reset_info_ = {static_cast<uint8_t>(reason), "Power On"}; break;
-    case ESP_RST_BROWNOUT:  
-      this->reset_info_ = {static_cast<uint8_t>(reason), "Supply Brownout"}; 
+    if (this->reset_info_.reason == ESP_RST_BROWNOUT) {
       s_system_rtc.brownout_count++;
-      break;
-    case ESP_RST_TASK_WDT:  this->reset_info_ = {static_cast<uint8_t>(reason), "Task Watchdog"}; break;
-    case ESP_RST_INT_WDT:   this->reset_info_ = {static_cast<uint8_t>(reason), "Interrupt Watchdog"}; break;
-    case ESP_RST_PANIC:     this->reset_info_ = {static_cast<uint8_t>(reason), "Software Crash (Panic)"}; break;
-    case ESP_RST_SW:        this->reset_info_ = {static_cast<uint8_t>(reason), "Software Reboot"}; break;
-    default:                this->reset_info_ = {static_cast<uint8_t>(reason), "Other Reset"}; break;
+      // Clean Architecture: Brownout is an external electrical power fault, NOT a software execution bug.
+      // Do NOT increment unstable_reboot_count. Electrical dips must never trigger false OTA rollbacks
+      // or false Option 2 Safe Recovery lockdowns.
+    } else {
+      s_system_rtc.unstable_reboot_count++;
+    }
   }
-#else
-  this->reset_info_ = {0, "Standard Boot"};
-#endif
 
   // If previous boot was unstable during active trial, preserve silicon reset code before rollback reboot
   if (s_system_rtc.unstable_reboot_count > 1) {
-    OtaSlotManager::record_fail_reset_code(this->reset_info_.code);
+    OtaSlotManager::record_fail_reset_code(this->reset_info_.raw_code());
   }
 
   bool is_trial = false;
@@ -392,7 +393,6 @@ uint16_t SystemLifecycle::get_trial_remaining_s(uint32_t now_ms) const {
 }
 
 const char *reset_reason_str(uint8_t reason_code) {
-#ifdef USE_ESP32
   switch (static_cast<esp_reset_reason_t>(reason_code)) {
     case ESP_RST_POWERON:   return "POWER_ON (Cold Boot)";
     case ESP_RST_BROWNOUT:  return "BROWNOUT (Rail Sag Detected)";
@@ -400,11 +400,9 @@ const char *reset_reason_str(uint8_t reason_code) {
     case ESP_RST_INT_WDT:   return "INTERRUPT WATCHDOG";
     case ESP_RST_TASK_WDT:  return "TASK WATCHDOG (FreeRTOS Hang)";
     case ESP_RST_SW:        return "SOFTWARE REBOOT";
+    case ESP_RST_DEEPSLEEP: return "DEEP_SLEEP";
     default:                return "UNKNOWN / OTHER";
   }
-#else
-  return "STANDARD_BOOT";
-#endif
 }
 
 }  // namespace openhvac_core
