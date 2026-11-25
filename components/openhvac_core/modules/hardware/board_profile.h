@@ -11,6 +11,18 @@ enum class PowerSenseTarget : uint8_t {
   HVAC_BUS_VIN  = 1,   // Rev 1.1+: Monitors external HVAC bus input line
 };
 
+enum class IdentitySource : uint8_t {
+  UNKNOWN         = 0,
+  EFUSE_OTP       = 1,  // eFuse OTP (Locked)
+  BENCH_PROTOTYPE = 2,  // BENCH PROTOTYPE (eFuse Unburned | Using Factory Data Sector)
+  UNPROVISIONED   = 3,  // UNPROVISIONED SILICON (Halted)
+};
+
+enum class HwSku : uint8_t {
+  UNKNOWN = 0,
+  OH      = 1,  // OpenHVAC (OH-ESP32-Rxx; rev is already in board_rev)
+};
+
 struct BoardProfile {
   // 1. Primary Silicon Identity Keys (1st fields for alignment & 16-bit key matching)
   uint8_t           rev_major;           // Hardware major version (always 1 for Rev 1.x)
@@ -65,6 +77,7 @@ class BoardResolver {
   static const BoardProfile& get();
   static SiliconIdentity& get_identity();
   static const char*& get_source();
+  static IdentitySource get_source_enum();
   static bool& is_unprovisioned();
   static bool& is_bench_mode();
   static bool& is_auto_healed();

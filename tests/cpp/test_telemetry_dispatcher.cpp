@@ -103,11 +103,10 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.driver = "cn105";
     slice.board_name = "openhvac";
     slice.board_rev = "1.0";
-    slice.hw_sku = "LL-OH10-2C2D4";
+    slice.hw_sku = 1;
     slice.identity_status = "genuine_calibrated";
-    slice.is_signed = true;
     slice.auth_sig = "abcdef1234567890fedcba";
-    slice.identity_source = "Silicon eFuse & NVS";
+    slice.identity_source = 1;
     slice.mfg_batch = "2026-W42";
     slice.adc_divider = 2.0f;
     slice.v_cold_mv = 3305;
@@ -124,7 +123,7 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     CHECK_EQ(root.get("brand"), "mitsubishi");
     CHECK_EQ(root.get("firmware_version"), "0.1.0-alpha.6");
     CHECK_EQ(root.get("hvac_lib_version"), "2026.11.0");
-    CHECK_EQ(root.get("hw_sku"), "LL-OH10-2C2D4");
+    CHECK_EQ(root.get("hw_sku"), "1");
     CHECK_EQ(root.get("adc_divider"), "2");
     CHECK_EQ(root.get("v_cold_mv"), "3305");
     CHECK_EQ(root.get("v_post_rf_mv"), "3260");

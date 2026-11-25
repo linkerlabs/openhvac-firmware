@@ -38,6 +38,12 @@ const char*& BoardResolver::get_source() {
   return source;
 }
 
+IdentitySource BoardResolver::get_source_enum() {
+  if (is_unprovisioned()) return IdentitySource::UNPROVISIONED;
+  if (is_bench_mode()) return IdentitySource::BENCH_PROTOTYPE;
+  return IdentitySource::EFUSE_OTP;
+}
+
 bool& BoardResolver::is_unprovisioned() {
   static bool unprovisioned = false;
   return unprovisioned;

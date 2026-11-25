@@ -32,17 +32,17 @@ StaticTelemetrySlice StaticTelemetrySlice::capture(const OpenHVACCore &core, con
   slice.driver = core.bus().get_config().driver().c_str();
   slice.board_name = core.identity().board_name.c_str();
   slice.board_rev = core.identity().get_board_rev().c_str();
-  slice.hw_sku = core.identity().get_hw_sku();
+  slice.hw_sku = static_cast<uint8_t>(core.identity().get_hw_sku_enum());
   slice.identity_status = v.identity_status;
-  slice.is_signed = core.identity().is_hardware_signed();
   slice.auth_sig = core.identity().auth_sig.c_str();
-  slice.identity_source = core.identity().source.c_str();
+  slice.identity_source = static_cast<uint8_t>(core.identity().get_identity_source_enum());
   slice.mfg_batch = core.identity().mfg_batch.c_str();
   slice.adc_divider = core.power().get_divider();
   slice.v_cold_mv = core.power().get_cold_voltage_mv();
   slice.v_post_rf_mv = core.power().get_post_rf_voltage_mv();
   slice.reset_reason = core.lifecycle().get_reset_reason();
   slice.boot_count = SystemLifecycle::get_boot_count();
+  slice.build_time = parse_build_epoch(__DATE__, __TIME__);
   return slice;
 }
 

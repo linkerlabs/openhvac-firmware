@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include "board_profile.h"
 
 #if __has_include("../../build_info.h")
 #include "../../build_info.h"
@@ -76,6 +77,8 @@ struct HardwareIdentity {
   const std::string &get_board_rev() const { return this->board_rev; }
   const char *get_board_rev_c_str() const { return this->board_rev.c_str(); }
   const char *get_hw_sku(const BoardProfile *hw = nullptr) const;
+  HwSku get_hw_sku_enum() const { return HwSku::OH; }
+  IdentitySource get_identity_source_enum() const { return BoardResolver::get_source_enum(); }
   bool is_hardware_signed() const {
     return !this->auth_sig.empty();
   }

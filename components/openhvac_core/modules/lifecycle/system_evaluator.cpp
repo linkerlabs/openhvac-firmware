@@ -87,7 +87,7 @@ SystemVerdict SystemVerdict::evaluate(const OpenHVACCore &core) {
 
   v.running_slot = core.ota().get_running_partition_name();
   v.app_version = system_info::get_firmware_version();
-  system_info::get_short_sha(v.commit, sizeof(v.commit));
+  snprintf(v.commit, sizeof(v.commit), "%s", system_info::get_git_commit());
 
   // 1. Evaluate Flash & Rollback Status (100% RAM-backed via SystemLifecycle)
   FlashVerdict fv = evaluate_flash_verdict(
