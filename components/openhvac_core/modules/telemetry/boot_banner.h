@@ -22,6 +22,10 @@ struct SystemHealthTelemetry {
   uint32_t task_stack_free{0};
   float core_temp_c{0.0f};
   uint32_t uptime_sec{0};
+  uint32_t framing_errors{0};
+  uint32_t parity_errors{0};
+  uint32_t fifo_overflows{0};
+  uint32_t break_detects{0};
 };
 
 class BootBanner {

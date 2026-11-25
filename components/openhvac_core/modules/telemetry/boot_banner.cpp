@@ -486,6 +486,13 @@ void BootBanner::dump_health_telemetry(const SystemHealthTelemetry &health, Diag
   }
   emit_line(line);
 
+  snprintf(line, sizeof(line), "│ HVAC UART: Framing: %u | Parity: %u | FIFO Ovf: %u | Break: %u",
+           static_cast<unsigned int>(health.framing_errors),
+           static_cast<unsigned int>(health.parity_errors),
+           static_cast<unsigned int>(health.fifo_overflows),
+           static_cast<unsigned int>(health.break_detects));
+  emit_line(line);
+
   emit_line("└────────────────────────────────────────────────────────────────────────────────────────");
 }
 
@@ -513,6 +520,10 @@ void BootBanner::dump_health_telemetry(const OpenHVACCore &core, DiagServer *tcp
     health.rssi = MetricSnapshot<int8_t>::single(rssi);
   }
   health.uptime_sec = static_cast<uint32_t>(millis() / 1000);
+  health.framing_errors = core.bus().get_framing_errors();
+  health.parity_errors = core.bus().get_parity_errors();
+  health.fifo_overflows = core.bus().get_fifo_overflows();
+  health.break_detects = core.bus().get_break_detects();
 
   dump_health_telemetry(health, tcp_stream, emit_log);
 }

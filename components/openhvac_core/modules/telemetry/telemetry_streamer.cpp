@@ -194,6 +194,10 @@ void TelemetryStreamer::loop(uint32_t now, OpenHVACCore &core) {
     health.voltage_dip_mv = core.power().get_max_dip_mv();
     health.core_temp_c = system_info::get_internal_temp_c();
     health.uptime_sec = now / 1000;
+    health.framing_errors = core.bus().get_framing_errors();
+    health.parity_errors = core.bus().get_parity_errors();
+    health.fifo_overflows = core.bus().get_fifo_overflows();
+    health.break_detects = core.bus().get_break_detects();
 
     BootBanner::dump_health_telemetry(health, this->diag_, true);
   }

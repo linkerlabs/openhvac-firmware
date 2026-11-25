@@ -131,6 +131,7 @@ struct LiveTelemetrySlice {
   uint16_t latency_ms{0};
   uint32_t framing_errors{0};
   uint32_t parity_errors{0};
+  bool official_build{false};
 
   // System Domain
   float free_heap_kb{0.0f};
@@ -159,6 +160,7 @@ struct LiveTelemetrySlice {
     w.put("latency_ms", this->latency_ms);
     w.put("framing_errors", this->framing_errors);
     w.put("parity_errors", this->parity_errors);
+    w.put("official_build", this->official_build);
 
     if (this->free_heap_kb > 0.0f) {
       w.put("free_heap_kb", this->free_heap_kb);
@@ -188,6 +190,7 @@ struct OtaTelemetrySlice {
   uint32_t rollback_count{0};
   bool rollback_pending{false};
   uint32_t uptime_s{0};
+  bool official_build{false};
 
   static OtaTelemetrySlice capture(const OpenHVACCore &core);
   static OtaTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
@@ -211,6 +214,7 @@ struct OtaTelemetrySlice {
     if (this->rollback_count > 0) {
       w.put("rollback_cnt", this->rollback_count);
     }
+    w.put("official_build", this->official_build);
     w.put("rollback_pending", this->rollback_pending);
     w.put("uptime_s", this->uptime_s);
   }
@@ -257,6 +261,7 @@ struct BusTelemetrySlice {
   uint32_t framing_errors{0};
   uint32_t parity_errors{0};
   uint32_t fifo_overflows{0};
+  uint32_t break_detects{0};
 
   static BusTelemetrySlice capture(const OpenHVACCore &core);
   static BusTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
@@ -275,6 +280,7 @@ struct BusTelemetrySlice {
     w.put("framing_errors", this->framing_errors);
     w.put("parity_errors", this->parity_errors);
     w.put("fifo_overflows", this->fifo_overflows);
+    w.put("break_detects", this->break_detects);
   }
 };
 

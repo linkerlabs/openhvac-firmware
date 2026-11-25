@@ -1,4 +1,5 @@
 #include "telemetry_dispatcher.h"
+#include "../hardware/openhvac_descriptor.h"
 #include "../utils/openhvac_math.h"
 #include "../../openhvac_core.h"
 #include "../utils/system_info.h"
@@ -69,6 +70,7 @@ LiveTelemetrySlice LiveTelemetrySlice::capture(const OpenHVACCore &core, const S
   slice.latency_ms = core.bus().get_response_latency_ms();
   slice.framing_errors = core.bus().get_framing_errors();
   slice.parity_errors = core.bus().get_parity_errors();
+  slice.official_build = is_official_build(G_OPENHVAC_DESCRIPTOR);
 
   // System Domain
 #ifdef USE_ESP32
@@ -85,6 +87,7 @@ LiveTelemetrySlice LiveTelemetrySlice::capture(const OpenHVACCore &core, const S
   slice.internal_temp_c = system_info::get_internal_temp_c();
   slice.wifi_rssi = system_info::get_wifi_rssi();
   slice.uptime_s = static_cast<uint32_t>(millis() / 1000);
+  slice.official_build = is_official_build(G_OPENHVAC_DESCRIPTOR);
 
   return slice;
 }
@@ -108,6 +111,7 @@ OtaTelemetrySlice OtaTelemetrySlice::capture(const OpenHVACCore &core, const Sys
   slice.rollback_count = OtaSlotManager::get_rollback_count();
   slice.rollback_pending = OtaSlotManager::is_rollback_pending();
   slice.uptime_s = static_cast<uint32_t>(millis() / 1000);
+  slice.official_build = is_official_build(G_OPENHVAC_DESCRIPTOR);
   return slice;
 }
 
@@ -149,6 +153,7 @@ BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core, const Sys
       core.bus().get_framing_errors(),
       core.bus().get_parity_errors(),
       core.bus().get_fifo_overflows(),
+      core.bus().get_break_detects(),
   };
 }
 

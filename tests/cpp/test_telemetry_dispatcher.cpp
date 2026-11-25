@@ -189,7 +189,7 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.serialize(w);
 
     CHECK_FALSE(w.is_overflowed());
-    CHECK(w.estimated_bytes() <= 220u);
+    CHECK(w.estimated_bytes() <= 245u);
     CHECK_EQ(root.get("flash_status"), "verifying");
     CHECK_EQ(root.get("running_slot"), "ota_1");
     CHECK_EQ(root.get("trial_remaining_s"), "24");
@@ -238,7 +238,7 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.serialize(w);
 
     CHECK_FALSE(w.is_overflowed());
-    CHECK(w.estimated_bytes() <= 250u);
+    CHECK(w.estimated_bytes() <= 320u);
     CHECK_EQ(root.get("bus_status"), "synced");
     CHECK_EQ(root.get("driver"), "cn105");
     CHECK_EQ(root.get("baud"), "2400");
