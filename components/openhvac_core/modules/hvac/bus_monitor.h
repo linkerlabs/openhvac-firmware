@@ -164,6 +164,7 @@ class BusMonitor {
   void record_frame(BusDirection dir, const uint8_t *data, size_t len);
   void drain_to(DiagServer &stream);
   void dump_history_to(DiagServer &stream);
+  void clear_pending() { this->pending_.clear(); }
 
   // Hardware counters & Activity stats
   const UartErrorCounters &get_error_counters() const { return this->errors_; }

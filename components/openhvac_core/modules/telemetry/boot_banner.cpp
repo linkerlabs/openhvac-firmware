@@ -19,6 +19,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cinttypes>
+#include <cmath>
 #include "esphome/core/log.h"
 #include "esphome/core/helpers.h"
 
@@ -392,6 +393,34 @@ void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagServer *tcp_s
   }
 }
 
+void BootBanner::format_compact_health(const SystemHealthTelemetry &health, char *dest, size_t max_len) {
+  if (dest == nullptr || max_len == 0) return;
+
+  char up_buf[32];
+  system_info::format_uptime(health.uptime_sec, up_buf, sizeof(up_buf));
+
+  float heap_last = health.heap.last / 1024.0f;
+  float life_min = health.lifetime_min_heap / 1024.0f;
+  float block_last = health.max_block.last / 1024.0f;
+  float rail_last = health.rail.last;
+  uint32_t loop_last = health.loop.last;
+  int8_t rssi_last = health.rssi.last;
+  uint32_t total_uart_errors = health.framing_errors + health.parity_errors +
+                               health.fifo_overflows + health.break_detects;
+
+  if (health.rssi.empty() || rssi_last == 0) {
+    snprintf(dest, max_len,
+             "[SYS-HEALTH] up=%s | heap=%.1fKB(min:%.1fK) | maxblk=%.1fK | loop=%ums(max:%ums) | rail=%.2fV(dip:%+ddmV) | wifi=DISC | uart_err=%u",
+             up_buf, heap_last, life_min, block_last, loop_last, health.lifetime_max_loop,
+             rail_last, health.voltage_dip_mv, total_uart_errors);
+  } else {
+    snprintf(dest, max_len,
+             "[SYS-HEALTH] up=%s | heap=%.1fKB(min:%.1fK) | maxblk=%.1fK | loop=%ums(max:%ums) | rail=%.2fV(dip:%+ddmV) | wifi=%ddBm | uart_err=%u",
+             up_buf, heap_last, life_min, block_last, loop_last, health.lifetime_max_loop,
+             rail_last, health.voltage_dip_mv, rssi_last, total_uart_errors);
+  }
+}
+
 void BootBanner::dump_health_telemetry(const SystemHealthTelemetry &health, DiagServer *tcp_stream, bool emit_log) {
   char up_buf[32];
   system_info::format_uptime(health.uptime_sec, up_buf, sizeof(up_buf));
@@ -447,8 +476,13 @@ void BootBanner::dump_health_telemetry(const SystemHealthTelemetry &health, Diag
 
   emit_line("┌── [SYS-HEALTH TELEMETRY] ─────────────────────────────────────────────────────────────");
 
-  snprintf(line, sizeof(line), "│ Uptime   : %s | SoC Temp: %.1f°C | Task Stack Free: %u Bytes",
-           up_buf, health.core_temp_c, static_cast<unsigned int>(health.task_stack_free));
+  if (std::isnan(health.core_temp_c)) {
+    snprintf(line, sizeof(line), "│ Uptime   : %s | SoC Temp: N/A | Task Stack Free: %u Bytes",
+             up_buf, static_cast<unsigned int>(health.task_stack_free));
+  } else {
+    snprintf(line, sizeof(line), "│ Uptime   : %s | SoC Temp: %.1f°C | Task Stack Free: %u Bytes",
+             up_buf, health.core_temp_c, static_cast<unsigned int>(health.task_stack_free));
+  }
   emit_line(line);
 
   snprintf(line, sizeof(line), "│ Heap     : %5.1f KB (Min: %5.1f | Max: %5.1f | Avg: %5.1f | LifeMin: %5.1f KB)",

@@ -99,7 +99,7 @@ static constexpr size_t HW_BATCH_STR_LEN = 16;
 }  // namespace buffers
 
 // ==============================================================================
-// Diagnostic Flight & Boot Log Buffer (Dual-Zone Static SRAM Architecture)
+// Diagnostic Flight & Boot Log Buffer (Static SRAM Architecture)
 // ==============================================================================
 #ifndef OPENHVAC_ENABLE_FLIGHT_LOG
 #define OPENHVAC_ENABLE_FLIGHT_LOG 1
@@ -107,12 +107,10 @@ static constexpr size_t HW_BATCH_STR_LEN = 16;
 
 namespace flight_log {
 #if OPENHVAC_ENABLE_FLIGHT_LOG
-static constexpr size_t BOOT_LOG_BUFFER_SIZE    = 2048;   // 2KB frozen initial boot capture
-static constexpr size_t ROLLING_LOG_BUFFER_SIZE = 2048;   // 2KB circular recent log FIFO
+static constexpr size_t BOOT_LOG_BUFFER_SIZE    = 8192;   // 8KB frozen initial boot capture (first 35s)
 static constexpr uint32_t BOOT_FREEZE_TIME_MS   = 35000;  // 35s cold boot grace before freezing boot log (catches 30s OTA seal)
 #else
 static constexpr size_t BOOT_LOG_BUFFER_SIZE    = 0;
-static constexpr size_t ROLLING_LOG_BUFFER_SIZE = 0;
 static constexpr uint32_t BOOT_FREEZE_TIME_MS   = 0;
 #endif
 }  // namespace flight_log

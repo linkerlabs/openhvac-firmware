@@ -180,10 +180,15 @@ std::string get_hvac_lib_summary() {
 
 float get_internal_temp_c() {
 #if defined(USE_ESP32) && defined(USE_ESP32_VARIANT_ESP32)
+  static float s_last_valid_temp = NAN;
   uint8_t raw = temprature_sens_read();
   if (raw != 128) {
     float temp = (raw - 32) / 1.8f;
-    return math::round_1dp(temp);
+    s_last_valid_temp = math::round_1dp(temp);
+    return s_last_valid_temp;
+  }
+  if (!std::isnan(s_last_valid_temp)) {
+    return s_last_valid_temp;
   }
 #endif
   return NAN;

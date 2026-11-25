@@ -135,6 +135,7 @@ void OpenHVACCore::wire_subsystems() {
     BootBanner::dump(*this, &stream);
     this->telemetry_.dump_flight_log(stream);
     this->bus_monitor_.dump_history_to(stream);
+    this->bus_monitor_.clear_pending();
   });
 
   // 4. Observability: Climate State & Driver Logger Interceptors

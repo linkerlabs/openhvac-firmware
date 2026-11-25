@@ -128,8 +128,10 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
   if (this->tag_filter_.matches(tag)) {
     this->in_log_callback_ = true;
 
-    // A. Always record matching logs into static SRAM dual-zone buffer (Boot Handshake + Rolling FIFO)
-    this->flight_log_.record(millis(), tag, message, message_len);
+    // A. Always record matching logs into boot flight log (excluding multi-line openhvac.health box to prevent table bloat)
+    if (strcasecmp(tag, "openhvac.health") != 0) {
+      this->flight_log_.record(millis(), tag, message, message_len);
+    }
 
     // B. If a live telnet client is currently connected, stream the log immediately in real-time
     if (this->diag_ != nullptr && this->diag_->is_client_connected()) {
@@ -198,6 +200,13 @@ void TelemetryStreamer::loop(uint32_t now, OpenHVACCore &core) {
     health.parity_errors = core.bus().get_parity_errors();
     health.fifo_overflows = core.bus().get_fifo_overflows();
     health.break_detects = core.bus().get_break_detects();
+
+    // Record stripped minimal single-line telemetry into the 35s boot capture
+    if (!this->flight_log_.is_boot_frozen()) {
+      char hbuf[256];
+      BootBanner::format_compact_health(health, hbuf, sizeof(hbuf));
+      this->flight_log_.record(now, "openhvac.health", hbuf, strlen(hbuf));
+    }
 
     BootBanner::dump_health_telemetry(health, this->diag_, true);
   }

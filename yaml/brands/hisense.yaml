@@ -8,8 +8,8 @@ esp32:
   framework:
     type: esp-idf
 
-logger:
-  level: DEBUG
+# logger:
+#   level: DEBUG
 
 substitutions:
   hvac_brand_name: "Hisense"

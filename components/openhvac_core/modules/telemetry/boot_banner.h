@@ -35,6 +35,7 @@ class BootBanner {
   static void dump_hvac_connected(const OpenHVACCore &core, DiagServer *tcp_stream = nullptr);
   static void dump_health_telemetry(const SystemHealthTelemetry &health, DiagServer *tcp_stream = nullptr, bool emit_log = true);
   static void dump_health_telemetry(const OpenHVACCore &core, DiagServer *tcp_stream = nullptr, bool emit_log = true);
+  static void format_compact_health(const SystemHealthTelemetry &health, char *dest, size_t max_len);
 };
 
 }  // namespace openhvac_core

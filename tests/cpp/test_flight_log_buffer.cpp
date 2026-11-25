@@ -15,17 +15,15 @@ using namespace esphome::openhvac_core;
 TEST_CASE(flight_log_initial_state) {
   FlightLogBuffer log;
   CHECK_EQ(log.get_boot_bytes_used(), 0u);
-  CHECK_EQ(log.get_rolling_bytes_used(), 0u);
   CHECK_FALSE(log.is_boot_frozen());
 }
 
 TEST_CASE(flight_log_boot_freeze_on_timestamp) {
   FlightLogBuffer log;
 
-  // Cold boot window: timestamp 5s (< 30s)
+  // Cold boot window: timestamp 5s (< 35s)
   log.record(5000, "UART", "Initial sync byte 0xFC received", 32);
   CHECK(log.get_boot_bytes_used() > 0u);
-  CHECK(log.get_rolling_bytes_used() > 0u);
   CHECK_FALSE(log.is_boot_frozen());
 
   size_t boot_len_at_5s = log.get_boot_bytes_used();
@@ -40,22 +38,50 @@ TEST_CASE(flight_log_boot_freeze_on_timestamp) {
 
   log.record(40000, "CLIMATE", "Target temperature changed to 22C", 34);
   CHECK_EQ(log.get_boot_bytes_used(), frozen_boot_len);
-  CHECK(log.get_rolling_bytes_used() > frozen_boot_len);
 }
 
-TEST_CASE(flight_log_rolling_fifo_wrap_around) {
+TEST_CASE(flight_log_shaved_uart_formatting) {
   FlightLogBuffer log;
 
-  // Add 100 entries (~60 bytes each -> ~6000 bytes, exceeding 2048 byte rolling buffer)
-  for (int i = 0; i < 100; i++) {
-    char msg[64];
-    snprintf(msg, sizeof(msg), "Frame payload sequence %d with some padding text", i);
-    log.record(35000 + i * 100, "HVAC", msg, strlen(msg));
+  // 1. ESPHome bracket-prefixed log message (should preserve clean UART layout without duplicate tags)
+  const char *esphome_msg = "[I][ac_hi:257]: Capabilities parsed (42B): heat=1 eco=1";
+  log.record(812, "ac_hi", esphome_msg, strlen(esphome_msg));
+
+  // 2. Raw unformatted log message
+  const char *raw_msg = "Dispatched trial started event";
+  log.record(1500, "openhvac.events", raw_msg, strlen(raw_msg));
+
+  DiagServer diag;
+  openhvac_test::clear_diag_capture();
+  openhvac_test::set_diag_client_connected(diag, true);
+  log.dump_to(diag);
+
+  const std::string &dump = openhvac_test::get_diag_sent_text();
+  CHECK_FALSE(dump.empty());
+
+  // Verify shaved UART line: timestamp + exact message, no duplicate tag or [HVAC-LIB] boilerplate
+  CHECK(dump.find("[+00.812s] [I][ac_hi:257]: Capabilities parsed") != std::string::npos);
+  CHECK(dump.find("[HVAC-LIB]") == std::string::npos);
+  CHECK(dump.find("(ac_hi) [I][ac_hi") == std::string::npos);
+
+  // Verify raw message line retains tag identifier
+  CHECK(dump.find("[+01.500s] [openhvac.events] Dispatched trial started event") != std::string::npos);
+}
+
+TEST_CASE(flight_log_capacity_saturation_and_seal) {
+  FlightLogBuffer log;
+
+  // Add 150 entries (~70 bytes each -> ~10,500 bytes, exceeding 8192 byte buffer)
+  for (int i = 0; i < 150; i++) {
+    char msg[80];
+    snprintf(msg, sizeof(msg), "[I][hvac:%03d]: Diagnostic startup telemetry record frame sequence %d", i, i);
+    log.record(1000 + i * 100, "hvac", msg, strlen(msg));
   }
 
-  // Rolling zone must be saturated at or near capacity, but never exceed buffer size
-  CHECK(log.get_rolling_bytes_used() <= flight_log::ROLLING_LOG_BUFFER_SIZE);
-  CHECK(log.get_rolling_bytes_used() > 1500u);
+  // Boot zone must be saturated at or near capacity, but never exceed BOOT_LOG_BUFFER_SIZE
+  CHECK(log.get_boot_bytes_used() <= flight_log::BOOT_LOG_BUFFER_SIZE);
+  CHECK(log.get_boot_bytes_used() > 7500u);
+  CHECK(log.is_boot_frozen());
 
   // Dump to mock DiagServer
   DiagServer diag;
@@ -65,9 +91,9 @@ TEST_CASE(flight_log_rolling_fifo_wrap_around) {
 
   const std::string &dump = openhvac_test::get_diag_sent_text();
   CHECK_FALSE(dump.empty());
-  CHECK(dump.find("--- RECENT HVAC FLIGHT LOG") != std::string::npos);
-  // Verify recent frames are present in the FIFO dump
-  CHECK(dump.find("Frame payload sequence 99") != std::string::npos);
+  CHECK(dump.find("--- [2/3] BOOT HVAC LOG CAPTURE") != std::string::npos);
+  // Verify clean capacity seal sentinel is present
+  CHECK(dump.find("[BOOT LOG SEALED: CAPACITY REACHED]") != std::string::npos);
 }
 
 TEST_CASE(flight_log_clear_resets_zones) {
@@ -77,7 +103,6 @@ TEST_CASE(flight_log_clear_resets_zones) {
 
   log.clear();
   CHECK_EQ(log.get_boot_bytes_used(), 0u);
-  CHECK_EQ(log.get_rolling_bytes_used(), 0u);
   CHECK_FALSE(log.is_boot_frozen());
 }
 
