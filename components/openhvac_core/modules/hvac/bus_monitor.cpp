@@ -140,6 +140,12 @@ void BusMonitor::poll() {
 #endif
 }
 
+namespace {
+constexpr uint32_t BOOT_FRAMING_ERROR_LIMIT = 5;
+constexpr uint32_t ACTIVE_FRAMING_ERROR_LIMIT = 10;
+constexpr uint32_t PARITY_ERROR_LIMIT = 5;
+}  // namespace
+
 const char *bus_state_to_string(BusState state) {
   switch (state) {
     case BusState::BOOT_GRACE:          return "Boot Grace";
@@ -147,43 +153,40 @@ const char *bus_state_to_string(BusState state) {
     case BusState::CABLE_DISCONNECTED:  return "Cable Disconnected";
     case BusState::POLARITY_INVERTED:   return "Polarity Inverted";
     case BusState::NOISY_OR_BAUD_FAULT: return "Baud or Noise Fault";
+    case BusState::PARITY_ERROR:        return "Parity Error";
     case BusState::PROTOCOL_MISMATCH:   return "Protocol Mismatch";
     default:                            return "Unknown";
+  }
+}
+
+const char *bus_state_to_key(BusState state) {
+  switch (state) {
+    case BusState::BOOT_GRACE:          return "boot_grace";
+    case BusState::SYNCED_ACTIVE:       return "synced";
+    case BusState::CABLE_DISCONNECTED:  return "cable_disconnected";
+    case BusState::POLARITY_INVERTED:   return "polarity_inverted";
+    case BusState::NOISY_OR_BAUD_FAULT: return "noisy";
+    case BusState::PARITY_ERROR:        return "parity_error";
+    case BusState::PROTOCOL_MISMATCH:   return "protocol_mismatch";
+    default:                            return "unknown";
   }
 }
 
 BusLinkEvent BusMonitor::get_link_event() const {
   bool is_conn = (this->state_ == BusState::SYNCED_ACTIVE);
   bool pol_inv = (this->state_ == BusState::POLARITY_INVERTED || this->is_polarity_inverted());
-  const char *reason = "active";
-  const char *status_str = "synced";
+  const char *status_str = bus_state_to_key(this->state_);
+  const char *reason = status_str;
 
-  switch (this->state_) {
-    case BusState::CABLE_DISCONNECTED:
-      reason = this->disconnect_reason_;
-      status_str = (std::strcmp(this->disconnect_reason_, "timeout") == 0) ? "timeout" : "cable_disconnected";
-      break;
-    case BusState::POLARITY_INVERTED:
-      reason = "polarity_inverted";
-      status_str = "polarity_inverted";
-      break;
-    case BusState::NOISY_OR_BAUD_FAULT:
-      reason = "framing_fault";
-      status_str = "noisy";
-      break;
-    case BusState::PROTOCOL_MISMATCH:
-      reason = "protocol_mismatch";
-      status_str = "protocol_mismatch";
-      break;
-    case BusState::BOOT_GRACE:
-      reason = "boot_grace";
-      status_str = "boot_grace";
-      break;
-    case BusState::SYNCED_ACTIVE:
-    default:
-      reason = "active";
-      status_str = "synced";
-      break;
+  if (this->state_ == BusState::CABLE_DISCONNECTED) {
+    reason = this->disconnect_reason_;
+    if (std::strcmp(this->disconnect_reason_, "timeout") == 0) {
+      status_str = "timeout";
+    }
+  } else if (this->state_ == BusState::NOISY_OR_BAUD_FAULT) {
+    reason = "framing_fault";
+  } else if (this->state_ == BusState::SYNCED_ACTIVE) {
+    reason = "active";
   }
   return {is_conn, pol_inv, reason, status_str};
 }
@@ -215,8 +218,10 @@ void BusMonitor::loop(uint32_t boot_time_ms) {
   if (uptime < timeouts::BOOT_HANDSHAKE_GRACE_MS && this->stats_.activity_count == 0) {
     if (this->errors_.break_detect > 0) {
       candidate = BusState::POLARITY_INVERTED;
-    } else if (this->errors_.framing > 5) {
+    } else if (this->errors_.framing > BOOT_FRAMING_ERROR_LIMIT) {
       candidate = BusState::NOISY_OR_BAUD_FAULT;
+    } else if (this->errors_.parity > PARITY_ERROR_LIMIT) {
+      candidate = BusState::PARITY_ERROR;
     } else {
       candidate = BusState::BOOT_GRACE;
     }
@@ -224,8 +229,10 @@ void BusMonitor::loop(uint32_t boot_time_ms) {
     // Grace period expired without any communication
     if (this->errors_.break_detect > 0) {
       candidate = BusState::POLARITY_INVERTED;
-    } else if (this->errors_.framing > 5) {
+    } else if (this->errors_.framing > BOOT_FRAMING_ERROR_LIMIT) {
       candidate = BusState::NOISY_OR_BAUD_FAULT;
+    } else if (this->errors_.parity > PARITY_ERROR_LIMIT) {
+      candidate = BusState::PARITY_ERROR;
     } else {
       candidate = BusState::CABLE_DISCONNECTED;
       this->disconnect_reason_ = "bus_silent";
@@ -237,8 +244,10 @@ void BusMonitor::loop(uint32_t boot_time_ms) {
 
     if (this->errors_.break_detect > 0 || this->is_polarity_inverted()) {
       candidate = BusState::POLARITY_INVERTED;
-    } else if (this->errors_.framing > 10) {
+    } else if (this->errors_.framing > ACTIVE_FRAMING_ERROR_LIMIT) {
       candidate = BusState::NOISY_OR_BAUD_FAULT;
+    } else if (this->errors_.parity > PARITY_ERROR_LIMIT) {
+      candidate = BusState::PARITY_ERROR;
     } else if (this->protocol_mismatch_) {
       candidate = BusState::PROTOCOL_MISMATCH;
     } else if (timeout) {

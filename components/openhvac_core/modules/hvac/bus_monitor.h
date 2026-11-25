@@ -24,10 +24,12 @@ enum class BusState : uint8_t {
   CABLE_DISCONNECTED,
   POLARITY_INVERTED,
   NOISY_OR_BAUD_FAULT,
+  PARITY_ERROR,
   PROTOCOL_MISMATCH
 };
 
 const char *bus_state_to_string(BusState state);
+const char *bus_state_to_key(BusState state);
 
 struct BusFrame {
   uint32_t timestamp_ms{0};

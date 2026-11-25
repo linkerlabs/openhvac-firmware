@@ -38,15 +38,7 @@ FlashVerdict evaluate_flash_verdict(bool ota_rolled_back, bool ota_trial, bool b
 }
 
 const char *evaluate_bus_verdict(BusState state) {
-  switch (state) {
-    case BusState::BOOT_GRACE:          return "boot_grace";
-    case BusState::SYNCED_ACTIVE:       return "synced";
-    case BusState::CABLE_DISCONNECTED:  return "cable_disconnected";
-    case BusState::POLARITY_INVERTED:   return "polarity_inverted";
-    case BusState::NOISY_OR_BAUD_FAULT: return "noisy";
-    case BusState::PROTOCOL_MISMATCH:   return "protocol_mismatch";
-    default:                            return "unknown";
-  }
+  return bus_state_to_key(state);
 }
 
 const char *evaluate_bus_verdict(bool bus_silent, bool polarity_inverted, uint32_t framing_errors) {

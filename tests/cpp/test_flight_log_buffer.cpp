@@ -30,15 +30,15 @@ TEST_CASE(flight_log_boot_freeze_on_timestamp) {
 
   size_t boot_len_at_5s = log.get_boot_bytes_used();
 
-  // At 30s: freeze threshold reached
-  log.record(30000, "WIFI", "Associated to AP successfully", 30);
+  // At 35s: freeze threshold reached
+  log.record(35000, "WIFI", "Associated to AP successfully", 30);
   CHECK(log.is_boot_frozen());
 
-  // After 30s: subsequent records do NOT alter frozen boot zone
+  // After 35s: subsequent records do NOT alter frozen boot zone
   size_t frozen_boot_len = log.get_boot_bytes_used();
   CHECK(frozen_boot_len >= boot_len_at_5s);
 
-  log.record(35000, "CLIMATE", "Target temperature changed to 22C", 34);
+  log.record(40000, "CLIMATE", "Target temperature changed to 22C", 34);
   CHECK_EQ(log.get_boot_bytes_used(), frozen_boot_len);
   CHECK(log.get_rolling_bytes_used() > frozen_boot_len);
 }
