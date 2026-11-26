@@ -121,8 +121,7 @@ void OpenHVACCore::wire_subsystems() {
 
   // 2. HVAC Online Latched Confirmation: banner & bus link dispatch
   this->bus_monitor_.set_hvac_online_callback([this](const HvacOnlineEvent &) {
-    DiagServer *diag = this->diag_server_.is_client_connected() ? &this->diag_server_ : nullptr;
-    BootBanner::dump_hvac_connected(*this, diag);
+    BootBanner::dump_hvac_connected(*this, this->telemetry_.live_diag());
     this->event_dispatcher_.dispatch_bus_link({true, false, event_defaults::HVAC_ONLINE});
   });
 
@@ -130,8 +129,7 @@ void OpenHVACCore::wire_subsystems() {
 
   // 3. Out-of-band Diagnostic Server on-connect snapshot
   this->diag_server_.set_on_connect([this](DiagServer &stream) {
-    BootBanner::dump(*this, &stream);
-    this->telemetry_.dump_flight_log(stream);
+    this->telemetry_.on_diag_connect(*this);
   });
 
   // 4. Observability: Climate State & Driver Logger Interceptors

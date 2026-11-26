@@ -5,6 +5,7 @@
 #include <string>
 #include "diagnostic_tag_filter.h"
 #include "flight_log_buffer.h"
+#include "diag_orchestrator.h"
 #include "boot_banner.h"
 #include "../utils/metric_recorder.h"
 #include "esphome/components/climate/climate.h"
@@ -23,7 +24,13 @@ class TelemetryStreamer {
   const DiagnosticTagFilter &get_tag_filter() const { return this->tag_filter_; }
 
   const FlightLogBuffer &get_flight_log() const { return this->flight_log_; }
-  void dump_flight_log(DiagServer &stream) { this->flight_log_.dump_to(stream); }
+
+  DiagOrchestrator &orchestrator() { return this->orchestrator_; }
+  const DiagOrchestrator &orchestrator() const { return this->orchestrator_; }
+  void on_diag_connect(const OpenHVACCore &core);
+
+  // Single gate for all live writes to the diagnostic client (nullptr during boot-log replay or with no client)
+  DiagServer *live_diag() { return this->orchestrator_.live_stream(); }
 
   bool is_verbose_debug() const { return this->verbose_debug_; }
   void set_verbose_debug(bool enable);
@@ -44,6 +51,7 @@ class TelemetryStreamer {
  private:
   DiagnosticTagFilter tag_filter_;
   FlightLogBuffer flight_log_;
+  DiagOrchestrator orchestrator_{};
   DiagServer *diag_{nullptr};
   climate::Climate *climate_{nullptr};
   bool verbose_debug_{false};

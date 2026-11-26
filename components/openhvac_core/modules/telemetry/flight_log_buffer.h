@@ -38,9 +38,11 @@ class FlightLogBuffer {
 
 #if OPENHVAC_ENABLE_FLIGHT_LOG
   size_t get_boot_bytes_used() const { return this->boot_zone_.len; }
+  const char *get_boot_buffer() const { return this->boot_zone_.buffer; }
   bool is_boot_frozen() const { return this->boot_zone_.frozen; }
 #else
   size_t get_boot_bytes_used() const { return 0; }
+  const char *get_boot_buffer() const { return nullptr; }
   bool is_boot_frozen() const { return true; }
 #endif
 

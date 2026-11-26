@@ -28,6 +28,7 @@ static const char *const TAG = "openhvac.telemetry";
 void TelemetryStreamer::setup(DiagServer *diag) {
   if (diag != nullptr) {
     this->diag_ = diag;
+    this->orchestrator_.setup(diag, &this->flight_log_);
   }
   if (this->climate_ != nullptr) {
     this->climate_->add_on_state_callback([this](climate::Climate &c) {
@@ -45,6 +46,12 @@ void TelemetryStreamer::setup(DiagServer *diag) {
 #endif
 }
 
+void TelemetryStreamer::on_diag_connect(const OpenHVACCore &core) {
+  this->orchestrator_.on_client_connected([&core](DiagServer &stream) {
+    BootBanner::dump(core, &stream);
+  });
+}
+
 void TelemetryStreamer::set_verbose_debug(bool enable) {
   if (this->verbose_debug_ == enable) {
     return;
@@ -60,8 +67,9 @@ void TelemetryStreamer::set_verbose_debug(bool enable) {
 
   fputs(buf, stdout);
   fflush(stdout);
-  if (this->diag_ != nullptr && this->diag_->is_client_connected()) {
-    this->diag_->send(buf);
+  DiagServer *live = this->live_diag();
+  if (live != nullptr) {
+    live->send(buf);
   }
 }
 
@@ -83,32 +91,8 @@ void TelemetryStreamer::on_bus_frame(uint32_t timestamp_ms, const char *directio
     this->flight_log_.record_frame(timestamp_ms, direction, data, len);
   }
 
-  // 2. Stream live in real time to connected diagnostic client
-  if (this->diag_ != nullptr && this->diag_->is_client_connected()) {
-    char buf[320];
-    const char *dir = (direction != nullptr) ? direction : "??";
-    int offset = snprintf(buf, sizeof(buf), "[+%06.3fs] %s [%02zuB] ",
-                          timestamp_ms / 1000.0f, dir, len);
-    if (offset > 0 && static_cast<size_t>(offset) < sizeof(buf)) {
-      for (size_t i = 0; i < len; i++) {
-        if (static_cast<size_t>(offset) + 4 >= sizeof(buf)) {
-          break;
-        }
-        int written = snprintf(buf + offset, sizeof(buf) - offset, "%02X ", data[i]);
-        if (written <= 0 || static_cast<size_t>(offset + written) >= sizeof(buf)) {
-          break;
-        }
-        offset += written;
-      }
-      if (static_cast<size_t>(offset) + 3 <= sizeof(buf)) {
-        buf[offset++] = '\r';
-        buf[offset++] = '\n';
-        buf[offset] = '\0';
-      }
-      this->diag_->kick_watchdog(timeouts::DIAG_SERVER_WATCHDOG_MS);
-      this->diag_->send(buf);
-    }
-  }
+  // 2. Stream live via orchestrator (respects semaphore & hold queue)
+  this->orchestrator_.post_bus_frame(timestamp_ms, direction, data, len);
 }
 
 void TelemetryStreamer::format_climate_state(climate::Climate &c) {
@@ -140,8 +124,9 @@ void TelemetryStreamer::format_climate_state(climate::Climate &c) {
            fan_str,
            LOG_STR_ARG(climate::climate_swing_mode_to_string(c.swing_mode)));
 
-  if (this->diag_ != nullptr && this->diag_->is_client_connected()) {
-    this->diag_->send(buf);
+  DiagServer *live = this->live_diag();
+  if (live != nullptr) {
+    live->send(buf);
   }
 
   if (this->verbose_debug_) {
@@ -169,8 +154,9 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
       this->flight_log_.record(millis(), tag, message, message_len);
     }
 
-    // B. If a live telnet client is currently connected, stream the log immediately in real-time
-    if (this->diag_ != nullptr && this->diag_->is_client_connected()) {
+    // B. If a live telnet client is currently connected and replay is not active, stream the log in real-time
+    DiagServer *live = this->live_diag();
+    if (live != nullptr) {
       char buf[320];
       const char *domain = (strncasecmp(tag, "openhvac", 8) == 0) ? "PLATFORM" : "HVAC-LIB";
       int len = snprintf(buf, sizeof(buf), "[+%06.3fs] [%s] (%s) %.*s\r\n",
@@ -182,7 +168,7 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
           buf[safe_len - 2] = '\r';
           buf[safe_len - 1] = '\n';
         }
-        this->diag_->send(reinterpret_cast<const uint8_t *>(buf), safe_len);
+        live->send(reinterpret_cast<const uint8_t *>(buf), safe_len);
       }
     }
 
@@ -191,6 +177,9 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
 }
 
 void TelemetryStreamer::loop(uint32_t now, OpenHVACCore &core) {
+  // 0. Poll diagnostic stream orchestrator (paced boot log replay & hold queue drain)
+  this->orchestrator_.loop();
+
 #ifdef USE_ESP32
   // 1. High-frequency memory & RF sampling (every 250ms)
   if (now - this->last_sample_ms_ >= 250) {
@@ -244,7 +233,8 @@ void TelemetryStreamer::loop(uint32_t now, OpenHVACCore &core) {
       this->flight_log_.record(now, "openhvac.health", hbuf, strlen(hbuf));
     }
 
-    BootBanner::dump_health_telemetry(health, this->diag_, true);
+    // UART/ESP_LOG output is unconditional; only the TCP copy is gated (nullptr while replay holds the semaphore)
+    BootBanner::dump_health_telemetry(health, this->live_diag(), true);
   }
 }
 

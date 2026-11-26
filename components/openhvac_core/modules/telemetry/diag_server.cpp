@@ -110,7 +110,6 @@ void DiagServer::poll(const DiagConnectCallback &on_connect_callback) {
     if (on_connect_callback) {
       on_connect_callback(*this);
     }
-    this->send("\r\n--- LIVE BUS SNIFFER ACTIVE (10s Inactivity Watchdog) ---\r\n\r\n");
     return;
   }
 
@@ -186,8 +185,8 @@ void DiagServer::send(const uint8_t *data, size_t len) {
   while (sent < len) {
     int res = ::send(this->session_.fd, data + sent, len - sent, MSG_DONTWAIT);
     if (res < 0) {
-      if ((errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) && retries < 5) {
-        // TCP TX window full during snapshot burst: yield 1 tick (10ms in IDF) to let LwIP/Wi-Fi drain packet
+      if (this->reliable_send_ && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) && retries < 5) {
+        // Connect-time burst only: yield 1 tick (10ms in IDF) to let LwIP/Wi-Fi drain, bounded to 5 retries
         vTaskDelay(1);
         retries++;
         continue;
@@ -202,6 +201,25 @@ void DiagServer::send(const uint8_t *data, size_t len) {
     sent += res;
     retries = 0;
   }
+#endif
+}
+
+int DiagServer::send_chunk_nonblocking(const uint8_t *data, size_t len) {
+#ifdef USE_ESP32
+  if (!this->session_.is_active() || data == nullptr || len == 0) {
+    return 0;
+  }
+  int res = ::send(this->session_.fd, data, len, MSG_DONTWAIT);
+  if (res < 0) {
+    if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+      return 0;
+    }
+    this->close_client("Send failed (broken pipe / connection reset)");
+    return -1;
+  }
+  return res;
+#else
+  return static_cast<int>(len);
 #endif
 }
 

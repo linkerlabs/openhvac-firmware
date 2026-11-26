@@ -49,6 +49,9 @@ class DiagServer {
   void send(const char *msg);
   void send(const uint8_t *data, size_t len);
   void send_line(const char *key, const char *val);
+  int send_chunk_nonblocking(const uint8_t *data, size_t len);
+  // Scoped opt-in for connect-time text: bounded yield+retry on a full TCP window instead of dropping the tail.
+  void set_reliable_send(bool enable) { this->reliable_send_ = enable; }
 
   // Session & watchdog management
   bool is_active() const { return this->server_fd_ >= 0; }
@@ -67,6 +70,7 @@ class DiagServer {
   ClientSession session_{};
   uint16_t port_{ports::DIAG_SERVER};
   uint32_t dropped_bytes_{0};
+  bool reliable_send_{false};
   DiagServerState state_{DiagServerState::INACTIVE};
   DiagConnectCallback on_connect_{nullptr};
 };
