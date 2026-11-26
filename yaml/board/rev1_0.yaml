@@ -9,7 +9,7 @@ substitutions:
   board_rev: "1.0"
   schema_version: "1"
 
-  # Main HVAC Comm Bus (Hardware UART2 - Normal biased)
+  # Main HVAC Comm Bus (UART_NUM_1 on GPIO16/17 - Normal biased)
   hvac_rx_pin: "GPIO16"
   hvac_tx_pin: "GPIO17"
   

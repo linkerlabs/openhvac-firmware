@@ -75,28 +75,33 @@ diag_port   = "8888"
 The `openhvac_core` C++ component runs as an active supervisor (`setup_priority::HARDWARE`) directly on the ESP32.
 
 ### 3.1 Hardware Identity & Silicon Provisioning Guard
-- **Immutable Silicon Identity**: Physical board revision and production batches are derived from ESP32 eFuse blocks (BLOCK3) and read via `BoardResolver`. Hardware revisions follow a strict 2-byte format (`MAJOR.MINOR`, e.g., `1.0`).
-- **Provisioning Guard**: If firmware is booted on unprovisioned silicon missing valid eFuse signatures, the core halts startup immediately to protect the board from incorrect pin states or unverified voltages.
-- **Factory Calibration (GPIO0)**: Holding the strapping pin during the boot window triggers high-accuracy ADC rail calibration (128 oversampled measurements) without enabling the Wi-Fi radio, persisting the calibration divider into non-volatile storage (`factory_nvs`).
+- **Identity sources:** the board revision and production batch come from the 12-byte eFuse record (`EFUSE_BLK3`); if the eFuse is blank, a valid `factory_data` sector at `0x3FF000` is accepted as a *bench prototype*. Revisions are `MAJOR.MINOR` (for example `1.0`). Resolved by `BoardResolver` and `HardwareIdentity`.
+- **Provisioning guard:** if neither source is valid the core halts startup and blinks the LED, so unknown silicon never drives the pins.
+- **Factory self-calibration (GPIO0):** holding the BOOT pin during the 500 ms boot window starts a Wi-Fi-off ADC calibration (128 oversampled measurements). The result is currently reported on the console only; it is not stored or applied (see the findings register).
+- Details: [`indepth/hardware_identity_and_provisioning.md`](indepth/hardware_identity_and_provisioning.md).
 
 ### 3.2 Power Rail & RF Inrush Supervisory
-- **Active ADC Divider Monitoring**: Samples the 3.3V buck regulator rail continuously via `GPIO33` (ADC1_CH5).
-- **RF Dip Analysis**: Captures a "cold" voltage snapshot before the Wi-Fi radio starts, followed by a "post-RF" measurement immediately after Wi-Fi association. The peak drop (`v_max_dip_mv`) is logged to detect weak AC mainboard 5V auxiliary lines.
-- **Brownout & Reset Tracking**: Retains reset reason flags and brownout counters across reboots using RTC fast memory and NVS.
+- **Active ADC divider monitoring:** samples the 3.3 V buck rail every loop tick via `GPIO33` (ADC1_CH5) and classifies it as nominal, undervoltage, overvoltage, unpowered or sensor-floating.
+- **RF dip analysis:** captures a cold-boot voltage before Wi-Fi starts and a post-RF sample right after association; the largest dip below the cold baseline is latched (`rf_sag_warning` above 250 mV).
+- **Brownout and reset tracking:** reset reasons and brownout/boot counters live in RTC fast RAM (`RTC_NOINIT`), so they survive soft resets but not power loss.
+- Details: [`indepth/power_monitoring.md`](indepth/power_monitoring.md).
 
 ### 3.3 UART Bus Monitor & Health Watchdogs
-- **Physical Bus Error Counters**: Tracks hardware UART framing errors, parity errors, and FIFO overflows directly from the ESP32 hardware peripheral registers.
-- **Cable Disconnect Alarm**: If no valid bytes are received on the serial bus for longer than **20 seconds** (`BUS_SILENT_THRESHOLD_MS`), the `Bus Cable Disconnected` binary sensor raises a fault entity in Home Assistant.
-- **Polarity Inversion Grace**: Accommodates transceiver stabilization during boot (10s grace period) before assessing signal polarity validity.
+- **Hardware error counters:** framing, parity, break and FIFO-overflow flags are read from the ESP32 UART peripheral and exposed in telemetry.
+- **Bus state machine:** `BOOT_GRACE` (30 s) then `SYNCED_ACTIVE`, or a fault state: `CABLE_DISCONNECTED` (no activity for 5 s, or three unanswered polls), `POLARITY_INVERTED`, `NOISY_OR_BAUD_FAULT`, `PARITY_ERROR`. Faults are debounced for 1 s. The state is published in the `bus` and `live` telemetry slices and as `bus_connected` / `bus_disconnected` events.
+- **Polarity is never changed automatically.** Inversion comes from the brand default or a recipe pushed by Home Assistant.
+- Details: [`indepth/hvac_bus_monitor_and_recipes.md`](indepth/hvac_bus_monitor_and_recipes.md), [`indepth/uart_sandbox.md`](indepth/uart_sandbox.md).
 
-### 3.4 Dual-Zone Static SRAM Flight Logger
-- To eliminate heap fragmentation during prolonged operation, diagnostic logs and bus traces are captured in a statically allocated circular buffer in internal SRAM.
-- The buffer holds pre-boot diagnostics, hardware initialization events, and the most recent bus transactions, ready to be dumped over TCP port 8888 on connection.
+### 3.4 Boot Log Capture & Diagnostic Stream
+- **Boot capture:** an 8 KB statically allocated buffer records log lines and bus frames during the first 35 s, then freezes.
+- **Diagnostic stream (TCP 8888):** on connect the client receives the boot banner, the replayed boot capture (paced, never blocking the loop), any frames held during the replay, then live frames and logs. A 10 s inactivity watchdog closes idle sessions.
+- Details: [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md).
 
 ### 3.5 Runtime Dynamic HVAC Reconfiguration
 Through the Home Assistant API service `set_hvac_config`, administrators can adjust UART communication parameters at runtime without recompiling firmware:
-- Configurable parameters: Driver, Baud Rate, Parity, Stop Bits, RX/TX Inversion, and Polling Interval.
-- Validated with CRC checksums and saved to user NVS (`hvac_cfg`).
+- Services: `set_hvac_recipe`, `set_hvac_config`, `set_hvac_polarity`, `reset_hvac_config`.
+- Configurable parameters: recipe or driver name, baud rate, parity, stop bits, RX/TX inversion and polling interval.
+- Saved atomically as one 32-byte record in user NVS (`hvac_cfg`/`recipe`). Details: [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md).
 
 ---
 
@@ -134,12 +139,14 @@ All build and release utilities (`build.py`, `toolchain/composer.py`, `productio
 - Avoids dynamic timestamps in generated YAML files to prevent CMake/Ninja cache invalidations; build timestamps are resolved at compile time via C++ preprocessor macros (`__DATE__ " " __TIME__`).
 
 ### 5.3 Partition Table (`yaml/board/partitions.csv`)
-The 4MB flash layout uses symmetric 1.8MB application partitions:
-- `nvs` (`0x9000`, 16 KB): User configuration and Wi-Fi credentials.
-- `otadata` (`0xd000`, 8 KB): Active OTA partition selection state.
-- `factory_nvs` (`0xf000`, 16 KB): Factory calibration factors, board revision, and LinkerLabs auth keys.
-- `ota_0` (`0x10000`, 1856 KB): Primary firmware application slot.
-- `ota_1` (`0x1E0000`, 1856 KB): Secondary firmware application slot for seamless background updates.
+The 4 MB flash uses two symmetric 1,984 KB application slots:
+- `nvs` (`0x9000`, 20 KB): ESPHome preferences and the HVAC recipe record.
+- `otadata` (`0xE000`, 8 KB): active OTA slot and image state.
+- `ota_0` (`0x10000`, 1,984 KB) and `ota_1` (`0x200000`, 1,984 KB): application slots.
+- `reserved` (`0x3F0000`, 60 KB): unused.
+- `factory_data` (`0x3FF000`, 4 KB, read-only): hardware identity block written once at the factory.
+
+See [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md).
 
 ---
 

@@ -1,0 +1,333 @@
+# Module Specification: Telemetry & Diagnostics
+
+> **In-depth guide to the observability pipeline**: `TelemetryStreamer`, `DiagServer`, `DiagOrchestrator`,
+> `FlightLogBuffer`, `DiagnosticTagFilter`, `BootBanner` and `TelemetryDispatcher`.
+> Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md). The physical bus that feeds it is documented in
+> [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md).
+
+---
+
+## 1. Domain Identity & Bounded Context
+
+| Attribute | Specification |
+| :--- | :--- |
+| **Module Names** | `TelemetryStreamer`, `DiagServer`, `DiagOrchestrator`, `FlightLogBuffer`, `DiagnosticTagFilter`, `BootBanner`, `TelemetryDispatcher` |
+| **Source Directory** | `components/openhvac_core/modules/telemetry/` |
+| **Domain Scope** | Observability (human-facing diagnostics and machine-facing telemetry) |
+| **Mediator Accessors** | `core.telemetry()` (`TelemetryStreamer`), `core.diag()` (`DiagServer`) |
+| **Primary Consumers** | `OpenHVACCore` (wiring, loop), `BusMonitor` (frame callback), YAML services (`set_verbose_debug`), Home Assistant (`api.respond` slices), engineers connected to TCP 8888 |
+
+### 1.1 Architectural Purpose
+
+The pipeline answers two different questions through two deliberately separate channels:
+
+| Channel | Audience | Transport | Shape |
+| :--- | :--- | :--- | :--- |
+| **Diagnostic stream** | A human with `nc`/`telnet` | Raw TCP, port `8888` (`ports::DIAG_SERVER`) | Free text: banner, boot log replay, live frames, logs, health boxes |
+| **Telemetry slices** | Home Assistant | ESPHome Native API (`api.respond`) | Bounded JSON, six fixed subpaths |
+
+The diagnostic stream never shares sockets, buffers or locks with the Native API, so a stuck or slow
+diagnostic client cannot affect Home Assistant.
+
+### 1.2 Boundary Guardrails
+
+- **Strictly owns**
+  - The diagnostic TCP socket, its session and its 10 s inactivity watchdog (`DiagServer`).
+  - The *ordering contract* of a diagnostic session: banner → boot log → held frames → live (`DiagOrchestrator`).
+  - The 8 KB frozen boot capture (`FlightLogBuffer`).
+  - Log-tag admission rules (`DiagnosticTagFilter`).
+  - JSON slice shapes (`TelemetryDispatcher`).
+- **Strictly delegated / out of bounds**
+  - Producing frames and bus verdicts: `BusMonitor`, `SystemEvaluator`.
+  - Console banner *content* assembly lives in `BootBanner`, which only formats; it never decides *when* to emit.
+  - Wi-Fi/API transport: ESPHome.
+  - Any persistent storage. Nothing in this domain writes NVS.
+
+---
+
+## 2. Architecture & State Model
+
+### 2.1 Component Architecture
+
+```mermaid
+classDiagram
+    class TelemetryStreamer {
+        -DiagnosticTagFilter tag_filter_
+        -FlightLogBuffer flight_log_
+        -DiagOrchestrator orchestrator_
+        +on_bus_frame(ts, dir, data, len)
+        +intercept_log_message(level, tag, msg, len)
+        +on_diag_connect(core)
+        +live_diag() DiagServer*
+        +loop(now, core)
+    }
+    class DiagOrchestrator {
+        -OrchestratorPhase phase_
+        -HeldFrame hold_queue_[16]
+        +on_client_connected(banner)
+        +live_stream() DiagServer*
+        +post_bus_frame(...)
+        +loop()
+    }
+    class DiagServer {
+        +send(data, len)
+        +send_chunk_nonblocking(data, len) int
+        +set_reliable_send(bool)
+        +kick_watchdog(ms)
+    }
+    class FlightLogBuffer {
+        +record(ts, tag, msg, len)
+        +record_frame(ts, dir, data, len)
+        +get_boot_buffer() char*
+    }
+    class DiagnosticTagFilter {
+        +matches(tag) bool
+    }
+    class BootBanner {
+        +dump(core, stream)
+        +dump_health_telemetry(health, stream, emit_log)
+    }
+    TelemetryStreamer *-- DiagnosticTagFilter
+    TelemetryStreamer *-- FlightLogBuffer
+    TelemetryStreamer *-- DiagOrchestrator
+    TelemetryStreamer ..> BootBanner : formats output
+    DiagOrchestrator --> DiagServer : sole writer of session text
+    DiagOrchestrator --> FlightLogBuffer : replays boot zone
+```
+
+`TelemetryDispatcher` is stateless and sits outside this graph: it reads `OpenHVACCore` and writes JSON into
+an `api.respond` response (see §3.3).
+
+### 2.2 Diagnostic Session State Machine (`OrchestratorPhase`)
+
+A phase is "held" when the **replay semaphore** is taken. While it is held, no live producer may write to the client.
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> REPLAY_BOOT_LOG : client connects, boot zone not empty
+    IDLE --> DRAIN_HOLD_BUFFER : client connects, boot zone empty
+    REPLAY_BOOT_LOG --> DRAIN_HOLD_BUFFER : cursor reached end of boot log
+    DRAIN_HOLD_BUFFER --> LIVE_STREAMING : hold queue empty
+    REPLAY_BOOT_LOG --> IDLE : client gone / fatal send error
+    DRAIN_HOLD_BUFFER --> IDLE : client gone
+    LIVE_STREAMING --> IDLE : client gone
+```
+
+| Phase | Semaphore | Behavior per `loop()` tick | Exit |
+| :--- | :---: | :--- | :--- |
+| `IDLE` | free | Nothing | Client connects |
+| `REPLAY_BOOT_LOG` | **held** | Offer up to `CHUNK_SIZE` (512 B) of the boot zone to the socket; advance cursor by what was accepted; kick watchdog on progress; `0` accepted means the TCP window is full, so yield | Cursor at end → send divider |
+| `DRAIN_HOLD_BUFFER` | **held** | First tick: "LIVE BUS SNIFFER ACTIVE" notice. Then flush up to `DRAIN_FRAMES_PER_TICK` (2) held frames | Queue empty → emit gate summary |
+| `LIVE_STREAMING` | free | Nothing (producers write directly) | Client gone |
+
+Invariants:
+
+1. The semaphore is taken **before the first banner byte** is emitted, so nothing can interleave with the banner.
+2. A client that disappears is detected in `loop()` (`is_client_connected()` false) and resets all session state.
+3. A reconnect always replays from byte 0 with empty counters.
+
+### 2.3 What a gated producer experiences
+
+| Producer | While held | Why |
+| :--- | :--- | :--- |
+| Bus frame (`post_bus_frame`) | Copied into the 16-slot hold queue (oldest evicted when full, counted) | Frames are the one stream where order and content matter to an engineer |
+| Log line, climate state, health box, HVAC-online banner | `live_diag()` returns `nullptr`; the write is **counted, not queued** | These are periodic or state-snapshot data; the next emission carries the current truth |
+
+When the stream goes live, a single line reports any loss:
+`[replay gate: N frame(s) evicted, M log/status line(s) suppressed]`. Silence means nothing was lost.
+
+> **UART and flight-log output are never gated.** Only the TCP copy is suppressed (`live_diag()` passed as
+> `nullptr` to `BootBanner::dump_health_telemetry` still logs to the console).
+
+---
+
+## 3. Component Interaction & Mechanics
+
+### 3.1 Connect and Replay Sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant DS as DiagServer
+    participant Core as OpenHVACCore
+    participant TS as TelemetryStreamer
+    participant O as DiagOrchestrator
+    participant FL as FlightLogBuffer
+    participant BM as BusMonitor
+
+    DS->>Core: on_connect callback (new TCP client)
+    Core->>TS: on_diag_connect(core)
+    TS->>O: on_client_connected(banner lambda)
+    Note over O: phase = REPLAY_BOOT_LOG (or DRAIN if boot zone empty)<br/>semaphore taken
+    O->>DS: set_reliable_send(true)
+    O->>DS: banner via BootBanner::dump
+    O->>DS: boot-log header
+    O->>DS: set_reliable_send(false)
+    BM-->>TS: on_bus_frame (during replay)
+    TS->>O: post_bus_frame
+    O->>O: push_held_frame (queue)
+    loop every Core loop tick
+        Core->>TS: loop(now, core)
+        TS->>O: loop()
+        O->>FL: get_boot_buffer()
+        O->>DS: send_chunk_nonblocking(512 B)
+        DS-->>O: bytes accepted (0 = window full, <0 = fatal)
+    end
+    O->>DS: divider, then "LIVE BUS SNIFFER ACTIVE"
+    O->>DS: 2 held frames per tick until empty
+    O->>DS: gate summary (only if something was dropped)
+    Note over O: phase = LIVE_STREAMING
+```
+
+### 3.2 Key Mechanics
+
+**Reliable vs. best-effort sends.** `DiagServer::send()` is non-blocking: if the TCP window is full, the remainder
+is dropped and counted in `dropped_bytes_`. The connect-time banner is multi-KB and must arrive intact, so the
+orchestrator wraps it (and the boot-log headers) in `set_reliable_send(true)`, which allows up to 5 bounded
+`vTaskDelay(1)` yields. Live producers never enable it. The boot log itself is not sent that way: it is paced
+through `send_chunk_nonblocking`, so a slow client costs no blocking at all.
+
+**Watchdog.** The client has 10 s (`timeouts::DIAG_SERVER_WATCHDOG_MS`) without keystrokes before the socket is
+closed. Replay progress and every live frame refresh the deadline, so a streaming session stays open and an
+idle one is reaped.
+
+**Frame formatting.** `[+SS.mmms] RX <- [NNB] AA BB ...`. Timestamps are built from integer seconds and
+milliseconds, so they stay exact at any uptime (a `float` loses millisecond resolution after roughly 4.5 h).
+Payloads are clamped to `MAX_FRAME_PAYLOAD` (256 B) on both the held and live paths, so the line buffer
+(`FRAME_LINE_MAX` = 811 B) can never overflow.
+
+**Boot capture.** `FlightLogBuffer` holds one zone: 8 KB (`flight_log::BOOT_LOG_BUFFER_SIZE`) of log records and
+frames recorded before `BOOT_FREEZE_TIME_MS` (35 s, long enough to include the 30 s OTA seal). After that it is
+frozen and read-only. It is appended to from the main loop only. With `OPENHVAC_ENABLE_FLIGHT_LOG=0` the buffer
+compiles to no-ops and a session goes straight to `DRAIN_HOLD_BUFFER`.
+
+**Tag filter (`DiagnosticTagFilter`).** Controls which third-party (HVAC library) log lines are admitted.
+- Rules come from the comma-separated `diagnostic_tags` YAML key; quotes, brackets and whitespace are stripped,
+  matching is case-insensitive and de-duplicated.
+- `CN105` matches `CN105`, `CN105_CONN`, `CN105.packet` (delimiters `_ . - : /`) but not `CN105X`.
+- `CN105*` is an explicit prefix wildcard; `*` alone admits everything except a list of noisy ESPHome
+  background prefixes (`wifi`, `api`, `mdns`, `ota`, ...).
+- **Anti-recursion:** tags beginning with `openhvac` are rejected, except the allow-listed
+  `openhvac.health|banner|bus|events|power|diag_server`. This stops the diagnostic path from logging about
+  itself. `TelemetryStreamer` adds an `in_log_callback_` re-entrancy guard on top.
+
+### 3.3 Home Assistant Telemetry Slices (`TelemetryDispatcher`)
+
+Request/response only: `api.respond` with the subpath as the key. Every slice is serialized through a
+`BoundedJsonWriter` on the stack, so there is no heap allocation and no multi-frame fragmentation.
+
+| Subpath | Slice | Writer budget | Intended cadence |
+| :--- | :--- | :---: | :--- |
+| `static` | Identity, firmware, board, boot count, build time | 640 B | Once per connection |
+| `live` | Power, bus and system health summary | 512 B | Periodic (1 s focused, 5 s eco) |
+| `ota` | Slot, trial countdown, rollback state | 512 B | During updates |
+| `power` | Rail, dip, noise, calibration | 512 B | On demand |
+| `bus` | Bus verdict, baud, error counters | 512 B | On demand |
+| `system` | Boot/brownout counts, heap, RSSI, temperature | 512 B | On demand |
+
+An unknown subpath returns `{"error": "unknown_subpath", "requested": ...}` and logs a warning. There is
+deliberately **no** composite `all` slice.
+
+### 3.4 Periodic Health
+
+`TelemetryStreamer::loop` samples heap, largest block, fragmentation and RSSI every 250 ms into windowed
+accumulators, and every `PERIODIC_HEALTH_DUMP_MS` (10 s) commits them into a `SystemHealthTelemetry` record.
+The compact one-line form goes into the boot capture while it is still open; the full box goes to the console and,
+if the gate is open, to the diagnostic client.
+
+---
+
+## 4. Hardware & Memory Constraints
+
+| Constraint | Budget / Value | Rationale & Enforcement |
+| :--- | :--- | :--- |
+| **Execution context** | Main loop, cooperative | No blocking call except the bounded connect-time retry (≤ 5 × 10 ms) |
+| **Per-tick cost** | ≤ 1 chunk (512 B) or ≤ 2 frames | Pacing keeps the loop tick short even with a slow client |
+| **Stack: frame line** | 811 B (`FRAME_LINE_MAX`) + 272 B `HeldFrame` copy during drain | Above the 256 B nano-`vsnprintf` limit **by design**: only the ≤ 40 B header goes through `snprintf`; the hex body is written byte-wise, so no formatted output crosses 256 B |
+| **Stack: other** | `char buf[320]` for log lines, `hdr[128]`, `note[128]` | Each uses `snprintf(buf, sizeof(buf), ...)`, then `send`; pre-formatted text is emitted without `printf("%s")` |
+| **Static RAM** | `hold_queue_` 16 × 272 B ≈ 4.3 KB, boot zone 8 KB | Resident for the life of the device; no heap |
+| **Heap** | None in the diagnostic path | `DiagnosticTagFilter` holds `std::string`/`vector` but is only mutated at setup |
+| **NVS / flash writes** | None | Boot capture lives in RAM only |
+| **RTC memory** | Not used | The boot capture does **not** survive a reset |
+| **Interrupt context** | Unsafe | Nothing here may be called from an ISR |
+
+### Console output rule
+
+Per `AGENTS.md`, pre-formatted buffers go out with `fputs(buf, stdout); fflush(stdout);`, never
+`printf("%s", ...)`, because `enable_full_printf: false` caps a formatted output at 256 bytes and overflow aborts.
+
+---
+
+## 5. Public API Specification & Usage
+
+### 5.1 Orchestration (called by `OpenHVACCore`)
+
+```cpp
+// setup(): wires the orchestrator to the server and flight log
+void TelemetryStreamer::setup(DiagServer *diag);
+
+// every cooperative tick: orchestrator pacing + 250 ms sampling + 10 s health
+void TelemetryStreamer::loop(uint32_t now, OpenHVACCore &core);
+
+// DiagServer on_connect callback
+void TelemetryStreamer::on_diag_connect(const OpenHVACCore &core);
+```
+
+### 5.2 Producer entrypoints
+
+```cpp
+// Bus frames: recorded in the boot capture, then held or sent live
+void TelemetryStreamer::on_bus_frame(uint32_t ts_ms, const char *dir, const uint8_t *data, size_t len);
+
+// THE gate for every other live write. Returns nullptr when no client or replay is running.
+DiagServer *live = telemetry.live_diag();
+if (live != nullptr) {
+  live->send(buf);
+}
+```
+
+Rule for new producers: **never** call `diag_server.send()` directly from application code; always go through
+`live_diag()` (or `DiagOrchestrator::post_line`). A direct write during replay lands in the middle of a 512-byte
+boot-log chunk.
+
+### 5.3 YAML integration
+
+```yaml
+# yaml/services/common.yaml: runtime verbose toggle (also raises the ESPHome logger level)
+api:
+  services:
+    - service: set_verbose_debug
+      variables:
+        enable: bool
+      then:
+        - lambda: 'id(core_system)->telemetry().set_verbose_debug(enable);'
+
+# yaml/brands/<brand>.yaml: library log tags admitted into the diagnostic stream
+# (yaml/services/core.yaml forwards it as `diagnostic_tags: "${hvac_diagnostic_tags}"`)
+substitutions:
+  hvac_diagnostic_tags: "CN105,CN105_CONN,FSM,STATUS"
+```
+
+```bash
+nc <device-ip> 8888        # connect; type q or Ctrl+C to disconnect
+```
+
+---
+
+## 6. Known Decoupling Opportunities & Future Improvements
+
+- **Dead pointer.** `TelemetryStreamer::diag_` (and `set_diag_server()`) is now only assigned, never read, because
+  `live_diag()` replaced every use. The orchestrator's `server_` is the single owner and the member can be removed.
+- **Gated non-frame lines are counted, not queued.** If engineers need every log line across the replay window,
+  a small line queue (or replaying the tail of the boot capture) would be required. The current trade-off is
+  documented in §2.3 on purpose.
+- **Boot zone is RAM-only.** A crash loses the capture. Moving it to RTC slow memory would survive warm resets, at
+  the cost of a validity/CRC header and a smaller buffer.
+- **Float timestamps in `FlightLogBuffer`.** Boot-capture lines still format `timestamp_ms / 1000.0f`; harmless
+  inside the 35 s window but inconsistent with the live frame formatter.
+- **`BootBanner` is reached through a lambda** from `TelemetryStreamer::on_diag_connect`. A tiny `IBannerSource`
+  interface would remove the dependency on `OpenHVACCore` from the telemetry directory.
+- **Test seam.** Behavior is covered by `tests/cpp/test_diag_orchestrator.cpp` through the mock in
+  `tests/cpp/stubs/diag_server_mock.{h,cpp}`, which scripts partial accepts, a full TCP window and a fatal error.
+  The real socket paths (`send`, `send_chunk_nonblocking`) can only be exercised on hardware.

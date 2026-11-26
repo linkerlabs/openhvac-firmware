@@ -2,7 +2,7 @@
 
 > **Target Repository**: [echavet/MitsubishiCN105ESPHome](https://github.com/echavet/MitsubishiCN105ESPHome)  
 > **Affected Files**: `components/cn105/climate.py` (lines 281–295), `components/cn105/cn105.cpp` (lines 419–425)  
-> **Status**: Ready for Upstream Submission / Reference Document  
+> **Status**: Reference document (upstream submission draft)  
 
 ---
 
@@ -221,11 +221,14 @@ We would be happy to submit a clean PR implementing whichever approach best alig
 
 ## 6. Local Platform Guardrail Status
 
-Within the OpenHVAC firmware monorepo, our systems are already protected against this upstream issue via our **5-Layer Kernel Linker Sandbox** (`-Wl,--wrap`):
-* `__wrap_uart_param_config`: Blocks rogue reconfig on `UART_NUM_0`.
-* `__wrap_uart_set_pin`: Blocks stealing console pins (GPIO 1/3).
-* `__wrap_uart_set_baudrate`: Blocks baud rate changes on `UART_NUM_0`.
-* `__wrap_uart_driver_delete`: Blocks deleting console driver.
-* `__wrap_gpio_reset_pin`: Blocks resetting system pins.
+OpenHVAC does not depend on the upstream fix. Two layers protect every brand build:
 
-This means OpenHVAC devices will continue to operate safely regardless of upstream merge timing.
+1. **Brand hook (CN105 only):** `yaml/brands/mitsubishi.yaml` calls `set_uart_port(1)` at boot priority 800, before the
+   driver's `setup()`, so the driver never infers port 0.
+2. **Linker sandbox (all brands):** six wrapped calls (`uart_param_config`, `uart_set_pin`, `uart_set_baudrate`,
+   `uart_set_line_inverse`, `uart_driver_delete`, `gpio_reset_pin`) **redirect** rogue UART0 reconfiguration to the HVAC UART
+   instead of failing, block deletion of the console driver, protect system pins and preserve the active polarity.
+
+Details and the full behavior table: [`../indepth/uart_sandbox.md`](../indepth/uart_sandbox.md).
+
+> *Status of this document:* reference material for an upstream issue/PR. It is not part of the firmware specification.

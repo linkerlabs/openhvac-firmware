@@ -1,0 +1,113 @@
+# Home Assistant & Configuration Interface Reference
+
+> The contract between the firmware and its consumers (the `ha-openhvac` integration, automations, engineers):
+> API services, telemetry slices, events, native entities, the mDNS record and the `openhvac_core:` YAML options.
+> Behavior behind each item is in the module specs linked per row. Source of truth: `yaml/services/common.yaml`,
+> `yaml/services/core.yaml`, `components/openhvac_core/__init__.py`, `modules/telemetry/telemetry_dispatcher.h`,
+> `modules/events/openhvac_events.h`.
+
+---
+
+## 1. API Services (`yaml/services/common.yaml`)
+
+All are ESPHome native API services (`homeassistant_services: true`), called as `esphome.<node>_<service>`.
+
+| Service | Variables | Effect | Spec |
+| :--- | :--- | :--- | :--- |
+| `request_telemetry` | `subpath: string` | Returns one bounded JSON slice via `api.respond` (§2) | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) |
+| `set_hvac_recipe` | `recipe, recipe_ver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms` | `bus().reconfigure(...)`: apply and persist a named recipe | [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) |
+| `set_hvac_config` | `driver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms, slug, cfg_crc` | Same, driver-style signature with a CRC | same |
+| `set_hvac_polarity` | `inv_rx: bool, inv_tx: bool` | Change line inversion | same |
+| `reset_hvac_config` | none | Wipe the NVS recipe, return to compiled defaults | same |
+| `rollback_boot_slot` | none | Guarded swap to the other OTA slot if it passes inspection; emits `ota_slot_swap_initiated`, then restarts | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) |
+| `set_verbose_debug` | `enable: bool` | Raises the logger to DEBUG and turns on per-frame logging; or restores INFO | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) |
+
+Parity encoding for recipes: `0` none, `1` even, `2` odd. `stop_bits` is `1` or `2`. `poll_ms` outside 50 to 60000 falls back to 1000 ms, and the baud rate is clamped by `clamp_hvac_baud`.
+
+---
+
+## 2. Telemetry Slices (`request_telemetry`)
+
+Each slice is serialized into a fixed stack buffer (no heap). Unknown subpaths return
+`{"error": "unknown_subpath", "requested": "<name>"}`. There is no composite "all" slice by design.
+
+| `subpath` | Fields | Intended use |
+| :--- | :--- | :--- |
+| `static` | `brand, firmware_version, commit, branch, hvac_integration, [hvac_lib_version], [driver], board_name, board_rev, hw_sku, identity_status, [auth_sig], identity_source, mfg_batch, adc_divider, v_cold_mv, [v_post_rf_mv], reset_reason, boot_count, build_time` | Once per connection |
+| `live` | `supply_voltage, voltage_dip_mv, peak_noise_mv, power_status, power_fault, bus_status, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, official_build, [free_heap_kb, min_heap_kb, free_block_kb, heap_frag_pct], [internal_temp_c], wifi_rssi, uptime_s` | Periodic poll (1 s focused, 5 s eco) |
+| `ota` | `flash_status, running_slot, firmware_version, commit, [trial_remaining_s], fail_reason, [failed_slot], [failed_ver], [rollback_cnt], official_build, rollback_pending, uptime_s` | During updates |
+| `power` | `power_status, supply_voltage, voltage_dip_mv, peak_noise_mv, power_fault, v_cold_mv, [v_post_rf_mv], adc_divider` | On demand |
+| `bus` | `bus_status, [driver], baud, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, fifo_overflows, break_detects` | On demand |
+| `system` | `boot_count, brownouts, unstable_boots, reset_reason, profile_mismatch, [heap fields], [internal_temp_c], wifi_rssi, uptime_s` | On demand |
+
+Fields in brackets are omitted when empty or unavailable. Writer budgets: `static` 640 B, others 512 B.
+
+### Verdict vocabularies
+
+| Field | Values |
+| :--- | :--- |
+| `flash_status` | `verifying`, `verified`, `rolled_back`, `degraded` |
+| `fail_reason` | `none`, `profile_mismatch`, `power_fault`, `brownout_reset`, `ota_rollback_triggered`, or a rollback cause such as `wifi_timeout`, `bootloop_detected` |
+| `bus_status` | `boot_grace`, `synced`, `cable_disconnected`, `polarity_inverted`, `noisy`, `parity_error`, `protocol_mismatch`. The `bus_connected`/`bus_disconnected` events also carry `reason` values `active`, `bus_silent`, `timeout`, `framing_fault` |
+| `power_status` | `nominal`, `rf_sag_warning`, `brownout_risk` (rail states: `undervoltage`, `overvoltage`, `unpowered`, `sensor_floating`) |
+| `identity_status` | `genuine_calibrated` (signature field present), `bench_prototype`, `profile_mismatch` |
+
+---
+
+## 3. Events
+
+Fired as `esphome.openhvac_event` with `mac` and `event` plus per-event fields; full catalogue, delivery policy (latched or
+debounced) and payloads in [`events_and_status_led.md`](events_and_status_led.md) §2.2:
+`ota_rollback`, `flash_stability_sealed`, `ota_trial_started`, `safe_recovery_entered`, `safe_recovery_cleared`,
+`ota_slot_swap_initiated`, `power_fault_triggered`, `power_fault_cleared`, `bus_connected`, `bus_disconnected`, `profile_mismatch`.
+
+---
+
+## 4. Native Entities
+
+From `yaml/services/core.yaml` and `common.yaml`, plus the brand's climate entity:
+
+| Entity | Type | Notes |
+| :--- | :--- | :--- |
+| `Power Supply Voltage` | sensor (V, diagnostic) | 30 s; calls `power().sample_voltage()` |
+| `Internal Temperature` | sensor (°C, diagnostic) | 60 s |
+| `WiFi Signal` | sensor (diagnostic) | 60 s |
+| `Uptime` | sensor (diagnostic) | 60 s |
+| `Restart Controller` | button (diagnostic) | |
+| Climate entity (`hvac_unit`) | climate | Provided by the brand integration |
+
+---
+
+## 5. Network Discovery
+
+mDNS service `_linkerlabs._tcp` on port 3232 (ESPHome OTA v2) with TXT records `mac`, `model` (`openhvac`) and `brand`.
+The ESPHome project name is `linkerlabs.openhvac`; the firmware also accepts the canonical name `openhvac` when
+inspecting a candidate OTA image.
+
+---
+
+## 6. `openhvac_core:` YAML Options (`components/openhvac_core/__init__.py`)
+
+Normally populated by `yaml/services/core.yaml` from build substitutions.
+
+| Option | Default | Becomes |
+| :--- | :--- | :--- |
+| `id` | required | Component id (`core_system`) |
+| `climate_id` | none | Climate entity whose state is formatted into the diagnostic stream |
+| `firmware_version` | `unknown` | `OPENHVAC_FIRMWARE_VERSION` |
+| `brand` | `unknown` | `OPENHVAC_BRAND` (also used for OTA brand compatibility) |
+| `board_name` | `openhvac` | `OPENHVAC_BOARD_NAME` and the compiled-profile fallback |
+| `board_rev` (alias `board_version`) | `1.0` | `OPENHVAC_BOARD_REV` |
+| `hvac_integration` | `generic` | `OPENHVAC_HVAC_INTEGRATION` (banner and `static` slice) |
+| `hvac_lib_version` | empty | `OPENHVAC_HVAC_LIB_VERSION` |
+| `diagnostic_tags` | empty | Library log tags admitted into the diagnostic stream |
+| `fault_injection` | `none` | Bench builds only: `OPENHVAC_FAULT_INJECTION` plus `OPENHVAC_FAULT_<TYPE>` |
+
+The component also adds the linker `--wrap` flags (see [`uart_sandbox.md`](uart_sandbox.md)), defines `USE_OTA_ROLLBACK`
+and includes the IDF components `esp_adc`, `bootloader_support` and `app_update`.
+
+### Brand YAML contract (`yaml/brands/<brand>.yaml`)
+
+Required substitutions: `hvac_brand_name`, `hvac_protocol_port`, `hvac_integration`, `hvac_lib_version`, `brand_version`,
+`hvac_diagnostic_tags`. The brand file declares the `uart:` block using `${hvac_tx_pin}` / `${hvac_rx_pin}` and its
+`external_components` entry. See [`../adding-brands.md`](../adding-brands.md).

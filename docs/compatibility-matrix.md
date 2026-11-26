@@ -8,7 +8,7 @@ It maps each brand ecosystem to its physical connectors, electrical layer, baud 
 
 ## 1. Executive Summary & Hardware Layer Overview
 
-OpenHVAC Rev 1.0 integrates an **ESP32-WROOM-32UE** paired with a wide-input switching buck converter (with ADC monitoring on `GPIO33`) and a dedicated **Hardware UART2 (`GPIO16` RX / `GPIO17` TX)** equipped with normal-biased bidirectional level shifting (3.3V $\leftrightarrow$ 5V).
+OpenHVAC Rev 1.0 integrates an **ESP32-WROOM-32UE** paired with a wide-input switching buck converter (with ADC monitoring on `GPIO33`) and a dedicated **Hardware HVAC UART (`GPIO16` RX / `GPIO17` TX)** equipped with normal-biased bidirectional level shifting (3.3V $\leftrightarrow$ 5V).
 
 ```
                       +---------------------------------------+
@@ -19,7 +19,7 @@ OpenHVAC Rev 1.0 integrates an **ESP32-WROOM-32UE** paired with a wide-input swi
                       +-------------------+-------------------+
                       |                                       |
                       v                                       v
-          [Hardware UART0 (Console)]              [Hardware UART2 (HVAC)]
+          [Hardware UART0 (Console)]              [Hardware UART1 (HVAC)]
           - GPIO1 (TX0) / GPIO3 (RX0)             - GPIO16 (RX2) / GPIO17 (TX2)
           - 115200 baud factory / diag            - Level-shifted 3.3V <-> 5V
                       |                                       |
@@ -31,7 +31,7 @@ OpenHVAC Rev 1.0 integrates an **ESP32-WROOM-32UE** paired with a wide-input swi
 
 | Tier | Interface Architecture | OpenHVAC Rev 1.0 Status | Description |
 | :--- | :--- | :--- | :--- |
-| **Tier 1** | **Direct TTL UART (5V / 3.3V)** | **Supported** | Direct connection to OpenHVAC level-shifted UART2 (`GPIO16/17`). |
+| **Tier 1** | **Direct TTL UART (5V / 3.3V)** | **Supported** | Direct connection to OpenHVAC level-shifted HVAC UART (`GPIO16/17`). |
 | **Tier 2** | **RS-485 Differential Bus** | **Unsupported (Rev 1.0)** | Requires an external RS-485 transceiver (e.g., MAX3485 / SP3485). |
 | **Tier 3** | **LIN / 1-Wire / SPI / Carrier**| **Unsupported (Rev 1.0)** | Requires specialized analog demodulation, LIN transceivers, or SPI. |
 

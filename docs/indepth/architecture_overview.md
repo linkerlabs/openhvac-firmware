@@ -1,86 +1,63 @@
 # OpenHVAC Firmware Architecture Overview
 
-> **Deep-Dive Architectural Guide for the OpenHVAC C++ Core Subsystems**  
-> *Target: High-reliability, commercial open-source smart HVAC controller platform on ESP32.*
+> The map of the C++ core: how it is organized, in what order it starts and runs, and which invariants every
+> change must preserve. Each domain has its own module spec (linked in §3). Start at [`../README.md`](../README.md)
+> for the full chapter list.
 
 ---
 
-## 1. Architectural Philosophy: The Pure Mediator & Orchestrator
+## 1. Philosophy: A Mediator Over Autonomous Domains
 
-The OpenHVAC firmware architecture is structured around **Clean Architecture**, **Domain-Driven Design (DDD)**, and **Strict Decoupling**.
+`OpenHVACCore` (`components/openhvac_core/openhvac_core.{h,cpp}`) is an ESPHome `Component` with two jobs and no more:
 
-In traditional embedded and ESPHome projects, the central component frequently degenerates into an unmaintainable "God Object" holding global states, hardware pointers, formatting routines, and pass-through wrappers.
+1. **Orchestrate**: decide the order in which subsystems start (`setup()`) and run (`loop()`).
+2. **Mediate**: own each subsystem as a private member and expose typed reference accessors.
 
-OpenHVAC enforces a strict architectural boundary:
-1. **The Core Component (`OpenHVACCore`) is exclusively an Orchestrator and Mediator**:
-   - **Orchestration**: Owns subsystem initialization order in `setup()` and cooperative tick dispatching in `loop()`.
-   - **Mediation**: Encapsulates 7 specialized subsystems as private members and exposes clean, typed reference accessors (`core.power()`, `core.bus()`, `core.diag()`, `core.telemetry()`, `core.ota()`, `core.identity()`, `core.lifecycle()`).
-   - **Zero Pointer Caching**: Holds zero raw component pointers (`uart_`, `climate_`, `hw_`) and zero heap strings.
-   - **Zero Pass-Through Facades**: Holds zero forwarding wrappers duplicating subsystem functionality.
-2. **Subsystems are Autonomous Domain Bounded Contexts**:
-   - Each module owns its internal data structures, state machines, and hardware registers.
-   - Modules communicate across clear interfaces rather than mutating each other's internals.
+It holds no hardware pointers of its own, no cached strings and no pass-through wrappers. Subsystems never hold a
+pointer back to the core; they receive data as arguments (`const BoardProfile *`, `uint32_t now`) or push results out
+through callbacks that the core wires up.
 
 ```mermaid
 graph TD
-    subgraph Core ["OpenHVACCore (Pure Mediator & Orchestrator - 65 Lines)"]
-        Setup["setup() : Ordered Boot Sequencing"]
-        Loop["loop() : Cooperative Tick Dispatch"]
+    subgraph Core["OpenHVACCore (orchestrator and mediator)"]
+        S["setup(): bootstrap_hardware, wire_subsystems, dispatch_boot_verdicts"]
+        L["loop(): cooperative tick"]
     end
 
-    subgraph Subsystems ["Autonomous Subsystem Domains"]
-        PWR["power() : PowerMonitor"]
-        BUS["bus() : BusMonitor"]
-        DIAG["diag() : DiagServer"]
-        TELEM["telemetry() : TelemetryStreamer"]
-        OTA["ota() : OtaSlotManager"]
-        ID["identity() : HardwareIdentity"]
-        LC["lifecycle() : SystemLifecycle"]
+    subgraph Domains["Subsystems (accessor in brackets)"]
+        ID["HardwareIdentity [identity]"]
+        PWR["PowerMonitor [power]"]
+        LC["SystemLifecycle [lifecycle]"]
+        OTA["OtaSlotManager [ota]"]
+        BUS["BusMonitor [bus]"]
+        TEL["TelemetryStreamer [telemetry]"]
+        DIAG["DiagServer [diag]"]
+        EVT["EventDispatcher [events]"]
+        LED["StatusLedManager [led]"]
     end
 
-    subgraph External ["External Planes & Hardware"]
-        HW_UART["Physical HVAC UART Bus (GPIO16/17)"]
-        HW_ADC["Analog Rail Monitor (GPIO33)"]
-        HW_LED["Status Indicator (GPIO2)"]
-        HW_RTC["Silicon RTC Memory & Reset Controller"]
-        NET_TCP["Diagnostic Client (Port 8888)"]
-        HA_API["Home Assistant Native API (Port 6053)"]
-        YAML_LAMBDA["ESPHome YAML Lambdas"]
+    subgraph Pure["Pure / static helpers"]
+        SBX["UartSandbox (linker wrappers)"]
+        EVAL["SystemEvaluator (verdicts)"]
+        DISP["TelemetryDispatcher (JSON slices)"]
+        FAULT["FaultInjector (bench only)"]
     end
 
-    Core --> PWR
-    Core --> BUS
-    Core --> DIAG
-    Core --> TELEM
-    Core --> OTA
-    Core --> ID
-    Core --> LC
-
-    PWR --> HW_ADC
-    BUS --> HW_UART
-    DIAG --> NET_TCP
-    TELEM --> HA_API
-    LC --> HW_RTC
-    LC --> HW_LED
-    YAML_LAMBDA -.-> Core
+    Core --> ID & PWR & LC & OTA & BUS & TEL & DIAG & EVT & LED
+    BUS -.frame and link callbacks.-> Core
+    LC -.stability and recovery callbacks.-> Core
+    EVAL -.reads.-> Core
+    DISP -.reads.-> Core
 ```
 
----
-
-## 2. Bounded Context Map
-
-The OpenHVAC C++ firmware is partitioned into four major bounded contexts:
-
-| Bounded Context | Primary Modules | Domain Invariant & Responsibility |
-| :--- | :--- | :--- |
-| **1. Silicon & Hardware Identity** | `HardwareIdentity`, `BoardResolver`, `FactoryData`, `ProvisioningGuard`, `PowerMonitor` | Guarantees hardware safety before booting. Reads OTP eFuse and factory NVS (`0x3FF000`). Enforces universal hardware profile matching. Monitors 3.3V power rails and drives level-shifter enables. |
-| **2. Physical HVAC Bus & Protocol** | `BusMonitor`, `HvacConfigManager`, `HvacProtocolConfig` | Physical UART hardware interface. Dynamic recipe management (baud/parity/stop bits/inversion) committed to NVS. Autonomous polarity self-healing and framing error watchdog. |
-| **3. Lifecycle & Failsafe Rollback** | `SystemLifecycle`, `OtaSlotManager`, `ProvisioningGuard` | Silicon boot counting in RTC RAM, brownout tracking, and 30-second stability qualification. Dual-OTA slot safety inspection, anti-rollback enforcement, and crash-loop recovery. |
-| **4. Observability & Diagnostics** | `TelemetryStreamer`, `DiagServer`, `BootBanner`, `FlightLogBuffer`, `DiagnosticTagFilter`, `DiagnosticTelemetrySnapshot`, `system_info` | High-frequency bus sniffing and flight recording. Out-of-band TCP diagnostic server (port 8888). Direct Home Assistant telemetry event streaming. Console banner emission via `fputs`. |
+The component list a YAML lambda can reach is exactly the accessor set on `OpenHVACCore`:
+`power()`, `bus()`, `diag()`, `telemetry()`, `ota()`, `identity()`, `lifecycle()`, `events()`, `led()`.
 
 ---
 
-## 3. High-Level Subsystem Topology & Interactions
+## 2. Boot and Runtime Order
+
+### 2.1 `setup()` (`openhvac_core.cpp`)
 
 ```mermaid
 sequenceDiagram
@@ -91,63 +68,114 @@ sequenceDiagram
     participant PG as ProvisioningGuard
     participant PWR as PowerMonitor
     participant BUS as BusMonitor
-    participant TELEM as TelemetryStreamer
-    participant BANNER as BootBanner
+    participant TEL as TelemetryStreamer
+    participant EV as EventDispatcher
 
-    Note over Core,BANNER: Phase 1: Boot Orchestration (setup)
-    Core->>LC: setup(status_led, current_mode)
-    Note over LC: Decodes reset reason & evaluates BOOT-pin window (500ms)
-    Core->>ID: resolve()
-    Note over ID: Reads eFuse BLK3 & 0x3FF000 Factory Data -> matches Rainbow Table
-    Core->>PG: halt_if_unprovisioned(status_led)
-    Note over PG: Stalls safely if silicon has no cryptographic identity
-    Core->>PWR: setup(hw_profile)
-    Note over PWR: Initializes ADC & samples cold rail voltage (V_cold)
-    Core->>BUS: setup(core)
-    Note over BUS: Applies NVS protocol recipe to UART2 registers
-    Core->>TELEM: setup(core)
-    Note over TELEM: Hooks climate state & logger interceptors
-    Core->>BANNER: dump(core, nullptr)
-    Note over BANNER: Emits cold boot banner over UART0
-
-    Note over Core,BANNER: Phase 2: Cooperative Runtime (loop)
-    loop Cooperative Loop Tick
-        Core->>LC: loop(now, core)
-        Note over LC: Loop profiling, Wi-Fi RF dip capture, 30s stability qualification
-        Core->>BUS: loop(boot_time)
-        Note over BUS: Polls UART hardware flags & triggers auto-polarity if needed
-        Core->>TELEM: loop(now, core)
-        Note over TELEM: Periodic health telemetry when verbose debug is enabled
-    end
+    Note over Core: bootstrap_hardware()
+    Core->>Core: anchor binary descriptor in .rodata
+    Core->>LC: setup(): RTC init, reset reason, boot-pin window
+    Core->>ID: resolve(): eFuse, factory_data, rainbow table
+    Core->>PG: halt_if_unprovisioned()
+    Core->>Core: self-calibration only in NO_RADIO_CAL mode
+    Core->>PWR: setup(profile): cold voltage baseline
+    Core->>Core: status LED setup
+    Note over Core: wire_subsystems()
+    Core->>BUS: frame callback -> telemetry, hvac-online callback -> banner and event
+    Core->>BUS: setup(): load recipe, apply UART config
+    Core->>Core: diag server on-connect -> telemetry.on_diag_connect
+    Core->>TEL: setup(diag)
+    Core->>LC: stability and recovery-cleared callbacks -> events
+    Core->>BUS: link callback -> events
+    Note over Core: dispatch_boot_verdicts()
+    Core->>EV: trial started, safe recovery entered, rollback, profile mismatch
+    Core->>Core: boot banner on UART0
 ```
 
+`FaultInjector::init()` and `on_setup_stage()` run first; both are no-ops unless the build defines `OPENHVAC_FAULT_INJECTION`.
+
+### 2.2 `loop()` Tick Order
+
+1. `FaultInjector::on_loop_tick` (bench builds only).
+2. `PowerMonitor::loop()` and the hardware-safe predicate (`!profile_mismatch && !power_fault`).
+3. `SystemLifecycle::loop()`: loop profiling, probation qualification, state evaluation.
+4. `handle_wifi_association()`: on first Wi-Fi connection record association time, take the post-RF voltage sample,
+   start the diagnostic TCP server (port 8888), print the Wi-Fi marker.
+5. Unless in Safe Recovery: `BusMonitor::loop()` then `DiagServer::loop()`.
+6. `TelemetryStreamer::loop()`: orchestrator pacing, 250 ms sampling, 10 s health block.
+7. `EventDispatcher`: submit the power-fault state, then `loop()` for latched and debounced events.
+8. Status LED tick.
+
+### 2.3 Safe Recovery
+
+When a committed image has crashed three or more times in a row, `SystemLifecycle` enters `SAFE_RECOVERY`: the bus
+monitor and diagnostic server are skipped, Wi-Fi is forced on, and OTA stays reachable. It clears itself after 30 s of
+stable runtime with network proof of life. Details: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md).
+
 ---
 
-## 4. Subsystem Interaction Matrix
+## 3. Domain Map
 
-| Subsystem | Calls Into | Called By | Shared State / Coupling |
+| Domain | Primary modules | Spec | Tests |
 | :--- | :--- | :--- | :--- |
-| **`OpenHVACCore`** | All 7 subsystems | ESPHome runtime (`Component`) | Holds member instances; mediates accessors. |
-| **`HardwareIdentity`** | `BoardResolver`, `FactoryData` | `OpenHVACCore`, `SystemLifecycle`, `DiagnosticTelemetrySnapshot`, YAML | Owns `BoardProfile` pointer and PCB revision strings. |
-| **`PowerMonitor`** | `openhvac_hal` (ADC) | `OpenHVACCore`, `SystemLifecycle`, `DiagnosticTelemetrySnapshot`, YAML | Measures supply voltage against hardware profile limits. |
-| **`BusMonitor`** | `HvacConfigManager`, ESP32 UART LL | `OpenHVACCore`, `DiagServer`, `TelemetryStreamer`, YAML | Holds protocol recipe; buffers sniffer frames; interacts with `core_` pointer. |
-| **`SystemLifecycle`** | ESP-IDF OTA API, RTC RAM, `PowerMonitor` | `OpenHVACCore`, `BusMonitor`, `TelemetryStreamer`, YAML | Manages RTC boot counters and 30-second stability trial latch. |
-| **`OtaSlotManager`** | ESP-IDF OTA & Image API, `SystemLifecycle` | `OpenHVACCore`, YAML lambdas | Inspects inactive flash partition; coordinates slot swaps. |
-| **`DiagServer`** | LwIP TCP Sockets | `OpenHVACCore`, `BusMonitor`, `TelemetryStreamer` | Out-of-band TCP server streaming sniffer frames and flight logs. |
-| **`TelemetryStreamer`** | `FlightLogBuffer`, `DiagnosticTagFilter`, Home Assistant API | `OpenHVACCore`, `BusMonitor`, YAML | Intercepts logger tags, captures climate state, streams telemetry events. |
+| Silicon identity and provisioning | `BoardResolver`, `HardwareIdentity`, `FactoryData`, `ProvisioningGuard`, `FactoryCalibration`, descriptor, HAL | [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md) | `test_factory_structs`, `test_factory_calibration` |
+| Power | `PowerMonitor`, `DcSignalFilter`, `TransientValleyDetector`, `AnalogNoiseAnalyzer` | [`power_monitoring.md`](power_monitoring.md) | `test_power_monitor` |
+| Lifecycle and OTA | `SystemLifecycle`, `OtaSlotManager`, `BootQualifier`, `PartitionInspector`, `SystemEvaluator` | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) | `test_system_lifecycle`, `test_ota_rollback`, `test_ota_multi_boot`, `test_system_evaluator` |
+| HVAC bus and recipes | `BusMonitor`, `HvacConfigManager` | [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) | `test_bus_monitor`, `test_hvac_config` |
+| Peripheral protection | `UartSandbox` | [`uart_sandbox.md`](uart_sandbox.md) | `test_uart_sandbox` |
+| Observability | `TelemetryStreamer`, `DiagServer`, `DiagOrchestrator`, `FlightLogBuffer`, `DiagnosticTagFilter`, `BootBanner`, `TelemetryDispatcher` | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) | `test_diag_orchestrator`, `test_flight_log_buffer`, `test_diagnostic_tag_filter`, `test_telemetry_dispatcher` |
+| Events and indicator | `EventDispatcher`, `ConnectionLatch`, `EgressDebouncer`, `StatusLedManager` | [`events_and_status_led.md`](events_and_status_led.md) | `test_event_dispatcher`, `test_status_led` |
+| Storage | partition table, factory block, NVS, RTC | [`storage_and_partitions.md`](storage_and_partitions.md) | `test_factory_structs`, `test_hvac_config` |
+| Utilities | `BoundedJsonWriter`, `WindowedMetric`, `system_info`, `openhvac_math` | covered in the specs above | `test_bounded_json_writer`, `test_metric_recorder`, `test_system_info`, `test_openhvac_math` |
+| Captive portal | vendored ESPHome `captive_portal` with a custom UI | [`captive_portal.md`](captive_portal.md) | none |
 
 ---
 
-## 5. Architectural Invariants & Safety Guardrails
+## 4. External Interfaces
 
-1. **Deterministic Static Allocation**:
-   - Zero heap fragmentation during steady-state operation.
-   - Ring buffers (`FlightLogBuffer`, sniffer frames in `BusMonitor`) are allocated with fixed bounds at compile time.
-2. **ESP-IDF Nano-Format Safety (`fputs` Enforcement)**:
-   - All multi-line banners, cold boot tokens, and formatted telemetry are emitted via `fputs(str, stdout); fflush(stdout);` to bypass the 256-byte stack limit of ESP-IDF's minimal `vsnprintf`.
-3. **Silicon Protection (Fail-Fast Gate)**:
-   - If a board lacks valid provisioning in eFuse or Factory Data sector (`0x3FF000`), `ProvisioningGuard::halt_if_unprovisioned()` immediately suspends execution with a 1Hz safe blink pattern, protecting external hardware and level shifters.
-4. **Autonomous Polarity Healing**:
-   - If an inverted HVAC connection (e.g. Hisense) causes excessive framing errors within the initial grace window, `BusMonitor` autonomously toggles UART polarity and commits the recipe to user NVS without requiring manual user intervention.
-5. **Anti-Rollback Dual-Slot OTA**:
-   - New firmware boots in trial mode. If it reboots or crashes twice before 30 seconds of stable runtime, `SystemLifecycle` automatically condemns the slot and rolls back to the previous stable partition.
+| Interface | Port / Pins | Purpose |
+| :--- | :--- | :--- |
+| ESPHome Native API | TCP 6053 | Home Assistant control plane, services, `request_telemetry`, events |
+| ESPHome OTA | TCP 3232 | Firmware updates; advertised on mDNS as `_linkerlabs._tcp` |
+| Web server and captive portal | TCP 80 | Fallback AP configuration and web OTA |
+| Diagnostic stream | TCP 8888 | Live bus sniffer and flight log, 10 s inactivity watchdog |
+| HVAC UART | `GPIO17` TX, `GPIO16` RX on `UART_NUM_1` | Indoor unit bus (see [`uart_sandbox.md`](uart_sandbox.md)) |
+| Console / flasher | `GPIO1` TX, `GPIO3` RX on `UART_NUM_0`, 115200 | Boot banner, factory jig |
+| Rail monitor | `GPIO33` (ADC1) | 3.3 V buck rail through a 2x divider |
+| Status LED | `GPIO2` (strapping pin) | Local indicator |
+
+Toolchain: ESPHome core 2026.10.2 on ESP-IDF 5.5.6, built in the `ghcr.io/esphome/esphome` container.
+
+---
+
+## 5. Architectural Invariants
+
+These hold today and are enforced by code, tests or `AGENTS.md`. A change that breaks one needs an explicit decision.
+
+1. **Mediator purity.** `OpenHVACCore` orchestrates and mediates only. No subsystem points back at it.
+2. **Cooperative, non-blocking runtime.** Nothing in `loop()` blocks. The documented exceptions are boot-time (boot-pin window,
+   unprovisioned halt), the 200 ms delay before a slot-swap restart, and the bounded connect-time yield in `DiagServer`.
+3. **Zero heap in hot paths.** Algorithmic primitives are fixed-size and `static_assert`-checked
+   (`PowerMonitor` is at most 128 bytes and trivially destructible). Known remaining allocations are listed in
+   [`architecture_audit_status.md`](architecture_audit_status.md).
+4. **No dynamic values in build hashes.** Timestamps are never injected into YAML or substitutions; the compile-time
+   `__DATE__ __TIME__` macros supply them, so the ESPHome object cache stays valid.
+5. **Console output uses `fputs` + `fflush`** for pre-formatted text, and `snprintf` into a known-size buffer for dynamic text. Never
+   `printf("%s", ...)`: the nano `vsnprintf` aborts on a formatted output beyond 256 bytes.
+6. **Hardware identity is read-only on the device.** eFuse and `factory_data` are written only by factory tooling.
+7. **Polarity is deterministic.** The firmware never flips line polarity on its own; recipes come from the brand default
+   or from Home Assistant, and `BusMonitor` only reports `POLARITY_INVERTED` as a diagnosis.
+8. **Counters live in RTC RAM, not flash.** Boot and crash counters and the trial latch never wear the flash.
+9. **Third-party drivers cannot touch the console UART or system pins.** Enforced at link time by `UartSandbox`.
+10. **OTA is trial-then-commit.** A new image is committed only after qualification; a failure reverts to the previous slot.
+11. **Single source of truth for boards.** `yaml/board/<board>.yaml` plus `partitions.csv`; tools read them through
+    `toolchain.boards.load_board_profile`, with no scattered fallback dictionaries.
+
+---
+
+## 6. Components Outside the Core
+
+- **`components/captive_portal/`**: a copy of the ESPHome captive portal with OpenHVAC's page, built from
+  `web/index.html` into a gzip header by `toolchain/pack_portal.py` (see [`captive_portal.md`](captive_portal.md)).
+- **`yaml/`**: `board/` (hardware profile and partitions), `services/` (`core.yaml`, `common.yaml`: the shared API
+  services and sensors), `brands/` (one file per HVAC protocol integration); composed per build by `toolchain/composer.py`.
+- **`toolchain/`, `production/`**: build, release, factory and test tooling (see the chapter list in [`../README.md`](../README.md)).

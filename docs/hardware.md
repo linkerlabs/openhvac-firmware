@@ -56,16 +56,12 @@ Different HVAC manufacturers use varying logic levels on their expansion headers
 * OpenHVAC hardware integrates dedicated hardware level shifting to safely isolate the 3.3V ESP32 I/O lines from 5V bus spikes and floating voltages.
 * The lines are normal-biased with pull-up resistors to prevent spurious serial frames during MCU reset.
 
-### 2. Analog Power Monitoring (Rainbow Table Hardware Abstraction)
-Power telemetry is decoupled from static YAML pinouts and driven by the C++ **Rainbow Table** contract (`components/openhvac_core/board_profile.h`):
-* **Rev 1.0 (Output Rail Sense)**: Sensed through a 2× 100kΩ divider on `GPIO33` (`divider_ratio = 2.0f`). Acceptance window: $3.0\text{V} - 3.6\text{V}$.
-* **Rev 1.1+ (Input Bus Sense)**: Sensed directly on the raw HVAC input line on `GPIO36` via $100\text{k}\Omega / 6.8\text{k}\Omega$ divider (`divider_ratio = 15.70588f`). Acceptance window: $4.2\text{V} - 24.0\text{V}$ (keeps buck converter above dropout floor across both 5V Daikin and 12V Mitsubishi systems).
-* **Dynamic Reading**: `openhvac_core` samples the active ADC pin using `analogReadMilliVolts(hw.adc_pin)`, applying the ESP32's internal factory eFuse calibration curves and multiplying by the table's mathematically enforced divider ratio.
-* **Home Assistant Entities**:
-  * **`OpenHVAC Supply Voltage`**: Numeric measurement in Volts.
-  * **`OpenHVAC Power Health`**: Dynamic status text (`"Healthy"`, `"Undervoltage (HVAC line below 4.2V buck dropout)"`, `"Brownout Risk"`).
-  * **`OpenHVAC Power Supply Fault`**: Problem binary sensor alerting when supply voltage leaves the board's acceptance window.
-  * **`OpenHVAC Power Topology`**: `"Internal 3.3V Rail"` vs `"HVAC Bus Line"`.
+### 2. Analog Power Monitoring
+Power telemetry is driven by the resolved hardware profile (`components/openhvac_core/modules/hardware/board_variants.h`), not by YAML pins:
+* **Rev 1.0 (output rail sense):** the 3.3 V buck output is sensed on `GPIO33` through a 2x 100 kOhm divider (`divider_ratio = 2.0`) with a 0.1 uF filter capacitor. Acceptance window 3.0 V to 3.6 V.
+* **Rev 1.1+ (input bus sense):** the raw HVAC input line is sensed on `GPIO36` through a 100 kOhm / 6.8 kOhm divider (`divider_ratio = 15.70588`). Acceptance window 4.2 V to 24.0 V, which keeps the buck converter above its dropout floor on both 5 V Daikin and 12 V Mitsubishi systems.
+* **Reading:** the ADC value is read in millivolts with the ESP32 factory calibration curve applied by the HAL, multiplied by the profile's divider ratio, smoothed, and classified. See [`indepth/power_monitoring.md`](indepth/power_monitoring.md).
+* **Home Assistant:** the `Power Supply Voltage` sensor, and the `power` / `live` telemetry slices (`power_status`: `nominal`, `rf_sag_warning`, `brownout_risk`), plus `power_fault_triggered` / `power_fault_cleared` events.
 
 ### 3. Factory & Diagnostic Interface
 The board exposes `TX0` (`GPIO1`) and `RX0` (`GPIO3`) on a standardized test header:
@@ -76,66 +72,38 @@ The board exposes `TX0` (`GPIO1`) and `RX0` (`GPIO3`) on a standardized test hea
 
 ## 🆔 Hardware Identity & Rainbow Table Silicon Architecture
 
-To prevent software/hardware desynchronization, eliminate multi-binary firmware forks, and protect against flash corruption, OpenHVAC binds physical silicon identity to an immutable C++ **Rainbow Table** contract (`components/openhvac_core/board_profile.h`).
+One firmware binary per brand runs on every supported PCB revision. The board identity is read from silicon at boot and matched against an immutable table (the "Rainbow Table") that is compiled into read-only flash.
 
 ```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                   THE OPENHVAC RAINBOW ARCHITECTURE                    │
-└────────────────────────────────────────────────────────────────────────┘
-
-  1. IMMUTABLE SILICON STRAP (ESP32 EFUSE_BLK3 / Factory NVS @ 0xf000)
-     └── Read on boot: magic 0x48564143 ("HVAC"), pcb_minor (0=Rev 1.0, 1=Rev 1.1...)
-                            │
-                            ▼
-  2. FLASH .RODATA RAINBOW CONTRACT (components/openhvac_core/board_profile.h)
-     const BoardProfile HARDWARE_VARIANTS[] = {
-       [0] = { "Rev 1.0", "OH-ESP32-R10", GPIO33,  2.0f,      3.0V-3.6V,  ... },
-       [1] = { "Rev 1.1", "OH-ESP32-R11", GPIO36, 15.70588f,  4.2V-24.0V, ... },
-     };
-                            │
-                            ▼
-  3. UNIVERSAL PER-BRAND BINARY (One Firmware Runs on ALL PCB Spins)
-     ├── openhvac-daikin.bin (Automatically detects Rev 1.0 or Rev 1.1 at 0ms)
-     ├── Dynamic ADC: analogReadMilliVolts(hw.adc_pin) * hw.divider_ratio
-     └── Safe Operating Windows: Auto-detects brownout / overvoltage limits
+  1. SILICON IDENTITY (read-only on the device)
+     ├── eFuse BLK3 (12 bytes: revision, variant, build week, CRC-16)       -> production boards
+     └── factory_data partition @ 0x3FF000 (96-byte block)                  -> bench prototypes (eFuse blank)
+                            |
+                            v
+  2. RAINBOW TABLE in .rodata (components/openhvac_core/modules/hardware/board_variants.h)
+       [0] Rev 1.0  OH-ESP32-R10  GPIO33   2.0x      3.0 V - 3.6 V
+       [1] Rev 1.1  OH-ESP32-R11  GPIO36   15.706x    4.2 V - 24.0 V
+                            |
+                            v
+  3. ONE BINARY PER BRAND: pins, divider and safe window come from the matched profile
 ```
 
-### 1. The Rainbow Table (`components/openhvac_core/board_profile.h`)
-The Rainbow Table is baked directly into the binary's read-only data segment (`.rodata`). It is mathematically impossible for user resets or flash wear to corrupt pinouts or divider ratios.
+| PCB Revision | Commercial SKU | ADC Pin | Divider | Target | Acceptance Range |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Rev 1.0** | `OH-ESP32-R10` | `GPIO33` | 2.000x (100 kOhm / 100 kOhm) | Internal 3.3 V rail | 3.0 V - 3.6 V |
+| **Rev 1.1** | `OH-ESP32-R11` | `GPIO36` | 15.706x (100 kOhm / 6.8 kOhm) | HVAC bus line | 4.2 V - 24.0 V |
 
-| PCB Revision | Commercial SKU | ADC Pin | Resistor Ratio | Target Topology | Acceptance Range | Shifter Reset |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Rev 1.0** | `OH-ESP32-R10` | `GPIO33` | $2.000\times$ ($100\text{k}\Omega / 100\text{k}\Omega$) | Internal 3.3V Rail | $3.0\text{V} - 3.6\text{V}$ | Hardwired |
-| **Rev 1.1** | `OH-ESP32-R11` | `GPIO36` | $15.706\times$ ($100\text{k}\Omega / 6.8\text{k}\Omega$) | HVAC Bus Line | $4.2\text{V} - 24.0\text{V}$ | Optional |
+### Resolution order (`BoardResolver::get()`)
+1. **eFuse OTP:** valid `magic`, schema 1 and CRC-16 -> production board.
+2. **Factory data partition:** eFuse blank but a valid 96-byte block at `0x3FF000` -> *bench prototype*.
+3. **Neither:** the board is *unprovisioned* and the firmware halts with a blinking LED until `factory_data` is flashed.
+4. A revision that is not in the table is flagged as a *profile mismatch* (hardware-safe flag cleared, `profile_mismatch` event).
 
-### 2. Strapping Resolution Hierarchy (`BoardResolver::get()`)
-On boot, `openhvac_core` resolves the active hardware contract using a 3-tier hierarchy:
-1. **Tier 1 (eFuse OTP)**: Reads `EFUSE_BLK3` for magic `0x48564143` ("HVAC") and `pcb_minor`. Permanent, tamper-proof, and cannot be wiped.
-2. **Tier 2 (Factory NVS `0xf000`)**: If eFuse is unburned (e.g. pilot boards), loads `board_rev_minor` from the dedicated `factory_cal` partition.
-3. **Tier 3 (Safe Fallback)**: If running on a generic raw dev board, defaults safely to Index 0 (`Rev 1.0`).
+### What is stored where
+The factory block carries only identity (revision, variant, build year and week, key id, SKU, hardware flags) and a signature field; it does **not** carry ADC calibration constants. Full layout, partition map and the tooling that writes it: [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md). Behavior and open issues (for example, the signature is not verified on the device): [`indepth/hardware_identity_and_provisioning.md`](indepth/hardware_identity_and_provisioning.md).
 
-### 3. Factory Calibration Partition (`factory_cal` @ `0xf000`)
-The OpenHVAC partition table allocates a dedicated 16 KB read-only calibration partition:
-* **Partition Offset**: `0xf000` (before the application partition `0x10000`).
-* **Namespace**: `openhvac`
-* **Canonical 7 Keys**:
-
-| Key | Type | Size | Example | Purpose |
-| :--- | :--- | :--- | :--- | :--- |
-| `board_name` | `string` | 8 B | `"openhvac"` | Model family identifier |
-| `board_rev_major` | `u8` | 1 B | `1` | Hardware major version |
-| `board_rev_minor` | `u8` | 1 B | `0` | Hardware minor version |
-| `mfg_batch` | `string` | 7 B | `"2026-B1"` | Factory manufacturing lot code |
-| `schema_version` | `u8` | 1 B | `1` | NVS layout schema version |
-
-### 4. Diagnostic Supervisory Sensors in Home Assistant
-OpenHVAC exposes full hardware telemetry directly to Home Assistant under the Diagnostic category:
-* **`OpenHVAC Supply Voltage`**: Real-time line voltage measured dynamically from the active ADC pin.
-* **`OpenHVAC Power Health`**: Human-readable diagnostic text (`"Healthy"`, `"Undervoltage (HVAC line below 4.2V buck dropout)"`, `"Brownout Risk"`).
-* **`OpenHVAC Power Supply Fault`**: Problem binary sensor alerting when voltage leaves acceptance bounds.
-* **`OpenHVAC Power Topology`**: `"Internal 3.3V Rail"` vs `"HVAC Bus Line"`.
-* **`OpenHVAC Hardware Identity`**: `openhvac Rev 1.0 [OH-ESP32-R10] (Factory NVS)`
-* **`OpenHVAC Build Tracking`**: `main@5f43ada-dirty` (Git branch, commit hash, and dirty status)
-* **`OpenHVAC Boot Count`**: Total lifetime reboot counter persisted in RTC memory.
-* **`OpenHVAC Last Reset Reason`**: Human-readable reboot reason (e.g. `Power-on Reset`, `Software Reset`, `Watchdog Reset`).
-* **`OpenHVAC HVAC Library`**: Active integration and upstream protocol version.
+### Diagnostic information in Home Assistant
+The firmware publishes few native entities and exposes the rest on demand:
+* **Entities:** `Power Supply Voltage`, `Internal Temperature`, `WiFi Signal`, `Uptime`, `Restart Controller` and the climate entity.
+* **Telemetry service `request_telemetry`** with subpath `static` (identity, firmware, board, boot count, build time), `live`, `ota`, `power`, `bus` or `system`. Fields: [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) §3.3.
+* **Events** `esphome.openhvac_event` for rollbacks, trials, safe recovery, power faults and bus link changes: [`indepth/events_and_status_led.md`](indepth/events_and_status_led.md).

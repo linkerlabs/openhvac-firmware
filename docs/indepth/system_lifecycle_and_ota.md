@@ -1,0 +1,330 @@
+# Module Specification: System Lifecycle & Dual-OTA Rollback
+
+> `SystemLifecycle`, `OtaSlotManager`, `BootQualifier`, `PartitionInspector`, the RTC store and `SystemEvaluator`.
+> Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md). Partition layout: [`storage_and_partitions.md`](storage_and_partitions.md).
+> User-visible events: [`events_and_status_led.md`](events_and_status_led.md).
+
+---
+
+## 1. Domain Identity & Bounded Context
+
+| Attribute | Specification |
+| :--- | :--- |
+| **Module Names** | `SystemLifecycle`, `OtaSlotManager`, `BootQualifier`, `PartitionInspector`, `SystemRtcStore`, `SystemEvaluator` |
+| **Source Directory** | `components/openhvac_core/modules/lifecycle/` |
+| **Domain Scope** | Boot supervision, OTA trial and rollback, crash-loop recovery, health verdicts |
+| **Mediator Accessors** | `core.lifecycle()`, `core.ota()` |
+| **Primary Consumers** | `OpenHVACCore`, `EventDispatcher` (callbacks), `TelemetryDispatcher` (`ota`, `system`, `live` slices), YAML services (`rollback_boot_slot`) |
+| **Tests** | `test_system_lifecycle.cpp` (11), `test_ota_rollback.cpp` (7), `test_ota_multi_boot.cpp` (8), `test_system_evaluator.cpp` (4) |
+
+### 1.1 Architectural Purpose
+
+A device installed behind an air conditioner cannot be power-cycled by hand, so a bad update must be undone without
+help. The design rests on three ideas:
+
+1. **Trial, then commit.** A newly installed image runs in *probation*. It is committed only after it proves itself;
+   otherwise the bootloader rolls back to the previous slot.
+2. **Router-independent proof.** Qualification checks memory, scheduler health and ESPHome readiness. A home router
+   that is down must not condemn a good image, but a device that never reaches Wi-Fi must not stay orphaned either.
+3. **Recovery without hopping.** A crash loop on an already-committed image enters *Safe Recovery* on the same slot
+   (peripheral polling bypassed, OTA still reachable). It does not switch partitions.
+
+### 1.2 Boundary Guardrails
+
+- **Strictly owns**
+  - The unified RTC record (`SystemRtcStore`): boot, brownout and unstable-reboot counters, trial latch, rollback alert.
+  - Probation timing, qualification verdicts and the rollback decision.
+  - Inspection of the inactive slot and the guarded slot swap.
+  - The pure verdict functions that turn raw state into `verified/verifying/rolled_back/degraded`.
+- **Strictly delegated / out of bounds**
+  - Wi-Fi association and Diag server startup: `OpenHVACCore::handle_wifi_association()`. `SystemLifecycle` only stores the result (`record_wifi_connected`).
+  - Emitting Home Assistant events: `EventDispatcher` via callbacks.
+  - Writing OTA images: ESPHome's OTA component; this module only decides whether to boot or revert.
+  - Brownout electrical analysis: `PowerMonitor`.
+
+---
+
+## 2. Architecture & State Model
+
+### 2.1 Component Architecture
+
+```mermaid
+classDiagram
+    class SystemLifecycle {
+        -LifecycleState state_
+        -OtaBootState ota_state_
+        -LoopProfile loop_profile_
+        +setup(led, mode) RadioMode
+        +init()
+        +loop(now, hw_safe, wifi)
+        +poll_runtime(...)
+        +is_safe_recovery() bool
+        +is_ota_trial() bool
+    }
+    class OtaSlotManager {
+        <<static helpers + instance inspector>>
+        +arm_trial_rollback(addr)
+        +evaluate_trial_boot(unstable) bool
+        +commit_stable_slot() bool
+        +detect_and_acknowledge_rollback()
+        +execute_safe_slot_swap() bool
+        +inspect_inactive_slot()
+    }
+    class BootQualifier {
+        <<static>>
+        +gather_metrics(...)
+    }
+    class PartitionInspector {
+        <<static>>
+        +inspect_inactive_slot(brand)
+    }
+    class SystemRtcStore {
+        <<RTC_NOINIT, 44 B>>
+        magic, firmware_token
+        boot_count, unstable_reboot_count
+        brownout_count, prev_uptime_sec
+        trial_active, fallback_address
+        rollback_count, pending_alert
+        last_fail_reset_code
+    }
+    class SystemEvaluator {
+        <<pure>>
+        +evaluate(core) SystemVerdict
+    }
+    SystemLifecycle --> OtaSlotManager : trial and rollback
+    SystemLifecycle --> SystemRtcStore
+    OtaSlotManager --> SystemRtcStore
+    OtaSlotManager --> BootQualifier
+    OtaSlotManager --> PartitionInspector
+    SystemEvaluator ..> SystemLifecycle : reads
+```
+
+### 2.2 Lifecycle State Machine (`LifecycleState`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> BOOT_INIT
+    BOOT_INIT --> TRIAL_QUALIFYING : image is new / pending verify / trial latch set
+    BOOT_INIT --> COMMITTED_STABLE : normal boot of a committed image
+    BOOT_INIT --> SAFE_RECOVERY : committed image, 3+ unstable reboots
+    BOOT_INIT --> ROLLBACK_TRIGGERED : trial with 2+ unstable reboots, or unacknowledged rollback found
+    TRIAL_QUALIFYING --> COMMITTED_STABLE : qualification passes
+    TRIAL_QUALIFYING --> ROLLBACK_TRIGGERED : critical failure, or 300 s without Wi-Fi
+    COMMITTED_STABLE --> DEGRADED_OPERATION : hardware not safe
+    DEGRADED_OPERATION --> COMMITTED_STABLE : hardware safe again
+    SAFE_RECOVERY --> COMMITTED_STABLE : 30 s stable runtime with Wi-Fi proof
+    ROLLBACK_TRIGGERED --> [*] : terminal (bootloader reboots into the previous slot)
+```
+
+`WIFI_CONNECTING`, `HVAC_DISCOVERY` and `PROVISIONING_CHECK` exist in the enum but nothing assigns them today (see §6).
+`evaluate_lifecycle_state()` is a pure function: `ROLLBACK_TRIGGERED` and `SAFE_RECOVERY` are sticky, an unqualified
+trial stays `TRIAL_QUALIFYING`, an unsafe board is `DEGRADED_OPERATION`, otherwise `COMMITTED_STABLE`.
+
+### 2.3 Constants (`openhvac_config.h`, namespace `ota_constants`)
+
+| Constant | Value | Role |
+| :--- | :---: | :--- |
+| `PROBATION_MS` | 30 000 | Minimum uptime before a trial may be committed |
+| `EXTENDED_PROBATION_MAX_MS` | 300 000 | Ceiling for waiting on Wi-Fi during probation |
+| `PROBATION_RETRY_INTERVAL_MS` | 5 000 | Re-evaluation throttle after the first 30 s |
+| `LOOP_SETTLE_MS` | 5 000 | Boot-burst loop jitter is discarded after this |
+| `UNSTABLE_BOOT_THRESHOLD` | 3 | Reboots before Safe Recovery on a committed image |
+| `MAX_LOOP_DELTA_MS` | 250 | Scheduler starvation limit |
+| `MIN_FREE_DRAM` / `MIN_LARGEST_BLOCK` / `MIN_STACK_HEADROOM` | 25 600 B / 16 384 B / 1 024 B | Memory gates |
+
+---
+
+## 3. Component Interaction & Mechanics
+
+### 3.1 Qualification Gates (`evaluate_boot_qualification`)
+
+Checked in this order; the first failure is reported. "Critical" failures condemn the slot immediately.
+
+| # | Check | Failure reason | Critical |
+| :---: | :--- | :--- | :---: |
+| 1 | `uptime >= 30 s` | `UPTIME_SUBTHRESHOLD` | no |
+| 2 | `unstable_reboot_count < 2` | `UNSTABLE_REBOOT_LOOP` | yes |
+| 3 | historical free DRAM `>= 25 600` | `DRAM_STARVATION` | yes |
+| 4 | largest free block `>= 16 384` | `DRAM_FRAGMENTATION` | yes |
+| 5 | loopTask stack headroom `>= 1 024` | `STACK_HEADROOM_LOW` | yes |
+| 6 | max loop delta `< 250 ms` | `SCHEDULER_STARVATION` | yes |
+| 7 | ESPHome setup complete, no error status | `OTA_COMPONENT_FAILED` | yes |
+| 8 | Wi-Fi component healthy **and** proven (connected or associated once, no injected blackout) | `WIFI_COMPONENT_FAILED` | no |
+
+A non-critical failure keeps the device in extended probation: it is re-evaluated every 5 s until it passes or the
+300 s ceiling is reached. At the ceiling without Wi-Fi proof the slot is condemned (`reset code 0xFE`, reason
+`wifi_timeout`) and the bootloader rolls back.
+
+### 3.2 Scenario Flows
+
+**A. Normal OTA (maiden flight)**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant HA as Home Assistant / OTA
+    participant ESP as ESPHome OTA
+    participant LC as SystemLifecycle
+    participant OTA as OtaSlotManager
+    participant EV as EventDispatcher
+
+    HA->>ESP: upload image to inactive slot
+    ESP->>ESP: reboot into new slot (image state NEW / PENDING_VERIFY)
+    LC->>LC: init(): fresh firmware token, trial detected
+    LC->>EV: trial_started
+    loop each tick, after 30 s uptime
+        LC->>OTA: process_trial_qualification(metrics)
+    end
+    OTA->>OTA: all gates pass: commit_stable_slot()
+    OTA->>OTA: esp_ota_mark_app_valid_cancel_rollback(), unstable counter = 0
+    LC->>EV: flash_stability_sealed
+```
+
+**B. Router offline during probation**: gates 1-7 pass, gate 8 fails (non-critical). The device stays in
+`TRIAL_QUALIFYING`, retrying every 5 s. When Wi-Fi associates the slot is committed. If 300 s pass first, it rolls back.
+
+**C. Crash during probation**: each warm restart of the same image increments `unstable_reboot_count`
+(a brownout reset increments `brownout_count` instead, because electrical dips must not look like software bugs).
+At the next boot, `evaluate_trial_boot()` sees a trial with 2 or more unstable reboots, increments `rollback_count`,
+sets `pending_alert`, clears the trial latch and reverts to the previous slot. After the rollback the surviving
+image reports it (`detect_and_acknowledge_rollback()`), `rollback` event fires, and the alert is cleared on delivery.
+
+**D. Crash loop on a committed image**: 3 or more unstable reboots with no trial. State becomes `SAFE_RECOVERY`:
+`OpenHVACCore` skips the bus monitor and diagnostic server, Wi-Fi is forced on (`RECOVERY_OVERRIDE`), and the OTA
+path stays open so a fixed image can be pushed. After 30 s of stable runtime with Wi-Fi proof the counter resets and the
+state returns to `COMMITTED_STABLE` (`safe_recovery_cleared` event).
+
+**E. Manual swap (`rollback_boot_slot` service)**: `is_swap_ready()` inspects the inactive slot first. If safe,
+`execute_safe_slot_swap()` arms the trial latch with the current slot as fallback, calls `esp_ota_set_boot_partition`,
+waits 200 ms and restarts. The swapped-to image then runs as a trial like any other.
+
+### 3.3 Inactive Slot Inspection (`PartitionInspector`)
+
+`inspect_inactive_slot()` walks these steps and stops at the first failure, recording `rejection_reason`:
+
+1. Resolve the other OTA slot. None found: reject.
+2. Image state `INVALID` or `ABORTED`: **condemned**, reject.
+3. `esp_image_verify` over the whole slot (segments and SHA-256). Failure: reject, and mark `is_empty` when the
+   image is simply invalid.
+4. Read the ESP-IDF app descriptor (version, date, project name, ELF SHA).
+5. Project name must be the canonical or the legacy OpenHVAC project name.
+6. Look for the OpenHVAC descriptor: first at the fixed offset `0x120`, then by scanning up to the first 1 MB.
+   If found, `is_official` is set and the brand must match the running brand (an `openhvac-` prefix is ignored; an
+   `unknown` running brand accepts anything). **If no descriptor is found, the image is accepted as a generic
+   legacy binary.**
+7. All checks passed: `is_safe_to_boot`.
+
+`resolve_inactive_slot_status()` turns the result into `Ready for Swap`, `Empty / Unwritten`, `Condemned ...` or the
+specific rejection text.
+
+### 3.4 RTC Store Semantics
+
+`s_system_rtc` is `RTC_NOINIT_ATTR`: it survives software restarts, panics, watchdog resets and brief sags, but it is
+**uninitialized after a true power loss**. A magic word guards every read; invalid magic means "fresh boot". A new
+firmware identity (first 4 bytes of the app ELF SHA-256) also counts as a fresh image: counters restart (with
+`unstable_reboot_count = 1`) while an active trial latch, fallback address and unacknowledged rollback alert are kept.
+
+Consequence: `rollback_count` and `boot_count` are **per power session**, not lifetime totals.
+
+### 3.5 Verdicts (`SystemEvaluator`)
+
+Pure functions, evaluated on demand for telemetry:
+
+| Verdict | Values | Rule |
+| :--- | :--- | :--- |
+| `flash_status` / `fail_reason` | `rolled_back`, `verifying`, `degraded`, `verified` | Rolled back first; then trial not yet stable; then profile mismatch, power fault, brownout reset (each `degraded` with its reason); otherwise `verified` |
+| `bus_status` | `bus_state_to_key(BusState)` | See [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) |
+| `power_status` | `brownout_risk`, `rf_sag_warning`, `nominal` | Fault, then dip over 250 mV |
+| `identity_status` | `profile_mismatch`, `genuine_calibrated`, `bench_prototype` | Based on mismatch and on whether a signature field is present (not verified) |
+
+---
+
+## 4. Hardware & Memory Constraints
+
+| Constraint | Budget / Value | Rationale |
+| :--- | :--- | :--- |
+| **Execution context** | Main loop, cooperative | Qualification metrics are gathered at most every 5 s after the first 30 s |
+| **Blocking** | `delay(200)` in the guarded swap; `esp_image_verify` during inspection | Inspection reads and hashes the whole inactive slot. `OtaSlotManager` caches the result for 10 s, so a refresh can still stall one loop tick every 10 s while something polls it (see §6) |
+| **RTC RAM** | 44-byte `SystemRtcStore` | `RTC_NOINIT`: survives soft resets, not power loss |
+| **Flash writes** | `otadata` only, by ESP-IDF, on swap, commit and rollback | No runtime counters are written to flash |
+| **Stack** | Inspection uses a 4 KB scan buffer | Runs on the calling task (main loop, about 8 KB stack); keep it off hot paths |
+| **Heap** | `std::string` members for failed slot, version and reason, and in `SlotInspectionResult` | Set during rollback handling and inspection |
+| **Console** | `fputs` / `snprintf` into bounded buffers | Scorecards use `BootQualifier::log_scorecard` |
+| **Interrupt context** | Unsafe | |
+
+Required build flags (`yaml/board/rev1_0.yaml`, `__init__.py`): `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`,
+`CONFIG_APP_ROLLBACK_ENABLE`, and `USE_OTA_ROLLBACK` so ESPHome leaves new images unvalidated for OpenHVAC to commit.
+ESPHome's own safe mode is replaced by this supervisor.
+
+---
+
+## 5. Public API Specification & Usage
+
+```cpp
+// Boot (OpenHVACCore::bootstrap_hardware)
+RadioMode SystemLifecycle::setup(int status_led_pin, RadioMode mode);  // init(), boot-pin window
+
+// Cooperative tick
+void SystemLifecycle::loop(uint32_t now, bool hw_safe, bool wifi_connected);
+
+// State
+LifecycleState SystemLifecycle::get_state() const;
+bool SystemLifecycle::is_ota_trial() const;
+bool SystemLifecycle::is_safe_recovery() const;
+uint16_t SystemLifecycle::get_trial_remaining_s(uint32_t now_ms = 0) const;
+static uint32_t SystemLifecycle::get_boot_count();             // returns 1 when the RTC magic is invalid
+static uint32_t SystemLifecycle::get_unstable_reboot_count();
+
+// Slot management
+bool OtaSlotManager::is_swap_ready() const;
+bool OtaSlotManager::execute_safe_slot_swap();
+static RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback();
+
+// Pure, host-testable decisions
+bool should_trigger_trial_rollback(bool trial, bool pending_verify, uint32_t unstable);
+QualificationFailureReason evaluate_boot_qualification(const BootQualificationMetrics &m);
+LifecycleState evaluate_lifecycle_state(LifecycleState cur, const OtaBootState &ota, bool hw_safe);
+```
+
+```yaml
+# yaml/services/common.yaml
+api:
+  services:
+    - service: rollback_boot_slot
+      then:
+        - lambda: |-
+            if (!id(core_system)->ota().is_swap_ready()) { return; }
+            id(core_system)->events().dispatch_slot_swap_initiated(
+                id(core_system)->ota().get_running_partition_name(),
+                id(core_system)->ota().get_inactive_slot_name().c_str(),
+                id(core_system)->ota().get_inactive_slot_version().c_str());
+            id(core_system)->ota().execute_safe_slot_swap();
+```
+
+Fault injection for bench validation (`fault_injection:` YAML key, compiled out unless `OPENHVAC_FAULT_INJECTION`):
+`BOOT_PANIC`, `TWDT_FREEZE`, `DRAM_STARVATION`, `SCHEDULER_PEG`, `WIFI_BLACKOUT`, `SAFE_RECOVERY_LOOP`. The matrix is
+driven by `production/docs/rogue_firmware_and_ota_rollback_testing.md`.
+
+---
+
+## 6. Known Decoupling Opportunities & Future Improvements
+
+- **Rollback threshold is a bare `2`.** `should_trigger_trial_rollback` and `evaluate_boot_qualification` both hard-code
+  `>= 2`, while Safe Recovery uses the named `UNSTABLE_BOOT_THRESHOLD` (3). Add a named `TRIAL_ROLLBACK_THRESHOLD`.
+- **`evaluate_stability_qualification` fabricates metrics.** The wrapper used by the pure FSM test path passes fixed
+  "good" memory and loop numbers and `unstable_reboot_count = 1`; only uptime and Wi-Fi are real. It is a test seam
+  and must not be reused for production decisions.
+- **Counters are per power session.** `rollback_count` and `boot_count` reset on power loss because they live in
+  `RTC_NOINIT`. If lifetime totals matter for fleet analytics, persist a rate-limited copy to NVS on rollback only.
+- **Unused lifecycle states.** `PROVISIONING_CHECK`, `WIFI_CONNECTING`, `HVAC_DISCOVERY` are never assigned.
+  Remove them or drive them from `OpenHVACCore`.
+- **State is shared across two classes.** `SystemLifecycle::poll_runtime` writes `s_system_rtc` fields directly
+  (rollback count, alert, trial latch) in the 300 s ceiling path, duplicating what `OtaSlotManager` does for critical
+  failures. Route both through one `OtaSlotManager::condemn_trial(reason)`.
+- **Identity verdict trusts an unverified signature.** `genuine_calibrated` means "signature field present";
+  see [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md) §6.
+- **Naming.** The code and older material call this a "5-gate" model; there are eight ordered checks (§3.1).
+- **Missing descriptor is accepted.** A slot image without an OpenHVAC descriptor passes inspection as "legacy/generic". If cross-brand
+  protection must be airtight, require the descriptor for non-legacy builds.
+- **Inspection cost on the main loop.** The cache lasts 10 s, but each refresh still runs `esp_image_verify` and a 4 KB scan
+  on the loop task. Refresh on demand (before a swap) and on a slot-change signal instead of on a polling timer.

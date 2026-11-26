@@ -46,8 +46,8 @@ To build a DIY OpenHVAC controller, you will need:
 
 | ESP32 Pin | Function | Connects To |
 | :--- | :--- | :--- |
-| **`GPIO16`** | UART2 RX (Receive) | Level Shifter **LV1** $\rightarrow$ **HV1** $\rightarrow$ HVAC TX |
-| **`GPIO17`** | UART2 TX (Transmit) | Level Shifter **LV2** $\leftarrow$ **HV2** $\leftarrow$ HVAC RX |
+| **`GPIO16`** | HVAC UART RX (Receive) | Level Shifter **LV1** $\rightarrow$ **HV1** $\rightarrow$ HVAC TX |
+| **`GPIO17`** | HVAC UART TX (Transmit) | Level Shifter **LV2** $\leftarrow$ **HV2** $\leftarrow$ HVAC RX |
 | **`GPIO2`**  | Status LED | Onboard LED (indicates boot & network activity) |
 | **`3V3`**    | 3.3V Reference | Level Shifter **LV** (Low-Voltage reference pin) |
 | **`GND`**    | Ground | Common Ground (HVAC GND, Level Shifter GND, ESP32 GND) |
@@ -71,7 +71,7 @@ To build a DIY OpenHVAC controller, you will need:
 ## 🛠️ Hardware Profile
 
 OpenHVAC uses a single unified hardware board profile: **`rev1_0`**.
-Because the physical pinout of the custom OpenHVAC PCB was intentionally designed to use standard ESP32 development board pins (UART2 on `GPIO16`/`GPIO17`, LED on `GPIO2`), you don't need any special DIY profile. The default build targets work directly with off-the-shelf ESP32 DevKits.
+Because the physical pinout of the custom OpenHVAC PCB was intentionally designed to use standard ESP32 development board pins (HVAC UART on `GPIO16`/`GPIO17`, LED on `GPIO2`), you don't need any special DIY profile. The default build targets work directly with off-the-shelf ESP32 DevKits.
 
 ---
 

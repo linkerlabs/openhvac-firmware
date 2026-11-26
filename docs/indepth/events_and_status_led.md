@@ -1,0 +1,245 @@
+# Module Specification: Events & Status LED
+
+> `EventDispatcher`, `ConnectionLatch`, `EgressDebouncer`, the typed event structs, and `StatusLedManager`.
+> Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md). Sources of the events:
+> [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md), [`power_monitoring.md`](power_monitoring.md),
+> [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md).
+
+---
+
+## 1. Domain Identity & Bounded Context
+
+| Attribute | Specification |
+| :--- | :--- |
+| **Module Names** | `EventDispatcher`, `ConnectionLatch<T>`, `EgressDebouncer<T>`, `StatusLedManager` |
+| **Source Files** | `modules/events/{event_dispatcher,connection_latch,egress_debouncer,openhvac_events}.{h,cpp}`, `modules/hardware/status_led_manager.{h,cpp}` |
+| **Domain Scope** | Push notifications to Home Assistant, and the local physical indicator |
+| **Mediator Accessors** | `core.events()`, `core.led()` |
+| **Primary Consumers** | `OpenHVACCore` (wiring and boot verdicts), YAML services (`dispatch_slot_swap_initiated`), Home Assistant automations |
+| **Tests** | `test_event_dispatcher.cpp` (17, covers latch and debouncer), `test_status_led.cpp` (3) |
+
+### 1.1 Architectural Purpose
+
+Two outputs report state to a person:
+
+- **Events** reach Home Assistant as one fire-and-forget event name, `esphome.openhvac_event`, with the specific kind in
+  a field. They must survive the gap between "the fault happened" and "Home Assistant is connected", and must not flood
+  the API when a signal chatters.
+- **The status LED** shows state locally when the network is not helpful. It deliberately stays quiet unless Wi-Fi is up.
+
+### 1.2 Boundary Guardrails
+
+- **Strictly owns**
+  - The event vocabulary (`OpenHvacEventType`), payload keys and defaults.
+  - The delivery policy: one-shot latching for boot events and leading/trailing debounce for recurring ones.
+  - LED priority resolution and blink patterns.
+- **Strictly delegated / out of bounds**
+  - Deciding *whether* something is a fault: the producers (`PowerMonitor`, `BusMonitor`, `SystemLifecycle`).
+  - The API transport: ESPHome (`fire_homeassistant_event`).
+  - Owning the GPIO: ESPHome's native `status_led` owns the pin until Wi-Fi is up; `StatusLedManager` takes over
+    then and releases it again when Wi-Fi drops.
+
+---
+
+## 2. Architecture & State Model
+
+### 2.1 Component Architecture
+
+```mermaid
+classDiagram
+    class EventDispatcher {
+        -ConnectionLatch rollback_latch_
+        -ConnectionLatch stability_latch_
+        -ConnectionLatch trial_started_latch_
+        -ConnectionLatch safe_recovery_latch_
+        -ConnectionLatch mismatch_latch_
+        -EgressDebouncer power_fault_debouncer_
+        -EgressDebouncer bus_link_debouncer_
+        +loop(now)
+        +dispatch_*(event)
+        +on_client_connected()
+        +set_event_sink(fn)
+        +set_connection_predicate(fn)
+    }
+    class ConnectionLatch~T~ {
+        +set(event)
+        +flush(emit_fn) bool
+    }
+    class EgressDebouncer~T~ {
+        +update(state, now, emit_fn) bool
+        +loop(now, emit_fn) bool
+    }
+    class StatusLedManager {
+        +setup(pin, inverted)
+        +resolve_active_mode() StatusLedMode
+        +evaluate_pattern(mode, now)$ bool
+        +tick(now)
+    }
+    EventDispatcher *-- ConnectionLatch
+    EventDispatcher *-- EgressDebouncer
+```
+
+`set_event_sink` and `set_connection_predicate` are dependency-injection seams used by the host tests. In production
+neither is set and delivery goes straight to ESPHome's API server.
+
+### 2.2 Event Catalogue (`OpenHvacEventType`)
+
+All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plus the fields below.
+
+| Event | Delivery | Fields | Raised by |
+| :--- | :--- | :--- | :--- |
+| `ota_rollback` | latched | `reverted_slot`, `reason`, `rollback_count` | Boot verdicts, after a rollback |
+| `flash_stability_sealed` | latched | `slot`, `uptime_s` | `SystemLifecycle` stability callback |
+| `ota_trial_started` | latched | `slot`, `version`, `probation_s`, `boot_count` | Boot verdicts |
+| `safe_recovery_entered` | latched | `slot`, `unstable_boots`, `reset_reason`, `bus_suppressed` | Boot verdicts |
+| `profile_mismatch` | latched | `expected`, `detected` | Boot verdicts |
+| `safe_recovery_cleared` | immediate | `slot`, `uptime_s` | Recovery cleared callback |
+| `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` | `rollback_boot_slot` service |
+| `power_fault_triggered` / `power_fault_cleared` | debounced (2 s) | `dip_mv`, `supply_mv`, `reason` | `PowerMonitor::as_event()` every tick |
+| `bus_connected` / `bus_disconnected` | debounced (1 s) | `polarity_inverted`, `reason`, `bus_status` | `BusMonitor` link callback, and the latched HVAC-online confirmation |
+
+### 2.3 Delivery Policies
+
+```mermaid
+flowchart TD
+    subgraph Latched["Boot / lifecycle events"]
+        L1[dispatch_x] --> L2[latch.set]
+        L2 --> L3{API connected with state subscription?}
+        L3 -- yes --> L4[flush: emit once, clear]
+        L3 -- no --> L5[stay pending]
+        L5 --> L6[loop: retry when connected]
+    end
+    subgraph Debounced["Recurring telemetry"]
+        D1[update candidate] --> D2{same as last emitted?}
+        D2 -- yes --> D3[cancel pending]
+        D2 -- no --> D4{cooldown expired?}
+        D4 -- yes --> D5[emit now: leading edge]
+        D4 -- no --> D6[hold as trailing candidate]
+        D6 --> D7[loop: emit settled state when cooldown ends]
+    end
+```
+
+- **Latched** events are never dropped for lack of a connection: they are held until the API is ready, delivered once, and then cleared
+  (a later occurrence is latched again). A rollback additionally clears the RTC alert
+  (`OtaSlotManager::acknowledge_rollback_alert()`) when delivered.
+- **Debounced** events fire immediately on the first change, absorb chatter, and finally send the settled state. A
+  bounce back to the already-delivered state sends nothing.
+
+### 2.4 LED Priority (`StatusLedMode`)
+
+First match wins:
+
+| Priority | Condition | Mode | Pattern (per period) |
+| :---: | :--- | :--- | :--- |
+| override | factory jig / diagnostics set it | any | as set |
+| 0 | Wi-Fi not connected | `OFF` | Pin released to ESPHome `status_led` |
+| 1 | hardware fault (power fault or profile mismatch) | `HARDWARE_FAULT` | 100 ms on, 900 ms off (1 s) |
+| 2 | bus fault | `BUS_FAULT` | triple 50 ms blip (1 s) |
+| 3 | OTA trial in progress | `OTA_TRIAL` | double 100 ms pulse (1 s) |
+| 4 | otherwise | `HEALTHY` | 40 ms strobe every 3 s; a received HVAC frame adds a 20 ms wink |
+
+`SOLID_ON` exists for calibration and override use. `evaluate_pattern(mode, now_ms)` is a pure function of time.
+
+---
+
+## 3. Component Interaction & Mechanics
+
+### 3.1 Sequence: a rollback reaches Home Assistant
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Core as OpenHVACCore
+    participant LC as SystemLifecycle
+    participant EV as EventDispatcher
+    participant API as ESPHome API
+    participant HA as Home Assistant
+
+    Core->>LC: boot: is_ota_rolled_back()
+    Core->>EV: dispatch_rollback(evt)
+    EV->>EV: rollback_latch_.set(evt)
+    Note over EV,API: Wi-Fi/API not up yet, event stays latched
+    loop each tick
+        Core->>EV: loop(now)
+        EV->>API: is_connected_with_state_subscription()
+    end
+    API-->>EV: connected
+    EV->>HA: fire esphome.openhvac_event {event: ota_rollback, ...}
+    EV->>LC: acknowledge_rollback_alert()
+```
+
+### 3.2 Payload Construction
+
+`emit()` builds a bounded `StaticEventPayload<8>` on the stack (`mac`, `event`, then the typed fields), converts it with
+`to_map()` and sends it with `emit_event()`. Names without a `.` get the `esphome.` prefix.
+
+### 3.3 LED Ownership
+
+`tick()` resolves the mode and writes the pin only when the level changes. When the mode is `OFF` it forgets its last
+written level so ESPHome's native `status_led` can drive the pin; that is why a hardware fault is **not visible on the LED
+while Wi-Fi is down** (by design: the native LED already shows the connection problem).
+
+---
+
+## 4. Hardware & Memory Constraints
+
+| Constraint | Budget / Value | Rationale |
+| :--- | :--- | :--- |
+| **Execution context** | Main loop | `loop()` is a few comparisons; emission only on state change |
+| **Pin** | `GPIO2` (strapping pin) | Output only after boot; `ignore_strapping_warning: true` in the board YAML |
+| **Heap** | `to_map()` allocates a `std::map` per emitted event | Rare by construction (latched or debounced), see §6 |
+| **Stack** | `StaticEventPayload<8>` | Fixed capacity, no heap while building |
+| **NVS / flash** | None | Latches are RAM only; the rollback alert is cleared in RTC |
+| **RTC** | Reads/clears `pending_alert` through `OtaSlotManager` | |
+| **Interrupt context** | Unsafe | |
+
+---
+
+## 5. Public API Specification & Usage
+
+```cpp
+// Boot-time, from OpenHVACCore::dispatch_boot_verdicts()
+void EventDispatcher::dispatch_trial_started(const OtaTrialStartedEvent &e);
+void EventDispatcher::dispatch_rollback(const OtaRollbackEvent &e);
+void EventDispatcher::dispatch_profile_mismatch(const char *expected, const char *detected);
+
+// Recurring, rate-limited
+void EventDispatcher::dispatch_power_fault(const PowerFaultEvent &e, uint32_t now = 0);
+void EventDispatcher::dispatch_bus_link(const BusLinkEvent &e, uint32_t now = 0);
+
+// Tuning
+void EventDispatcher::set_power_fault_cooldown(uint32_t ms);   // default timeouts::POWER_FAULT_DEBOUNCE_MS = 2000
+void EventDispatcher::set_bus_link_cooldown(uint32_t ms);      // default timeouts::BUS_LINK_DEBOUNCE_MS = 1000
+
+// Status LED
+void StatusLedManager::set_mode_override(StatusLedMode mode);  // factory jig
+void StatusLedManager::clear_mode_override();
+```
+
+Home Assistant automation trigger:
+
+```yaml
+trigger:
+  - platform: event
+    event_type: esphome.openhvac_event
+    event_data:
+      event: ota_rollback
+```
+
+---
+
+## 6. Known Decoupling Opportunities & Future Improvements
+
+- **Heap in the event path.** `StaticEventPayload` removed the map from construction, but `to_map()` still builds a
+  `std::map<std::string, std::string>` per emit, and `emit_event` takes one. Passing the bounded payload to the API call
+  directly would make the path allocation-free.
+- **Duplicate payload overloads.** `populate_event_payload` exists for both `StaticEventPayload` and
+  `std::map` for every event type. Once the map path is gone, delete the map overloads so there is one definition per event.
+- **`POLARITY_INVERTED` event is never emitted.** The enum value and string exist, but polarity is carried inside
+  `bus_connected`/`bus_disconnected` (`polarity_inverted` field). Remove the enum value or emit it.
+- **Debounce asymmetry.** Each recurring topic keeps a single `emitted_state_`; if power and bus both flap, they are
+  independent (intended), but there is no global rate limit on total events per second.
+- **LED silent without Wi-Fi.** A bench technician without Wi-Fi sees no hardware-fault pattern. If that matters for
+  the factory flow, use `set_mode_override` from the jig path (already supported) or add a boot-time exemption.
+- **Boot alerts depend on the API state.** `is_connected_with_state_subscription()` is the gate; clients that connect
+  without subscribing to states will not trigger a flush. Documented behavior, but worth a note in the HA integration.
