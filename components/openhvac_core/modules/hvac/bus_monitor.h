@@ -74,26 +74,39 @@ class BusMonitor {
 
   BusLinkEvent get_link_event() const;
 
-  // Dynamic Protocol Configuration
-  const HvacProtocolConfig &get_config() const { return this->hvac_cfg_; }
-  void set_baud(uint32_t baud);
-  void set_polarity(bool inv_rx, bool inv_tx);
-  void set_parity(uint8_t parity);
-  bool reconfigure(const HvacProtocolConfig &cfg);
-  bool reconfigure(const std::string &recipe, uint8_t recipe_ver,
-                   uint32_t baud, uint8_t parity, uint8_t stop_bits, uint8_t inv_rx,
-                   uint8_t inv_tx, uint16_t poll_ms = 1000);
-  bool reconfigure(const std::string &driver, uint32_t baud,
-                   uint8_t parity, uint8_t stop_bits, uint8_t inv_rx, uint8_t inv_tx,
-                   uint16_t poll_ms, const std::string &slug, uint32_t cfg_crc = 0);
+  // Layered recipe configuration. The compiled brand profile is the immutable base.
+  // Compiled base from the brand YAML (codegen). parity: 0 None, 1 Even, 2 Odd.
+  void set_compiled_base(uint32_t baud, uint8_t parity, uint8_t stop_bits);
+  // Brand slug the NVS record is tagged with (codegen; injected for testability).
+  void set_brand(const std::string &brand) { this->brand_tag_ = hvac_brand_tag(brand); }
+  // Storage seam (defaults to NVS).
+  void set_recipe_store(HvacRecipeStore *store) { this->store_ = store; }
+
+  // Loads the persisted record (if valid for this brand) and applies it. Called from setup().
+  bool load_recipe();
+  // Applies a model-specific override on top of the compiled base and persists one record.
+  // overrides_ha_mask: bit0 baud, bit1 parity, bit2 stop_bits, bit3 inv_rx, bit4 inv_tx.
+  // Rejects the whole call (returns false, changes nothing) on any invalid input; UART format
+  // overrides (bits 0-2) are not supported yet.
+  bool apply_recipe(const std::string &recipe, uint8_t overrides_ha_mask, uint32_t baud, uint8_t parity,
+                    uint8_t stop_bits, bool inv_rx, bool inv_tx);
+  // Erases the record and applies the compiled base live.
   void reset_config();
+
+  // Telemetry accessors
+  const HvacProtocolConfig &get_config() const { return this->effective_; }  // effective profile
+  const HvacProtocolConfig &get_base_config() const { return this->base_; }
+  const std::string &get_recipe_id() const { return this->active_.recipe; }  // "" on base
+  const char *get_recipe_source() const { return this->active_.mask != 0 ? "nvs" : "compiled"; }
+  uint8_t get_recipe_override_mask() const { return this->active_.mask; }    // HA layout
+  uint8_t get_uart_cfg_flags() const { return static_cast<uint8_t>(this->effective_.pack_flags() & 0x1Fu); }
+  uint32_t get_effective_baud() const { return this->effective_.baud; }
 
   // Activity & Health
   void mark_activity();
   void mark_rx_activity();
   void mark_tx_activity();
   bool is_bus_silent(uint32_t timeout_ms = timeouts::BUS_SILENT_THRESHOLD_MS) const;
-  bool is_polarity_inverted() const { return this->hvac_cfg_.inv_rx != 0; }
   uint8_t get_consecutive_dropped_polls() const { return this->consecutive_dropped_polls_; }
   const char *get_disconnect_reason() const { return this->disconnect_reason_; }
 
@@ -103,6 +116,8 @@ class BusMonitor {
 
   // Hardware counters & Activity stats
   const UartErrorCounters &get_error_counters() const { return this->errors_; }
+  // Host-test seam: lets SIL tests simulate hardware break/framing/parity errors.
+  void set_error_counters_for_test(const UartErrorCounters &e) { this->errors_ = e; }
   const BusActivityStats &get_stats() const { return this->stats_; }
   uint32_t get_framing_errors() const { return this->errors_.framing; }
   uint32_t get_parity_errors() const { return this->errors_.parity; }
@@ -117,6 +132,9 @@ class BusMonitor {
 
   BusState get_state() const { return this->state_; }
   const char *get_state_name() const { return bus_state_to_string(this->state_); }
+  // True only when break-detect errors indicate swapped/inverted lines; a configured
+  // inversion (recipe) is intended and never a fault.
+  bool is_polarity_fault() const { return this->state_ == BusState::POLARITY_INVERTED; }
   bool is_bus_fault() const {
     return this->state_ == BusState::POLARITY_INVERTED ||
            this->state_ == BusState::NOISY_OR_BAUD_FAULT ||
@@ -127,7 +145,13 @@ class BusMonitor {
   bool is_protocol_mismatch() const { return this->protocol_mismatch_; }
 
  private:
-  HvacProtocolConfig hvac_cfg_{};
+  HvacProtocolConfig base_{};
+  HvacProtocolConfig effective_{};
+  HvacRecipeOverride active_{};
+  uint8_t brand_tag_{0};
+  HvacRecipeStore *store_{nullptr};
+  void apply_live();
+  HvacRecipeStore &store() { return this->store_ != nullptr ? *this->store_ : HvacConfigManager::nvs_store(); }
   BusFrameCallback frame_callback_{nullptr};
   BusLinkCallback link_callback_{nullptr};
   HvacOnlineCallback hvac_online_callback_{nullptr};

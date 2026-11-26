@@ -75,6 +75,12 @@ CONF_HVAC_INTEGRATION = "hvac_integration"
 CONF_HVAC_LIB_VERSION = "hvac_lib_version"
 CONF_DIAGNOSTIC_TAGS = "diagnostic_tags"
 CONF_FAULT_INJECTION = "fault_injection"
+CONF_HVAC_BAUD_RATE = "hvac_baud_rate"
+CONF_HVAC_PARITY = "hvac_parity"
+CONF_HVAC_STOP_BITS = "hvac_stop_bits"
+
+# Parity encoding shared with the C++ recipe layer (HvacProtocolConfig::parity)
+HVAC_PARITY_CODES = {"NONE": 0, "EVEN": 1, "ODD": 2}
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -89,6 +95,10 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_HVAC_LIB_VERSION, default=""): cv.string,
         cv.Optional(CONF_DIAGNOSTIC_TAGS, default=""): cv.string,
         cv.Optional(CONF_FAULT_INJECTION, default="none"): cv.string,
+        # Compiled UART profile of the brand (recipe base). Required: no defaults, fail fast.
+        cv.Required(CONF_HVAC_BAUD_RATE): cv.int_range(min=1200, max=115200),
+        cv.Required(CONF_HVAC_PARITY): cv.one_of(*HVAC_PARITY_CODES, upper=True),
+        cv.Required(CONF_HVAC_STOP_BITS): cv.one_of(1, 2, int=True),
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -141,5 +151,13 @@ async def to_code(config):
         cg.add_define(f"OPENHVAC_FAULT_{fault_type.upper()}")
 
     cg.add(var.identity().set_compiled_profile(config[CONF_BOARD_NAME], board_rev))
+    cg.add(var.bus().set_brand(config[CONF_BRAND]))
+    cg.add(
+        var.bus().set_compiled_base(
+            config[CONF_HVAC_BAUD_RATE],
+            HVAC_PARITY_CODES[config[CONF_HVAC_PARITY]],
+            config[CONF_HVAC_STOP_BITS],
+        )
+    )
     if CONF_DIAGNOSTIC_TAGS in config and config[CONF_DIAGNOSTIC_TAGS]:
         cg.add(var.telemetry().set_diagnostic_tags(config[CONF_DIAGNOSTIC_TAGS]))

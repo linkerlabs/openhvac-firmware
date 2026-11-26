@@ -87,7 +87,7 @@ class TestBoardProfiles(unittest.TestCase):
         core_subsystem_sources = core_cpp + telemetry_cpp + dispatcher_h + dispatcher_cpp + evaluator_cpp
 
         # Subsystem accessor pattern in core.yaml and C++ coordinator
-        self.assertIn("id(core_system)->power().sample_voltage()", core_yaml)
+        self.assertIn("id(core_system)->power().get_last_voltage()", core_yaml)
         self.assertIn("core.power().is_fault()", core_subsystem_sources)
         self.assertIn("core.bus().get_state()", core_subsystem_sources)
         self.assertIn("identity().is_profile_mismatch()", core_subsystem_sources)
@@ -215,7 +215,10 @@ class TestBoardProfiles(unittest.TestCase):
             slice_keys = list(dict.fromkeys(re.findall(r'w\.put\("([^"]+)"', block)))
             mock_slice = {k: "x" * 64 if k == "auth_sig" else (True if k.startswith("is_") else 999999) for k in slice_keys}
             slice_len = len(json.dumps(mock_slice))
-            self.assertLess(slice_len, 512, f"Slice {slice_name} exceeded 512B budget: {slice_len}B")
+            # The static and live slices have their own 640B writers (ESPHome SerializationBuffer limit);
+            # every other slice stays strictly under 512B.
+            budget = 640 if slice_name in ("StaticTelemetrySlice", "LiveTelemetrySlice") else 512
+            self.assertLess(slice_len, budget, f"Slice {slice_name} exceeded {budget}B budget: {slice_len}B")
 
 
 if __name__ == "__main__":

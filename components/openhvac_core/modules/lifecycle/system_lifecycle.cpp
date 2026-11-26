@@ -41,12 +41,29 @@ RadioMode SystemLifecycle::setup(int status_led_pin, RadioMode current_mode) {
 #endif
 }
 
+// Single reset-reason table: brief text for lifecycle state, verbose text for banners/telemetry.
+struct ResetReasonText {
+  const char *brief;
+  const char *verbose;
+};
+
+static ResetReasonText reset_reason_text(uint8_t reason_code) {
+  switch (static_cast<esp_reset_reason_t>(reason_code)) {
+    case ESP_RST_POWERON:   return {"Power On", "POWER_ON (Cold Boot)"};
+    case ESP_RST_BROWNOUT:  return {"Supply Brownout", "BROWNOUT (Rail Sag Detected)"};
+    case ESP_RST_PANIC:     return {"Software Crash (Panic)", "CRASH / PANIC EXCEPTION"};
+    case ESP_RST_INT_WDT:   return {"Interrupt Watchdog", "INTERRUPT WATCHDOG"};
+    case ESP_RST_TASK_WDT:  return {"Task Watchdog", "TASK WATCHDOG (FreeRTOS Hang)"};
+    case ESP_RST_SW:        return {"Software Reboot", "SOFTWARE REBOOT"};
+    case ESP_RST_DEEPSLEEP: return {"Deep Sleep Wakeup", "DEEP_SLEEP"};
+    case ESP_RST_EXT:       return {"External Pin Reset", "UNKNOWN / OTHER"};
+    default:                return {"Standard Boot", "UNKNOWN / OTHER"};
+  }
+}
+
 const char *lifecycle_state_to_string(LifecycleState state) {
   switch (state) {
     case LifecycleState::BOOT_INIT:          return "Boot Init";
-    case LifecycleState::PROVISIONING_CHECK: return "Provisioning Check";
-    case LifecycleState::WIFI_CONNECTING:    return "Wi-Fi Connecting";
-    case LifecycleState::HVAC_DISCOVERY:     return "HVAC Discovery";
     case LifecycleState::TRIAL_QUALIFYING:   return "Trial Qualifying";
     case LifecycleState::COMMITTED_STABLE:   return "Committed Stable";
     case LifecycleState::SAFE_RECOVERY:      return "Safe Recovery";
@@ -76,27 +93,6 @@ LifecycleState evaluate_lifecycle_state(
   return LifecycleState::COMMITTED_STABLE;
 }
 
-bool evaluate_stability_qualification(
-    const OtaBootState &ota_state,
-    uint32_t uptime_ms,
-    bool is_hardware_safe,
-    bool is_wifi_connected
-) {
-  if (!ota_state.is_trial || ota_state.is_stable) {
-    return false;
-  }
-  BootQualificationMetrics m{};
-  m.uptime_ms = uptime_ms;
-  m.unstable_reboot_count = 1;
-  m.ota_component_ready = true;
-  m.wifi_component_ready = is_wifi_connected;
-  m.max_loop_delta_ms = 10;
-  m.min_free_dram = ota_constants::MIN_FREE_DRAM + 1000;
-  m.largest_free_block = ota_constants::MIN_LARGEST_BLOCK + 1000;
-  m.stack_headroom_bytes = ota_constants::MIN_STACK_HEADROOM + 500;
-  return is_boot_qualified(m);
-}
-
 const char *SystemLifecycle::get_state_name() const {
   return lifecycle_state_to_string(this->state_);
 }
@@ -111,17 +107,7 @@ void SystemLifecycle::init(uint32_t current_token) {
   this->last_probation_eval_ms_ = 0;
 
   this->reset_info_.reason = esp_reset_reason();
-  switch (this->reset_info_.reason) {
-    case ESP_RST_POWERON:   this->reset_info_.description = "Power On"; break;
-    case ESP_RST_BROWNOUT:  this->reset_info_.description = "Supply Brownout"; break;
-    case ESP_RST_TASK_WDT:  this->reset_info_.description = "Task Watchdog"; break;
-    case ESP_RST_INT_WDT:   this->reset_info_.description = "Interrupt Watchdog"; break;
-    case ESP_RST_PANIC:     this->reset_info_.description = "Software Crash (Panic)"; break;
-    case ESP_RST_SW:        this->reset_info_.description = "Software Reboot"; break;
-    case ESP_RST_DEEPSLEEP: this->reset_info_.description = "Deep Sleep Wakeup"; break;
-    case ESP_RST_EXT:       this->reset_info_.description = "External Pin Reset"; break;
-    default:                this->reset_info_.description = "Standard Boot"; break;
-  }
+  this->reset_info_.description = reset_reason_text(this->reset_info_.raw_code()).brief;
 
   bool is_fresh_image = (s_system_rtc.magic != OPENHVAC_RTC_MAGIC || s_system_rtc.firmware_token != current_token);
 
@@ -239,23 +225,31 @@ void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe, bool is_wifi_con
   this->state_ = evaluate_lifecycle_state(this->state_, this->ota_state_, is_hardware_safe);
 }
 
-BootQualificationMetrics SystemLifecycle::gather_qualification_metrics(uint32_t uptime_ms, bool is_wifi_connected) const {
-  return OtaSlotManager::gather_qualification_metrics(
-      uptime_ms,
-      this->loop_profile_.max_duration_ms,
-      is_wifi_connected,
-      this->wifi_boot_.assoc_ms);
+OtaRollbackEvent SystemLifecycle::get_rollback_event(const char *running_slot) const {
+  OtaRollbackEvent evt;
+  if (!this->failed_slot_.empty()) evt.failed_slot = this->failed_slot_.c_str();
+  if (!this->failed_ver_.empty()) evt.failed_ver = this->failed_ver_.c_str();
+  if (running_slot != nullptr) evt.reverted_slot = running_slot;
+  if (!this->rollback_reason_.empty()) evt.reason = this->rollback_reason_.c_str();
+  evt.rollback_count = this->rollback_count_;
+  return evt;
 }
 
 void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bool is_wifi_connected) {
   s_system_rtc.prev_uptime_sec = uptime_ms / 1000;
 
+  auto gather_metrics = [&]() {
+    return BootQualifier::gather_metrics(uptime_ms, s_system_rtc.unstable_reboot_count,
+                                         this->loop_profile_.max_duration_ms, is_wifi_connected,
+                                         this->wifi_boot_.assoc_ms);
+  };
+
   // Mid-trial checkpoint log at 15s (only during active trial probation)
   if (this->ota_state_.is_trial && !this->ota_state_.is_stable) {
     if (!this->probation_checkpoint_logged_ && uptime_ms >= (ota_constants::PROBATION_MS / 2)) {
       this->probation_checkpoint_logged_ = true;
-      BootQualificationMetrics cp = this->gather_qualification_metrics(uptime_ms, is_wifi_connected);
-      OtaSlotManager::log_qualification_checkpoint(cp);
+      BootQualificationMetrics cp = gather_metrics();
+      BootQualifier::log_checkpoint(cp, OtaSlotManager::get_running_partition_name());
     }
   }
 
@@ -290,7 +284,7 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
           (uptime_ms - this->last_probation_eval_ms_ >= ota_constants::PROBATION_RETRY_INTERVAL_MS)) {
         this->last_probation_eval_ms_ = uptime_ms;
 
-        BootQualificationMetrics m = this->gather_qualification_metrics(uptime_ms, is_wifi_connected);
+        BootQualificationMetrics m = gather_metrics();
         QualificationFailureReason failure = OtaSlotManager::process_trial_qualification(m);
 
         if (failure == QualificationFailureReason::NONE) {
@@ -393,16 +387,7 @@ uint16_t SystemLifecycle::get_trial_remaining_s(uint32_t now_ms) const {
 }
 
 const char *reset_reason_str(uint8_t reason_code) {
-  switch (static_cast<esp_reset_reason_t>(reason_code)) {
-    case ESP_RST_POWERON:   return "POWER_ON (Cold Boot)";
-    case ESP_RST_BROWNOUT:  return "BROWNOUT (Rail Sag Detected)";
-    case ESP_RST_PANIC:     return "CRASH / PANIC EXCEPTION";
-    case ESP_RST_INT_WDT:   return "INTERRUPT WATCHDOG";
-    case ESP_RST_TASK_WDT:  return "TASK WATCHDOG (FreeRTOS Hang)";
-    case ESP_RST_SW:        return "SOFTWARE REBOOT";
-    case ESP_RST_DEEPSLEEP: return "DEEP_SLEEP";
-    default:                return "UNKNOWN / OTHER";
-  }
+  return reset_reason_text(reason_code).verbose;
 }
 
 }  // namespace openhvac_core

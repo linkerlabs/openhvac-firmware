@@ -6,15 +6,7 @@
 #include "../lifecycle/system_lifecycle.h"
 #include "../hardware/board_profile.h"
 
-#if __has_include("../../build_info.h")
-#include "../../build_info.h"
-#elif __has_include("build_info.h")
-#include "build_info.h"
-#elif __has_include("../../linter_defaults.h")
-#include "../../linter_defaults.h"
-#elif __has_include("linter_defaults.h")
-#include "linter_defaults.h"
-#endif
+#include "../../openhvac_build_info.h"
 
 #include <cstdarg>
 #include <cstdio>

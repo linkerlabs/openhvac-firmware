@@ -151,10 +151,6 @@ std::string OtaSlotManager::get_inactive_slot_version() const {
   return this->inspect_inactive_slot().version;
 }
 
-std::string OtaSlotManager::get_inactive_slot_compile_date() const {
-  return this->inspect_inactive_slot().compile_date;
-}
-
 std::string OtaSlotManager::get_inactive_slot_status() const {
   return resolve_inactive_slot_status(this->inspect_inactive_slot());
 }
@@ -322,34 +318,13 @@ bool OtaSlotManager::commit_stable_slot() {
 }
 
 // ==============================================================================
-// 6. 5-Gate Qualification Pipeline Delegators
+// 6. 5-Gate Trial Qualification
 // ==============================================================================
-BootQualificationMetrics OtaSlotManager::gather_qualification_metrics(
-    uint32_t uptime_ms,
-    uint32_t max_loop_delta_ms,
-    bool is_wifi_connected,
-    uint16_t wifi_assoc_ms) {
-  return BootQualifier::gather_metrics(
-      uptime_ms,
-      s_system_rtc.unstable_reboot_count,
-      max_loop_delta_ms,
-      is_wifi_connected,
-      wifi_assoc_ms);
-}
-
-void OtaSlotManager::log_qualification_checkpoint(const BootQualificationMetrics &m) {
-  BootQualifier::log_checkpoint(m, get_running_partition_name());
-}
-
-void OtaSlotManager::log_qualification_scorecard(const BootQualificationMetrics &m, QualificationFailureReason failure) {
-  BootQualifier::log_scorecard(m, failure, get_running_partition_name());
-}
-
 QualificationFailureReason OtaSlotManager::process_trial_qualification(const BootQualificationMetrics &m) {
   QualificationFailureReason failure = evaluate_boot_qualification(m);
 
   // Print verbose scorecard banner to serial console
-  log_qualification_scorecard(m, failure);
+  BootQualifier::log_scorecard(m, failure, get_running_partition_name());
 
   if (failure == QualificationFailureReason::NONE) {
     commit_stable_slot();

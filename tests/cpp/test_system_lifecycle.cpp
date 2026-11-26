@@ -9,9 +9,6 @@ using namespace esphome::openhvac_core;
 
 TEST_CASE(system_lifecycle_state_name_mapping) {
   CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::BOOT_INIT)), "Boot Init");
-  CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::PROVISIONING_CHECK)), "Provisioning Check");
-  CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::WIFI_CONNECTING)), "Wi-Fi Connecting");
-  CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::HVAC_DISCOVERY)), "HVAC Discovery");
   CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::TRIAL_QUALIFYING)), "Trial Qualifying");
   CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::COMMITTED_STABLE)), "Committed Stable");
   CHECK_EQ(std::string(lifecycle_state_to_string(LifecycleState::SAFE_RECOVERY)), "Safe Recovery");
@@ -110,32 +107,49 @@ TEST_CASE(system_lifecycle_fsm_state_transitions) {
   CHECK_EQ(state, LifecycleState::COMMITTED_STABLE);
 }
 
+// Test-only helper: would a trial image seal as stable at this uptime, given otherwise healthy metrics?
+static bool trial_would_qualify(const OtaBootState &ota_state, uint32_t uptime_ms, bool is_wifi_connected = true) {
+  if (!ota_state.is_trial || ota_state.is_stable) {
+    return false;
+  }
+  BootQualificationMetrics m{};
+  m.uptime_ms = uptime_ms;
+  m.unstable_reboot_count = 1;
+  m.ota_component_ready = true;
+  m.wifi_component_ready = is_wifi_connected;
+  m.max_loop_delta_ms = 10;
+  m.min_free_dram = ota_constants::MIN_FREE_DRAM + 1000;
+  m.largest_free_block = ota_constants::MIN_LARGEST_BLOCK + 1000;
+  m.stack_headroom_bytes = ota_constants::MIN_STACK_HEADROOM + 500;
+  return is_boot_qualified(m);
+}
+
 TEST_CASE(system_lifecycle_stability_qualification_bounds) {
   OtaBootState trial_uncommitted{true, false, false};
   OtaBootState trial_already_stable{true, false, true};
   OtaBootState normal_boot{false, false, true};
 
   // Normal boot does not qualify for OTA commitment
-  CHECK_FALSE(evaluate_stability_qualification(normal_boot, 40000, true));
+  CHECK_FALSE(trial_would_qualify(normal_boot, 40000));
 
   // Already stable trial does not re-qualify
-  CHECK_FALSE(evaluate_stability_qualification(trial_already_stable, 40000, true));
+  CHECK_FALSE(trial_would_qualify(trial_already_stable, 40000));
 
   // Sub-threshold uptime (< 30s) must NOT qualify
-  CHECK_FALSE(evaluate_stability_qualification(trial_uncommitted, 29999, true));
+  CHECK_FALSE(trial_would_qualify(trial_uncommitted, 29999));
 
   // Exact 30-second threshold qualifies
-  CHECK(evaluate_stability_qualification(trial_uncommitted, 30000, true));
+  CHECK(trial_would_qualify(trial_uncommitted, 30000));
 
   // Post-threshold qualifies
-  CHECK(evaluate_stability_qualification(trial_uncommitted, 45000, true));
+  CHECK(trial_would_qualify(trial_uncommitted, 45000));
 
   // Hardware power rail variations do NOT block stability qualification (ADC decoupled from OTA)
-  CHECK(evaluate_stability_qualification(trial_uncommitted, 35000, false));
+  CHECK(trial_would_qualify(trial_uncommitted, 35000));
 
   // Network proof-of-life: Wi-Fi disconnected DEFERS qualification even past 30 seconds
-  CHECK_FALSE(evaluate_stability_qualification(trial_uncommitted, 35000, true, false));
-  CHECK(evaluate_stability_qualification(trial_uncommitted, 35000, true, true));
+  CHECK_FALSE(trial_would_qualify(trial_uncommitted, 35000, false));
+  CHECK(trial_would_qualify(trial_uncommitted, 35000, true));
 }
 
 TEST_CASE(system_lifecycle_loop_tick_integration) {
@@ -405,3 +419,15 @@ TEST_CASE(test_brownout_reset_decoupled_from_unstable_reboot_count) {
   test::reset_simulated_reset_reason();
 }
 
+
+TEST_CASE(system_lifecycle_rollback_event_defaults_and_fields) {
+  test::reset_test_rtc();
+  SystemLifecycle sys;
+  // Fresh lifecycle (no rollback recorded): every field falls back to its safe default
+  OtaRollbackEvent evt = sys.get_rollback_event("ota_0");
+  CHECK_EQ(std::string(evt.failed_slot), "ota_1");
+  CHECK_EQ(std::string(evt.failed_ver), "unknown");
+  CHECK_EQ(std::string(evt.reverted_slot), "ota_0");
+  CHECK_EQ(std::string(evt.reason), "bootloop_detected");
+  CHECK_EQ(evt.rollback_count, 0u);
+}

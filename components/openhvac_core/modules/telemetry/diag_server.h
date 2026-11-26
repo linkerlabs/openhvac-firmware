@@ -39,11 +39,8 @@ class DiagServer {
   // Set callback triggered whenever a new client connects
   void set_on_connect(DiagConnectCallback cb) { this->on_connect_ = std::move(cb); }
 
-  // Cooperative main loop tick: polls server socket, fires on_connect callback, manages watchdog
+  // Cooperative main loop tick: non-blocking accept (fires on_connect callback), client I/O, inactivity watchdog
   void loop();
-
-  // Poll loop: non-blocking accept, client I/O, and inactivity watchdog
-  void poll(const DiagConnectCallback &on_connect_callback);
 
   // Send helpers with non-blocking backpressure protection
   void send(const char *msg);

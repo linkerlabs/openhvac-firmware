@@ -4,6 +4,11 @@
 # ==============================================================================
 
 substitutions:
+  # Compiled UART profile: single source of truth for the uart: block and the
+  # openhvac_core recipe base (parity: NONE | EVEN | ODD).
+  hvac_baud_rate: "2400"
+  hvac_parity: "EVEN"
+  hvac_stop_bits: "1"
   hvac_brand_name: "Mitsubishi Electric"
   hvac_protocol_port: "CN105"
   hvac_integration: "echavet/MitsubishiCN105ESPHome"
@@ -51,9 +56,9 @@ uart:
   id: hvac_uart
   tx_pin: ${hvac_tx_pin}
   rx_pin: ${hvac_rx_pin}
-  baud_rate: 2400
-  parity: EVEN
-  stop_bits: 1
+  baud_rate: ${hvac_baud_rate}
+  parity: ${hvac_parity}
+  stop_bits: ${hvac_stop_bits}
   debug:
     direction: BOTH
     dummy_receiver: false

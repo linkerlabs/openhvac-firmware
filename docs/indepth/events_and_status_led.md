@@ -121,7 +121,8 @@ flowchart TD
 
 - **Latched** events are never dropped for lack of a connection: they are held until the API is ready, delivered once, and then cleared
   (a later occurrence is latched again). A rollback additionally clears the RTC alert
-  (`OtaSlotManager::acknowledge_rollback_alert()`) when delivered.
+  (via the injected `set_rollback_ack_callback`, wired to `OtaSlotManager::acknowledge_rollback_alert()` in
+  `OpenHVACCore::wire_subsystems()`) when delivered.
 - **Debounced** events fire immediately on the first change, absorb chatter, and finally send the settled state. A
   bounce back to the already-delivered state sends nothing.
 
@@ -165,7 +166,7 @@ sequenceDiagram
     end
     API-->>EV: connected
     EV->>HA: fire esphome.openhvac_event {event: ota_rollback, ...}
-    EV->>LC: acknowledge_rollback_alert()
+    EV->>LC: rollback_ack_callback() -> acknowledge_rollback_alert()
 ```
 
 ### 3.2 Payload Construction
@@ -201,7 +202,7 @@ while Wi-Fi is down** (by design: the native LED already shows the connection pr
 // Boot-time, from OpenHVACCore::dispatch_boot_verdicts()
 void EventDispatcher::dispatch_trial_started(const OtaTrialStartedEvent &e);
 void EventDispatcher::dispatch_rollback(const OtaRollbackEvent &e);
-void EventDispatcher::dispatch_profile_mismatch(const char *expected, const char *detected);
+void EventDispatcher::dispatch_profile_mismatch(const ProfileMismatchEvent &e);
 
 // Recurring, rate-limited
 void EventDispatcher::dispatch_power_fault(const PowerFaultEvent &e, uint32_t now = 0);

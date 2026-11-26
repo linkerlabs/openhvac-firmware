@@ -46,7 +46,7 @@ void OpenHVACCore::loop() {
   FaultInjector::on_loop_tick(now, this->lifecycle_.is_safe_recovery());
 
   // 1. Executive Hardware & Silicon Lifecycle Pacing
-  this->power_monitor_.loop();
+  this->power_monitor_.loop(now);
   bool is_safe = this->is_hardware_safe();
   bool is_wifi = this->is_wifi_connected();
   this->lifecycle_.loop(now, is_safe, is_wifi);
@@ -138,15 +138,20 @@ void OpenHVACCore::wire_subsystems() {
   // 5. Wire Lifecycle & Bus Callbacks to Event Dispatcher
   this->lifecycle_.set_stability_callback([this](const StabilityQualifiedEvent &e) {
     this->status_led_.set_ota_trial(false);
-    this->event_dispatcher_.dispatch_stability_sealed(e.active_slot, e.uptime_ms / 1000);
+    this->event_dispatcher_.dispatch_stability_sealed(e);
   });
 
   this->lifecycle_.set_recovery_cleared_callback([this](const char *slot, uint32_t uptime_s) {
-    this->event_dispatcher_.dispatch_safe_recovery_cleared(slot, uptime_s);
+    this->event_dispatcher_.dispatch_safe_recovery_cleared({slot, uptime_s});
   });
 
   this->bus_monitor_.set_link_callback([this](const BusLinkEvent &e) {
     this->event_dispatcher_.dispatch_bus_link(e);
+  });
+
+  // 6. Persistent rollback alert is cleared once the event has reached Home Assistant
+  this->event_dispatcher_.set_rollback_ack_callback([]() {
+    OtaSlotManager::acknowledge_rollback_alert();
   });
 #endif
 }
@@ -168,18 +173,8 @@ void OpenHVACCore::dispatch_boot_verdicts() {
   }
 
   if (this->lifecycle_.is_ota_rolled_back()) {
-    const char *failed_slot = this->lifecycle_.get_failed_slot().empty()
-                                  ? event_defaults::SLOT_OTA_1
-                                  : this->lifecycle_.get_failed_slot().c_str();
-    const char *failed_ver = this->lifecycle_.get_failed_ver().empty()
-                                 ? event_defaults::UNKNOWN
-                                 : this->lifecycle_.get_failed_ver().c_str();
-    const char *reason = this->lifecycle_.get_rollback_reason().empty()
-                             ? event_defaults::BOOTLOOP_DETECTED
-                             : this->lifecycle_.get_rollback_reason().c_str();
-    uint32_t rb_cnt = this->lifecycle_.get_rollback_count();
     this->event_dispatcher_.dispatch_rollback(
-        {failed_slot, failed_ver, this->ota_manager_.get_running_partition_name(), reason, rb_cnt});
+        this->lifecycle_.get_rollback_event(this->ota_manager_.get_running_partition_name()));
   }
 
   if (this->identity_.is_profile_mismatch()) {

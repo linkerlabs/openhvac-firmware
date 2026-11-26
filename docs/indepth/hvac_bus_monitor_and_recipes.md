@@ -27,15 +27,15 @@ this domain makes the *wire* trustworthy:
 
 1. Observe the UART without letting the IDF driver swallow hardware error flags.
 2. Turn raw activity and error counters into one debounced **bus verdict** (`BusState`).
-3. Apply the electrical profile (baud, parity, stop bits, line inversion) the connected unit needs, persist it
-   atomically, and keep third-party drivers from silently undoing it.
+3. Apply the electrical profile the connected unit needs as a **layered recipe** (compiled brand profile as the
+   immutable base, plus a small persisted override), and keep third-party drivers from silently undoing it.
 
 ### 1.2 Boundary Guardrails
 
 - **Strictly owns**
   - UART error counters and the raw interrupt-flag inspection (`UART_LL_GET_HW`).
   - The bus state machine and its debounce.
-  - The 32-byte recipe record in NVS namespace `hvac_cfg`, key `recipe`.
+  - The compiled UART base (from the brand YAML) and the 32-byte override record in NVS namespace `hvac_cfg`, key `recipe`.
   - The UART call guards and the inversion mask that survives driver re-initialization (`UartSandbox`).
 - **Strictly delegated / out of bounds**
   - HVAC protocol framing and climate control: the brand driver (e.g. CN105 library).
@@ -55,20 +55,20 @@ classDiagram
         -BusState state_
         -BusActivityStats stats_
         -UartErrorCounters errors_
-        -HvacProtocolConfig hvac_cfg_
+        -HvacProtocolConfig base_
+        -HvacRecipeOverride active_
+        -HvacProtocolConfig effective_
         +loop(boot_time_ms)
         +snoop_rx(data, len)
         +snoop_tx(data, len)
-        +reconfigure(cfg) bool
+        +apply_recipe(...) bool
+        +reset_config()
         +get_link_event() BusLinkEvent
     }
     class HvacConfigManager {
         <<static>>
-        +load(cfg) bool
-        +save(cfg) bool
-        +reset_defaults() bool
+        +nvs_store() HvacRecipeStore
         +apply_uart_hardware(port, cfg) bool
-        +apply_inversion(port, inv_rx, inv_tx) bool
     }
     class UartSandbox {
         <<static, linker wrappers>>
@@ -97,7 +97,7 @@ stateDiagram-v2
     BOOT_GRACE --> NOISY_OR_BAUD_FAULT : framing errors > 5
     BOOT_GRACE --> PARITY_ERROR : parity errors > 5
     SYNCED_ACTIVE --> CABLE_DISCONNECTED : 3 dropped polls, or silent > 5 s (after 1 s debounce)
-    SYNCED_ACTIVE --> POLARITY_INVERTED : break detected or inv_rx set
+    SYNCED_ACTIVE --> POLARITY_INVERTED : break detected
     SYNCED_ACTIVE --> NOISY_OR_BAUD_FAULT : framing errors > 10
     SYNCED_ACTIVE --> PARITY_ERROR : parity errors > 5
     SYNCED_ACTIVE --> PROTOCOL_MISMATCH : set_protocol_mismatch(true)
@@ -113,7 +113,7 @@ stateDiagram-v2
 | `BOOT_GRACE` | Uptime < `BOOT_HANDSHAKE_GRACE_MS` (30 s) **and** no activity yet | Unit is still powering up; silence is normal |
 | `SYNCED_ACTIVE` | Activity seen, no error limit hit, not silent | Healthy |
 | `CABLE_DISCONNECTED` | No activity after grace (`bus_silent`), or `CONSECUTIVE_DROPPED_POLLS_THRESHOLD` (3) unanswered TX (`timeout`), or silence > `BUS_SILENT_THRESHOLD_MS` (5 s) | Wiring or unit power |
-| `POLARITY_INVERTED` | Any break-detect, or `inv_rx` configured and activity seen | Line polarity wrong for this unit |
+| `POLARITY_INVERTED` | Any break-detect. A configured inversion (recipe) is intended and never a fault | Line polarity wrong for this unit |
 | `NOISY_OR_BAUD_FAULT` | Framing errors above limit (5 during boot, 10 once active) | Baud mismatch or electrical noise |
 | `PARITY_ERROR` | Parity errors > 5 | Parity setting wrong |
 | `PROTOCOL_MISMATCH` | `set_protocol_mismatch(true)` (no caller yet, see §6) | Valid bytes, wrong protocol |
@@ -165,16 +165,23 @@ sequenceDiagram
 the flag it handled. The counters are cumulative, are exposed to telemetry, and the state machine compares them
 against fixed limits (`BOOT_FRAMING_ERROR_LIMIT` 5, `ACTIVE_FRAMING_ERROR_LIMIT` 10, `PARITY_ERROR_LIMIT` 5).
 
-### 3.3 Deterministic Recipe-Driven Polarity
+### 3.3 Layered Recipes
 
-Some brands (for example Hisense) ship models with inverted line polarity. OpenHVAC does **not** auto-flip
-polarity heuristically: break/framing noise also occurs with baud mismatch, a slow-booting unit or a floating
-wire, so autonomous flipping produces false positives. Instead:
+A recipe is a model-specific **override** of the brand's compiled UART profile. OpenHVAC never auto-flips polarity
+(break/framing noise also occurs with baud mismatch or a floating wire); Home Assistant selects a verified recipe.
 
-1. Home Assistant (or the user) selects a verified recipe, supplying `(baud, parity, stop_bits, inv_rx, inv_tx, poll_ms)`.
-2. `HvacConfigManager` validates it and commits it as one atomic NVS record.
-3. `BusMonitor::reconfigure()` applies it through `HvacConfigManager::apply_uart_hardware()` (baud, parity, stop bits, inversion) and publishes the inversion mask to `UartSandbox`.
-4. `POLARITY_INVERTED` is a **diagnostic hint** shown to the user, not an automatic fix.
+- **Base.** `hvac_baud_rate`, `hvac_parity`, `hvac_stop_bits` substitutions in `yaml/brands/<brand>.yaml` feed both the
+  `uart:` block and `openhvac_core` (required keys, no defaults), which codegens
+  `bus().set_compiled_base(baud, parity, stop_bits)`. The base is never written to NVS.
+- **Effective profile** = base with each overridden field replaced. With no record it equals the base.
+- **`apply_recipe(recipe, mask, ...)`** validates up front (id 1-19 chars, mask in 1..0x1F, no format bits) and rejects
+  the whole call otherwise. Only inversion overrides (mask bits 3-4) are supported; baud/parity/stop overrides
+  (`UART_FORMAT`, `recipe_caps` bit1) are not implemented yet. It merges, applies live, then persists one record.
+- **`reset_config()`** erases the record and applies the **compiled base** live.
+- **Load (`setup()`).** Brand tag mismatch -> record ignored. v1 record -> only the inversion bits are honoured (its
+  baud/parity/stop were the old 9600 8N1 defaults); with neither inversion bit set it counts as no record.
+- **Faults.** `POLARITY_INVERTED` / `polarity_reversed` come from break-detect errors only, so an inverted recipe on a
+  healthy bus reports `synced`.
 
 ### 3.4 Keeping the Recipe Applied
 
@@ -194,7 +201,7 @@ mis-targeted UART0 requests to the HVAC UART. Full behavior: [`uart_sandbox.md`]
 | **Pins (rev 1.0)** | RX `GPIO16`, TX `GPIO17` on `UART_NUM_1`, via level shifter, normal bias | UART0 (`GPIO1/3`) is reserved for console and jig and is guarded by `UartSandbox` |
 | **Execution context** | Main loop, cooperative | Polling flags and a few comparisons; no blocking |
 | **Heap** | None in steady state | Counters and stats are fixed-size structs; `std::string recipe` is bounded to 19 chars |
-| **NVS writes** | One 32-byte blob, only on explicit reconfigure | Never written from `loop()`; protects flash wear |
+| **NVS writes** | One 32-byte blob, only on `apply_recipe` | Never written from `loop()`; protects flash wear |
 | **RTC memory** | Not used | |
 | **Interrupt context** | Error flags are polled from the main loop | The monitor masks the corresponding interrupt enables instead of installing its own ISR |
 
@@ -214,12 +221,21 @@ struct __attribute__((packed)) HvacRecipeRecord {
 ```
 
 ```
-flags bit 0     inv_rx     (0 normal, 1 inverted)
-flags bit 1     inv_tx     (0 normal, 1 inverted)
-flags bits 2-3  parity     (0 none/8N1, 1 even/8E1, 2 odd/8O1)
-flags bit 4     stop_bits  (0 = 1 stop bit, 1 = 2 stop bits)
-flags bits 5-31 reserved   (flow control, RS-485 direction)
+flags bit 0      inv_rx      (override value)
+flags bit 1      inv_tx
+flags bits 2-3   parity      (0 none, 1 even, 2 odd)
+flags bit 4      stop_bits   (0 = 1 stop bit, 1 = 2 stop bits)
+flags bits 5-7   reserved    (flow control, RS-485 direction)
+flags bit 8      override baud        flags bit 11  override inv_rx
+flags bit 9      override parity      flags bit 12  override inv_tx
+flags bit 10     override stop_bits
+flags bits 13-23 reserved
+flags bits 24-31 CRC-8 (poly 0x07) of the brand slug the record was saved under (`OPENHVAC_BRAND`)
 ```
+
+`CURRENT_RECIPE_VER` is 2. `poll_ms` stays in the record for compatibility but is not part of the recipe contract.
+The HA override mask (`apply_hvac_recipe.overrides`: bit0 baud, bit1 parity, bit2 stop_bits, bit3 inv_rx, bit4 inv_tx)
+maps to flags bits 8-12.
 
 ---
 
@@ -239,9 +255,24 @@ BusState get_state() const;                     // current verdict
 BusLinkEvent get_link_event() const;            // {connected, polarity_inverted, reason, status}
 const UartErrorCounters &get_error_counters() const;
 bool is_hvac_online() const;                    // latched on first valid response
-bool reconfigure(const HvacProtocolConfig &cfg);// apply + persist recipe
-void reset_config();                            // wipe NVS recipe, back to compiled defaults
+
+void set_compiled_base(uint32_t baud, uint8_t parity, uint8_t stop_bits);  // codegen; parity 0 N / 1 E / 2 O
+void set_brand(const std::string &brand);       // codegen; brand tag for the record
+bool apply_recipe(const std::string &recipe, uint8_t overrides_ha_mask, uint32_t baud, uint8_t parity,
+                  uint8_t stop_bits, bool inv_rx, bool inv_tx);   // false = rejected, nothing changed
+void reset_config();                            // erase record, apply compiled base
+
+// Telemetry accessors
+const std::string &get_recipe_id() const;       // "" on base
+const char *get_recipe_source() const;          // "compiled" | "nvs"
+uint8_t get_recipe_override_mask() const;       // HA layout
+uint8_t get_uart_cfg_flags() const;             // effective: bit0 inv_rx, bit1 inv_tx, bit2-3 parity, bit4 2 stop bits
+uint32_t get_effective_baud() const;
 ```
+
+Home Assistant services (`yaml/services/common.yaml`): `apply_hvac_recipe(recipe, overrides, baud, parity, stop_bits,
+inv_rx, inv_tx)` and `reset_hvac_config()`. Telemetry: `static.recipe_caps` (bit0 `LAYERED`); `bus` and `live` carry
+`recipe`, `recipe_src`, `recipe_ovr`, `uart_cfg`, `baud`.
 
 ### 5.3 YAML integration
 
@@ -271,8 +302,9 @@ sensor:
 - **`PROTOCOL_MISMATCH` is currently unreachable.** `set_protocol_mismatch()` has no caller under `components/`,
   so nothing ever enters that state. Either wire it from the driver layer (with a decay or explicit clear so a stale
   `true` cannot pin the verdict) or remove the state.
-- **Three `reconfigure()` overloads** with positional integer parameters invite argument-order bugs; callers
-  should converge on the `HvacProtocolConfig` overload.
+- **Format overrides (`UART_FORMAT`).** Baud/parity/stop overrides are rejected until `UartSandbox` rewrites
+  `uart_param_config` / `uart_set_baudrate` for the HVAC UART, because drivers re-initialise the UART and would
+  undo them. Only the inversion mask survives re-init today.
 - **Link events are emitted from `loop()`** on state change only; there is no periodic re-emission, so a late
   subscriber learns the state through `get_link_event()` rather than a replay.
 - **Register.** Open items from this spec are tracked in [`architecture_audit_status.md`](architecture_audit_status.md).

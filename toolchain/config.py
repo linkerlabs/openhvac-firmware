@@ -74,7 +74,7 @@ MAX_PRERELEASE_HISTORY = 10
 # Container & Build Cache Constants
 # -----------------------------------------------------------------------------
 DEFAULT_DOCKER_IMAGE = "ghcr.io/esphome/esphome"
-DEFAULT_ESPHOME_TAG = "stable"
+DEFAULT_ESPHOME_TAG = "2026.10.2"  # pinned: openhvac_core patches ESPHome internals; keep in sync with .github/workflows
 CACHE_VOLUME_NAME = "openhvac_cache"
 
 # -----------------------------------------------------------------------------

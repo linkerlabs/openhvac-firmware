@@ -9,6 +9,20 @@ namespace openhvac_core {
 
 class DiagServer;
 
+// True when an ESPHome log message already carries its own "[L][tag:line]:" header
+// (optionally behind an ANSI colour prefix such as "\033[0;32m"), so callers must not add a tag again.
+inline bool is_preformatted_log_line(const char *message, size_t len) {
+  size_t i = 0;
+  if (len > 1 && message[0] == '\033' && message[1] == '[') {
+    i = 2;
+    while (i < len && message[i] != 'm') {
+      i++;
+    }
+    i++;  // skip the 'm'
+  }
+  return i < len && message[i] == '[';
+}
+
 #if OPENHVAC_ENABLE_FLIGHT_LOG
 
 // Zone 1: Frozen Boot Capture (Captured during 35s cold boot window)

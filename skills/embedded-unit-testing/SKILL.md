@@ -261,7 +261,7 @@ OpenHVAC utilizes an ultra-lightweight, zero-dependency test header:
 1. **Standard Library Python Only (`AGENTS.md`)**:
    - `toolchain/test_runner_cpp.py` must strictly use `subprocess`, `pathlib`, `os`, `sys`, `shutil`. Never introduce `pip` or virtual environments.
 2. **Containerized Build Parity**:
-   - Compiles via `docker run --rm -v "${PWD}:/workspace" -w /workspace --entrypoint g++ ghcr.io/esphome/esphome:stable`.
+   - Compiles via `docker run --rm -v "${PWD}:/workspace" -w /workspace --entrypoint g++ ghcr.io/esphome/esphome:2026.10.2`.
    - Guarantees 100% identical GCC 14 toolchains across Windows, Mac, and Linux without requiring host compiler installations.
 3. **Execution Speed Budget**:
    - The entire host SIL test suite must execute in **< 1.0 second**.

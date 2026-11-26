@@ -100,7 +100,7 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.branch = "main";
     slice.hvac_integration = "echavet/MitsubishiCN105ESPHome";
     slice.hvac_lib_version = "2026.11.0";
-    slice.driver = "cn105";
+    slice.recipe_caps = RECIPE_CAP_LAYERED;
     slice.board_name = "openhvac";
     slice.board_rev = "1.0";
     slice.hw_sku = 1;
@@ -127,6 +127,10 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     CHECK_EQ(root.get("adc_divider"), "2");
     CHECK_EQ(root.get("v_cold_mv"), "3305");
     CHECK_EQ(root.get("v_post_rf_mv"), "3260");
+    CHECK_EQ(root.get("recipe_caps"), "1");
+    CHECK(root.has("contract_version"));
+    CHECK_EQ(root.get("contract_version"), std::to_string(HA_CONTRACT_VERSION));
+    CHECK_FALSE(root.has("driver"));
   }
 
   // 2. LiveTelemetrySlice (subpath="live")
@@ -146,6 +150,11 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.latency_ms = 45;
     slice.framing_errors = 0;
     slice.parity_errors = 0;
+    slice.recipe = "AS-12UW4RYDTV02";
+    slice.recipe_src = "nvs";
+    slice.recipe_ovr = 0x18;
+    slice.uart_cfg = 0x07;
+    slice.baud = 2400;
 
     slice.free_heap_kb = 180.5f;
     slice.min_heap_kb = 150.2f;
@@ -155,16 +164,21 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.wifi_rssi = -64;
     slice.uptime_s = 3600;
 
-    auto w = make_bounded_writer<512>(root, "live");
+    auto w = make_bounded_writer<640>(root, "live");
     slice.serialize(w);
 
     CHECK_FALSE(w.is_overflowed());
-    CHECK(w.estimated_bytes() <= 512u);  // Architecture constraint: live slice <= 512B capacity
+    CHECK(w.estimated_bytes() <= 640u);  // Architecture constraint: live slice <= 640B (ESPHome SerializationBuffer stack limit)
     CHECK_EQ(root.get("supply_voltage"), "3.3");
     CHECK_EQ(root.get("peak_noise_mv"), "18");
     CHECK_EQ(root.get("power_status"), "nominal");
     CHECK_EQ(root.get("bus_status"), "synced");
     CHECK_EQ(root.get("hvac_online"), "true");
+    CHECK_EQ(root.get("recipe"), "AS-12UW4RYDTV02");
+    CHECK_EQ(root.get("recipe_src"), "nvs");
+    CHECK_EQ(root.get("recipe_ovr"), "24");
+    CHECK_EQ(root.get("uart_cfg"), "7");
+    CHECK_EQ(root.get("baud"), "2400");
     CHECK_EQ(root.get("latency_ms"), "45");
     CHECK_EQ(root.get("free_heap_kb"), "180.5");
     CHECK_EQ(root.get("min_heap_kb"), "150.2");
@@ -224,7 +238,10 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     root.clear();
     BusTelemetrySlice slice;
     slice.bus_status = "synced";
-    slice.driver = "cn105";
+    slice.recipe = "AS-12UW4RYDTV02";
+    slice.recipe_src = "nvs";
+    slice.recipe_ovr = 0x18;
+    slice.uart_cfg = 0x07;
     slice.baud = 2400;
     slice.cable_disconnected = false;
     slice.polarity_reversed = false;
@@ -238,9 +255,13 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.serialize(w);
 
     CHECK_FALSE(w.is_overflowed());
-    CHECK(w.estimated_bytes() <= 320u);
+    CHECK(w.estimated_bytes() <= 350u);
     CHECK_EQ(root.get("bus_status"), "synced");
-    CHECK_EQ(root.get("driver"), "cn105");
+    CHECK_EQ(root.get("recipe"), "AS-12UW4RYDTV02");
+    CHECK_EQ(root.get("recipe_src"), "nvs");
+    CHECK_EQ(root.get("recipe_ovr"), "24");
+    CHECK_EQ(root.get("uart_cfg"), "7");
+    CHECK_FALSE(root.has("driver"));
     CHECK_EQ(root.get("baud"), "2400");
     CHECK_EQ(root.get("hvac_online"), "true");
   }
@@ -299,4 +320,90 @@ TEST_CASE(test_system_info_metadata_getters) {
   CHECK_EQ(std::string(buf), "1d 01h 01m 05s");
 
   CHECK_EQ(system_info::format_uptime(1076), "17m 56s");
+}
+
+TEST_CASE(test_recipe_telemetry_worst_case_slice_budget) {
+  // Worst case: 19-char recipe id, 6-char source, max-width integers. Each slice <= 350 bytes.
+  const std::string long_id(19, 'W');
+
+  {
+    MockJsonObject root;
+    BusTelemetrySlice slice;
+    slice.bus_status = "cable_disconnected";
+    slice.recipe = long_id.c_str();
+    slice.recipe_src = "compiled";
+    slice.recipe_ovr = 0x1F;
+    slice.uart_cfg = 0x1F;
+    slice.baud = 115200;
+    slice.cable_disconnected = true;
+    slice.polarity_reversed = true;
+    slice.hvac_online = true;
+    slice.latency_ms = 65535;
+    slice.framing_errors = 4294967295u;
+    slice.parity_errors = 4294967295u;
+    slice.fifo_overflows = 4294967295u;
+    slice.break_detects = 4294967295u;
+    auto w = make_bounded_writer<350>(root, "bus");
+    slice.serialize(w);
+    printf("[budget] bus worst case = %zu bytes\n", w.estimated_bytes());
+    CHECK_FALSE(w.is_overflowed());
+    CHECK(w.estimated_bytes() <= 350u);
+    CHECK(root.has("recipe"));
+    CHECK(root.has("recipe_src"));
+    CHECK(root.has("recipe_ovr"));
+    CHECK(root.has("uart_cfg"));
+    CHECK(root.has("baud"));
+  }
+
+  {
+    MockJsonObject root;
+    LiveTelemetrySlice slice;
+    slice.supply_voltage = 3.30f;
+    slice.voltage_dip_mv = -2147483647;
+    slice.peak_noise_mv = 65535;
+    slice.power_status = "nominal";
+    slice.bus_status = "cable_disconnected";
+    slice.recipe = long_id.c_str();
+    slice.recipe_src = "compiled";
+    slice.recipe_ovr = 0x1F;
+    slice.uart_cfg = 0x1F;
+    slice.baud = 115200;
+    slice.latency_ms = 65535;
+    slice.framing_errors = 4294967295u;
+    slice.parity_errors = 4294967295u;
+    slice.free_heap_kb = 180.5f;
+    slice.min_heap_kb = 150.2f;
+    slice.free_block_kb = 165.4f;
+    slice.heap_frag_pct = 99;
+    slice.internal_temp_c = 42.5f;
+    slice.wifi_rssi = -100;
+    slice.uptime_s = 4294967295u;
+    auto w = make_bounded_writer<640>(root, "live");
+    slice.serialize(w);
+    printf("[budget] live worst case = %zu bytes\n", w.estimated_bytes());
+    CHECK_FALSE(w.is_overflowed());
+    // The live slice also carries power + system fields; it cannot meet 350B even before recipes.
+    CHECK(w.estimated_bytes() <= 640u);
+    CHECK(root.has("recipe"));
+    CHECK(root.has("uart_cfg"));
+  }
+
+  {
+    MockJsonObject root;
+    StaticTelemetrySlice slice;
+    slice.brand = "mitsubishi";
+    slice.firmware_version = "0.1.0-alpha.6";
+    snprintf(slice.commit, sizeof(slice.commit), "43415648");
+    slice.hvac_integration = "echavet/MitsubishiCN105ESPHome";
+    slice.hvac_lib_version = "2026.11.0";
+    slice.auth_sig = "abcdef1234567890fedcba";
+    slice.mfg_batch = "2026-W42";
+    slice.v_post_rf_mv = 3260;
+    slice.reset_reason = "Power On";
+    auto w = make_bounded_writer<640>(root, "static");
+    slice.serialize(w);
+    printf("[budget] static worst-ish case = %zu bytes\n", w.estimated_bytes());
+    CHECK_FALSE(w.is_overflowed());
+    CHECK(root.has("recipe_caps"));
+  }
 }

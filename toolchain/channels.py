@@ -41,6 +41,11 @@ if __package__ is None or __package__ == "":
         get_available_brands,
         get_brand_display_metadata,
     )
+    from toolchain.recipes import (
+        RECIPES_DIR,
+        load_brand_uart_base,
+        validate_recipe_catalog,
+    )
 else:
     from .config import (
         CHANNELS_MANIFEST_FILE,
@@ -54,6 +59,11 @@ else:
         get_all_local_tags,
         get_available_brands,
         get_brand_display_metadata,
+    )
+    from .recipes import (
+        RECIPES_DIR,
+        load_brand_uart_base,
+        validate_recipe_catalog,
     )
 
 GITHUB_REPO_SLUG = "LinkerLabs/openhvac-firmware"
@@ -187,6 +197,7 @@ def generate_channels_manifest(
     repo_root: Optional[Path] = None,
     extra_brand_manifests: Optional[List[Dict[str, Any]]] = None,
     prune_tags: Optional[Collection[str]] = None,
+    recipes_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """
     Builds the channels.json release index by reconciling:
@@ -198,6 +209,8 @@ def generate_channels_manifest(
     with explicit prune_tags may prune orphaned releases deleted on remote.
     """
     available_brands = get_available_brands()
+    # Fail fast on any invalid recipe file before touching channels.json
+    brand_recipes = validate_recipe_catalog(recipes_dir or RECIPES_DIR, available_brands)
     brand_entries: Dict[str, Dict[str, Dict[str, Any]]] = {b: {} for b in available_brands}
 
     # 1. Seed existing releases from existing channels.json catalog (Historical Truth)
@@ -341,6 +354,8 @@ def generate_channels_manifest(
             "stable": stable_head,
             "prerelease": prerelease_head,
             "history": history,
+            "uart": load_brand_uart_base(b),
+            "recipes": brand_recipes[b],
         }
 
     target_paths: List[Path] = []

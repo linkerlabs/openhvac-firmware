@@ -116,7 +116,7 @@ stateDiagram-v2
     ROLLBACK_TRIGGERED --> [*] : terminal (bootloader reboots into the previous slot)
 ```
 
-`WIFI_CONNECTING`, `HVAC_DISCOVERY` and `PROVISIONING_CHECK` exist in the enum but nothing assigns them today (see §6).
+Every enumerator is assigned by the FSM (the former `WIFI_CONNECTING`, `HVAC_DISCOVERY` and `PROVISIONING_CHECK` were removed).
 `evaluate_lifecycle_state()` is a pure function: `ROLLBACK_TRIGGERED` and `SAFE_RECOVERY` are sticky, an unqualified
 trial stays `TRIAL_QUALIFYING`, an unsafe board is `DEGRADED_OPERATION`, otherwise `COMMITTED_STABLE`.
 
@@ -294,10 +294,10 @@ api:
       then:
         - lambda: |-
             if (!id(core_system)->ota().is_swap_ready()) { return; }
-            id(core_system)->events().dispatch_slot_swap_initiated(
+            id(core_system)->events().dispatch_slot_swap_initiated({
                 id(core_system)->ota().get_running_partition_name(),
                 id(core_system)->ota().get_inactive_slot_name().c_str(),
-                id(core_system)->ota().get_inactive_slot_version().c_str());
+                id(core_system)->ota().get_inactive_slot_version().c_str()});
             id(core_system)->ota().execute_safe_slot_swap();
 ```
 
@@ -311,13 +311,8 @@ driven by `production/docs/rogue_firmware_and_ota_rollback_testing.md`.
 
 - **Rollback threshold is a bare `2`.** `should_trigger_trial_rollback` and `evaluate_boot_qualification` both hard-code
   `>= 2`, while Safe Recovery uses the named `UNSTABLE_BOOT_THRESHOLD` (3). Add a named `TRIAL_ROLLBACK_THRESHOLD`.
-- **`evaluate_stability_qualification` fabricates metrics.** The wrapper used by the pure FSM test path passes fixed
-  "good" memory and loop numbers and `unstable_reboot_count = 1`; only uptime and Wi-Fi are real. It is a test seam
-  and must not be reused for production decisions.
 - **Counters are per power session.** `rollback_count` and `boot_count` reset on power loss because they live in
   `RTC_NOINIT`. If lifetime totals matter for fleet analytics, persist a rate-limited copy to NVS on rollback only.
-- **Unused lifecycle states.** `PROVISIONING_CHECK`, `WIFI_CONNECTING`, `HVAC_DISCOVERY` are never assigned.
-  Remove them or drive them from `OpenHVACCore`.
 - **State is shared across two classes.** `SystemLifecycle::poll_runtime` writes `s_system_rtc` fields directly
   (rollback count, alert, trial latch) in the 300 s ceiling path, duplicating what `OtaSlotManager` does for critical
   failures. Route both through one `OtaSlotManager::condemn_trial(reason)`.

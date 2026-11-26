@@ -6,6 +6,43 @@
 
 using namespace esphome::openhvac_core;
 
+namespace {
+
+// In-memory recipe store: counts writes/erases so persistence can be asserted on the host.
+class MemStore : public HvacRecipeStore {
+ public:
+  bool has{false};
+  HvacRecipeRecord rec{};
+  int writes{0};
+  int erases{0};
+  bool read(HvacRecipeRecord &r, size_t &len) override {
+    if (!has) return false;
+    r = rec;
+    len = sizeof(rec);
+    return true;
+  }
+  bool write(const HvacRecipeRecord &r) override {
+    rec = r;
+    has = true;
+    writes++;
+    return true;
+  }
+  bool erase() override {
+    has = false;
+    erases++;
+    return true;
+  }
+};
+
+// Mitsubishi-like compiled base: 2400 8E1
+void setup_mitsubishi(BusMonitor &bus, MemStore &store) {
+  bus.set_recipe_store(&store);
+  bus.set_brand("mitsubishi");
+  bus.set_compiled_base(2400, 1, 1);
+}
+
+}  // namespace
+
 TEST_CASE(test_uart_error_counters) {
   UartErrorCounters err{};
 
@@ -38,19 +75,18 @@ TEST_CASE(test_uart_error_counters) {
   CHECK_FALSE(err.has_errors());
 }
 
-TEST_CASE(test_bus_monitor_polarity_inversion_state) {
+TEST_CASE(test_bus_monitor_configured_inversion_is_not_a_fault) {
   BusMonitor bus;
+  MemStore store;
+  setup_mitsubishi(bus, store);
+  CHECK_FALSE(bus.is_polarity_fault());
 
-  // 1. Clean default configuration: no inversion
-  CHECK_FALSE(bus.is_polarity_inverted());
+  CHECK(bus.apply_recipe("AS-12UW4RYDTV02", RECIPE_OVR_INV_RX | RECIPE_OVR_INV_TX, 0, 0, 0, true, true));
+  CHECK_EQ(bus.get_config().inv_rx, 1u);
+  CHECK_FALSE(bus.is_polarity_fault());
 
-  // 2. Dynamic recipe reconfiguration with inverted lines
-  bus.reconfigure("hisense_inv", 1, 9600, 0, 1, 1, 1, 1000);
-  CHECK(bus.is_polarity_inverted());
-
-  // 3. Reset defaults reverts to non-inverted
   bus.reset_config();
-  CHECK_FALSE(bus.is_polarity_inverted());
+  CHECK_EQ(bus.get_config().inv_rx, 0u);
 }
 
 TEST_CASE(test_bus_monitor_silence_and_cable_disconnect) {
@@ -255,41 +291,185 @@ TEST_CASE(test_bus_monitor_frame_callback_dispatch) {
   CHECK_EQ(last_len, 4u);
 }
 
-TEST_CASE(test_bus_monitor_reconfigure_and_reset_api) {
+TEST_CASE(test_bus_recipe_no_record_uses_compiled_base) {
   BusMonitor bus;
+  MemStore store;
+  setup_mitsubishi(bus, store);
+  CHECK_FALSE(bus.load_recipe());
 
-  // Default configuration
-  const auto &cfg_initial = bus.get_config();
-  CHECK_EQ(cfg_initial.recipe, "standard");
-  CHECK_EQ(cfg_initial.baud, 9600u);
+  CHECK_EQ(bus.get_effective_baud(), 2400u);
+  CHECK_EQ(bus.get_config().parity, 1u);
+  CHECK_EQ(bus.get_config().stop_bits, 1u);
+  CHECK_EQ(std::string(bus.get_recipe_source()), "compiled");
+  CHECK_EQ(bus.get_recipe_id(), "");
+  CHECK_EQ(static_cast<uint32_t>(bus.get_recipe_override_mask()), 0u);
+  CHECK_EQ(static_cast<uint32_t>(bus.get_uart_cfg_flags()), (1u << 2));  // 8E1, no inversion
+  CHECK_EQ(store.writes, 0);
+}
 
-  // 1. Explicit protocol reconfigure
-  bool ok = bus.reconfigure("cn105_fast", 1, 9600, 1, 1, 1, 1, 500);
-  CHECK(ok);
+TEST_CASE(test_bus_recipe_inversion_only_keeps_base_format) {
+  BusMonitor bus;
+  MemStore store;
+  setup_mitsubishi(bus, store);
 
-  const auto &cfg = bus.get_config();
-  CHECK_EQ(cfg.recipe, "cn105_fast");
-  CHECK_EQ(cfg.recipe_ver, 1u);
-  CHECK_EQ(cfg.baud, 9600u);
-  CHECK_EQ(cfg.parity, 1u);
-  CHECK_EQ(cfg.stop_bits, 1u);
-  CHECK_EQ(cfg.inv_rx, 1u);
-  CHECK_EQ(cfg.inv_tx, 1u);
-  CHECK_EQ(cfg.poll_ms, 500u);
+  // HA sends junk in the non-overridden fields; they must be ignored
+  CHECK(bus.apply_recipe("AS-12UW4RYDTV02", RECIPE_OVR_INV_RX | RECIPE_OVR_INV_TX, 9600, 0, 2, true, true));
 
-  // 2. Driver / Slug overload
-  ok = bus.reconfigure("mitsubishi", 2400, 0, 1, 0, 0, 1000, "msz_gl");
-  CHECK(ok);
+  CHECK_EQ(bus.get_effective_baud(), 2400u);
+  CHECK_EQ(bus.get_config().parity, 1u);
+  CHECK_EQ(bus.get_config().stop_bits, 1u);
+  CHECK_EQ(bus.get_config().inv_rx, 1u);
+  CHECK_EQ(bus.get_config().inv_tx, 1u);
+  CHECK_EQ(bus.get_recipe_id(), "AS-12UW4RYDTV02");
+  CHECK_EQ(std::string(bus.get_recipe_source()), "nvs");
+  CHECK_EQ(static_cast<uint32_t>(bus.get_recipe_override_mask()), 0x18u);  // 0b11000
+  CHECK_EQ(static_cast<uint32_t>(bus.get_uart_cfg_flags()), (1u | 2u | (1u << 2)));
+  CHECK_EQ(store.writes, 1);
+  CHECK_EQ(store.erases, 0);
 
-  const auto &cfg_slug = bus.get_config();
-  CHECK_EQ(cfg_slug.recipe, "msz_gl");
-  CHECK_EQ(cfg_slug.baud, 2400u);
+  // The compiled base itself is never mutated
+  CHECK_EQ(bus.get_base_config().inv_rx, 0u);
+  CHECK_EQ(bus.get_base_config().baud, 2400u);
+}
 
-  // 3. Reset config
+TEST_CASE(test_bus_recipe_reload_from_record) {
+  MemStore store;
+  {
+    BusMonitor bus;
+    setup_mitsubishi(bus, store);
+    CHECK(bus.apply_recipe("r1", RECIPE_OVR_INV_TX, 0, 0, 0, false, true));
+  }
+
+  // "Reboot": fresh monitor, same storage
+  BusMonitor rebooted;
+  setup_mitsubishi(rebooted, store);
+  CHECK(rebooted.load_recipe());
+  CHECK_EQ(rebooted.get_recipe_id(), "r1");
+  CHECK_EQ(std::string(rebooted.get_recipe_source()), "nvs");
+  CHECK_EQ(static_cast<uint32_t>(rebooted.get_recipe_override_mask()), static_cast<uint32_t>(RECIPE_OVR_INV_TX));
+  CHECK_EQ(rebooted.get_effective_baud(), 2400u);
+  CHECK_EQ(rebooted.get_config().parity, 1u);
+  CHECK_EQ(rebooted.get_config().inv_rx, 0u);
+  CHECK_EQ(rebooted.get_config().inv_tx, 1u);
+  CHECK_EQ(store.writes, 1);  // loading never writes
+}
+
+TEST_CASE(test_bus_recipe_brand_mismatch_is_ignored) {
+  MemStore store;
+  {
+    BusMonitor bus;
+    setup_mitsubishi(bus, store);
+    CHECK(bus.apply_recipe("r1", RECIPE_OVR_INV_RX, 0, 0, 0, true, false));
+  }
+
+  BusMonitor other;
+  other.set_recipe_store(&store);
+  other.set_brand("hisense");
+  other.set_compiled_base(9600, 0, 1);
+  CHECK_FALSE(other.load_recipe());
+  CHECK_EQ(other.get_recipe_id(), "");
+  CHECK_EQ(std::string(other.get_recipe_source()), "compiled");
+  CHECK_EQ(other.get_config().inv_rx, 0u);
+  CHECK_EQ(other.get_effective_baud(), 9600u);
+}
+
+TEST_CASE(test_bus_recipe_v1_record_inversion_only) {
+  MemStore store;
+  store.has = true;
+  store.rec.magic = RECIPE_MAGIC;
+  store.rec.recipe_ver = 1;
+  store.rec.poll_ms = 1000;
+  store.rec.baud = 9600;  // the old bug's 9600 8N1
+  store.rec.flags = HVAC_FLAG_INV_RX | HVAC_FLAG_INV_TX;
+  snprintf(store.rec.recipe, sizeof(store.rec.recipe), "legacy");
+
+  BusMonitor bus;
+  setup_mitsubishi(bus, store);
+  CHECK(bus.load_recipe());
+  CHECK_EQ(bus.get_effective_baud(), 2400u);
+  CHECK_EQ(bus.get_config().parity, 1u);
+  CHECK_EQ(bus.get_config().inv_rx, 1u);
+  CHECK_EQ(bus.get_config().inv_tx, 1u);
+  CHECK_EQ(static_cast<uint32_t>(bus.get_recipe_override_mask()), 0x18u);
+
+  // v1 record with no inversion bits is the same as no record
+  store.rec.flags = 0;
+  BusMonitor bus2;
+  setup_mitsubishi(bus2, store);
+  CHECK_FALSE(bus2.load_recipe());
+  CHECK_EQ(std::string(bus2.get_recipe_source()), "compiled");
+}
+
+TEST_CASE(test_bus_recipe_reset_returns_to_base) {
+  BusMonitor bus;
+  MemStore store;
+  setup_mitsubishi(bus, store);
+  CHECK(bus.apply_recipe("r1", RECIPE_OVR_INV_RX | RECIPE_OVR_INV_TX, 0, 0, 0, true, true));
+
   bus.reset_config();
-  const auto &cfg_reset = bus.get_config();
-  CHECK_EQ(cfg_reset.recipe, "standard");
-  CHECK_EQ(cfg_reset.baud, 9600u);
+  CHECK_EQ(store.erases, 1);
+  CHECK_FALSE(store.has);
+  CHECK_EQ(bus.get_effective_baud(), 2400u);  // base, not HvacProtocolConfig{} (9600)
+  CHECK_EQ(bus.get_config().parity, 1u);
+  CHECK_EQ(bus.get_config().inv_rx, 0u);
+  CHECK_EQ(std::string(bus.get_recipe_source()), "compiled");
+  CHECK_EQ(bus.get_recipe_id(), "");
+  CHECK_EQ(static_cast<uint32_t>(bus.get_recipe_override_mask()), 0u);
+}
+
+TEST_CASE(test_bus_recipe_invalid_requests_change_nothing) {
+  BusMonitor bus;
+  MemStore store;
+  setup_mitsubishi(bus, store);
+  CHECK(bus.apply_recipe("good", RECIPE_OVR_INV_RX, 0, 0, 0, true, false));
+  CHECK_EQ(store.writes, 1);
+  HvacRecipeRecord before = store.rec;
+
+  const uint8_t inv = RECIPE_OVR_INV_RX | RECIPE_OVR_INV_TX;
+  CHECK_FALSE(bus.apply_recipe("bad", RECIPE_OVR_BAUD | inv, 19200, 0, 1, true, true));       // format bit
+  CHECK_FALSE(bus.apply_recipe("bad", RECIPE_OVR_PARITY, 2400, 2, 1, false, false));          // format bit
+  CHECK_FALSE(bus.apply_recipe("bad", RECIPE_OVR_STOP_BITS, 2400, 1, 2, false, false));       // format bit
+  CHECK_FALSE(bus.apply_recipe("", inv, 0, 0, 0, true, true));                                // empty id
+  CHECK_FALSE(bus.apply_recipe(std::string(20, 'x'), inv, 0, 0, 0, true, true));              // 20-char id
+  CHECK_FALSE(bus.apply_recipe("bad", 0, 0, 0, 0, true, true));                               // mask 0
+  CHECK_FALSE(bus.apply_recipe("bad", 0x20, 0, 0, 0, true, true));                            // bit > 4
+
+  CHECK_EQ(store.writes, 1);
+  CHECK_EQ(store.erases, 0);
+  CHECK(std::memcmp(&before, &store.rec, sizeof(before)) == 0);
+  CHECK_EQ(bus.get_recipe_id(), "good");
+  CHECK_EQ(static_cast<uint32_t>(bus.get_recipe_override_mask()), static_cast<uint32_t>(RECIPE_OVR_INV_RX));
+  CHECK_EQ(bus.get_config().inv_rx, 1u);
+  CHECK_EQ(bus.get_config().inv_tx, 0u);
+  CHECK_EQ(bus.get_effective_baud(), 2400u);
+
+  // Accepted: 19-char id
+  CHECK(bus.apply_recipe(std::string(19, 'y'), inv, 0, 0, 0, true, true));
+  CHECK_EQ(bus.get_recipe_id().length(), 19u);
+}
+
+TEST_CASE(test_bus_recipe_inverted_with_healthy_bus_is_synced) {
+  openhvac_test::set_millis(1000);
+  BusMonitor bus;
+  MemStore store;
+  setup_mitsubishi(bus, store);
+  uint32_t boot_ms = 1000;
+
+  CHECK(bus.apply_recipe("AS-12UW4RYDTV02", RECIPE_OVR_INV_RX | RECIPE_OVR_INV_TX, 0, 0, 0, true, true));
+
+  uint8_t packet[] = {0xFC, 0x62, 0x01};
+  bus.snoop_rx(packet, sizeof(packet));
+  bus.loop(boot_ms);
+  openhvac_test::set_millis(4000);
+  bus.snoop_rx(packet, sizeof(packet));
+  bus.loop(boot_ms);
+
+  CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);
+  CHECK_FALSE(bus.is_polarity_fault());
+  BusLinkEvent ev = bus.get_link_event();
+  CHECK(ev.is_connected);
+  CHECK_FALSE(ev.polarity_inverted);
+  CHECK_EQ(std::string(ev.bus_status), "synced");
 }
 
 TEST_CASE(test_bus_monitor_fault_classification) {
@@ -297,10 +477,12 @@ TEST_CASE(test_bus_monitor_fault_classification) {
   BusMonitor bus;
   uint32_t boot_ms = 1000;
 
-  // 1. Polarity inversion via active configuration
-  bus.set_polarity(true, true);
+  // 1. Polarity inversion is reported from break-detect errors only
   uint8_t packet[] = {0x01, 0x02};
   bus.snoop_rx(packet, sizeof(packet));
+  UartErrorCounters brk;
+  brk.break_detect = 1;
+  bus.set_error_counters_for_test(brk);
   bus.loop(boot_ms);  // Starts debounce
   openhvac_test::set_millis(3005);
   bus.loop(boot_ms);  // 2000ms debounce satisfied
@@ -308,7 +490,7 @@ TEST_CASE(test_bus_monitor_fault_classification) {
   CHECK_EQ(std::string(bus.get_state_name()), "Polarity Inverted");
 
   // 2. Protocol mismatch flag
-  bus.reset_config();
+  bus.set_error_counters_for_test(UartErrorCounters{});
   bus.snoop_rx(packet, sizeof(packet));
   bus.set_protocol_mismatch(true);
   bus.loop(boot_ms);  // Starts debounce

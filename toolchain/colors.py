@@ -23,6 +23,16 @@ class Colors:
         cls.RESET = ""
 
 
+def ensure_utf8_stdio():
+    """Make stdout/stderr UTF-8 safe (Windows pipes/files default to a legacy code page and crash on arrows/emoji)."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def init_terminal_colors():
     """Enables VT100 colors on Windows if supported, or disables if not a TTY."""
     if not sys.stdout.isatty():

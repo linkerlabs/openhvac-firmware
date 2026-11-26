@@ -34,7 +34,6 @@ enum class OpenHvacEventType : uint8_t {
   POWER_FAULT_CLEARED,
   BUS_DISCONNECTED,
   BUS_CONNECTED,
-  POLARITY_INVERTED,
   PROFILE_MISMATCH,
 };
 
@@ -50,7 +49,6 @@ inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
     case OpenHvacEventType::POWER_FAULT_CLEARED:    return "power_fault_cleared";
     case OpenHvacEventType::BUS_DISCONNECTED:       return "bus_disconnected";
     case OpenHvacEventType::BUS_CONNECTED:          return "bus_connected";
-    case OpenHvacEventType::POLARITY_INVERTED:      return "polarity_inverted";
     case OpenHvacEventType::PROFILE_MISMATCH:       return "profile_mismatch";
     default:                                        return "unknown";
   }

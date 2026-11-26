@@ -12,6 +12,11 @@ esp32:
 #   level: DEBUG
 
 substitutions:
+  # Compiled UART profile: single source of truth for the uart: block and the
+  # openhvac_core recipe base (parity: NONE | EVEN | ODD).
+  hvac_baud_rate: "9600"
+  hvac_parity: "NONE"
+  hvac_stop_bits: "1"
   hvac_brand_name: "Hisense"
   hvac_protocol_port: "UART (Druidblack)"
   hvac_integration: "Druidblack/AC-Hisense"
@@ -30,8 +35,9 @@ uart:
   id: hvac_uart
   tx_pin: ${hvac_tx_pin}
   rx_pin: ${hvac_rx_pin}
-  baud_rate: 9600
-  stop_bits: 1
+  baud_rate: ${hvac_baud_rate}
+  parity: ${hvac_parity}
+  stop_bits: ${hvac_stop_bits}
   debug:
     direction: BOTH
     dummy_receiver: false

@@ -145,3 +145,24 @@ TEST_CASE(flight_log_record_bus_frame_freeze_after_35s) {
   CHECK(log.is_boot_frozen());
   CHECK_EQ(log.get_boot_bytes_used(), 0u);
 }
+
+TEST_CASE(flight_log_preformatted_line_detection) {
+  const char plain[] = "[I][openhvac.health:476]: ok";
+  const char colored[] = "\033[0;32m[I][openhvac.health:476]: ok";
+  const char raw[] = "Initial sync byte 0xFC received";
+  const char bare_escape[] = "\033[0;32m";
+  CHECK(is_preformatted_log_line(plain, sizeof(plain) - 1));
+  CHECK(is_preformatted_log_line(colored, sizeof(colored) - 1));
+  CHECK_FALSE(is_preformatted_log_line(raw, sizeof(raw) - 1));
+  CHECK_FALSE(is_preformatted_log_line(bare_escape, sizeof(bare_escape) - 1));
+  CHECK_FALSE(is_preformatted_log_line(plain, 0));
+}
+
+TEST_CASE(flight_log_colored_esphome_line_not_double_tagged) {
+  FlightLogBuffer log;
+  const char msg[] = "\033[0;32m[I][openhvac.health:476]: rail ok";
+  log.record(1000, "openhvac.health", msg, sizeof(msg) - 1);
+  std::string boot(log.get_boot_buffer(), log.get_boot_bytes_used());
+  CHECK(boot.find("[openhvac.health] ") == std::string::npos);
+  CHECK(boot.find("[I][openhvac.health:476]: rail ok") != std::string::npos);
+}

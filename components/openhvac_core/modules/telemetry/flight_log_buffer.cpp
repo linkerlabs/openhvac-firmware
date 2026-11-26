@@ -60,12 +60,10 @@ void FlightLogBuffer::record(uint32_t timestamp_ms, const char *tag, const char 
     return;
   }
 
-  // Shaved UART logging format:
-  // If message already starts with ESPHome log level bracket '[',
-  // avoid double-tagging and format directly as authentic shaved UART: [+00.812s] [I][tag:line]: msg
+  // ESPHome-formatted messages already carry "[I][tag:line]:", so don't tag them twice
   char line_buf[256];
   int formatted = 0;
-  if (message[0] == '[') {
+  if (is_preformatted_log_line(message, message_len)) {
     formatted = snprintf(line_buf, sizeof(line_buf), "[+%06.3fs] %.*s\r\n",
                          timestamp_ms / 1000.0f,
                          static_cast<int>(std::min(message_len, sizeof(line_buf) - 32)),

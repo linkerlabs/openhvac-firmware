@@ -14,6 +14,10 @@ from .pack_portal import (
     HTML_SRC,
     pack_portal,
 )
+from .recipes import (
+    load_brand_recipes,
+    load_brand_uart_base,
+)
 
 
 def ensure_captive_portal_packed() -> None:
@@ -38,6 +42,12 @@ def compose_target(
         raise FileNotFoundError(f"Board profile not found: {board_file}")
 
     brand_file, category = resolve_brand_file(brand)
+
+    # Fail fast: the brand's compiled UART profile and its recipe files must be valid
+    # (experimental brands are not published, so they carry no recipes).
+    if category == "brands":
+        load_brand_uart_base(brand)
+        load_brand_recipes(brand)
 
     # Ensure custom captive portal assets and transient build tracking header are up to date
     ensure_captive_portal_packed()

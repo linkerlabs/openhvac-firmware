@@ -84,11 +84,10 @@ The revision comes from `yaml/board/<board>.yaml` (`board_rev: "MAJOR.MINOR"`), 
 ## 4. HVAC Recipe Record (NVS)
 
 `hvac_cfg` namespace, `recipe` key, one 32-byte packed blob (`HvacRecipeRecord`): `magic 0x52`, `recipe_ver`, `poll_ms`,
-`baud`, `flags` (inversion, parity, stop bits), 20-byte recipe name. Field layout and semantics are in
+`baud`, `flags` (override values, override mask, brand tag), 20-byte recipe name. The record only stores overrides; the compiled brand UART profile is the base. Field layout and semantics are in
 [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) §4.1. Loaded at `BusMonitor::setup()` and applied to the UART.
 
-Home Assistant services that change it (`yaml/services/common.yaml`): `set_hvac_recipe`, `set_hvac_config`,
-`set_hvac_polarity`, `reset_hvac_config`.
+Home Assistant services that change it (`yaml/services/common.yaml`): `apply_hvac_recipe`, `reset_hvac_config`.
 
 ---
 

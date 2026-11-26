@@ -36,7 +36,6 @@ class TelemetryStreamer {
   void set_verbose_debug(bool enable);
 
   void set_climate(climate::Climate *climate) { this->climate_ = climate; }
-  void set_diag_server(DiagServer *diag) { this->diag_ = diag; }
   void setup(DiagServer *diag = nullptr);
 
   void format_climate_state(climate::Climate &c);
@@ -46,13 +45,11 @@ class TelemetryStreamer {
 
   // Periodic telemetry loop (Health telemetry on timeouts::PERIODIC_HEALTH_DUMP_MS)
   void loop(uint32_t now, OpenHVACCore &core);
-  void loop(uint32_t now, const OpenHVACCore &core);
 
  private:
   DiagnosticTagFilter tag_filter_;
   FlightLogBuffer flight_log_;
   DiagOrchestrator orchestrator_{};
-  DiagServer *diag_{nullptr};
   climate::Climate *climate_{nullptr};
   bool verbose_debug_{false};
   bool in_log_callback_{false};

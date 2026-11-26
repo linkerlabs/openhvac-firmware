@@ -11,6 +11,9 @@ namespace power_constants {
 constexpr float VOLTS_TO_MILLIVOLTS          = 1000.0f;
 constexpr float MILLIVOLTS_TO_VOLTS          = 0.001f;
 
+// 1b. Sampling Cadence (matches the 250 ms telemetry sampling window)
+constexpr uint32_t SAMPLE_INTERVAL_MS        = 250;
+
 // 2. DC Filter Tuning
 constexpr float DEFAULT_IIR_ALPHA            = 0.25f;
 

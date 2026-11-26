@@ -12,6 +12,15 @@ void PowerMonitor::reset() {
   this->noise_analyzer_.reset();
   this->dc_filter_.reset();
   this->voltage_window_.reset();
+  this->last_sample_ms_ = 0;
+}
+
+void PowerMonitor::loop(uint32_t now) {
+  if (this->last_sample_ms_ != 0 && (now - this->last_sample_ms_) < power_constants::SAMPLE_INTERVAL_MS) {
+    return;
+  }
+  this->last_sample_ms_ = now;
+  this->sample_voltage();
 }
 
 void PowerMonitor::init(const BoardProfile *hw) {

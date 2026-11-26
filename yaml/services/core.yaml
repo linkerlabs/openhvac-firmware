@@ -15,6 +15,9 @@ openhvac_core:
   board_rev: "${board_rev}"
   hvac_integration: "${hvac_integration}"
   hvac_lib_version: "${hvac_lib_version}"
+  hvac_baud_rate: ${hvac_baud_rate}
+  hvac_parity: "${hvac_parity}"
+  hvac_stop_bits: ${hvac_stop_bits}
   diagnostic_tags: "${hvac_diagnostic_tags}"
   fault_injection: "${fault_injection}"
 
@@ -32,7 +35,7 @@ sensor:
     unit_of_measurement: "V"
     accuracy_decimals: 2
     update_interval: 30s
-    lambda: 'return id(core_system)->power().sample_voltage();'
+    lambda: 'return id(core_system)->power().get_last_voltage();'
 
   # ESP32 Internal SoC Die Temperature Monitor
   - platform: internal_temperature

@@ -136,7 +136,7 @@ sequenceDiagram
     PM->>HAL: sample (cold boot, before Wi-Fi)
     PM->>PM: set_baseline(v_cold)
     loop every cooperative tick
-        Core->>PM: loop() -> sample_voltage()
+        Core->>PM: loop(now) -> sample_voltage() (at most every 250 ms)
         PM->>HAL: raw pin mV
         PM->>PM: rail_mV = pin_mV * divider
         PM->>PM: valley, noise, IIR filter, window, classify
@@ -181,7 +181,7 @@ sequenceDiagram
 
 ```cpp
 void  PowerMonitor::setup(const BoardProfile *hw);   // boot: samples cold baseline, enables shifter pin
-void  PowerMonitor::loop();                          // every tick
+void  PowerMonitor::loop(uint32_t now);               // every tick; samples at most once per SAMPLE_INTERVAL_MS (250)
 float PowerMonitor::sample_voltage();                // also callable from YAML
 void  PowerMonitor::sample_post_rf();                // once, after Wi-Fi association
 
@@ -201,7 +201,7 @@ sensor:
     name: "Power Supply Voltage"
     device_class: voltage
     update_interval: 30s
-    lambda: 'return id(core_system)->power().sample_voltage();'
+    lambda: 'return id(core_system)->power().get_last_voltage();'
 ```
 
 Thresholds and filter tuning live in `power_constants.h` (filter alpha, window size, crossing and noise limits, dead-rail
@@ -211,9 +211,6 @@ level) and the verdict thresholds in `openhvac_config.h` (`thresholds::RF_SAG_WA
 
 ## 6. Known Decoupling Opportunities & Future Improvements
 
-- **Extra sample from the sensor.** The 30 s Home Assistant sensor calls `sample_voltage()`, which feeds the same filter
-  and window as the loop tick. Harmless, but it makes the sample cadence depend on whether the sensor is enabled;
-  `get_last_voltage()` would be a read-only alternative for the sensor.
 - **Self-calibration is not wired in.** `PowerMonitor` ignores any calibrated divider; see the calibration finding in
   [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md) §6.
 - **Sag latch has no decay or reset service.** One early Wi-Fi dip keeps `rf_sag_warning` set until reboot. A

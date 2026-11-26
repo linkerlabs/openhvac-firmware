@@ -4,6 +4,11 @@
 # ==============================================================================
 
 substitutions:
+  # Compiled UART profile: single source of truth for the uart: block and the
+  # openhvac_core recipe base (parity: NONE | EVEN | ODD).
+  hvac_baud_rate: "9600"
+  hvac_parity: "NONE"
+  hvac_stop_bits: "1"
   hvac_brand_name: "Midea"
   hvac_protocol_port: "UART SmartPort"
   hvac_integration: "esphome.midea"
@@ -15,7 +20,9 @@ uart:
   id: hvac_uart
   tx_pin: ${hvac_tx_pin}
   rx_pin: ${hvac_rx_pin}
-  baud_rate: 9600
+  baud_rate: ${hvac_baud_rate}
+  parity: ${hvac_parity}
+  stop_bits: ${hvac_stop_bits}
   debug:
     direction: BOTH
     dummy_receiver: false

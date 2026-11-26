@@ -15,10 +15,8 @@ All are ESPHome native API services (`homeassistant_services: true`), called as 
 | Service | Variables | Effect | Spec |
 | :--- | :--- | :--- | :--- |
 | `request_telemetry` | `subpath: string` | Returns one bounded JSON slice via `api.respond` (§2) | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) |
-| `set_hvac_recipe` | `recipe, recipe_ver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms` | `bus().reconfigure(...)`: apply and persist a named recipe | [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) |
-| `set_hvac_config` | `driver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms, slug, cfg_crc` | Same, driver-style signature with a CRC | same |
-| `set_hvac_polarity` | `inv_rx: bool, inv_tx: bool` | Change line inversion | same |
-| `reset_hvac_config` | none | Wipe the NVS recipe, return to compiled defaults | same |
+| `apply_hvac_recipe` | `recipe: string, overrides: int, baud: int, parity: int, stop_bits: int, inv_rx: bool, inv_tx: bool` | `bus().apply_recipe(...)`: layered override on the compiled brand profile (`overrides` bit0 baud .. bit4 inv_tx; only inversion supported, otherwise rejected) | [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) |
+| `reset_hvac_config` | none | Erase the NVS recipe and apply the compiled brand profile | same |
 | `rollback_boot_slot` | none | Guarded swap to the other OTA slot if it passes inspection; emits `ota_slot_swap_initiated`, then restarts | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) |
 | `set_verbose_debug` | `enable: bool` | Raises the logger to DEBUG and turns on per-frame logging; or restores INFO | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) |
 
@@ -33,14 +31,14 @@ Each slice is serialized into a fixed stack buffer (no heap). Unknown subpaths r
 
 | `subpath` | Fields | Intended use |
 | :--- | :--- | :--- |
-| `static` | `brand, firmware_version, commit, branch, hvac_integration, [hvac_lib_version], [driver], board_name, board_rev, hw_sku, identity_status, [auth_sig], identity_source, mfg_batch, adc_divider, v_cold_mv, [v_post_rf_mv], reset_reason, boot_count, build_time` | Once per connection |
-| `live` | `supply_voltage, voltage_dip_mv, peak_noise_mv, power_status, power_fault, bus_status, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, official_build, [free_heap_kb, min_heap_kb, free_block_kb, heap_frag_pct], [internal_temp_c], wifi_rssi, uptime_s` | Periodic poll (1 s focused, 5 s eco) |
+| `static` | `brand, firmware_version, commit, branch, hvac_integration, [hvac_lib_version], recipe_caps, board_name, board_rev, hw_sku, identity_status, [auth_sig], identity_source, mfg_batch, adc_divider, v_cold_mv, [v_post_rf_mv], reset_reason, boot_count, build_time` | Once per connection |
+| `live` | `supply_voltage, voltage_dip_mv, peak_noise_mv, power_status, power_fault, bus_status, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, recipe, recipe_src, recipe_ovr, uart_cfg, baud, official_build, [free_heap_kb, min_heap_kb, free_block_kb, heap_frag_pct], [internal_temp_c], wifi_rssi, uptime_s` | Periodic poll (1 s focused, 5 s eco) |
 | `ota` | `flash_status, running_slot, firmware_version, commit, [trial_remaining_s], fail_reason, [failed_slot], [failed_ver], [rollback_cnt], official_build, rollback_pending, uptime_s` | During updates |
 | `power` | `power_status, supply_voltage, voltage_dip_mv, peak_noise_mv, power_fault, v_cold_mv, [v_post_rf_mv], adc_divider` | On demand |
-| `bus` | `bus_status, [driver], baud, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, fifo_overflows, break_detects` | On demand |
+| `bus` | `bus_status, recipe, recipe_src, recipe_ovr, uart_cfg, baud, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, fifo_overflows, break_detects` | On demand |
 | `system` | `boot_count, brownouts, unstable_boots, reset_reason, profile_mismatch, [heap fields], [internal_temp_c], wifi_rssi, uptime_s` | On demand |
 
-Fields in brackets are omitted when empty or unavailable. Writer budgets: `static` 640 B, others 512 B.
+Fields in brackets are omitted when empty or unavailable. Writer budgets: `static` and `live` 640 B, others 512 B. `recipe_caps` bit0 = layered recipes. `uart_cfg` is the effective line profile (bit0 inv_rx, bit1 inv_tx, bit2-3 parity, bit4 2 stop bits); `recipe_ovr` is the override mask (bit0 baud .. bit4 inv_tx). `polarity_reversed` comes from break-detect only.
 
 ### Verdict vocabularies
 
@@ -69,7 +67,7 @@ From `yaml/services/core.yaml` and `common.yaml`, plus the brand's climate entit
 
 | Entity | Type | Notes |
 | :--- | :--- | :--- |
-| `Power Supply Voltage` | sensor (V, diagnostic) | 30 s; calls `power().sample_voltage()` |
+| `Power Supply Voltage` | sensor (V, diagnostic) | 30 s; reads the filtered `power().get_last_voltage()` |
 | `Internal Temperature` | sensor (°C, diagnostic) | 60 s |
 | `WiFi Signal` | sensor (diagnostic) | 60 s |
 | `Uptime` | sensor (diagnostic) | 60 s |
@@ -111,3 +109,16 @@ and includes the IDF components `esp_adc`, `bootloader_support` and `app_update`
 Required substitutions: `hvac_brand_name`, `hvac_protocol_port`, `hvac_integration`, `hvac_lib_version`, `brand_version`,
 `hvac_diagnostic_tags`. The brand file declares the `uart:` block using `${hvac_tx_pin}` / `${hvac_rx_pin}` and its
 `external_components` entry. See [`../adding-brands.md`](../adding-brands.md).
+
+## Machine-readable contract (`contract/ha_contract.json`)
+
+The firmware/HA interface (API services and their variable types, telemetry keys per subpath with the conditional
+ones marked, HA event names and data keys) is pinned in `contract/ha_contract.json`, the single source of truth.
+The `static` slice reports `contract_version` (C++ constant `HA_CONTRACT_VERSION` in `openhvac_config.h`).
+
+To change the interface, edit the firmware and the JSON together, and bump `contract_version` in both for breaking
+changes (removed or renamed services, keys or events, changed types). `tests/test_ha_contract.py` fails when
+`yaml/services/common.yaml` services/variable types, the `w.put("key", ...)` calls of each slice `serialize()`
+(including which are conditional), the event types and `event_keys` payloads, or the version constant differ from the
+JSON. If the sibling `../ha-openhvac` repo exists (or `OPENHVAC_HA_REPO` points at it), it also checks that every
+`SERVICE_SUFFIX_*` and every key `parse_active_recipe` reads exists in the contract; otherwise those checks are skipped.

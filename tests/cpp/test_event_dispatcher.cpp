@@ -74,7 +74,7 @@ TEST_CASE(test_event_dispatcher_stability_sealed) {
   });
 
   // 1. Dispatch while API client is not connected yet (latched)
-  dispatcher.dispatch_stability_sealed("ota_0", 30);
+  dispatcher.dispatch_stability_sealed({30000, "ota_0"});
   CHECK(dispatcher.has_pending_stability());
   CHECK_EQ(captured_events.size(), 0u);
 
@@ -149,7 +149,7 @@ TEST_CASE(test_event_dispatcher_safe_recovery_latching_and_cleared) {
   CHECK_EQ(captured_events[0].second.at("bus_suppressed"), "true");
 
   // 3. Device survives 30s in Safe Recovery: dispatches safe_recovery_cleared
-  dispatcher.dispatch_safe_recovery_cleared("ota_0", 30);
+  dispatcher.dispatch_safe_recovery_cleared({"ota_0", 30});
   CHECK_EQ(captured_events.size(), 2u);
   CHECK_EQ(captured_events[1].second.at("event"), "safe_recovery_cleared");
   CHECK_EQ(captured_events[1].second.at("slot"), "ota_0");
@@ -164,7 +164,7 @@ TEST_CASE(test_event_dispatcher_slot_swap_initiated) {
     captured_events.emplace_back(event, data);
   });
 
-  dispatcher.dispatch_slot_swap_initiated("ota_0", "ota_1", "v1.1.0");
+  dispatcher.dispatch_slot_swap_initiated({"ota_0", "ota_1", "v1.1.0"});
 
   CHECK_EQ(captured_events.size(), 1u);
   CHECK_EQ(captured_events[0].second.at("event"), "ota_slot_swap_initiated");
@@ -345,7 +345,7 @@ TEST_CASE(test_event_dispatcher_profile_mismatch_connection_latching) {
   });
 
   // 1. Dispatch profile mismatch during boot setup (while offline)
-  dispatcher.dispatch_profile_mismatch("rev1_0", "rev2_0_future");
+  dispatcher.dispatch_profile_mismatch({"rev1_0", "rev2_0_future"});
   CHECK(dispatcher.has_pending_profile_mismatch());
   CHECK_EQ(captured_events.size(), 0u);  // Not fired yet while offline
 
@@ -417,8 +417,8 @@ TEST_CASE(test_event_dispatcher_lifecycle_reset) {
 
   // Latch several events while offline
   dispatcher.dispatch_rollback({"ota_1", "1.0.1", "ota_0", "bootloop", 1});
-  dispatcher.dispatch_stability_sealed("ota_0", 30);
-  dispatcher.dispatch_profile_mismatch("rev1_0", "rev2_0");
+  dispatcher.dispatch_stability_sealed({30000, "ota_0"});
+  dispatcher.dispatch_profile_mismatch({"rev1_0", "rev2_0"});
 
   CHECK(dispatcher.has_pending_rollback());
   CHECK(dispatcher.has_pending_stability());
@@ -445,7 +445,7 @@ TEST_CASE(test_event_dispatcher_dynamic_connection_predicate) {
   });
 
   // 1. Dispatch while predicate returns false -> latched
-  dispatcher.dispatch_profile_mismatch("rev1_0", "rev2_0_future");
+  dispatcher.dispatch_profile_mismatch({"rev1_0", "rev2_0_future"});
   CHECK(dispatcher.has_pending_profile_mismatch());
   CHECK(dispatcher.has_pending_boot_alerts());
   CHECK_EQ(captured.size(), 0u);
@@ -595,4 +595,21 @@ TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   OtaSlotManager::acknowledge_rollback_alert();
   CHECK_FALSE(OtaSlotManager::is_rollback_pending());
   test::reset_test_rtc();
+}
+
+TEST_CASE(test_event_dispatcher_rollback_ack_callback_fires_on_flush) {
+  EventDispatcher dispatcher;
+  int acks = 0;
+  dispatcher.set_event_sink([](const std::string &, const std::map<std::string, std::string> &) {});
+  dispatcher.set_rollback_ack_callback([&]() { acks++; });
+
+  // Latched while offline: no acknowledgment yet
+  dispatcher.dispatch_rollback({"ota_1", "1.0.1", "ota_0", "bootloop", 1});
+  CHECK_EQ(acks, 0);
+
+  // Client connects: latch flushes and the injected acknowledgment fires exactly once
+  dispatcher.on_client_connected();
+  CHECK_EQ(acks, 1);
+  dispatcher.on_client_connected();
+  CHECK_EQ(acks, 1);
 }

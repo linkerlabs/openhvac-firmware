@@ -31,8 +31,6 @@ class OtaSlotManager {
  public:
   OtaSlotManager() = default;
 
-  void set_brand(const std::string &brand) { this->brand_ = brand; }
-
   // Runs full structural and cryptographic inspection on the inactive partition
   SlotInspectionResult inspect_inactive_slot() const;
 
@@ -47,7 +45,6 @@ class OtaSlotManager {
   std::string get_active_slot_name() const;
   std::string get_inactive_slot_name() const;
   std::string get_inactive_slot_version() const;
-  std::string get_inactive_slot_compile_date() const;
   std::string get_inactive_slot_status() const;
 
   // Dual-OTA Trial & Rollback Supervisor (RTC RAM & otadata)
@@ -64,15 +61,8 @@ class OtaSlotManager {
   static bool is_rollback_pending();
   static void acknowledge_rollback_alert();
 
-  // 5-Gate Qualification Pipeline & Verbose Scorecard (Delegates to BootQualifier)
-  static BootQualificationMetrics gather_qualification_metrics(
-      uint32_t uptime_ms,
-      uint32_t max_loop_delta_ms,
-      bool is_wifi_connected,
-      uint16_t wifi_assoc_ms = 0);
+  // Evaluates the 5-gate qualification, logs the scorecard, then commits (pass) or condemns (critical fail) the slot
   static QualificationFailureReason process_trial_qualification(const BootQualificationMetrics &m);
-  static void log_qualification_checkpoint(const BootQualificationMetrics &m);
-  static void log_qualification_scorecard(const BootQualificationMetrics &m, QualificationFailureReason failure);
 
  private:
 #if defined(OPENHVAC_BRAND)

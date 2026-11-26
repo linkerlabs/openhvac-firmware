@@ -61,6 +61,93 @@ def parse_yaml_scalar(raw: str) -> Any:
     return raw
 
 
+def _parse_subset_block(
+    lines: list[tuple[int, str, int]],
+    idx: int,
+    indent: int,
+    source: str,
+) -> tuple[Any, int]:
+    """Parses one mapping or one list of scalars at `indent`. lines = (indent, text, lineno)."""
+    result_map: dict[str, Any] = {}
+    result_list: list[Any] = []
+    is_list = lines[idx][1].startswith("- ") or lines[idx][1] == "-"
+
+    while idx < len(lines):
+        cur_indent, text, lineno = lines[idx]
+        where = f"{source}:{lineno}"
+        if cur_indent < indent:
+            break
+        if cur_indent > indent:
+            raise ValueError(f"{where}: unexpected indentation")
+        if is_list:
+            if not (text.startswith("- ") or text == "-"):
+                raise ValueError(f"{where}: expected a '- item' list entry")
+            item = text[1:].strip()
+            if not item or item[0] in "[{" or (": " in item and item[0] not in "\"'"):
+                raise ValueError(f"{where}: only plain scalar list items are supported")
+            result_list.append(parse_yaml_scalar(item))
+            idx += 1
+            continue
+        if text.startswith("- ") or text == "-":
+            raise ValueError(f"{where}: list entry where a 'key: value' entry was expected")
+        if ":" not in text:
+            raise ValueError(f"{where}: expected 'key: value'")
+        key, raw = text.split(":", 1)
+        key = key.strip()
+        raw = raw.strip()
+        if not key or key in result_map:
+            raise ValueError(f"{where}: empty or duplicate key '{key}'")
+        if raw and raw[0] in "[{|>&*!":
+            raise ValueError(f"{where}: unsupported YAML syntax for key '{key}' (flow, anchor or block scalar)")
+        idx += 1
+        if raw and not raw.startswith("#"):
+            result_map[key] = parse_yaml_scalar(raw)
+        elif idx < len(lines) and lines[idx][0] > indent:
+            result_map[key], idx = _parse_subset_block(lines, idx, lines[idx][0], source)
+        else:
+            result_map[key] = None
+    return (result_list if is_list else result_map), idx
+
+
+def parse_yaml_subset(text: str, source: str = "<yaml>") -> dict[str, Any]:
+    """
+    Strict parser for the small YAML subset used by data files: comments, scalars, nested
+    mappings and block lists of scalars. Anything else raises ValueError naming source:line.
+    """
+    lines: list[tuple[int, str, int]] = []
+    for lineno, raw_line in enumerate(text.splitlines(), start=1):
+        if not raw_line.strip() or raw_line.strip().startswith("#"):
+            continue
+        line = raw_line.rstrip()
+        stripped = line.lstrip(" ")
+        if stripped.startswith("\t"):
+            raise ValueError(f"{source}:{lineno}: tabs are not allowed for indentation")
+        lines.append((len(line) - len(stripped), stripped, lineno))
+    if not lines:
+        return {}
+    if lines[0][0] != 0:
+        raise ValueError(f"{source}:{lines[0][2]}: top-level entries must not be indented")
+    value, _ = _parse_subset_block(lines, 0, 0, source)
+    if not isinstance(value, dict):
+        raise ValueError(f"{source}: top level must be a mapping")
+    return value
+
+
+def extract_top_level_block(text: str, key: str) -> list[str]:
+    """Returns the body lines of the top-level `key:` block of a YAML file (no parsing)."""
+    body: list[str] = []
+    inside = False
+    for line in text.splitlines():
+        if not inside:
+            if re.match(rf"^{re.escape(key)}:\s*(#.*)?$", line):
+                inside = True
+            continue
+        if line.strip() and not line.startswith((" ", "\t", "#")):
+            break
+        body.append(line)
+    return body
+
+
 def get_available_boards() -> list[str]:
     """Returns all board profiles under yaml/board/*.yaml."""
     if not BOARD_DIR.exists():

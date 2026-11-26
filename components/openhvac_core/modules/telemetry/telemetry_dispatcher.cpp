@@ -30,7 +30,8 @@ StaticTelemetrySlice StaticTelemetrySlice::capture(const OpenHVACCore &core, con
   slice.branch = system_info::get_git_branch();
   slice.hvac_integration = system_info::get_hvac_integration();
   slice.hvac_lib_version = system_info::get_hvac_lib_version();
-  slice.driver = core.bus().get_config().driver().c_str();
+  slice.recipe_caps = RECIPE_CAP_LAYERED;
+  slice.contract_version = HA_CONTRACT_VERSION;
   slice.board_name = core.identity().board_name.c_str();
   slice.board_rev = core.identity().get_board_rev().c_str();
   slice.hw_sku = static_cast<uint8_t>(core.identity().get_hw_sku_enum());
@@ -65,11 +66,16 @@ LiveTelemetrySlice LiveTelemetrySlice::capture(const OpenHVACCore &core, const S
   // HVAC Bus Domain
   slice.bus_status = v.bus_status;
   slice.cable_disconnected = (core.bus().get_state() == BusState::CABLE_DISCONNECTED);
-  slice.polarity_reversed = (core.bus().get_state() == BusState::POLARITY_INVERTED || core.bus().is_polarity_inverted());
+  slice.polarity_reversed = core.bus().is_polarity_fault();  // break-detect only; configured inversion is not a fault
   slice.hvac_online = core.bus().is_hvac_online();
   slice.latency_ms = core.bus().get_response_latency_ms();
   slice.framing_errors = core.bus().get_framing_errors();
   slice.parity_errors = core.bus().get_parity_errors();
+  slice.recipe = core.bus().get_recipe_id().c_str();
+  slice.recipe_src = core.bus().get_recipe_source();
+  slice.recipe_ovr = core.bus().get_recipe_override_mask();
+  slice.uart_cfg = core.bus().get_uart_cfg_flags();
+  slice.baud = core.bus().get_effective_baud();
   slice.official_build = is_official_build(G_OPENHVAC_DESCRIPTOR);
 
   // System Domain
@@ -144,10 +150,13 @@ BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core) {
 BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
   return {
       v.bus_status,
-      core.bus().get_config().driver().c_str(),
-      core.bus().get_config().baud,
+      core.bus().get_recipe_id().c_str(),
+      core.bus().get_recipe_source(),
+      core.bus().get_recipe_override_mask(),
+      core.bus().get_uart_cfg_flags(),
+      core.bus().get_effective_baud(),
       core.bus().get_state() == BusState::CABLE_DISCONNECTED,
-      core.bus().get_state() == BusState::POLARITY_INVERTED || core.bus().is_polarity_inverted(),
+      core.bus().is_polarity_fault(),
       core.bus().is_hvac_online(),
       core.bus().get_response_latency_ms(),
       core.bus().get_framing_errors(),

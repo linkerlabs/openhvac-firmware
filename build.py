@@ -28,6 +28,7 @@ from toolchain.brands import (
     get_brand_driver_info,
 )
 from toolchain.colors import (
+    ensure_utf8_stdio,
     Colors,
     init_terminal_colors,
     log_error,
@@ -36,6 +37,7 @@ from toolchain.colors import (
     log_warn,
 )
 from toolchain.composer import compose_target
+from toolchain.recipes import RecipeError
 from toolchain.config import (
     BUILD_DIR,
     DEFAULT_ESPHOME_TAG,
@@ -288,12 +290,16 @@ Examples:
         for target in targets:
             ver = resolve_firmware_version(target)
             log_info(f"Composing configuration for {target.upper()} v{ver} on {board}...")
-            config_path = compose_target(
-                brand=target,
-                board=board,
-                version=ver,
-                timestamp=timestamp,
-            )
+            try:
+                config_path = compose_target(
+                    brand=target,
+                    board=board,
+                    version=ver,
+                    timestamp=timestamp,
+                )
+            except RecipeError as exc:
+                log_error(f"Invalid HVAC recipe data: {exc}")
+                return 1
             log_info(f"Executing '{args.action}' on {config_path.name}...")
             ret = run_esphome_command(args.action, config_path, tag=args.tag, force_docker=args.docker)
             if ret != 0:
@@ -339,4 +345,5 @@ Examples:
 
 
 if __name__ == "__main__":
+    ensure_utf8_stdio()
     sys.exit(main())

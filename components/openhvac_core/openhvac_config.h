@@ -15,6 +15,13 @@ static constexpr const char *LEGACY_PROJECT_NAME    = "linkerlabs.openhvac";
 }  // namespace identity
 
 // ==============================================================================
+// Home Assistant Contract Version
+// ==============================================================================
+// Must equal "contract_version" in contract/ha_contract.json (tests/test_ha_contract.py
+// enforces it). Bump on breaking changes to services, telemetry keys or event payloads.
+static constexpr uint16_t HA_CONTRACT_VERSION = 1;
+
+// ==============================================================================
 // Network & Protocol Port Definitions
 // ==============================================================================
 namespace ports {
@@ -22,10 +29,6 @@ static constexpr uint16_t ESPHOME_API = 6053;      // ESPHome Native API (Client
 static constexpr uint16_t ESPHOME_OTA = 3232;      // ESPHome Native OTA v2 (Supervisor flasher)
 static constexpr uint16_t DIAG_SERVER = 8888;      // Live Diagnostic Bus Sniffer
 static constexpr uint16_t HTTP_SERVER = 80;        // Web Server & Offline Captive Portal
-
-static constexpr const char *ESPHOME_API_STR = "6053";
-static constexpr const char *DIAG_SERVER_STR = "8888";
-static constexpr const char *ESPHOME_OTA_STR = "3232";
 }  // namespace ports
 
 // ==============================================================================
@@ -52,7 +55,7 @@ static constexpr uint32_t BUS_LINK_DEBOUNCE_MS       = 1000;  // 1s rate limit o
 // ==============================================================================
 namespace ota_constants {
 static constexpr uint32_t PROBATION_MS            = 30000; // 30s survival window for infant mortality
-static constexpr uint16_t PROBATION_S             = 30;    // 30s survival window in seconds
+static constexpr uint16_t PROBATION_S             = static_cast<uint16_t>(PROBATION_MS / 1000);  // Derived from PROBATION_MS
 static constexpr uint32_t LOOP_SETTLE_MS          = 5000;  // 5s setup burst settlement window
 static constexpr uint32_t MAX_LOOP_DELTA_MS       = 250;   // Max permissible single loop latency (ms)
 static constexpr size_t   MIN_FREE_DRAM           = 25600; // Min historical free internal DRAM (25 KB)

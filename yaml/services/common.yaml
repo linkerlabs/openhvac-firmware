@@ -23,25 +23,10 @@ api:
   homeassistant_services: true
   services:
     # ==============================================================================
-    # DO NOT REMOVE / ARCHITECTURAL INVARIANT: Granular Request/Response Dispatcher
-    # ------------------------------------------------------------------------------
-    # THE IDEA:
-    # 1. Edge-Evaluated Verdicts: The ESP32 is the authoritative source of truth.
-    #    It computes local verdicts (flash_status, bus_status, power_status) so HA
-    #    receives clean answers without needing complex heuristic logic in Python.
-    # 2. Granular Subpaths: Slices telemetry by intent ("static", "live", "ota",
-    #    "power", "bus", or "system").
-    # 3. Direct Native API RPC: Uses ESPHome api.respond (Port 6053 Protobuf) for
-    #    direct, sub-10ms request-response, eliminating HA event bus flooding.
-    #
-    # CRITICAL EMBEDDED PITFALLS OF ADDING MORE PARAMETERS / BLOATING JSON:
-    # 1. 512-Byte Stack Limit: ESPHome's JsonBuilder uses SerializationBuffer.
-    #    Targeted subpath slices (<350B) fit completely on the stack with ZERO heap
-    #    allocations. Monolithic composite blobs are strictly eliminated.
-    # 2. lwIP Socket Overflow: Default TCP send buffer is ~5.7 kB (4x MSS 1460B).
-    #    Keeping slices small ensures single MTU frame transmission without buffer spill.
-    # 3. Expansion Rule: Keep each domain slice strictly <= 350 bytes.
-    # ==============================================================================
+    # Telemetry is sliced by subpath ("static", "live", "ota", "power", "bus", "system")
+    # and computed on the device, so HA gets verdicts, not raw data to interpret.
+    # Size budget: ESPHome's SerializationBuffer keeps JSON on the stack up to 640 bytes
+    # (larger spills to heap). Each slice must stay under 640; tests enforce it.
     - service: request_telemetry
       supports_response: optional
       variables:
@@ -50,42 +35,27 @@ api:
         - api.respond:
             data: !lambda |-
               openhvac_core::TelemetryDispatcher::populate_response(root, *id(core_system), subpath);
-    - service: set_hvac_recipe
+    # Layered HVAC recipe: model-specific override on top of the brand's compiled UART profile.
+    # overrides: bit0 baud, bit1 parity, bit2 stop_bits, bit3 inv_rx, bit4 inv_tx.
+    # Only inversion (bits 3-4) is supported; the whole call is rejected otherwise.
+    - service: apply_hvac_recipe
       variables:
         recipe: string
-        recipe_ver: int
+        overrides: int
         baud: int
         parity: int
         stop_bits: int
-        inv_rx: int
-        inv_tx: int
-        poll_ms: int
-      then:
-        - lambda: |-
-            id(core_system)->bus().reconfigure(recipe, recipe_ver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms);
-    - service: set_hvac_config
-      variables:
-        driver: string
-        baud: int
-        parity: int
-        stop_bits: int
-        inv_rx: int
-        inv_tx: int
-        poll_ms: int
-        slug: string
-        cfg_crc: int
-      then:
-        - lambda: |-
-            id(core_system)->bus().reconfigure(driver, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms, slug, cfg_crc);
-    - service: reset_hvac_config
-      then:
-        - lambda: 'id(core_system)->bus().reset_config();'
-    - service: set_hvac_polarity
-      variables:
         inv_rx: bool
         inv_tx: bool
       then:
-        - lambda: 'id(core_system)->bus().set_polarity(inv_rx, inv_tx);'
+        - lambda: |-
+            uint8_t ovr = (overrides < 0 || overrides > 255) ? 0xFF : static_cast<uint8_t>(overrides);
+            id(core_system)->bus().apply_recipe(recipe, ovr, static_cast<uint32_t>(baud),
+                                                static_cast<uint8_t>(parity), static_cast<uint8_t>(stop_bits),
+                                                inv_rx, inv_tx);
+    - service: reset_hvac_config
+      then:
+        - lambda: 'id(core_system)->bus().reset_config();'
     - service: rollback_boot_slot
       then:
         - lambda: |-
@@ -96,11 +66,11 @@ api:
             }
             fputs("[SYSTEM] User requested slot swap via API. Executing guarded switch...\n", stdout);
             fflush(stdout);
-            id(core_system)->events().dispatch_slot_swap_initiated(
+            id(core_system)->events().dispatch_slot_swap_initiated({
                 id(core_system)->ota().get_running_partition_name(),
                 id(core_system)->ota().get_inactive_slot_name().c_str(),
                 id(core_system)->ota().get_inactive_slot_version().c_str()
-            );
+            });
             id(core_system)->ota().execute_safe_slot_swap();
     - service: set_verbose_debug
       variables:

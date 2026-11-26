@@ -23,6 +23,7 @@ from .brands import (
 )
 from .colors import (
     Colors,
+    ensure_utf8_stdio,
     log_error,
     log_info,
     log_success,
@@ -69,6 +70,9 @@ from .semver import (
     parse_semver,
 )
 
+# Every entry point (build.py, production/build_production.py, unittest discovery) imports this package first.
+ensure_utf8_stdio()
+
 __all__ = [
     "BOARD_DIR",
     "BRANDS_DIR",
@@ -79,6 +83,7 @@ __all__ = [
     "YAML_ROOT",
     "BuildLock",
     "Colors",
+    "ensure_utf8_stdio",
     "analyze_memory",
     "bump_version",
     "check_docker_environment",

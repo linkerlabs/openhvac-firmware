@@ -9,6 +9,11 @@ esp32:
     type: esp-idf
 
 substitutions:
+  # Compiled UART profile: single source of truth for the uart: block and the
+  # openhvac_core recipe base (parity: NONE | EVEN | ODD).
+  hvac_baud_rate: "9600"
+  hvac_parity: "NONE"
+  hvac_stop_bits: "1"
   hvac_brand_name: "Hisense"
   hvac_protocol_port: "AEH-W4 (RS-485)"
   hvac_integration: "akrabi/hisense_ac_esphome"
@@ -27,7 +32,9 @@ uart:
   id: hvac_uart
   tx_pin: ${hvac_tx_pin}
   rx_pin: ${hvac_rx_pin}
-  baud_rate: 9600
+  baud_rate: ${hvac_baud_rate}
+  parity: ${hvac_parity}
+  stop_bits: ${hvac_stop_bits}
 
 climate:
   - platform: hisense_ac

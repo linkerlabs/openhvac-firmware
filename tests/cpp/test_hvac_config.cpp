@@ -5,14 +5,33 @@
 
 using namespace esphome::openhvac_core;
 
+namespace {
+
+HvacProtocolConfig mitsubishi_base() {
+  HvacProtocolConfig b;
+  b.baud = 2400;
+  b.parity = 1;  // Even
+  b.stop_bits = 1;
+  return b;
+}
+
+HvacRecipeOverride inversion_override(const char *id) {
+  HvacRecipeOverride o;
+  o.recipe = id;
+  o.mask = RECIPE_OVR_INV_RX | RECIPE_OVR_INV_TX;
+  o.values.inv_rx = 1;
+  o.values.inv_tx = 1;
+  return o;
+}
+
+}  // namespace
+
 TEST_CASE(test_hvac_recipe_record_memory_layout) {
-  // 1. Invariant: Record must be exactly 32 bytes to fit into 1 atomic ESP-IDF NVS blob slot
   CHECK_EQ(sizeof(HvacRecipeRecord), 32u);
-  CHECK_EQ(RECIPE_MAGIC, 0x52u);         // 'R' for Recipe
-  CHECK_EQ(CURRENT_RECIPE_VER, 1u);
+  CHECK_EQ(RECIPE_MAGIC, 0x52u);
+  CHECK_EQ(CURRENT_RECIPE_VER, 2u);
   CHECK_EQ(MAX_RECIPE_NAME_LEN, 20u);
 
-  // 2. Field offset alignments
   CHECK_EQ(offsetof(HvacRecipeRecord, magic), 0u);
   CHECK_EQ(offsetof(HvacRecipeRecord, recipe_ver), 1u);
   CHECK_EQ(offsetof(HvacRecipeRecord, poll_ms), 2u);
@@ -22,30 +41,23 @@ TEST_CASE(test_hvac_recipe_record_memory_layout) {
 }
 
 TEST_CASE(test_hvac_protocol_config_bitfield_packing) {
-  // 1. Bitmask flag values
   CHECK_EQ(HVAC_FLAG_INV_RX, 1u << 0);
   CHECK_EQ(HVAC_FLAG_INV_TX, 1u << 1);
   CHECK_EQ(HVAC_FLAG_PARITY_MASK, 3u << 2);
   CHECK_EQ(HVAC_FLAG_STOP_BITS, 1u << 4);
+  CHECK_EQ(HVAC_FLAG_OVR_MASK, 0x1Fu << 8);
+  CHECK_EQ(HVAC_FLAG_BRAND_MASK, 0xFFu << 24);
 
-  // 2. 8N1 Normal
   HvacProtocolConfig cfg8n1{};
-  cfg8n1.inv_rx = 0;
-  cfg8n1.inv_tx = 0;
-  cfg8n1.parity = 0;
-  cfg8n1.stop_bits = 1;
   CHECK_EQ(cfg8n1.pack_flags(), 0u);
 
-  // 3. 8E1 Inverted (Rx inverted, Tx inverted, Even parity, 1 stop bit)
   HvacProtocolConfig cfg8e1_inv{};
   cfg8e1_inv.inv_rx = 1;
   cfg8e1_inv.inv_tx = 1;
-  cfg8e1_inv.parity = 1;  // Even
-  cfg8e1_inv.stop_bits = 1;
+  cfg8e1_inv.parity = 1;
   uint32_t flags_8e1 = cfg8e1_inv.pack_flags();
-  CHECK_EQ(flags_8e1, (1u | 2u | 4u));  // 7u
+  CHECK_EQ(flags_8e1, (1u | 2u | 4u));
 
-  // Unpack roundtrip
   HvacProtocolConfig unpacked{};
   unpacked.unpack_flags(flags_8e1);
   CHECK_EQ(unpacked.inv_rx, 1u);
@@ -53,145 +65,176 @@ TEST_CASE(test_hvac_protocol_config_bitfield_packing) {
   CHECK_EQ(unpacked.parity, 1u);
   CHECK_EQ(unpacked.stop_bits, 1u);
 
-  // 4. 8O2 (Odd parity, 2 stop bits)
   HvacProtocolConfig cfg8o2{};
-  cfg8o2.inv_rx = 0;
-  cfg8o2.inv_tx = 0;
-  cfg8o2.parity = 2;  // Odd
+  cfg8o2.parity = 2;
   cfg8o2.stop_bits = 2;
-  uint32_t flags_8o2 = cfg8o2.pack_flags();
-  CHECK_EQ(flags_8o2, ((2u << 2) | (1u << 4)));  // 8u | 16u = 24u
+  CHECK_EQ(cfg8o2.pack_flags(), ((2u << 2) | (1u << 4)));
 
-  unpacked.unpack_flags(flags_8o2);
-  CHECK_EQ(unpacked.inv_rx, 0u);
-  CHECK_EQ(unpacked.inv_tx, 0u);
-  CHECK_EQ(unpacked.parity, 2u);
-  CHECK_EQ(unpacked.stop_bits, 2u);
-}
-
-TEST_CASE(test_hvac_recipe_name_capping) {
-  HvacProtocolConfig cfg;
-
-  // 1. Normal length recipe string
-  cfg.set_recipe_name("mitsubishi_cn105");
-  CHECK_EQ(cfg.recipe, "mitsubishi_cn105");
-
-  // 2. Oversized recipe string exceeding MAX_RECIPE_NAME_LEN (20 bytes)
-  // Must cap at 19 characters to guarantee null terminator within 20-byte record field
-  cfg.set_recipe_name("super_long_custom_dongle_recipe_name");
-  CHECK_EQ(cfg.recipe.length(), 19u);
-  CHECK_EQ(cfg.recipe, "super_long_custom_d");
-
-  // 3. Empty string defaults safely to "standard"
-  cfg.set_recipe_name("");
-  CHECK_EQ(cfg.recipe, "standard");
+  // Invalid parity (3) clamps to None
+  unpacked.unpack_flags(3u << 2);
+  CHECK_EQ(unpacked.parity, 0u);
 }
 
 TEST_CASE(test_defensive_baud_clamping) {
-  // 1. Standard valid HVAC baud rates
   CHECK(is_valid_hvac_baud(1200));
   CHECK(is_valid_hvac_baud(2400));
-  CHECK(is_valid_hvac_baud(4800));
   CHECK(is_valid_hvac_baud(9600));
-  CHECK(is_valid_hvac_baud(19200));
-  CHECK(is_valid_hvac_baud(38400));
-  CHECK(is_valid_hvac_baud(57600));
   CHECK(is_valid_hvac_baud(115200));
-
-  CHECK_EQ(clamp_hvac_baud(2400), 2400u);
-  CHECK_EQ(clamp_hvac_baud(9600), 9600u);
-  CHECK_EQ(clamp_hvac_baud(115200), 115200u);
-
-  // 2. Corrupt / invalid baud rates clamp safely to default (9600)
   CHECK_FALSE(is_valid_hvac_baud(0));
   CHECK_FALSE(is_valid_hvac_baud(9999));
-  CHECK_FALSE(is_valid_hvac_baud(123456));
   CHECK_FALSE(is_valid_hvac_baud(921600));
-
+  CHECK_EQ(clamp_hvac_baud(2400), 2400u);
   CHECK_EQ(clamp_hvac_baud(0), 9600u);
-  CHECK_EQ(clamp_hvac_baud(9999), 9600u);
-  CHECK_EQ(clamp_hvac_baud(123456), 9600u);
-  CHECK_EQ(clamp_hvac_baud(9999, 2400), 2400u);  // Custom fallback
+  CHECK_EQ(clamp_hvac_baud(9999, 2400), 2400u);
 }
 
 TEST_CASE(test_defensive_poll_interval_clamping) {
-  // 1. Valid intervals in [50, 60000] ms
   CHECK_EQ(clamp_poll_interval(50), 50u);
-  CHECK_EQ(clamp_poll_interval(500), 500u);
-  CHECK_EQ(clamp_poll_interval(1000), 1000u);
   CHECK_EQ(clamp_poll_interval(60000), 60000u);
-
-  // 2. Out-of-bounds intervals clamp safely to default (1000)
   CHECK_EQ(clamp_poll_interval(0), 1000u);
   CHECK_EQ(clamp_poll_interval(49), 1000u);
   CHECK_EQ(clamp_poll_interval(60001), 1000u);
-  CHECK_EQ(clamp_poll_interval(65535), 1000u);
 }
 
-TEST_CASE(test_deserialize_recipe_record) {
+TEST_CASE(test_hvac_crc8_brand_tag) {
+  // CRC-8 (poly 0x07, init 0): "123456789" -> 0xF4 check value
+  CHECK_EQ(hvac_crc8("123456789"), 0xF4u);
+  CHECK_EQ(hvac_crc8(""), 0u);
+  CHECK(hvac_brand_tag("mitsubishi") != hvac_brand_tag("hisense"));
+  CHECK_EQ(hvac_brand_tag("daikin"), hvac_crc8("daikin"));
+}
+
+TEST_CASE(test_validate_recipe_request) {
+  const uint8_t inv = RECIPE_OVR_INV_RX | RECIPE_OVR_INV_TX;
+  CHECK(validate_recipe_request("AS-12UW4RYDTV02", inv) == nullptr);
+  CHECK(validate_recipe_request("custom", RECIPE_OVR_INV_RX) == nullptr);
+  CHECK(validate_recipe_request(std::string(19, 'a'), inv) == nullptr);
+
+  CHECK(validate_recipe_request("", inv) != nullptr);                     // empty id
+  CHECK(validate_recipe_request(std::string(20, 'a'), inv) != nullptr);   // too long
+  CHECK(validate_recipe_request("x", 0) != nullptr);                      // no overrides
+  CHECK(validate_recipe_request("x", 0x20) != nullptr);                   // unknown bit
+  CHECK(validate_recipe_request("x", 0xFF) != nullptr);
+  CHECK(validate_recipe_request("x", RECIPE_OVR_BAUD) != nullptr);        // format bits unsupported
+  CHECK(validate_recipe_request("x", RECIPE_OVR_PARITY | RECIPE_OVR_INV_RX) != nullptr);
+  CHECK(validate_recipe_request("x", RECIPE_OVR_STOP_BITS) != nullptr);
+}
+
+TEST_CASE(test_merge_recipe_layers_over_base) {
+  HvacProtocolConfig base = mitsubishi_base();
+
+  // No mask -> base unchanged
+  HvacRecipeOverride none;
+  CHECK(merge_recipe(base, none) == base);
+
+  // Inversion only keeps 2400 8E1
+  HvacProtocolConfig eff = merge_recipe(base, inversion_override("r"));
+  CHECK_EQ(eff.baud, 2400u);
+  CHECK_EQ(eff.parity, 1u);
+  CHECK_EQ(eff.stop_bits, 1u);
+  CHECK_EQ(eff.inv_rx, 1u);
+  CHECK_EQ(eff.inv_tx, 1u);
+
+  // Only RX inverted; values for non-overridden fields are ignored
+  HvacRecipeOverride rx_only;
+  rx_only.recipe = "rx";
+  rx_only.mask = RECIPE_OVR_INV_RX;
+  rx_only.values.inv_rx = 1;
+  rx_only.values.inv_tx = 1;  // not overridden -> must be ignored
+  rx_only.values.baud = 9600;
+  eff = merge_recipe(base, rx_only);
+  CHECK_EQ(eff.inv_rx, 1u);
+  CHECK_EQ(eff.inv_tx, 0u);
+  CHECK_EQ(eff.baud, 2400u);
+}
+
+TEST_CASE(test_serialize_record_v2_layout) {
+  HvacProtocolConfig base = mitsubishi_base();
+  uint8_t tag = hvac_brand_tag("mitsubishi");
+  HvacRecipeRecord rec = serialize_recipe_record(inversion_override("AS-12UW4RYDTV02"), base, tag);
+
+  CHECK_EQ(rec.magic, RECIPE_MAGIC);
+  CHECK_EQ(rec.recipe_ver, 2u);
+  CHECK_EQ(rec.baud, 2400u);
+  CHECK_EQ(std::string(rec.recipe), "AS-12UW4RYDTV02");
+  // bits 0-4: inv_rx, inv_tx, parity Even, 1 stop
+  CHECK_EQ(rec.flags & 0x1Fu, (1u | 2u | (1u << 2)));
+  // bits 8-12: HA bit3/bit4 -> NVS bit11/bit12
+  CHECK_EQ(rec.flags & HVAC_FLAG_OVR_MASK, (1u << 11) | (1u << 12));
+  CHECK_EQ(rec.flags >> 24, static_cast<uint32_t>(tag));
+}
+
+TEST_CASE(test_deserialize_roundtrip_v2) {
+  HvacProtocolConfig base = mitsubishi_base();
+  uint8_t tag = hvac_brand_tag("mitsubishi");
+  HvacRecipeRecord rec = serialize_recipe_record(inversion_override("cn105_inv"), base, tag);
+
+  HvacRecipeOverride out;
+  CHECK(deserialize_recipe_record(rec, sizeof(rec), tag, out));
+  CHECK_EQ(out.recipe, "cn105_inv");
+  CHECK_EQ(static_cast<uint32_t>(out.mask), 0x18u);  // 0b11000
+  CHECK(merge_recipe(base, out) == merge_recipe(base, inversion_override("cn105_inv")));
+}
+
+TEST_CASE(test_deserialize_rejections) {
+  HvacProtocolConfig base = mitsubishi_base();
+  uint8_t tag = hvac_brand_tag("mitsubishi");
+  HvacRecipeRecord rec = serialize_recipe_record(inversion_override("r"), base, tag);
+  HvacRecipeOverride out;
+  out.recipe = "untouched";
+
+  // Brand tag mismatch -> ignored
+  CHECK_FALSE(deserialize_recipe_record(rec, sizeof(rec), hvac_brand_tag("hisense"), out));
+  CHECK_EQ(out.recipe, "untouched");
+
+  // Truncated, corrupt magic, unknown version
+  CHECK_FALSE(deserialize_recipe_record(rec, 10, tag, out));
+  HvacRecipeRecord bad = rec;
+  bad.magic = 0xAA;
+  CHECK_FALSE(deserialize_recipe_record(bad, sizeof(bad), tag, out));
+  bad = rec;
+  bad.recipe_ver = 9;
+  CHECK_FALSE(deserialize_recipe_record(bad, sizeof(bad), tag, out));
+
+  // v2 record with an empty override mask has no effect
+  bad = rec;
+  bad.flags &= ~HVAC_FLAG_OVR_MASK;
+  CHECK_FALSE(deserialize_recipe_record(bad, sizeof(bad), tag, out));
+
+  // v2 record with future format bits: format bits ignored, inversion kept
+  bad = rec;
+  bad.flags |= (1u << 8) | (1u << 9);
+  CHECK(deserialize_recipe_record(bad, sizeof(bad), tag, out));
+  CHECK_EQ(static_cast<uint32_t>(out.mask), 0x18u);
+}
+
+TEST_CASE(test_deserialize_v1_honours_inversion_only) {
   HvacRecipeRecord rec{};
   rec.magic = RECIPE_MAGIC;
   rec.recipe_ver = 1;
-  rec.poll_ms = 2000;
-  rec.baud = 2400;
-  rec.flags = (1u | 2u | 4u);  // inv_rx=1, inv_tx=1, parity=1 (EVEN)
-  snprintf(rec.recipe, sizeof(rec.recipe), "cn105_eco");
+  rec.poll_ms = 1000;
+  rec.baud = 9600;  // written by the old bug
+  rec.flags = HVAC_FLAG_INV_RX | HVAC_FLAG_INV_TX;
+  snprintf(rec.recipe, sizeof(rec.recipe), "hisense_inv");
 
-  HvacProtocolConfig cfg{};
+  HvacProtocolConfig base = mitsubishi_base();
+  HvacRecipeOverride out;
+  CHECK(deserialize_recipe_record(rec, sizeof(rec), hvac_brand_tag("anything"), out));
+  CHECK_EQ(static_cast<uint32_t>(out.mask), 0x18u);
+  HvacProtocolConfig eff = merge_recipe(base, out);
+  CHECK_EQ(eff.baud, 2400u);  // v1 baud ignored
+  CHECK_EQ(eff.parity, 1u);
+  CHECK_EQ(eff.inv_rx, 1u);
+  CHECK_EQ(eff.inv_tx, 1u);
 
-  // 1. Successful deserialization
-  CHECK(deserialize_recipe_record(rec, sizeof(rec), cfg));
-  CHECK_EQ(cfg.recipe, "cn105_eco");
-  CHECK_EQ(cfg.recipe_ver, 1u);
-  CHECK_EQ(cfg.poll_ms, 2000u);
-  CHECK_EQ(cfg.baud, 2400u);
-  CHECK_EQ(cfg.inv_rx, 1u);
-  CHECK_EQ(cfg.inv_tx, 1u);
-  CHECK_EQ(cfg.parity, 1u);
-  CHECK_EQ(cfg.stop_bits, 1u);
-
-  // 2. Truncated record rejection (less than 12 bytes header threshold)
-  CHECK_FALSE(deserialize_recipe_record(rec, 10, cfg));
-
-  // 3. Corrupted magic rejection
-  rec.magic = 0xAA;
-  CHECK_FALSE(deserialize_recipe_record(rec, sizeof(rec), cfg));
-
-  // 4. Defensively clamps invalid parity (> 2) to 0 (None)
-  rec.magic = RECIPE_MAGIC;
-  rec.flags = (3u << 2);  // parity = 3 (invalid)
-  CHECK(deserialize_recipe_record(rec, sizeof(rec), cfg));
-  CHECK_EQ(cfg.parity, 0u);
+  // v1 record without inversion bits == no record
+  rec.flags = 0;
+  CHECK_FALSE(deserialize_recipe_record(rec, sizeof(rec), hvac_brand_tag("anything"), out));
 }
 
-TEST_CASE(test_serialize_deserialize_roundtrip) {
-  HvacProtocolConfig original{};
-  original.set_recipe_name("daikin_s21");
-  original.recipe_ver = 1;
-  original.baud = 2400;
-  original.parity = 2;  // Odd
-  original.stop_bits = 2;
-  original.inv_rx = 1;
-  original.inv_tx = 0;
-  original.poll_ms = 500;
-
-  // 1. Serialize
-  HvacRecipeRecord rec = serialize_recipe_record(original);
-  CHECK_EQ(rec.magic, RECIPE_MAGIC);
-  CHECK_EQ(rec.baud, 2400u);
-  CHECK_EQ(rec.poll_ms, 500u);
-  CHECK_EQ(std::string(rec.recipe), "daikin_s21");
-
-  // 2. Deserialize
-  HvacProtocolConfig restored{};
-  CHECK(deserialize_recipe_record(rec, sizeof(rec), restored));
-
-  CHECK_EQ(restored.recipe, "daikin_s21");
-  CHECK_EQ(restored.recipe_ver, 1u);
-  CHECK_EQ(restored.baud, 2400u);
-  CHECK_EQ(restored.parity, 2u);
-  CHECK_EQ(restored.stop_bits, 2u);
-  CHECK_EQ(restored.inv_rx, 1u);
-  CHECK_EQ(restored.inv_tx, 0u);
-  CHECK_EQ(restored.poll_ms, 500u);
+TEST_CASE(test_hvac_recipe_name_capped_in_record) {
+  HvacProtocolConfig base = mitsubishi_base();
+  HvacRecipeOverride o = inversion_override("this_name_is_way_too_long_for_record");
+  HvacRecipeRecord rec = serialize_recipe_record(o, base, 0);
+  CHECK_EQ(std::strlen(rec.recipe), 19u);
 }

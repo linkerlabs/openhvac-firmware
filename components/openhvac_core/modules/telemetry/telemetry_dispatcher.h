@@ -5,6 +5,8 @@
 #include <cstring>
 #include <string>
 #include <cmath>
+#include "../../openhvac_config.h"
+#include "../hvac/hvac_config.h"
 #include "../utils/system_info.h"
 #include "../lifecycle/system_evaluator.h"
 #include "../utils/bounded_json_writer.h"
@@ -62,7 +64,8 @@ struct StaticTelemetrySlice {
   const char *branch{"main"};
   const char *hvac_integration{"generic"};
   const char *hvac_lib_version{""};
-  const char *driver{""};
+  uint8_t recipe_caps{RECIPE_CAP_LAYERED};  // bit0 LAYERED, bit1 UART_FORMAT
+  uint16_t contract_version{HA_CONTRACT_VERSION};  // HA contract revision (contract/ha_contract.json)
   const char *board_name{"openhvac"};
   const char *board_rev{"1.0"};
   uint8_t hw_sku{0};
@@ -90,9 +93,8 @@ struct StaticTelemetrySlice {
     if (this->hvac_lib_version && this->hvac_lib_version[0] != '\0') {
       w.put("hvac_lib_version", this->hvac_lib_version);
     }
-    if (this->driver && this->driver[0] != '\0') {
-      w.put("driver", this->driver);
-    }
+    w.put("recipe_caps", this->recipe_caps);
+    w.put("contract_version", this->contract_version);
     w.put("board_name", this->board_name);
     w.put("board_rev", this->board_rev);
     w.put("hw_sku", this->hw_sku);
@@ -131,6 +133,11 @@ struct LiveTelemetrySlice {
   uint16_t latency_ms{0};
   uint32_t framing_errors{0};
   uint32_t parity_errors{0};
+  const char *recipe{""};          // Active recipe id, "" on the compiled base
+  const char *recipe_src{"compiled"};
+  uint8_t recipe_ovr{0};           // HA layout: bit0 baud .. bit4 inv_tx
+  uint8_t uart_cfg{0};             // Effective: bit0 inv_rx, bit1 inv_tx, bit2-3 parity, bit4 2 stop bits
+  uint32_t baud{9600};
   bool official_build{false};
 
   // System Domain
@@ -160,6 +167,11 @@ struct LiveTelemetrySlice {
     w.put("latency_ms", this->latency_ms);
     w.put("framing_errors", this->framing_errors);
     w.put("parity_errors", this->parity_errors);
+    w.put("recipe", this->recipe);
+    w.put("recipe_src", this->recipe_src);
+    w.put("recipe_ovr", this->recipe_ovr);
+    w.put("uart_cfg", this->uart_cfg);
+    w.put("baud", this->baud);
     w.put("official_build", this->official_build);
 
     if (this->free_heap_kb > 0.0f) {
@@ -252,7 +264,10 @@ struct PowerTelemetrySlice {
 // 5. Granular Physical HVAC Bus Diagnostic Slice (~160B)
 struct BusTelemetrySlice {
   const char *bus_status{"synced"};
-  const char *driver{""};
+  const char *recipe{""};          // Active recipe id, "" on the compiled base
+  const char *recipe_src{"compiled"};
+  uint8_t recipe_ovr{0};
+  uint8_t uart_cfg{0};
   uint32_t baud{9600};
   bool cable_disconnected{false};
   bool polarity_reversed{false};
@@ -269,9 +284,10 @@ struct BusTelemetrySlice {
   template <typename W>
   void serialize(W &w) const {
     w.put("bus_status", this->bus_status);
-    if (this->driver && this->driver[0] != '\0') {
-      w.put("driver", this->driver);
-    }
+    w.put("recipe", this->recipe);
+    w.put("recipe_src", this->recipe_src);
+    w.put("recipe_ovr", this->recipe_ovr);
+    w.put("uart_cfg", this->uart_cfg);
     w.put("baud", this->baud);
     w.put("cable_disconnected", this->cable_disconnected);
     w.put("polarity_reversed", this->polarity_reversed);
@@ -355,7 +371,8 @@ class TelemetryDispatcher {
     }
 
     if (subpath == "live") {
-      auto w = make_bounded_writer<512>(root, "live");
+      // 640B = ESPHome SerializationBuffer stack limit; the recipe keys pushed live past 512B.
+      auto w = make_bounded_writer<640>(root, "live");
       LiveTelemetrySlice::capture(core).serialize(w);
       return;
     }

@@ -317,8 +317,6 @@ nc <device-ip> 8888        # connect; type q or Ctrl+C to disconnect
 
 ## 6. Known Decoupling Opportunities & Future Improvements
 
-- **Dead pointer.** `TelemetryStreamer::diag_` (and `set_diag_server()`) is now only assigned, never read, because
-  `live_diag()` replaced every use. The orchestrator's `server_` is the single owner and the member can be removed.
 - **Gated non-frame lines are counted, not queued.** If engineers need every log line across the replay window,
   a small line queue (or replaying the tail of the boot capture) would be required. The current trade-off is
   documented in §2.3 on purpose.

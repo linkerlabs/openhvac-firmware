@@ -98,10 +98,10 @@ The `openhvac_core` C++ component runs as an active supervisor (`setup_priority:
 - Details: [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md).
 
 ### 3.5 Runtime Dynamic HVAC Reconfiguration
-Through the Home Assistant API service `set_hvac_config`, administrators can adjust UART communication parameters at runtime without recompiling firmware:
-- Services: `set_hvac_recipe`, `set_hvac_config`, `set_hvac_polarity`, `reset_hvac_config`.
-- Configurable parameters: recipe or driver name, baud rate, parity, stop bits, RX/TX inversion and polling interval.
-- Saved atomically as one 32-byte record in user NVS (`hvac_cfg`/`recipe`). Details: [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md).
+Home Assistant can apply a model-specific **recipe** on top of the brand's compiled UART profile without recompiling firmware:
+- Services: `apply_hvac_recipe`, `reset_hvac_config`.
+- Currently supported override: RX/TX line inversion (baud/parity/stop-bit overrides are rejected until `UART_FORMAT` lands). The compiled brand profile is the immutable base.
+- Saved atomically as one 32-byte override record in user NVS (`hvac_cfg`/`recipe`). Details: [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md).
 
 ---
 

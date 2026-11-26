@@ -44,8 +44,9 @@ def pack_portal() -> tuple[int, int, int]:
     minified_bytes = minified_text.encode("utf-8")
     minified_size = len(minified_bytes)
 
-    # Compress with max compression level (9)
-    gzipped_bytes = gzip.compress(minified_bytes, compresslevel=9)
+    # Compress with max compression level (9). mtime=0 keeps the gzip header free of the current time so an
+    # unchanged index.html always yields a byte-identical header.
+    gzipped_bytes = gzip.compress(minified_bytes, compresslevel=9, mtime=0)
     gz_size = len(gzipped_bytes)
 
     # Format into C++ header
@@ -79,7 +80,8 @@ constexpr uint8_t INDEX_GZ[] PROGMEM = {{
 }}  // namespace esphome::captive_portal
 """
 
-    HEADER_OUT.write_text(header_content, encoding="utf-8")
+    # Write bytes with LF endings regardless of host OS (write_text would emit CRLF on Windows)
+    HEADER_OUT.write_bytes(header_content.encode("utf-8"))
     return raw_size, minified_size, gz_size
 
 

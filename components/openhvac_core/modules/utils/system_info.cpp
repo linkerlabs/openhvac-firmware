@@ -6,15 +6,7 @@
 #include <array>
 #include <cmath>
 
-#if __has_include("../../build_info.h")
-#include "../../build_info.h"
-#elif __has_include("build_info.h")
-#include "build_info.h"
-#elif __has_include("../../linter_defaults.h")
-#include "../../linter_defaults.h"
-#elif __has_include("linter_defaults.h")
-#include "linter_defaults.h"
-#endif
+#include "../../openhvac_build_info.h"
 
 #ifdef USE_ESP32
 #include "esphome/core/helpers.h"

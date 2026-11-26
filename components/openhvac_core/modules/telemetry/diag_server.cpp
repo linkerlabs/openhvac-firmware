@@ -82,7 +82,7 @@ void DiagServer::init(uint16_t port) {
 #endif
 }
 
-void DiagServer::poll(const DiagConnectCallback &on_connect_callback) {
+void DiagServer::loop() {
 #ifdef USE_ESP32
   if (this->server_fd_ < 0) {
     return;
@@ -107,8 +107,8 @@ void DiagServer::poll(const DiagConnectCallback &on_connect_callback) {
     this->kick_watchdog(timeouts::DIAG_SERVER_WATCHDOG_MS);
 
     // Stream initial snapshot
-    if (on_connect_callback) {
-      on_connect_callback(*this);
+    if (this->on_connect_) {
+      this->on_connect_(*this);
     }
     return;
   }
@@ -142,10 +142,6 @@ void DiagServer::poll(const DiagConnectCallback &on_connect_callback) {
     }
   }
 #endif
-}
-
-void DiagServer::loop() {
-  this->poll(this->on_connect_);
 }
 
 void DiagServer::kick_watchdog(uint32_t extension_ms) {

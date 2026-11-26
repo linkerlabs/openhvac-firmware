@@ -13,54 +13,62 @@
 namespace esphome {
 namespace openhvac_core {
 
+// ---------------------------------------------------------------------------
+// Layered HVAC recipes.
+// The brand's compiled UART profile is the immutable base. The NVS record stores only an
+// override mask + values; effective profile = base with each overridden field replaced.
+// ---------------------------------------------------------------------------
 static constexpr uint8_t  RECIPE_MAGIC        = 0x52u; // 'R' for Recipe
-static constexpr uint8_t  CURRENT_RECIPE_VER  = 1u;
+static constexpr uint8_t  CURRENT_RECIPE_VER  = 2u;
 static constexpr size_t   MAX_RECIPE_NAME_LEN = 20u;   // 19 characters + null terminator
 
-// 32-bit Aggregate Hardware & Protocol Bitfield:
-// [0]     : inv_rx     (1 bit: 0 = Normal, 1 = Inverted)
-// [1]     : inv_tx     (1 bit: 0 = Normal, 1 = Inverted)
-// [2..3]  : parity     (2 bits: 0 = None [8N1], 1 = Even [8E1], 2 = Odd [8O1])
-// [4]     : stop_bits  (1 bit: 0 = 1 stop bit, 1 = 2 stop bits)
-// [5..31] : reserved   (27 bits: flow control, RS-485 transceiver flags)
+// NVS `flags` layout (v2):
+// [0]     inv_rx      [1] inv_tx      [2..3] parity (0 None, 1 Even, 2 Odd)      [4] 2 stop bits
+// [5..7]  reserved (flow control / RS-485)
+// [8..12] override bits: baud, parity, stop_bits, inv_rx, inv_tx
+// [13..23] reserved
+// [24..31] CRC-8 of the brand slug the record was saved under
 static constexpr uint32_t HVAC_FLAG_INV_RX      = (1u << 0);
 static constexpr uint32_t HVAC_FLAG_INV_TX      = (1u << 1);
 static constexpr uint32_t HVAC_FLAG_PARITY_MASK = (3u << 2);
 static constexpr uint32_t HVAC_FLAG_STOP_BITS   = (1u << 4);
+static constexpr uint32_t HVAC_FLAG_OVR_SHIFT   = 8u;
+static constexpr uint32_t HVAC_FLAG_OVR_MASK    = (0x1Fu << HVAC_FLAG_OVR_SHIFT);
+static constexpr uint32_t HVAC_FLAG_BRAND_SHIFT = 24u;
+static constexpr uint32_t HVAC_FLAG_BRAND_MASK  = (0xFFu << HVAC_FLAG_BRAND_SHIFT);
+
+// Override mask as sent by Home Assistant (`apply_hvac_recipe.overrides`).
+static constexpr uint8_t RECIPE_OVR_BAUD        = (1u << 0);
+static constexpr uint8_t RECIPE_OVR_PARITY      = (1u << 1);
+static constexpr uint8_t RECIPE_OVR_STOP_BITS   = (1u << 2);
+static constexpr uint8_t RECIPE_OVR_INV_RX      = (1u << 3);
+static constexpr uint8_t RECIPE_OVR_INV_TX      = (1u << 4);
+static constexpr uint8_t RECIPE_OVR_FORMAT_MASK = 0x07u;  // baud | parity | stop_bits (UART_FORMAT)
+static constexpr uint8_t RECIPE_OVR_ALL         = 0x1Fu;
+
+// Capability bits reported as `recipe_caps`.
+static constexpr uint8_t RECIPE_CAP_LAYERED     = (1u << 0);
+static constexpr uint8_t RECIPE_CAP_UART_FORMAT = (1u << 1);  // not supported yet
 
 // 32-Byte Atomic NVS Record (fits into exactly 1 NVS flash entry slot)
 struct __attribute__((packed)) HvacRecipeRecord {
-  uint8_t  magic;                              // 0x52 ('R' for Recipe, 1 byte)
-  uint8_t  recipe_ver;                         // Recipe version (1 byte)
-  uint16_t poll_ms;                            // Polling interval in ms (2 bytes)
-  uint32_t baud;                               // Physical UART baud rate (4 bytes)
-  uint32_t flags;                              // 32-bit aggregate bitfield (4 bytes)
-  char     recipe[MAX_RECIPE_NAME_LEN];        // Capped dongle variant recipe name (20 bytes)
+  uint8_t  magic;                              // 0x52 ('R')
+  uint8_t  recipe_ver;                         // Record version (2)
+  uint16_t poll_ms;                            // Kept for compatibility, not part of the recipe contract
+  uint32_t baud;                               // Overridden baud (base baud when not overridden)
+  uint32_t flags;                              // See layout above
+  char     recipe[MAX_RECIPE_NAME_LEN];        // Recipe id (19 chars + NUL)
 };
 static_assert(sizeof(HvacRecipeRecord) == 32, "HvacRecipeRecord must be exactly 32 bytes for 1 NVS slot");
 
-struct HvacProtocolConfig;
-
-// Pure validation, clamping, and serialization helpers (Host-testable without NVS)
-bool is_valid_hvac_baud(uint32_t baud);
-uint32_t clamp_hvac_baud(uint32_t baud, uint32_t fallback = 9600);
-uint16_t clamp_poll_interval(uint16_t poll_ms, uint16_t fallback = 1000);
-HvacRecipeRecord serialize_recipe_record(const HvacProtocolConfig &cfg);
-bool deserialize_recipe_record(const HvacRecipeRecord &rec, size_t record_len, HvacProtocolConfig &cfg);
-
+// Effective (or base) UART line profile.
 struct HvacProtocolConfig {
-  std::string recipe{"standard"};              // Capped dongle variant recipe name
-  uint8_t     recipe_ver{CURRENT_RECIPE_VER};  // Recipe schema version
-  uint32_t    baud{9600};                      // Physical baud rate
-  uint8_t     parity{0};                       // 0 = None, 1 = Even, 2 = Odd
-  uint8_t     stop_bits{1};                    // 1 or 2
-  uint8_t     inv_rx{0};                       // 0 = Normal, 1 = Inverted
-  uint8_t     inv_tx{0};                       // 0 = Normal, 1 = Inverted
-  uint16_t    poll_ms{1000};                   // Polling cycle in ms
-
-  // Legacy compatibility accessors for driver/slug
-  const std::string &driver() const { return this->recipe; }
-  const std::string &slug() const { return this->recipe; }
+  uint32_t baud{9600};
+  uint8_t  parity{0};      // 0 = None, 1 = Even, 2 = Odd
+  uint8_t  stop_bits{1};   // 1 or 2
+  uint8_t  inv_rx{0};
+  uint8_t  inv_tx{0};
+  uint16_t poll_ms{1000};  // Stored in the record only; not part of the HA contract
 
   uint32_t pack_flags() const {
     uint32_t f = 0;
@@ -75,18 +83,54 @@ struct HvacProtocolConfig {
     this->inv_rx = (f & HVAC_FLAG_INV_RX) ? 1 : 0;
     this->inv_tx = (f & HVAC_FLAG_INV_TX) ? 1 : 0;
     this->parity = static_cast<uint8_t>((f >> 2) & 0x03u);
+    if (this->parity > 2) {
+      this->parity = 0;
+    }
     this->stop_bits = (f & HVAC_FLAG_STOP_BITS) ? 2 : 1;
   }
 
-  void set_recipe_name(const std::string &name) {
-    if (name.length() >= MAX_RECIPE_NAME_LEN) {
-      this->recipe = name.substr(0, MAX_RECIPE_NAME_LEN - 1);
-    } else if (!name.empty()) {
-      this->recipe = name;
-    } else {
-      this->recipe = "standard";
-    }
+  bool operator==(const HvacProtocolConfig &o) const {
+    return baud == o.baud && parity == o.parity && stop_bits == o.stop_bits &&
+           inv_rx == o.inv_rx && inv_tx == o.inv_tx;
   }
+};
+
+// Decoded recipe override: id + HA-layout mask + the values for the overridden fields.
+struct HvacRecipeOverride {
+  std::string        recipe;       // "" when none
+  uint8_t            mask{0};      // HA layout: bit0 baud .. bit4 inv_tx
+  HvacProtocolConfig values{};     // Only fields whose mask bit is set are meaningful
+};
+
+// Pure validation, merge and serialization helpers (host-testable, no NVS)
+bool is_valid_hvac_baud(uint32_t baud);
+uint32_t clamp_hvac_baud(uint32_t baud, uint32_t fallback = 9600);
+uint16_t clamp_poll_interval(uint16_t poll_ms, uint16_t fallback = 1000);
+uint8_t hvac_crc8(const char *s);
+uint8_t hvac_brand_tag(const std::string &brand);
+
+// Returns nullptr when the request is acceptable, otherwise a short reason string.
+const char *validate_recipe_request(const std::string &recipe, uint8_t overrides_ha_mask);
+
+// Effective profile = base with each overridden field replaced.
+HvacProtocolConfig merge_recipe(const HvacProtocolConfig &base, const HvacRecipeOverride &ovr);
+
+HvacRecipeRecord serialize_recipe_record(const HvacRecipeOverride &ovr, const HvacProtocolConfig &base,
+                                         uint8_t brand_tag);
+
+// Returns true when the record yields an active override for `brand_tag`.
+// Brand mismatch, bad magic/version, or no effective override => false and `out` untouched.
+// v1 records honour inversion bits only.
+bool deserialize_recipe_record(const HvacRecipeRecord &rec, size_t record_len, uint8_t brand_tag,
+                               HvacRecipeOverride &out);
+
+// Storage seam so the persistence flow is testable on the host.
+class HvacRecipeStore {
+ public:
+  virtual ~HvacRecipeStore() = default;
+  virtual bool read(HvacRecipeRecord &rec, size_t &len) = 0;
+  virtual bool write(const HvacRecipeRecord &rec) = 0;
+  virtual bool erase() = 0;
 };
 
 class HvacConfigManager {
@@ -94,20 +138,12 @@ class HvacConfigManager {
   static constexpr const char *NAMESPACE  = "hvac_cfg";
   static constexpr const char *KEY_RECIPE = "recipe";
 
-  // Loads active HVAC dongle recipe atomically from user NVS
-  static bool load(HvacProtocolConfig &cfg);
-
-  // Commits active HVAC dongle recipe atomically to user NVS in a single write
-  static bool save(const HvacProtocolConfig &cfg);
-
-  // Wipes "hvac_cfg" namespace to restore compiled baseline defaults
-  static bool reset_defaults();
+  // NVS-backed store (namespace "hvac_cfg", key "recipe"); no-op on host builds.
+  static HvacRecipeStore &nvs_store();
 
   // Applies baud, parity, stop bits, and signal inversion directly to ESP32 hardware UART
+  // and publishes the inversion mask to UartSandbox.
   static bool apply_uart_hardware(int uart_port, const HvacProtocolConfig &cfg);
-
-  // Dynamically updates hardware UART line inversion and flushes RX FIFO
-  static bool apply_inversion(int uart_port, bool inv_rx, bool inv_tx);
 };
 
 }  // namespace openhvac_core

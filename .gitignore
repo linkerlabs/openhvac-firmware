@@ -35,3 +35,6 @@ agents.md
 AGENTS.md
 production/reports/*
 
+
+# Claude Code agent worktrees
+.claude/worktrees/

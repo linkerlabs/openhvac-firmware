@@ -15,11 +15,7 @@
 #include "modules/events/event_dispatcher.h"
 #include "modules/hardware/status_led_manager.h"
 
-#if __has_include("build_info.h")
-#include "build_info.h"
-#else
-#include "linter_defaults.h"
-#endif
+#include "openhvac_build_info.h"
 
 namespace esphome {
 namespace openhvac_core {

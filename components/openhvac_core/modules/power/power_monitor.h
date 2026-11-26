@@ -39,7 +39,8 @@ class PowerMonitor {
 
   void init(const BoardProfile *hw);
   void setup(const BoardProfile *hw);
-  void loop() { this->sample_voltage(); }
+  // Cooperative tick: samples the ADC at most once per power_constants::SAMPLE_INTERVAL_MS
+  void loop(uint32_t now);
   float sample_voltage();
   void sample_post_rf();
   void process_sample_mv(uint32_t raw_pin_mv);
@@ -87,6 +88,7 @@ class PowerMonitor {
   float instantaneous_voltage_{0.0f};
   float fallback_divider_{power_constants::FALLBACK_DIVIDER_RATIO};
   PowerRailState state_{PowerRailState::NOMINAL};
+  uint32_t last_sample_ms_{0};
 
   // Composed algorithmic primitives
   TransientValleyDetector valley_detector_{};

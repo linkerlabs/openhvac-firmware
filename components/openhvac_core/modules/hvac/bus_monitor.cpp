@@ -14,6 +14,8 @@
 namespace esphome {
 namespace openhvac_core {
 
+static const char *const TAG = "openhvac_bus";
+
 #ifdef USE_ESP32
 void BusMonitor::init(uart_port_t port) {
   this->uart_port_ = port;
@@ -31,78 +33,72 @@ void BusMonitor::setup() {
   this->init_time_ms_ = millis();
 #ifdef USE_ESP32
   this->init(this->uart_port_);
+#endif
+  this->load_recipe();
+}
 
-  if (HvacConfigManager::load(this->hvac_cfg_)) {
-    HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
+void BusMonitor::set_compiled_base(uint32_t baud, uint8_t parity, uint8_t stop_bits) {
+  this->base_.baud = baud;
+  this->base_.parity = parity;
+  this->base_.stop_bits = stop_bits;
+  this->base_.inv_rx = 0;
+  this->base_.inv_tx = 0;
+  this->effective_ = merge_recipe(this->base_, this->active_);
+}
+
+void BusMonitor::apply_live() {
+#ifdef USE_ESP32
+  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->effective_);
+#endif
+}
+
+bool BusMonitor::load_recipe() {
+  HvacRecipeRecord rec{};
+  size_t len = 0;
+  if (!this->store().read(rec, len)) {
+    return false;
   }
-#endif
-}
-
-void BusMonitor::set_baud(uint32_t baud) {
-  this->hvac_cfg_.baud = baud;
-#ifdef USE_ESP32
-  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
-  HvacConfigManager::save(this->hvac_cfg_);
-#endif
-}
-
-void BusMonitor::set_polarity(bool inv_rx, bool inv_tx) {
-  this->hvac_cfg_.inv_rx = inv_rx ? 1 : 0;
-  this->hvac_cfg_.inv_tx = inv_tx ? 1 : 0;
-#ifdef USE_ESP32
-  HvacConfigManager::apply_inversion(static_cast<int>(this->uart_port_), inv_rx, inv_tx);
-  HvacConfigManager::save(this->hvac_cfg_);
-#endif
-}
-
-void BusMonitor::set_parity(uint8_t parity) {
-  this->hvac_cfg_.parity = parity;
-#ifdef USE_ESP32
-  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
-  HvacConfigManager::save(this->hvac_cfg_);
-#endif
-}
-
-bool BusMonitor::reconfigure(const HvacProtocolConfig &cfg) {
-  this->hvac_cfg_ = cfg;
-#ifdef USE_ESP32
-  bool ok = HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
-  HvacConfigManager::save(this->hvac_cfg_);
-  return ok;
-#else
+  HvacRecipeOverride ovr;
+  if (!deserialize_recipe_record(rec, len, this->brand_tag_, ovr)) {
+    ESP_LOGW(TAG, "Ignoring stored HVAC recipe (ver=%u, size=%u): not valid for this brand",
+             (unsigned) rec.recipe_ver, (unsigned) len);
+    return false;
+  }
+  this->active_ = ovr;
+  this->effective_ = merge_recipe(this->base_, this->active_);
+  this->apply_live();
+  ESP_LOGI(TAG, "Loaded HVAC recipe '%s' (ovr=0x%02X)", this->active_.recipe.c_str(), (unsigned) this->active_.mask);
   return true;
-#endif
 }
 
-bool BusMonitor::reconfigure(const std::string &recipe, uint8_t recipe_ver,
-                             uint32_t baud, uint8_t parity, uint8_t stop_bits, uint8_t inv_rx,
-                             uint8_t inv_tx, uint16_t poll_ms) {
-  HvacProtocolConfig cfg = this->hvac_cfg_;
-  cfg.set_recipe_name(recipe);
-  cfg.recipe_ver = (recipe_ver != 0) ? recipe_ver : CURRENT_RECIPE_VER;
-  cfg.baud = baud;
-  cfg.parity = parity;
-  cfg.stop_bits = stop_bits;
-  cfg.inv_rx = inv_rx;
-  cfg.inv_tx = inv_tx;
-  cfg.poll_ms = poll_ms;
-  return this->reconfigure(cfg);
-}
+bool BusMonitor::apply_recipe(const std::string &recipe, uint8_t overrides_ha_mask, uint32_t baud, uint8_t parity,
+                              uint8_t stop_bits, bool inv_rx, bool inv_tx) {
+  const char *reason = validate_recipe_request(recipe, overrides_ha_mask);
+  if (reason != nullptr) {
+    ESP_LOGW(TAG, "Rejected HVAC recipe request: %s", reason);
+    return false;
+  }
 
-bool BusMonitor::reconfigure(const std::string &driver, uint32_t baud,
-                             uint8_t parity, uint8_t stop_bits, uint8_t inv_rx, uint8_t inv_tx,
-                             uint16_t poll_ms, const std::string &slug, uint32_t cfg_crc) {
-  (void) cfg_crc;
-  std::string target_recipe = !slug.empty() ? slug : driver;
-  return this->reconfigure(target_recipe, CURRENT_RECIPE_VER, baud, parity, stop_bits, inv_rx, inv_tx, poll_ms);
+  HvacRecipeOverride ovr;
+  ovr.recipe = recipe;
+  ovr.mask = overrides_ha_mask;
+  ovr.values.baud = baud;
+  ovr.values.parity = parity;
+  ovr.values.stop_bits = stop_bits;
+  ovr.values.inv_rx = inv_rx ? 1 : 0;
+  ovr.values.inv_tx = inv_tx ? 1 : 0;
+
+  this->active_ = ovr;
+  this->effective_ = merge_recipe(this->base_, this->active_);
+  this->apply_live();
+  return this->store().write(serialize_recipe_record(this->active_, this->base_, this->brand_tag_));
 }
 
 void BusMonitor::reset_config() {
-  HvacConfigManager::reset_defaults();
-  this->hvac_cfg_ = HvacProtocolConfig{};
-#ifdef USE_ESP32
-  HvacConfigManager::apply_uart_hardware(static_cast<int>(this->uart_port_), this->hvac_cfg_);
-#endif
+  this->store().erase();
+  this->active_ = HvacRecipeOverride{};
+  this->effective_ = this->base_;
+  this->apply_live();
 }
 
 void BusMonitor::poll() {
@@ -173,7 +169,7 @@ const char *bus_state_to_key(BusState state) {
 
 BusLinkEvent BusMonitor::get_link_event() const {
   bool is_conn = (this->state_ == BusState::SYNCED_ACTIVE);
-  bool pol_inv = (this->state_ == BusState::POLARITY_INVERTED || this->is_polarity_inverted());
+  bool pol_inv = (this->state_ == BusState::POLARITY_INVERTED);
   const char *status_str = bus_state_to_key(this->state_);
   const char *reason = status_str;
 
@@ -241,7 +237,7 @@ void BusMonitor::loop(uint32_t boot_time_ms) {
     bool silent = (now - this->stats_.last_activity_ms > timeouts::BUS_SILENT_THRESHOLD_MS);
     bool timeout = (this->consecutive_dropped_polls_ >= timeouts::CONSECUTIVE_DROPPED_POLLS_THRESHOLD);
 
-    if (this->errors_.break_detect > 0 || this->is_polarity_inverted()) {
+    if (this->errors_.break_detect > 0) {
       candidate = BusState::POLARITY_INVERTED;
     } else if (this->errors_.framing > ACTIVE_FRAMING_ERROR_LIMIT) {
       candidate = BusState::NOISY_OR_BAUD_FAULT;

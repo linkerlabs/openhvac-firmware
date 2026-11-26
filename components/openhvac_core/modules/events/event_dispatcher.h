@@ -25,6 +25,8 @@ class EventDispatcher {
   // Downstream Egress & Connection State Injection (Dependency Inversion)
   void set_event_sink(EventSink sink) { this->sink_ = std::move(sink); }
   void set_connection_predicate(ConnectionPredicate predicate) { this->connection_predicate_ = std::move(predicate); }
+  // Invoked after a latched rollback event has been delivered (lets the owner clear its persistent alert)
+  void set_rollback_ack_callback(std::function<void()> cb) { this->rollback_ack_callback_ = std::move(cb); }
 
   // Generic raw event emission (prepends default prefix if no namespace is present)
   void emit_event(const std::string &event_name, const std::map<std::string, std::string> &data = {});
@@ -35,15 +37,11 @@ class EventDispatcher {
   // Typed Domain Event Dispatchers
   void dispatch_rollback(const OtaRollbackEvent &evt);
   void dispatch_stability_sealed(const StabilityQualifiedEvent &evt);
-  void dispatch_stability_sealed(const char *slot, uint32_t uptime_s);
   void dispatch_trial_started(const OtaTrialStartedEvent &evt);
   void dispatch_safe_recovery_entered(const SafeRecoveryEnteredEvent &evt);
   void dispatch_safe_recovery_cleared(const SafeRecoveryClearedEvent &evt);
-  void dispatch_safe_recovery_cleared(const char *slot, uint32_t uptime_s);
   void dispatch_slot_swap_initiated(const OtaSlotSwapInitiatedEvent &evt);
-  void dispatch_slot_swap_initiated(const char *from_slot, const char *target_slot, const char *target_version);
   void dispatch_profile_mismatch(const ProfileMismatchEvent &evt);
-  void dispatch_profile_mismatch(const char *expected, const char *detected);
   void dispatch_power_fault(const PowerFaultEvent &evt, uint32_t now = 0);
   void dispatch_bus_link(const BusLinkEvent &evt, uint32_t now = 0);
 
@@ -78,6 +76,7 @@ class EventDispatcher {
 
   EventSink sink_{nullptr};
   ConnectionPredicate connection_predicate_{nullptr};
+  std::function<void()> rollback_ack_callback_{nullptr};
 
   // Connection-gated one-shot latches for boot/lifecycle events
   ConnectionLatch<OtaRollbackEvent>        rollback_latch_{};

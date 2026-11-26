@@ -14,9 +14,6 @@ namespace openhvac_core {
 
 enum class LifecycleState : uint8_t {
   BOOT_INIT = 0,
-  PROVISIONING_CHECK,
-  WIFI_CONNECTING,
-  HVAC_DISCOVERY,
   TRIAL_QUALIFYING,
   COMMITTED_STABLE,
   SAFE_RECOVERY,
@@ -75,13 +72,6 @@ LifecycleState evaluate_lifecycle_state(
     bool is_hardware_safe
 );
 
-bool evaluate_stability_qualification(
-    const OtaBootState &ota_state,
-    uint32_t uptime_ms,
-    bool is_hardware_safe,
-    bool is_wifi_connected = true
-);
-
 class SystemLifecycle {
  public:
   SystemLifecycle() = default;
@@ -101,7 +91,6 @@ class SystemLifecycle {
   LifecycleState get_state() const { return this->state_; }
   const char *get_state_name() const;
   void poll_runtime(uint32_t uptime_ms, bool is_hardware_safe = true, bool is_wifi_connected = true);
-  BootQualificationMetrics gather_qualification_metrics(uint32_t uptime_ms, bool is_wifi_connected = true) const;
   const char *get_reset_reason() const { return this->reset_info_.description; }
   uint8_t get_reset_reason_code() const { return this->reset_info_.raw_code(); }
   esp_reset_reason_t get_esp_reset_reason() const { return this->reset_info_.reason; }
@@ -146,6 +135,9 @@ class SystemLifecycle {
   const std::string &get_failed_ver() const { return this->failed_ver_; }
   const std::string &get_rollback_reason() const { return this->rollback_reason_; }
   uint32_t get_rollback_count() const { return this->rollback_count_; }
+  // Rollback event payload with safe defaults for any field the bootloader/NVS did not record.
+  // String pointers reference this object's storage (valid for its lifetime).
+  OtaRollbackEvent get_rollback_event(const char *running_slot) const;
   uint16_t get_trial_remaining_s(uint32_t now_ms = 0) const;
 
  private:

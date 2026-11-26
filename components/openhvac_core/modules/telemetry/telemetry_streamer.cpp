@@ -27,7 +27,6 @@ static const char *const TAG = "openhvac.telemetry";
 
 void TelemetryStreamer::setup(DiagServer *diag) {
   if (diag != nullptr) {
-    this->diag_ = diag;
     this->orchestrator_.setup(diag, &this->flight_log_);
   }
   if (this->climate_ != nullptr) {
@@ -158,9 +157,16 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
     DiagServer *live = this->live_diag();
     if (live != nullptr) {
       char buf[320];
-      const char *domain = (strncasecmp(tag, "openhvac", 8) == 0) ? "PLATFORM" : "HVAC-LIB";
-      int len = snprintf(buf, sizeof(buf), "[+%06.3fs] [%s] (%s) %.*s\r\n",
-                         millis() / 1000.0f, domain, tag, static_cast<int>(std::min(message_len, sizeof(buf) - 64)), message);
+      const int msg_len = static_cast<int>(std::min(message_len, sizeof(buf) - 64));
+      int len = 0;
+      if (is_preformatted_log_line(message, message_len)) {
+        // ESPHome already prefixed "[I][tag:line]:"; adding our own tag would print it twice
+        len = snprintf(buf, sizeof(buf), "[+%06.3fs] %.*s\r\n", millis() / 1000.0f, msg_len, message);
+      } else {
+        const char *domain = (strncasecmp(tag, "openhvac", 8) == 0) ? "PLATFORM" : "HVAC-LIB";
+        len = snprintf(buf, sizeof(buf), "[+%06.3fs] [%s] (%s) %.*s\r\n",
+                       millis() / 1000.0f, domain, tag, msg_len, message);
+      }
       if (len > 0) {
         size_t safe_len = std::min(static_cast<size_t>(len), sizeof(buf) - 1);
         // Guarantee CRLF termination even under truncation
@@ -236,10 +242,6 @@ void TelemetryStreamer::loop(uint32_t now, OpenHVACCore &core) {
     // UART/ESP_LOG output is unconditional; only the TCP copy is gated (nullptr while replay holds the semaphore)
     BootBanner::dump_health_telemetry(health, this->live_diag(), true);
   }
-}
-
-void TelemetryStreamer::loop(uint32_t now, const OpenHVACCore &core) {
-  this->loop(now, const_cast<OpenHVACCore &>(core));
 }
 
 }  // namespace openhvac_core
