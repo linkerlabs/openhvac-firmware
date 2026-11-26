@@ -96,7 +96,7 @@ sequenceDiagram
 ### 2.2 `loop()` Tick Order
 
 1. `FaultInjector::on_loop_tick` (bench builds only).
-2. `PowerMonitor::loop()` and the hardware-safe predicate (`!profile_mismatch && !power_fault`).
+2. `PowerMonitor::loop()` and the hardware-safe predicate (`!power_fault`; board identity is not a hardware fault).
 3. `SystemLifecycle::loop()`: loop profiling, probation qualification, state evaluation.
 4. `handle_wifi_association()`: on first Wi-Fi connection record association time, take the post-RF voltage sample,
    start the diagnostic TCP server (port 8888), print the Wi-Fi marker.
@@ -117,7 +117,7 @@ stable runtime with network proof of life. Details: [`system_lifecycle_and_ota.m
 
 | Domain | Primary modules | Spec | Tests |
 | :--- | :--- | :--- | :--- |
-| Silicon identity and provisioning | `BoardResolver`, `HardwareIdentity`, `FactoryData`, `ProvisioningGuard`, `FactoryCalibration`, descriptor, HAL | [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md) | `test_factory_structs`, `test_factory_calibration` |
+| Silicon identity and provisioning | `resolve_board_descriptor`, `HardwareIdentity`, `FactoryData`, `ProvisioningGuard`, `FactoryCalibration`, descriptor, HAL | [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md) | `test_factory_structs`, `test_factory_calibration` |
 | Power | `PowerMonitor`, `DcSignalFilter`, `TransientValleyDetector`, `AnalogNoiseAnalyzer` | [`power_monitoring.md`](power_monitoring.md) | `test_power_monitor` |
 | Lifecycle and OTA | `SystemLifecycle`, `OtaSlotManager`, `BootQualifier`, `PartitionInspector`, `SystemEvaluator` | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) | `test_system_lifecycle`, `test_ota_rollback`, `test_ota_multi_boot`, `test_system_evaluator` |
 | HVAC bus and recipes | `BusMonitor`, `HvacConfigManager` | [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) | `test_bus_monitor`, `test_hvac_config` |

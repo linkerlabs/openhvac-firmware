@@ -17,7 +17,7 @@ struct FlashVerdict {
 
 // Pure functional evaluators for edge health scoring
 FlashVerdict evaluate_flash_verdict(bool ota_rolled_back, bool ota_trial, bool boot_stable,
-                                   bool profile_mismatch, bool power_fault,
+                                   bool power_fault,
                                    uint32_t brownout_count, int reset_reason_code,
                                    const char *rollback_reason = nullptr);
 
@@ -27,7 +27,12 @@ const char *evaluate_bus_verdict(bool bus_silent, bool polarity_inverted, uint32
 
 const char *evaluate_power_verdict(bool power_fault, int32_t max_dip_mv);
 
-const char *evaluate_identity_verdict(bool profile_mismatch, bool is_signed);
+// "unknown_revision" > "signed" / "unsigned". Signature presence is reported, never verified on device.
+const char *evaluate_identity_verdict(bool unknown_revision, bool has_signature);
+
+// Hardware safety is about the power rail only. Board identity (including an unknown future
+// revision) is informational and never a hardware fault.
+bool evaluate_hardware_safe(bool power_fault);
 
 /**
  * SystemVerdict represents pre-evaluated silicon health, OTA verification state,
@@ -36,7 +41,7 @@ const char *evaluate_identity_verdict(bool profile_mismatch, bool is_signed);
 struct SystemVerdict {
   // 1. Flash & OTA Rollback State
   const char *flash_status{"verified"};  // "verifying", "verified", "rolled_back", "degraded"
-  const char *fail_reason{"none"};       // "none", "profile_mismatch", "power_fault", "ota_rollback_triggered", "brownout_reset"
+  const char *fail_reason{"none"};       // "none", "power_fault", "ota_rollback_triggered", "brownout_reset"
   const char *running_slot{"ota_0"};
   const char *app_version{"unknown"};
   char commit[16]{"unknown"};
@@ -48,7 +53,7 @@ struct SystemVerdict {
   const char *power_status{"nominal"};   // "nominal", "rf_sag_warning", "brownout_risk"
 
   // 4. Hardware Identity State
-  const char *identity_status{"genuine_calibrated"}; // "genuine_calibrated", "bench_prototype", "profile_mismatch"
+  const char *identity_status{"unsigned"}; // "signed", "unsigned", "unknown_revision"
 
   /**
    * Evaluates all local silicon, bootloader, bus, and power conditions

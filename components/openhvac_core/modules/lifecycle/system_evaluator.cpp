@@ -15,7 +15,7 @@ namespace esphome {
 namespace openhvac_core {
 
 FlashVerdict evaluate_flash_verdict(bool ota_rolled_back, bool ota_trial, bool boot_stable,
-                                   bool profile_mismatch, bool power_fault,
+                                   bool power_fault,
                                    uint32_t brownout_count, int reset_reason_code,
                                    const char *rollback_reason) {
   if (ota_rolled_back) {
@@ -24,9 +24,6 @@ FlashVerdict evaluate_flash_verdict(bool ota_rolled_back, bool ota_trial, bool b
   }
   if (ota_trial && !boot_stable) {
     return {"verifying", "none"};
-  }
-  if (profile_mismatch) {
-    return {"degraded", "profile_mismatch"};
   }
   if (power_fault) {
     return {"degraded", "power_fault"};
@@ -64,14 +61,15 @@ const char *evaluate_power_verdict(bool power_fault, int32_t max_dip_mv) {
   return "nominal";
 }
 
-const char *evaluate_identity_verdict(bool profile_mismatch, bool is_signed) {
-  if (profile_mismatch) {
-    return "profile_mismatch";
+const char *evaluate_identity_verdict(bool unknown_revision, bool has_signature) {
+  if (unknown_revision) {
+    return "unknown_revision";
   }
-  if (is_signed) {
-    return "genuine_calibrated";
-  }
-  return "bench_prototype";
+  return has_signature ? "signed" : "unsigned";
+}
+
+bool evaluate_hardware_safe(bool power_fault) {
+  return !power_fault;
 }
 
 SystemVerdict SystemVerdict::evaluate(const OpenHVACCore &core) {
@@ -86,7 +84,6 @@ SystemVerdict SystemVerdict::evaluate(const OpenHVACCore &core) {
       core.lifecycle().is_ota_rolled_back(),
       core.lifecycle().is_ota_trial(),
       core.lifecycle().is_boot_marked_stable(),
-      core.identity().is_profile_mismatch(),
       core.power().is_fault(),
       SystemLifecycle::get_brownout_count(),
       core.lifecycle().get_reset_reason_code(),
@@ -104,9 +101,9 @@ SystemVerdict SystemVerdict::evaluate(const OpenHVACCore &core) {
       core.power().get_max_dip_mv()
   );
 
-  // 4. Evaluate Identity Authenticity
+  // 4. Evaluate Identity Status (signature presence only; never verified on device)
   v.identity_status = evaluate_identity_verdict(
-      core.identity().is_profile_mismatch(),
+      core.identity().is_unknown_revision(),
       core.identity().is_hardware_signed()
   );
 

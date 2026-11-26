@@ -13,9 +13,9 @@ enum class PowerSenseTarget : uint8_t {
 
 enum class IdentitySource : uint8_t {
   UNKNOWN         = 0,
-  EFUSE_OTP       = 1,  // eFuse OTP (Locked)
-  BENCH_PROTOTYPE = 2,  // BENCH PROTOTYPE (eFuse Unburned | Using Factory Data Sector)
-  UNPROVISIONED   = 3,  // UNPROVISIONED SILICON (Halted)
+  EFUSE_OTP       = 1,  // eFuse BLK3 (locked)
+  FACTORY_DATA    = 2,  // factory_data partition (normal production case)
+  UNPROVISIONED   = 3,  // Neither source valid (boot halts)
 };
 
 enum class HwSku : uint8_t {
@@ -71,20 +71,6 @@ struct __attribute__((packed)) SiliconIdentity {
 
 // Calculates CRC-16-CCITT over the 10-byte identity payload (excluding crc16 itself)
 uint16_t calculate_identity_crc16(const SiliconIdentity &id);
-
-class BoardResolver {
- public:
-  static const BoardProfile& get();
-  static SiliconIdentity& get_identity();
-  static const char*& get_source();
-  static IdentitySource get_source_enum();
-  static bool& is_unprovisioned();
-  static bool& is_bench_mode();
-  static bool& is_auto_healed();
-  static bool& is_future_revision();
-  static const BoardProfile& find_variant(uint8_t major, uint8_t minor, bool &out_future);
-  static void force_variant(uint8_t index);
-};
 
 }  // namespace openhvac_core
 }  // namespace esphome

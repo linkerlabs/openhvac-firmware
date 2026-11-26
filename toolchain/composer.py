@@ -54,7 +54,7 @@ def compose_target(
     sync_build_info_header(board)
 
     CONFIGS_DIR.mkdir(parents=True, exist_ok=True)
-    nvs_data, _, sanitized_board_yaml = load_board_profile(board)
+    _, _, sanitized_board_yaml = load_board_profile(board)
 
     # Write sanitized board YAML for ESPHome (without the custom openhvac_nvs block)
     board_clean_file = CONFIGS_DIR / f"board_{board}.yaml"
@@ -84,8 +84,6 @@ substitutions:
   app_name: "{app_name}"
   friendly_name: "{friendly_name}"
   brand: "{brand}"
-  board_name: "{nvs_data['board_name']}"
-  board_rev: "{nvs_data['board_rev']}"
   firmware_version: "{version_str}"
   fault_injection: "{fault_val}"
 

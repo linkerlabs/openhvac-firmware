@@ -29,15 +29,10 @@ void reset_system_rtc() {
   s_system_rtc = {};
 }
 
-RadioMode SystemLifecycle::setup(int status_led_pin, RadioMode current_mode) {
+void SystemLifecycle::setup() {
   this->boot_time_ = millis();
 #ifdef USE_ESP32
   this->init();
-  this->radio_mode_ = ProvisioningGuard::evaluate_boot_window(status_led_pin, current_mode);
-  return this->radio_mode_;
-#else
-  this->radio_mode_ = current_mode;
-  return this->radio_mode_;
 #endif
 }
 

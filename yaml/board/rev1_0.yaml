@@ -16,9 +16,9 @@ substitutions:
   # Status Indicator
   status_led_pin: "GPIO2"
   
-  # Power Monitoring (3V3 Buck ADC via 2x 100k divider + 0.1uF filter cap)
-  buck_adc_pin: "GPIO33"
-  
+  # Rail monitor ADC pin/divider are NOT declared here: the C++ variant table
+  # (modules/hardware/board_variants.h) defines them per revision and firmware picks them at boot.
+
   # Diagnostic & Flashing Header (Hardware UART0 console / factory jig)
   diag_tx_pin: "GPIO1"
   diag_rx_pin: "GPIO3"

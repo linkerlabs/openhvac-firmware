@@ -90,6 +90,15 @@ static constexpr uint16_t CALIBRATION_SAMPLES     = 128;   // Oversampled ADC me
 }  // namespace cal_constants
 
 // ==============================================================================
+// Radio Mode (decided by the boot window, consumed by the lifecycle)
+// ==============================================================================
+enum class RadioMode : uint8_t {
+  NORMAL_WIFI       = 0, // Standard operating mode (Wi-Fi enabled)
+  NO_RADIO_CAL      = 1, // Factory calibration window asserted (Wi-Fi inhibited)
+  RECOVERY_OVERRIDE = 2, // 3-Reboot failsafe tripped (Wi-Fi forced ON, ignoring BOOT pin)
+};
+
+// ==============================================================================
 // Buffer Sizing Constants (Bytes)
 // ==============================================================================
 namespace buffers {

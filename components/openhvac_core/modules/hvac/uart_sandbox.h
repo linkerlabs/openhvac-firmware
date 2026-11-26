@@ -26,6 +26,8 @@
 
 #include <cstdint>
 
+#include "../../openhvac_build_info.h"
+
 #ifdef USE_ESP32
 #include <driver/uart.h>
 #include <driver/gpio.h>
@@ -39,11 +41,14 @@ namespace openhvac_core {
 static constexpr int SYSTEM_CONSOLE_UART = 0;   // UART_NUM_0
 static constexpr int DESIGNATED_HVAC_UART = 1;  // UART_NUM_1
 
-// Hardware pin definitions for OpenHVAC Rev 1.0
-static constexpr int CONSOLE_TX_PIN = 1;
-static constexpr int CONSOLE_RX_PIN = 3;
-static constexpr int HVAC_RX_PIN = 16;
-static constexpr int HVAC_TX_PIN = 17;
+// Hardware pin definitions: single source is the board YAML via build_info.h macros.
+static constexpr int CONSOLE_TX_PIN = OPENHVAC_PIN_DIAG_TX;
+static constexpr int CONSOLE_RX_PIN = OPENHVAC_PIN_DIAG_RX;
+static constexpr int HVAC_RX_PIN = OPENHVAC_PIN_HVAC_RX;
+static constexpr int HVAC_TX_PIN = OPENHVAC_PIN_HVAC_TX;
+
+static_assert(CONSOLE_TX_PIN == 1 && CONSOLE_RX_PIN == 3, "Console TX/RX pins are frozen across PCB revisions (GPIO1/GPIO3)");
+static_assert(HVAC_TX_PIN == 17 && HVAC_RX_PIN == 16, "HVAC TX/RX pins are frozen across PCB revisions (GPIO17/GPIO16)");
 
 class UartSandbox {
  public:

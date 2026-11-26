@@ -66,12 +66,13 @@ struct StaticTelemetrySlice {
   const char *hvac_lib_version{""};
   uint8_t recipe_caps{RECIPE_CAP_LAYERED};  // bit0 LAYERED, bit1 UART_FORMAT
   uint16_t contract_version{HA_CONTRACT_VERSION};  // HA contract revision (contract/ha_contract.json)
-  const char *board_name{"openhvac"};
-  const char *board_rev{"1.0"};
+  const char *board_name{identity::CANONICAL_PROJECT_NAME};
+  const char *board_rev{""};  // "MAJOR.MINOR" of the resolved board revision
   uint8_t hw_sku{0};
-  const char *identity_status{"genuine_calibrated"};
+  const char *identity_status{"unsigned"};  // "signed", "unsigned", "unknown_revision"
   const char *auth_sig{""};
-  uint8_t identity_source{0};
+  uint8_t identity_source{0};  // 1 = eFuse, 2 = factory_data, 3 = unprovisioned
+  bool rev_conflict{false};    // eFuse and factory_data revisions disagree (eFuse wins)
   const char *mfg_batch{""};
   float adc_divider{2.0f};
   uint16_t v_cold_mv{3300};
@@ -103,6 +104,9 @@ struct StaticTelemetrySlice {
       w.put("auth_sig", this->auth_sig);
     }
     w.put("identity_source", this->identity_source);
+    if (this->rev_conflict) {
+      w.put("rev_conflict", true);
+    }
     w.put("mfg_batch", this->mfg_batch);
     w.put("adc_divider", this->adc_divider);
     w.put("v_cold_mv", this->v_cold_mv);
@@ -306,7 +310,7 @@ struct SystemTelemetrySlice {
   uint32_t brownouts{0};
   uint32_t unstable_boots{0};
   const char *reset_reason{"Unknown"};
-  bool profile_mismatch{false};
+  bool profile_mismatch{false};  // True for an unknown (future) board revision; not a hardware fault
   float free_heap_kb{0.0f};
   float min_heap_kb{0.0f};
   float free_block_kb{0.0f};

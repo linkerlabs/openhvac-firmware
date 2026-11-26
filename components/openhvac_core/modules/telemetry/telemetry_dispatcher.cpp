@@ -32,13 +32,14 @@ StaticTelemetrySlice StaticTelemetrySlice::capture(const OpenHVACCore &core, con
   slice.hvac_lib_version = system_info::get_hvac_lib_version();
   slice.recipe_caps = RECIPE_CAP_LAYERED;
   slice.contract_version = HA_CONTRACT_VERSION;
-  slice.board_name = core.identity().board_name.c_str();
-  slice.board_rev = core.identity().get_board_rev().c_str();
+  slice.board_name = core.identity().get_board_name();
+  slice.board_rev = core.identity().get_board_rev();
   slice.hw_sku = static_cast<uint8_t>(core.identity().get_hw_sku_enum());
   slice.identity_status = v.identity_status;
-  slice.auth_sig = core.identity().auth_sig.c_str();
+  slice.auth_sig = core.identity().get_auth_sig();
   slice.identity_source = static_cast<uint8_t>(core.identity().get_identity_source_enum());
-  slice.mfg_batch = core.identity().mfg_batch.c_str();
+  slice.rev_conflict = core.identity().has_revision_conflict();
+  slice.mfg_batch = core.identity().get_mfg_batch();
   slice.adc_divider = core.power().get_divider();
   slice.v_cold_mv = core.power().get_cold_voltage_mv();
   slice.v_post_rf_mv = core.power().get_post_rf_voltage_mv();
@@ -190,7 +191,7 @@ SystemTelemetrySlice SystemTelemetrySlice::capture(const OpenHVACCore &core) {
       SystemLifecycle::get_brownout_count(),
       SystemLifecycle::get_unstable_reboot_count(),
       core.lifecycle().get_reset_reason(),
-      core.identity().is_profile_mismatch(),
+      core.identity().is_unknown_revision(),
       free_heap,
       min_heap,
       free_block,

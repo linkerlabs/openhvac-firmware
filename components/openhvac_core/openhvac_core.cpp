@@ -5,6 +5,7 @@
 #include "modules/hardware/provisioning_guard.h"
 #include "modules/hardware/factory_calibration.h"
 #include "modules/lifecycle/system_lifecycle.h"
+#include "modules/lifecycle/system_evaluator.h"
 #include "modules/utils/system_info.h"
 #include "modules/power/power_monitor.h"
 #include "modules/hvac/bus_monitor.h"
@@ -81,15 +82,17 @@ void OpenHVACCore::bootstrap_hardware() {
   // 1. Anchor immutable binary inventory descriptor in .rodata
   anchor_openhvac_descriptor();
 
-  // 2. Silicon Lifecycle & Failsafe Boot Window (RTC reset reason & BOOT-pin hold)
-  this->lifecycle_.setup(OPENHVAC_PIN_STATUS_LED, RadioMode::NORMAL_WIFI);
+  // 2. Silicon Lifecycle (RTC reset reason, reboot counters) then Failsafe Boot Window (BOOT-pin hold)
+  this->lifecycle_.setup();
+  this->lifecycle_.set_radio_mode(
+      ProvisioningGuard::evaluate_boot_window(OPENHVAC_PIN_STATUS_LED, RadioMode::NORMAL_WIFI));
 
-  // 3. Hardware Identity & Silicon Provisioning Verification
+  // 3. Hardware Identity: eFuse / factory_data resolved once into a single board descriptor
   this->identity_.resolve();
   const BoardProfile *hw = this->identity_.get_profile();
 
   // 4. Stall gate for unprovisioned silicon (halts immediately to protect physical hardware)
-  ProvisioningGuard::halt_if_unprovisioned(OPENHVAC_PIN_STATUS_LED);
+  ProvisioningGuard::halt_if_unprovisioned(this->identity_.is_provisioned(), OPENHVAC_PIN_STATUS_LED);
 
   // 5. Execute autonomous self-calibration if triggered
   if (this->lifecycle_.is_no_radio_mode()) {
@@ -177,9 +180,10 @@ void OpenHVACCore::dispatch_boot_verdicts() {
         this->lifecycle_.get_rollback_event(this->ota_manager_.get_running_partition_name()));
   }
 
-  if (this->identity_.is_profile_mismatch()) {
+  // Unknown (future) revision: informational event only; the board runs on the newest known profile.
+  if (this->identity_.is_unknown_revision()) {
     this->event_dispatcher_.dispatch_profile_mismatch(
-        {this->identity_.compiled.name.c_str(), this->identity_.board_name.c_str()});
+        {this->identity_.get_newest_known_rev(), this->identity_.get_board_rev()});
   }
 
   // Announce Unified Diagnostic & Identity Banner
@@ -219,7 +223,7 @@ void OpenHVACCore::update_status_led(uint32_t now, bool is_wifi_connected, bool 
 }
 
 bool OpenHVACCore::is_hardware_safe() const {
-  return !this->identity_.is_profile_mismatch() && !this->power_monitor_.is_fault();
+  return evaluate_hardware_safe(this->power_monitor_.is_fault());
 }
 
 bool OpenHVACCore::is_wifi_connected() const {

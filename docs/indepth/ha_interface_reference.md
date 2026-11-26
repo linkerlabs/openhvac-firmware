@@ -31,7 +31,7 @@ Each slice is serialized into a fixed stack buffer (no heap). Unknown subpaths r
 
 | `subpath` | Fields | Intended use |
 | :--- | :--- | :--- |
-| `static` | `brand, firmware_version, commit, branch, hvac_integration, [hvac_lib_version], recipe_caps, board_name, board_rev, hw_sku, identity_status, [auth_sig], identity_source, mfg_batch, adc_divider, v_cold_mv, [v_post_rf_mv], reset_reason, boot_count, build_time` | Once per connection |
+| `static` | `brand, firmware_version, commit, branch, hvac_integration, [hvac_lib_version], recipe_caps, board_name, board_rev, hw_sku, identity_status, [auth_sig], identity_source, [rev_conflict], mfg_batch, adc_divider, v_cold_mv, [v_post_rf_mv], reset_reason, boot_count, build_time` | Once per connection |
 | `live` | `supply_voltage, voltage_dip_mv, peak_noise_mv, power_status, power_fault, bus_status, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, recipe, recipe_src, recipe_ovr, uart_cfg, baud, official_build, [free_heap_kb, min_heap_kb, free_block_kb, heap_frag_pct], [internal_temp_c], wifi_rssi, uptime_s` | Periodic poll (1 s focused, 5 s eco) |
 | `ota` | `flash_status, running_slot, firmware_version, commit, [trial_remaining_s], fail_reason, [failed_slot], [failed_ver], [rollback_cnt], official_build, rollback_pending, uptime_s` | During updates |
 | `power` | `power_status, supply_voltage, voltage_dip_mv, peak_noise_mv, power_fault, v_cold_mv, [v_post_rf_mv], adc_divider` | On demand |
@@ -45,10 +45,10 @@ Fields in brackets are omitted when empty or unavailable. Writer budgets: `stati
 | Field | Values |
 | :--- | :--- |
 | `flash_status` | `verifying`, `verified`, `rolled_back`, `degraded` |
-| `fail_reason` | `none`, `profile_mismatch`, `power_fault`, `brownout_reset`, `ota_rollback_triggered`, or a rollback cause such as `wifi_timeout`, `bootloop_detected` |
+| `fail_reason` | `none`, `power_fault`, `brownout_reset`, `ota_rollback_triggered`, or a rollback cause such as `wifi_timeout`, `bootloop_detected` |
 | `bus_status` | `boot_grace`, `synced`, `cable_disconnected`, `polarity_inverted`, `noisy`, `parity_error`, `protocol_mismatch`. The `bus_connected`/`bus_disconnected` events also carry `reason` values `active`, `bus_silent`, `timeout`, `framing_fault` |
 | `power_status` | `nominal`, `rf_sag_warning`, `brownout_risk` (rail states: `undervoltage`, `overvoltage`, `unpowered`, `sensor_floating`) |
-| `identity_status` | `genuine_calibrated` (signature field present), `bench_prototype`, `profile_mismatch` |
+| `identity_status` | `unknown_revision` (board revision newer than the firmware table), `signed` (signature bytes present, not verified on device), `unsigned` |
 
 ---
 

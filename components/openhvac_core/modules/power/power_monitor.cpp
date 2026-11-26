@@ -55,7 +55,7 @@ void PowerMonitor::sample_post_rf() {
 float PowerMonitor::sample_voltage() {
 #ifdef USE_ESP32
   if (this->hw_ == nullptr) {
-    this->hw_ = &BoardResolver::get();
+    return this->dc_filter_.get();  // No profile yet (setup() not run): nothing to sample
   }
   uint32_t mv = openhvac_adc_sample_mv(this->hw_->adc_pin);
   this->process_sample_mv(mv);

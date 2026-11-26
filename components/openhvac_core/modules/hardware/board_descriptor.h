@@ -1,0 +1,60 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include "board_profile.h"
+#include "factory_data.h"
+
+namespace esphome {
+namespace openhvac_core {
+
+// ==============================================================================
+// Board Descriptor: pure identity resolution (no ESP-IDF calls, host-testable)
+//
+// Inputs are the raw eFuse BLK3 identity and the raw factory_data block, each with a
+// "was read" flag. Validation (eFuse magic + schema + CRC16, factory block magic/version/
+// range) happens inside the resolver, so a corrupt source simply counts as absent.
+//
+// Authority: valid eFuse wins; otherwise valid factory_data (the normal production
+// case); otherwise unprovisioned. Firmware never writes either source.
+// ==============================================================================
+
+struct IdentityInputs {
+  bool efuse_valid{false};    // eFuse BLK3 was read (content is validated by the resolver)
+  SiliconIdentity efuse{};
+  bool factory_valid{false};  // factory_data partition was read (content is validated by the resolver)
+  OpenHVACFactoryV1Block factory{};
+};
+
+struct BoardDescriptor {
+  IdentitySource source{IdentitySource::UNPROVISIONED};
+  uint8_t rev_major{0};
+  uint8_t rev_minor{0};
+  uint8_t hw_variant{0};
+  uint8_t mfg_year{0};
+  uint8_t mfg_week{0};
+  uint16_t identity_crc{0};              // eFuse CRC16 when source is EFUSE_OTP, else 0
+  uint32_t hw_flags{0};                  // factory_data optional populated parts
+  uint8_t signature[FACTORY_SIG_LEN]{};  // factory_data signature bytes (all zero when absent)
+  bool has_signature{false};             // any signature byte is non-zero (NOT verified on device)
+  bool revision_conflict{false};         // eFuse and factory_data are both valid but disagree on revision
+  bool unknown_revision{false};          // revision is not in HARDWARE_VARIANTS (newest profile in use)
+  const BoardProfile *profile{nullptr};  // never null when provisioned
+
+  bool is_provisioned() const { return this->source != IdentitySource::UNPROVISIONED; }
+};
+
+// Pure helpers
+bool is_efuse_identity_valid(const SiliconIdentity &id);
+const BoardProfile *find_board_profile(uint8_t major, uint8_t minor);  // nullptr when not in the table
+const BoardProfile &newest_board_profile();
+BoardDescriptor resolve_board_descriptor(const IdentityInputs &in);
+
+// Formats "MAJOR.MINOR" into out. Returns false on a short buffer.
+bool format_board_rev(uint8_t major, uint8_t minor, char *out, size_t out_len);
+
+// Thin ESP32-only reader: eFuse BLK3 and the factory_data partition. Returns empty inputs elsewhere.
+IdentityInputs read_identity_inputs();
+
+}  // namespace openhvac_core
+}  // namespace esphome

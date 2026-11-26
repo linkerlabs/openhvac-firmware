@@ -107,7 +107,7 @@ TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
         boot3.is_ota_rolled_back(),
         boot3.is_ota_trial(),
         boot3.is_boot_marked_stable(),
-        false, false, 0, 0
+        false, 0, 0
     );
     CHECK_EQ(std::string(v.status), "rolled_back");
     CHECK_EQ(std::string(v.fail_reason), "ota_rollback_triggered");
@@ -117,7 +117,7 @@ TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
         boot3.is_ota_rolled_back(),
         boot3.is_ota_trial(),
         boot3.is_boot_marked_stable(),
-        false, false, 0, 0,
+        false, 0, 0,
         "panic_crash"
     );
     CHECK_EQ(std::string(v_concrete.status), "rolled_back");

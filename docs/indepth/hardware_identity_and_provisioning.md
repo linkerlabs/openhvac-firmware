@@ -1,6 +1,6 @@
 # Module Specification: Hardware Identity & Provisioning
 
-> `BoardProfile` rainbow table, `BoardResolver`, `HardwareIdentity`, `FactoryData`, `ProvisioningGuard`,
+> `BoardProfile` variant table, `resolve_board_descriptor`, `HardwareIdentity`, `FactoryData`, `ProvisioningGuard`,
 > `FactoryCalibration`, the binary descriptor and the hardware abstraction layer.
 > Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md). Flash layout and NVS: [`storage_and_partitions.md`](storage_and_partitions.md).
 > Power measurement that consumes the profile: [`power_monitoring.md`](power_monitoring.md).
@@ -11,32 +11,37 @@
 
 | Attribute | Specification |
 | :--- | :--- |
-| **Modules** | `BoardResolver`, `HardwareIdentity`, `FactoryData`, `ProvisioningGuard`, `FactoryCalibration`, `OpenHvacBinaryDescriptor`, `openhvac_hal.h` |
+| **Modules** | `board_descriptor` (pure resolver), `HardwareIdentity`, `FactoryData`, `ProvisioningGuard`, `FactoryCalibration`, `OpenHvacBinaryDescriptor`, `openhvac_hal.h` |
 | **Source Directory** | `components/openhvac_core/modules/hardware/` |
-| **Domain Scope** | Silicon identity, hardware safety gate, factory provisioning |
+| **Domain Scope** | Board identity, hardware profile selection, factory provisioning gates |
 | **Mediator Accessor** | `core.identity()` (`HardwareIdentity`) |
-| **Primary Consumers** | `OpenHVACCore` (boot sequencing, `is_hardware_safe()`), `PowerMonitor` (profile), `SystemEvaluator`, `BootBanner`, `TelemetryDispatcher` (`static` slice) |
-| **Tests** | `test_factory_structs.cpp` (identity CRC, factory block), `test_factory_calibration.cpp`, `test_ota_rollback.cpp` (descriptor), `test_telemetry_dispatcher.cpp` (profile use) |
+| **Primary Consumers** | `OpenHVACCore` (boot sequencing), `PowerMonitor` (profile), `SystemEvaluator`, `BootBanner`, `TelemetryDispatcher` (`static` slice) |
+| **Tests** | `test_board_descriptor.cpp` (resolver, identity, precedence), `test_factory_structs.cpp`, `test_factory_calibration.cpp`, `test_telemetry_dispatcher.cpp`; Python `tests/test_board_variant_consistency.py` |
 
 ### 1.1 Architectural Purpose
 
-One firmware image runs on several hardware revisions. This domain answers, before anything touches a pin: *what
-board is this, who made it, and is this firmware allowed to drive it?* It also supplies the electrical constants
-(ADC pin, divider, voltage limits) that the rest of the firmware reads from the resolved `BoardProfile` instead of
-hard-coding.
+**Every firmware runs on every PCB revision.** Hardware behavior is chosen at boot from the board's descriptor, never
+at compile time. This domain answers, before anything touches a pin: *which revision is this board, and which
+hardware profile does it get?* The C++ variant table `HARDWARE_VARIANTS` (`board_variants.h`) is the single source of
+truth for per-revision hardware: ADC pin, divider ratio, power target, nominal calibration voltage and operating limits.
+
+Frozen across all revisions and therefore allowed to stay compile-time (`build_info.h` macros): HVAC UART TX/RX
+(`GPIO17`/`GPIO16`), status LED (`GPIO2`), console (`GPIO1`/`GPIO3`).
 
 ### 1.2 Boundary Guardrails
 
 - **Strictly owns**
-  - The immutable rainbow table `HARDWARE_VARIANTS[]` (`board_variants.h`).
-  - The 12-byte eFuse identity layout and the 96-byte factory block layout.
-  - The authority order (eFuse, then factory partition, then unprovisioned).
-  - The halt-on-unprovisioned behavior and the boot-pin factory window.
+  - The variant table `HARDWARE_VARIANTS[]` and the pure resolver `resolve_board_descriptor()`.
+  - The eFuse identity layout (12 B) and the factory block layout (96 B).
+  - The authority order and the halt-on-unprovisioned behavior.
+  - The boot-pin factory window (`ProvisioningGuard::evaluate_boot_window`).
 - **Strictly delegated / out of bounds**
-  - Reading voltages or judging rail health: `PowerMonitor`.
-  - Burning eFuse or building the factory partition: host tooling (`production/ops/factory_data_generator.py`).
+  - Judging rail health: `PowerMonitor`.
+  - Writing eFuse or `factory_data`: host tooling and the factory jig. The device only reads.
+  - Verifying the Ed25519 signature: the factory jig. The device never does.
+  - Reset-reason and reboot counters: `SystemLifecycle`. It receives the `RadioMode` from `OpenHVACCore`
+    and no longer calls into this domain.
   - Flash layout: `yaml/board/partitions.csv`.
-  - Reset-reason and reboot-counter logic: `SystemLifecycle` (it only *calls* `ProvisioningGuard`).
 
 ---
 
@@ -47,79 +52,80 @@ hard-coding.
 ```mermaid
 classDiagram
     class BoardProfile {
-        <<struct, const table>>
-        rev_major, rev_minor
-        hw_sku, rev_name
+        <<const table row>>
+        rev_major, rev_minor, hw_sku
         adc_pin, divider_ratio
         power_target, nominal_cal_mv
         min_operating_v, max_operating_v
-        status_led_pin, led_inverted
-        shifter_en_pin, ext_sensor_pin
     }
-    class SiliconIdentity {
-        <<packed, 12 B>>
-        magic, pcb_major, pcb_minor
-        hw_variant, mfg_year, mfg_week
-        schema_ver, crc16
+    class IdentityInputs {
+        efuse_valid, efuse (12 B)
+        factory_valid, factory (96 B)
     }
-    class BoardResolver {
-        <<static, cached>>
-        +get() BoardProfile
-        +get_identity() SiliconIdentity
-        +is_unprovisioned() bool
-        +is_bench_mode() bool
-        +is_future_revision() bool
-    }
-    class FactoryData {
-        <<static>>
-        +read(block) bool
-        +read_identity(id) bool
-        +read_calibration(...) bool
+    class BoardDescriptor {
+        source: EFUSE_OTP / FACTORY_DATA / UNPROVISIONED
+        rev_major, rev_minor, hw_variant
+        mfg_year, mfg_week, hw_flags
+        has_signature, revision_conflict, unknown_revision
+        profile*
     }
     class HardwareIdentity {
+        -BoardDescriptor desc_
         +resolve()
-        +is_profile_mismatch() bool
+        +resolve(IdentityInputs)
         +get_profile() BoardProfile*
+        +is_provisioned() bool
+        +is_unknown_revision() bool
+        +has_revision_conflict() bool
+        +is_hardware_signed() bool
+        +get_board_rev() const char*
     }
     class ProvisioningGuard {
         <<static>>
-        +halt_if_unprovisioned(led)
+        +halt_if_unprovisioned(provisioned, led)
         +evaluate_boot_window(led, mode) RadioMode
     }
-    BoardResolver --> BoardProfile : selects from table
-    BoardResolver --> SiliconIdentity : fills
-    BoardResolver --> FactoryData : fallback source
-    HardwareIdentity --> BoardResolver : resolve()
-    ProvisioningGuard --> BoardResolver : unprovisioned?
+    IdentityInputs --> BoardDescriptor : resolve_board_descriptor() (pure)
+    BoardDescriptor --> BoardProfile : points into HARDWARE_VARIANTS
+    HardwareIdentity *-- BoardDescriptor : sole owner
 ```
 
-### 2.2 Identity Resolution (runs once, cached)
+### 2.2 Identity Resolution (runs once, in `resolve()`)
+
+`read_identity_inputs()` is the only ESP32-specific step: it reads eFuse `BLK3` and the `factory_data` partition.
+`resolve_board_descriptor()` is pure and does all validation (eFuse magic, schema 1 and CRC16; factory magic, version,
+payload length, week and year ranges).
 
 ```mermaid
-flowchart TD
-    S[BoardResolver::get] --> E{eFuse BLK3 valid?<br/>magic, schema 1, CRC16 ok}
-    E -- yes --> EF[source: eFuse OTP, locked]
-    E -- no --> F{factory_data partition valid?}
-    F -- yes --> BN[source: BENCH PROTOTYPE<br/>is_bench_mode = true]
-    F -- no --> U[source: UNPROVISIONED<br/>is_unprovisioned = true]
-    EF --> L[find_variant by pcb_major.pcb_minor]
-    BN --> L
-    U --> L1[look up Rev 1.0 only to keep pointers valid]
-    L --> K{revision in table?}
-    K -- yes --> P[active profile]
-    K -- no --> FU[is_future_revision = true<br/>profile = last table entry]
-    L1 --> P
-    FU --> P
+stateDiagram-v2
+    [*] --> CheckEfuse
+    CheckEfuse --> EfuseWins : eFuse valid
+    CheckEfuse --> CheckFactory : eFuse blank or corrupt
+    CheckFactory --> FactoryWins : factory_data valid (normal production)
+    CheckFactory --> Unprovisioned : neither valid
+    EfuseWins --> Conflict : factory_data valid and revision differs
+    EfuseWins --> Lookup
+    Conflict --> Lookup : revision_conflict = true (RAM only)
+    FactoryWins --> Lookup
+    Lookup --> Known : revision in HARDWARE_VARIANTS
+    Lookup --> Unknown : revision not in table
+    Unknown --> Known : run on newest known profile, unknown_revision = true
+    Known --> [*]
+    Unprovisioned --> [*] : ProvisioningGuard halts
 ```
 
-| Outcome | `IdentitySource` | Effect |
+| Inputs | `source` (`identity_source`) | Result |
 | :--- | :--- | :--- |
-| eFuse valid | `EFUSE_OTP` | Normal production board |
-| eFuse blank, factory block valid | `BENCH_PROTOTYPE` | Allowed to run; banner shows the bench source |
-| Neither valid | `UNPROVISIONED` | `ProvisioningGuard::halt_if_unprovisioned()` stops boot (see §3.2) |
-| Revision not in table | unchanged | `HardwareIdentity::profile_mismatch = true`; `is_hardware_safe()` becomes false; LED hardware-fault pattern; `profile_mismatch` event |
+| eFuse valid | `EFUSE_OTP` (1) | eFuse wins for revision, variant and manufacturing date |
+| eFuse valid and `factory_data` valid, revisions differ | `EFUSE_OTP` (1) | `revision_conflict = true` (banner notice and `rev_conflict` telemetry key; nothing is rewritten) |
+| Only `factory_data` valid | `FACTORY_DATA` (2) | Normal production case |
+| Neither valid | `UNPROVISIONED` (3) | `ProvisioningGuard::halt_if_unprovisioned` stops boot |
+| Revision not in the table | unchanged | Newest known profile, `unknown_revision = true`, `profile_mismatch` event once. Not a hardware fault: no LED fault, no `DEGRADED_OPERATION`, no `flash_status "degraded"` |
 
-### 2.3 Rainbow Table
+`hw_flags` (from `factory_data`) marks only optional populated parts (inverting shifter, RS-485, external antenna,
+opto isolation). Bit 2 is reserved; the revision defines the ADC pin.
+
+### 2.3 Variant Table
 
 | Field | Rev 1.0 (`OH-ESP32-R10`) | Rev 1.1 (`OH-ESP32-R11`) |
 | :--- | :--- | :--- |
@@ -128,11 +134,9 @@ flowchart TD
 | Divider ratio | 2.0 (100 k / 100 k) | 15.70588 ((100 k + 6.8 k) / 6.8 k) |
 | Nominal calibration | 3300 mV | 12000 mV |
 | Operating window | 3.0 V to 3.6 V | 4.2 V to 24.0 V |
-| Status LED | `GPIO2`, active high | `GPIO2`, active high |
-| Shifter enable / ext. sensor pin | not present (`-1`) | not present (`-1`) |
 
-Only `yaml/board/rev1_0.yaml` exists as a build profile today; Rev 1.1 is table-ready so the same binary can
-recognize it. `HardwareIdentity` exposes the revision as the string `"MAJOR.MINOR"`; PCBs have no patch number.
+`yaml/board/<board>.yaml` names the build target and the frozen pins, and feeds factory-data generation. It must use a
+revision that exists in the table (`tests/test_board_variant_consistency.py`).
 
 ---
 
@@ -140,90 +144,60 @@ recognize it. `HardwareIdentity` exposes the revision as the string `"MAJOR.MINO
 
 ### 3.1 Data Layouts
 
-**eFuse identity (`SiliconIdentity`, 12 bytes, `EFUSE_BLK3`)**
+**eFuse identity (`SiliconIdentity`, 12 bytes, `EFUSE_BLK3`)**: `magic 0x48564143`, `pcb_major`, `pcb_minor`,
+`hw_variant`, `mfg_year`, `mfg_week`, `schema_ver (1)`, `crc16` (CRC-16-CCITT over bytes 0-9).
 
-| Bytes | Field | Notes |
-| :--- | :--- | :--- |
-| 0-3 | `magic` | `OPENHVAC_EFUSE_MAGIC = 0x48564143` |
-| 4 | `pcb_major` | |
-| 5 | `pcb_minor` | |
-| 6 | `hw_variant` | 0 = standard BOM |
-| 7 | `mfg_year` | two digits, 26 = 2026 |
-| 8 | `mfg_week` | 1-53 |
-| 9 | `schema_ver` | must be 1 |
-| 10-11 | `crc16` | CRC-16-CCITT (poly `0x1021`, init `0xFFFF`) over bytes 0-9 |
+**Factory block (`OpenHVACFactoryV1Block`, 96 bytes at `factory_data`, flash `0x3FF000`, layout unchanged)**
 
-**Factory block (`OpenHVACFactoryV1Block`, 96 bytes at `factory_data`, flash `0x3FF000`)**
+| Bytes | Field |
+| :--- | :--- |
+| 0-7 | header: `magic 0x43415648`, `struct_version 1`, `payload_len 32` (accepted 32-4032) |
+| 8-31 | body: `pcb_major, pcb_minor, hw_variant, mfg_year, mfg_week, key_id, sku[2], hw_flags (u32), reserved[12]` |
+| 32-95 | `signature[64]` |
 
-| Bytes | Field | Notes |
-| :--- | :--- | :--- |
-| 0-7 | header | `magic 0x43415648`, `struct_version 1`, `payload_len 32` (accepted range 32-4032) |
-| 8-31 | body | `pcb_major, pcb_minor, hw_variant, mfg_year, mfg_week, key_id, sku[2], hw_flags (u32), reserved[12]` |
-| 32-95 | `signature[64]` | see the warning below |
+> **The device does not verify the signature.** The factory jig does. The device reports only whether signature bytes
+> are present: `identity_status "signed"` when any byte is non-zero, `"unsigned"` otherwise. Unknown revision takes
+> precedence: `unknown_revision` > `signed` / `unsigned`. Never read "signed" as "genuine".
 
-Validity (`is_factory_block_valid`): magic and version match, `payload_len` in range, `mfg_week` 1-53, `mfg_year >= 24`.
-`hw_flags` describes populated circuits (inverting shifter, RS-485, GPIO36 VIN sense, external antenna, opto isolation).
-
-> **Signature is not verified on the device.** The tooling's default signature is the SHA-512 digest of the payload,
-> not an Ed25519 signature, unless a real 64-byte signature is supplied. `HardwareIdentity::is_hardware_signed()`
-> only checks that the field is non-empty, and the banner prints it as "Ed25519 Provisioned". Treat it as a
-> provenance marker, not authentication (see §6).
-
-### 3.2 Boot Gates
-
-`ProvisioningGuard` has two entry points, both called from the boot path:
-
-| Gate | Condition | Action |
-| :--- | :--- | :--- |
-| `halt_if_unprovisioned` | `BoardResolver::is_unprovisioned()` | Print the flashing instructions (`--factory-data rev1_0`, write to `0x3ff000`) and loop forever: 25 LED blinks, then a console reminder. The device never reaches Wi-Fi or the HVAC bus |
-| `evaluate_boot_window` | Called from `SystemLifecycle::setup()` after `init()` | If `SystemLifecycle::is_rtc_recovery_override()` (3 or more unstable reboots), return `RECOVERY_OVERRIDE`: Wi-Fi forced on, factory window skipped. Otherwise sample `GPIO0` for up to 500 ms; held low continuously for 300 ms returns `NO_RADIO_CAL` and disables Wi-Fi |
-
-`RadioMode` values: `NORMAL_WIFI`, `NO_RADIO_CAL` (factory calibration window, zero RF), `RECOVERY_OVERRIDE`.
-
-### 3.3 Self-Calibration
-
-In `NO_RADIO_CAL` mode, `FactoryCalibration::execute_self_calibration` oversamples the ADC 128 times, computes
-`divider = (target_mV * 1000) / pin_mV` in milli-units, rejects a pin voltage below 200 mV (unpowered) or a divider
-outside 0.5 to 25.0, and blinks the LED three times on success. The math (`compute_divider_ratio_milli`,
-`is_divider_in_bounds`, `is_divider_within_tolerance`, `resolve_target_voltage_mv`) is pure and host-tested.
-
-> **The result is currently logged but not stored or applied.** It reports "Calibrated in-memory", the caller in
-> `bootstrap_hardware()` discards it, and `PowerMonitor` always uses `BoardProfile::divider_ratio`. The header
-> comment that says the result is written to a `factory_cal` NVS partition is stale. See §6.
-
-### 3.4 Binary Descriptor
-
-`OpenHvacBinaryDescriptor` (80 bytes, magic `0x4F485643`, struct version 1) is embedded in `.rodata` at a fixed
-offset (`0x120` in the app image) and anchored with `anchor_openhvac_descriptor()` so `--gc-sections` cannot drop it.
-It carries brand, firmware version, git commit, build date and time, and an `OFFICIAL` flag. `PartitionInspector`
-and `production/build_production.py --inspect` find it with `find_descriptor_in_buffer` (4-byte aligned scan, with
-null-termination checks) to decide whether an image is compatible and official.
-
-### 3.5 Hardware Abstraction Layer
-
-`openhvac_hal.h` provides `openhvac_gpio_*`, `openhvac_delay_ms` and `openhvac_adc_sample_mv` with three
-implementations selected at compile time: ESP-IDF drivers, the Arduino core and a host stub (ADC returns 3300 mV).
-This is what lets calibration, power and the LED run in the host test suite without mocking the OS.
-`OPENHVAC_RTC_ATTR` (`RTC_NOINIT_ATTR` on ESP32) is defined here for RTC-resident state.
-
-### 3.6 Boot Sequence Position
+### 3.2 Boot Sequence
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant Core as OpenHVACCore
     participant LC as SystemLifecycle
-    participant ID as HardwareIdentity
     participant PG as ProvisioningGuard
+    participant ID as HardwareIdentity
     participant PWR as PowerMonitor
 
-    Core->>LC: setup(led_pin, NORMAL_WIFI)
-    LC->>PG: evaluate_boot_window(...)
-    Core->>ID: resolve()
-    ID->>ID: BoardResolver::get() (eFuse, factory data, table)
-    Core->>PG: halt_if_unprovisioned(led_pin)
-    Core->>PWR: setup(profile)
+    Core->>LC: setup() (boot clock, RTC, reset reason)
+    Core->>PG: evaluate_boot_window(led, NORMAL_WIFI)
+    PG-->>Core: RadioMode
+    Core->>LC: set_radio_mode(mode)
+    Core->>ID: resolve() (eFuse + factory_data -> descriptor)
+    Core->>PG: halt_if_unprovisioned(is_provisioned, led)
+    Core->>PWR: setup(identity.get_profile())
+    Core->>Core: unknown revision -> dispatch profile_mismatch (expected = newest known, detected = board rev)
 ```
+
+| Gate | Condition | Action |
+| :--- | :--- | :--- |
+| `halt_if_unprovisioned` | `!is_provisioned` | Print flashing instructions (`--factory-data rev1_0`, write to `0x3ff000`), blink the LED, loop forever. Never reaches Wi-Fi or the HVAC bus |
+| `evaluate_boot_window` | after `SystemLifecycle::setup()` | 3 or more unstable reboots: `RECOVERY_OVERRIDE` (Wi-Fi forced on). Otherwise `GPIO0` held low 300 ms within 500 ms: `NO_RADIO_CAL` and Wi-Fi disabled |
+
+### 3.3 Self-Calibration
+
+In `NO_RADIO_CAL` mode, `FactoryCalibration::execute_self_calibration` oversamples the ADC 128 times against the
+profile's nominal voltage, computes `divider = (target_mV * 1000) / pin_mV`, rejects a pin voltage below 200 mV or a
+divider outside 0.5 to 25.0, and blinks the LED on success. The math is pure and host-tested. The result is logged but
+neither stored nor applied; `PowerMonitor` always uses `BoardProfile::divider_ratio`.
+
+### 3.4 Binary Descriptor and HAL
+
+`OpenHvacBinaryDescriptor` (80 bytes, magic `0x4F485643`) sits in `.rodata` at a fixed offset and carries brand,
+version, git commit, build date and the `OFFICIAL` flag; `PartitionInspector` and `--inspect` read it.
+`openhvac_hal.h` wraps GPIO, delay and ADC for ESP-IDF, Arduino and a host stub so calibration, power and the LED run
+in the host test suite.
 
 ---
 
@@ -231,62 +205,58 @@ sequenceDiagram
 
 | Constraint | Budget / Value | Rationale |
 | :--- | :--- | :--- |
-| **Execution context** | Boot only, before the cooperative loop | `resolve()` is called once; `BoardResolver::get()` caches |
-| **Blocking** | Yes, by design | The boot-pin window (500 ms) and the unprovisioned halt block, because nothing else may run yet |
-| **Flash reads** | 96 bytes from `factory_data`, read-only | The partition is marked `readonly` in `partitions.csv` |
+| **Execution context** | Boot only, before the cooperative loop | `resolve()` runs once |
+| **Blocking** | Yes, by design | Boot-pin window (500 ms) and the unprovisioned halt |
+| **Flash reads** | 96 bytes from `factory_data`, read-only | Partition is `readonly` in `partitions.csv` |
 | **eFuse** | Read only (`BLK3`) | Burning is a host-side factory step |
-| **Heap** | `HardwareIdentity` holds `std::string` members | Set once at boot; audit item in [`architecture_audit_status.md`](architecture_audit_status.md) |
-| **RTC memory** | Not used here | Reboot counters belong to `SystemLifecycle` |
-| **Console output** | `fputs` + `fflush` | Halt and bench messages comply with the nano-printf rule |
+| **Heap** | None: `HardwareIdentity` holds fixed `char` buffers | Descriptor about 100 bytes; no `std::string` members |
+| **Stack** | Banner notices format into buffers of at most 256 bytes | Nano-format `vsnprintf` limit |
+| **RTC memory** | Not used here | Counters belong to `SystemLifecycle` |
+| **Console output** | `fputs` + `fflush`, or `snprintf` into a sized buffer then `fputs` | Nano-printf rule |
 
 ---
 
 ## 5. Public API Specification & Usage
 
 ```cpp
-// Boot (OpenHVACCore::bootstrap_hardware)
-identity_.resolve();
-const BoardProfile *hw = identity_.get_profile();
-ProvisioningGuard::halt_if_unprovisioned(OPENHVAC_PIN_STATUS_LED);
+// Pure, host-tested (board_descriptor.h)
+BoardDescriptor resolve_board_descriptor(const IdentityInputs &in);
+bool is_efuse_identity_valid(const SiliconIdentity &id);
+const BoardProfile *find_board_profile(uint8_t major, uint8_t minor);   // nullptr if unknown
+const BoardProfile &newest_board_profile();
 
-// Queries
-bool  HardwareIdentity::is_profile_mismatch() const;   // revision newer than the table
-HalSyncState HardwareIdentity::get_hal_sync_state() const;
-const char *HardwareIdentity::get_hw_sku(const BoardProfile *hw = nullptr) const;
-bool  HardwareIdentity::is_hardware_signed() const;    // signature present, not verified
-
-// Pure helpers (host-tested)
-uint16_t calculate_identity_crc16(const SiliconIdentity &id);
-bool is_factory_block_valid(const OpenHVACFactoryV1Block &block);
+// HardwareIdentity (single owner of one BoardDescriptor)
+void resolve();                                   // reads hardware, then resolve(inputs)
+void resolve(const IdentityInputs &in);           // host seam
+bool is_provisioned() const;
+const BoardProfile *get_profile() const;          // never null when provisioned
+IdentitySource get_identity_source_enum() const;  // EFUSE_OTP=1, FACTORY_DATA=2, UNPROVISIONED=3
+bool is_unknown_revision() const;
+bool has_revision_conflict() const;
+bool is_hardware_signed() const;                  // signature bytes present, not verified
+const char *get_board_name() const;               // identity::CANONICAL_PROJECT_NAME
+const char *get_board_rev() const;                // "MAJOR.MINOR"
+const char *get_newest_known_rev() const;
+const char *get_mfg_batch() const;                // "20YY-Www"
 ```
 
 ```yaml
-# Identity is exposed to Home Assistant through the `static` telemetry slice
-# (brand, board_name, board_rev, hw_sku, identity_status, mfg_batch, boot_count, ...):
-#   service: esphome.<node>_request_telemetry   data: { subpath: "static" }
+# Identity reaches Home Assistant through the `static` telemetry slice:
+#   board_name, board_rev, hw_sku, identity_status, auth_sig (8-byte prefix), identity_source,
+#   rev_conflict (only when true), mfg_batch
+# service: esphome.<node>_request_telemetry   data: { subpath: "static" }
 ```
 
-Build-time inputs: `yaml/board/<board>.yaml` substitutions `board_name`, `board_rev` (`"MAJOR.MINOR"`),
-`schema_version`; the toolchain (`toolchain/boards.py`) validates them fail-fast and generates `build_info.h`
-(`OPENHVAC_BOARD_NAME`, `OPENHVAC_BOARD_REV`, pin defines). `linter_defaults.h` supplies dummy values for IDEs only.
+`openhvac_core:` no longer takes `board_name`, `board_rev` or `board_version`; nothing about the board is compiled in.
 
 ---
 
 ## 6. Known Decoupling Opportunities & Future Improvements
 
-- **Signature is a placeholder.** Either verify an Ed25519 signature on the device (public key in firmware, `key_id`
-  selecting it) or rename the field and banner text so it does not imply authentication.
-- **Self-calibration result is dropped.** Decide: persist the divider to the user NVS and let `PowerMonitor` prefer it,
-  or remove the calibration mode. Fix the stale `factory_cal` comment either way.
-- **`HalSyncState::HEALED_NVS_FROM_EFUSE` is unreachable.** `BoardResolver::is_auto_healed()` is never set to true. Remove the
-  state or implement the healing it was meant to report.
-- **`BoardResolver` exposes mutable statics.** `is_unprovisioned()`, `is_bench_mode()`, `get_identity()` return
-  non-const references to function-local statics, and `force_variant()` casts away `const`. A narrow const accessor
-  plus a test-only injection seam would remove that.
-- **A future revision silently borrows the last table entry's pins.** It is flagged as a mismatch and the device runs in
-  the hardware-fault state, but the active profile is still Rev 1.1's. If that is not desired, fall back to a
-  safe "no ADC, no shifter" profile.
-- **Compiled revision is not cross-checked.** `board_rev` from YAML becomes `CompiledProfileFallback` and is used only
-  in the mismatch event payload; a Rev 1.1 board running a Rev 1.0 build is not reported as a mismatch.
-- **`HardwareIdentity` allocates.** `board_name`, `board_rev`, `mfg_batch`, `auth_sig` are `std::string`; fixed `char`
-  buffers would match the project's zero-allocation direction.
+- **Signature is reported, not verified on the device.** Verifying Ed25519 on the device (public key in firmware,
+  `key_id` selecting it) would allow a stronger status than `signed`.
+- **Self-calibration result is dropped.** Persist the divider and let `PowerMonitor` prefer it, or remove the mode.
+- **The `profile_mismatch` event name and the `profile_mismatch` key in the `system` slice** now mean "unknown (future)
+  revision". They keep their names for Home Assistant compatibility.
+- **Telemetry carries an 8-byte signature prefix** because the full 128 hex characters do not fit the 640-byte
+  `static` slice budget.

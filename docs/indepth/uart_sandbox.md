@@ -186,7 +186,8 @@ definition, plus a pure decision function and a test.
   Home Assistant flag a brand integration that needs an upstream fix.
 - **Layer 1 exists only for CN105.** Other brands rely on Layer 2. That is intended, but the brand YAML should state
   it so a reader does not assume they are unprotected.
-- **Hard-coded pin list.** Protected pins (`1, 2, 3, 33`) and HVAC pins (`16, 17`) are constants in the sandbox
-  header, not derived from `BoardProfile`. A second board revision with different pins would need both updated.
+- **Pin list.** The console (`1`/`3`) and HVAC (`17` TX / `16` RX) pins now come from the `OPENHVAC_PIN_*` build-info
+  macros (board YAML) and are `static_assert`ed to the frozen values, since they are fixed across PCB revisions. The
+  protected `2`/`33` entries in the guard lists are still literals.
 - **Upstream.** The root-cause report for the CN105 driver lives in
   [`../references/upstream_cn105_uart0_collision.md`](../references/upstream_cn105_uart0_collision.md).

@@ -2,87 +2,61 @@
 
 #include <cstdint>
 #include <string>
-#include "board_profile.h"
-
-#include "../../openhvac_build_info.h"
+#include "board_descriptor.h"
+#include "../../openhvac_config.h"
 
 namespace esphome {
 namespace openhvac_core {
 
-struct BoardProfile;
-
-enum class HalSyncState : uint8_t {
-  SYNCED_EFUSE_AND_NVS  = 0,
-  HEALED_NVS_FROM_EFUSE = 1,
-  FALLBACK_NVS_ONLY     = 2,
-  UNPROVISIONED_ERROR   = 3
-};
-
-struct CompiledProfileFallback {
-#if defined(OPENHVAC_BOARD_NAME)
-  std::string name{OPENHVAC_BOARD_NAME};
-#else
-  std::string name{"openhvac"};
-#endif
-#if defined(OPENHVAC_BOARD_REV)
-  std::string rev{OPENHVAC_BOARD_REV};
-#else
-  std::string rev{"1.0"};
-#endif
-  uint8_t rev_major{1};
-  uint8_t rev_minor{0};
-};
-
-struct HardwareIdentity {
-#if defined(OPENHVAC_BOARD_NAME)
-  std::string board_name{OPENHVAC_BOARD_NAME};
-#else
-  std::string board_name{"openhvac"};
-#endif
-  uint8_t rev_major{1};
-  uint8_t rev_minor{0};
-#if defined(OPENHVAC_BOARD_REV)
-  std::string board_rev{OPENHVAC_BOARD_REV};
-#else
-  std::string board_rev{"1.0"};
-#endif
-  std::string source{"Compiled Default (Fallback)"};
-  uint8_t schema_version{1};
-  std::string mfg_batch{"unknown"};
-  std::string auth_sig{""};
-  bool profile_mismatch{false};
-  uint8_t hw_variant{0};
-  uint16_t identity_crc{0};
-  HalSyncState hal_state{HalSyncState::FALLBACK_NVS_ONLY};
-
-  // Compiled fallback profile
-  CompiledProfileFallback compiled{};
-
-  const BoardProfile *profile_{nullptr};
-
-  const BoardProfile *get_profile() const { return this->profile_; }
-  bool is_profile_mismatch() const { return this->profile_mismatch; }
-  HalSyncState get_hal_sync_state() const { return this->hal_state; }
-  uint8_t get_hw_variant() const { return this->hw_variant; }
-  uint16_t get_identity_crc() const { return this->identity_crc; }
-
-  const std::string &get_board_rev() const { return this->board_rev; }
-  const char *get_board_rev_c_str() const { return this->board_rev.c_str(); }
-  const char *get_hw_sku(const BoardProfile *hw = nullptr) const;
-  HwSku get_hw_sku_enum() const { return HwSku::OH; }
-  IdentitySource get_identity_source_enum() const { return BoardResolver::get_source_enum(); }
-  bool is_hardware_signed() const {
-    return !this->auth_sig.empty();
-  }
-  std::string get_auth_sig_short() const {
-    if (this->auth_sig.length() < 16) {
-      return "[None / Unverified Hardware]";
-    }
-    return this->auth_sig.substr(0, 8) + "... [Ed25519 Provisioned]";
-  }
-
+/**
+ * Single owner of the resolved board identity.
+ *
+ * Holds one BoardDescriptor (private) plus the strings derived from it, all filled once at
+ * boot. The descriptor is produced by the pure resolve_board_descriptor(); this class only
+ * adds formatting and read-only getters. Firmware never writes eFuse or factory_data.
+ */
+class HardwareIdentity {
+ public:
+  // Reads eFuse + factory_data (ESP32 only) and resolves. Call once at boot.
   void resolve();
-  void set_compiled_profile(const std::string &name, const std::string &rev);
+  // Resolves from explicit inputs (host-testable seam; resolve() calls this).
+  void resolve(const IdentityInputs &in);
+
+  // Descriptor access (read-only)
+  const BoardDescriptor &descriptor() const { return this->desc_; }
+  bool is_provisioned() const { return this->desc_.is_provisioned(); }
+  const BoardProfile *get_profile() const { return this->desc_.profile; }
+  IdentitySource get_identity_source_enum() const { return this->desc_.source; }
+  HwSku get_hw_sku_enum() const { return HwSku::OH; }
+
+  uint8_t rev_major() const { return this->desc_.rev_major; }
+  uint8_t rev_minor() const { return this->desc_.rev_minor; }
+  uint8_t get_hw_variant() const { return this->desc_.hw_variant; }
+  uint16_t get_identity_crc() const { return this->desc_.identity_crc; }
+  uint32_t get_hw_flags() const { return this->desc_.hw_flags; }
+
+  bool is_hardware_signed() const { return this->desc_.has_signature; }  // present, NOT verified here
+  bool has_revision_conflict() const { return this->desc_.revision_conflict; }
+  bool is_unknown_revision() const { return this->desc_.unknown_revision; }
+
+  // Derived strings (stable pointers into this object; valid for its lifetime)
+  const char *get_board_name() const { return identity::CANONICAL_PROJECT_NAME; }
+  const char *get_board_rev() const { return this->board_rev_; }          // "MAJOR.MINOR"
+  const char *get_newest_known_rev() const { return this->newest_rev_; }  // newest revision in the table
+  const char *get_mfg_batch() const { return this->mfg_batch_; }          // "20YY-Www" or ""
+  const char *get_auth_sig() const { return this->auth_sig_; }            // first 8 signature bytes as hex, or ""
+  const char *get_source_label() const;                                    // "factory_data", "eFuse (locked)", ...
+  std::string get_auth_sig_short() const;
+
+ private:
+  // Telemetry carries only a signature prefix: the full 128 hex chars would overflow the 640 B static slice.
+  static constexpr size_t kAuthSigPrefixBytes = 8;
+
+  BoardDescriptor desc_{};
+  char board_rev_[8]{};
+  char newest_rev_[8]{};
+  char mfg_batch_[16]{};
+  char auth_sig_[kAuthSigPrefixBytes * 2 + 1]{};
 };
 
 }  // namespace openhvac_core

@@ -36,7 +36,6 @@ TEST_CASE(factory_struct_hardware_flags_bitmask) {
   CHECK_EQ(static_cast<uint32_t>(HW_FLAG_NONE), 0u);
   CHECK_EQ(static_cast<uint32_t>(HW_FLAG_INVERTING_SHIFTER), 1u << 0);
   CHECK_EQ(static_cast<uint32_t>(HW_FLAG_RS485_TRANSCEIVER), 1u << 1);
-  CHECK_EQ(static_cast<uint32_t>(HW_FLAG_VIN_SENSE_GPIO36), 1u << 2);
   CHECK_EQ(static_cast<uint32_t>(HW_FLAG_EXTERNAL_ANTENNA), 1u << 3);
   CHECK_EQ(static_cast<uint32_t>(HW_FLAG_OPTO_ISOLATED), 1u << 4);
 
@@ -147,36 +146,6 @@ TEST_CASE(factory_block_validation_rules) {
   CHECK_FALSE(is_factory_block_valid(block));
   block.body.mfg_year = 24;
   CHECK(is_factory_block_valid(block));
-}
-
-TEST_CASE(factory_populate_silicon_identity_and_crc) {
-  OpenHVACFactoryV1Block block{};
-  std::memset(&block, 0, sizeof(block));
-  block.hdr.magic = FACTORY_MAGIC;
-  block.hdr.struct_version = FACTORY_STRUCT_V1;
-  block.hdr.payload_len = 32;
-  block.body.pcb_major = 1;
-  block.body.pcb_minor = 0;
-  block.body.hw_variant = 0;
-  block.body.mfg_year = 26;
-  block.body.mfg_week = 12;
-
-  SiliconIdentity id{};
-  CHECK(populate_silicon_identity_from_factory(block, id));
-  CHECK_EQ(id.magic, static_cast<uint32_t>(OPENHVAC_EFUSE_MAGIC));
-  CHECK_EQ(id.pcb_major, 1u);
-  CHECK_EQ(id.pcb_minor, 0u);
-  CHECK_EQ(id.hw_variant, 0u);
-  CHECK_EQ(id.mfg_year, 26u);
-  CHECK_EQ(id.mfg_week, 12u);
-  CHECK_EQ(id.schema_ver, 1u);
-  CHECK(id.crc16 != 0u);
-  CHECK_EQ(id.crc16, calculate_identity_crc16(id));
-
-  // Corrupted block fails to populate
-  block.hdr.magic = 0;
-  SiliconIdentity empty_id{};
-  CHECK_FALSE(populate_silicon_identity_from_factory(block, empty_id));
 }
 
 TEST_CASE(factory_formatting_helpers) {

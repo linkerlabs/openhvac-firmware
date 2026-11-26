@@ -46,7 +46,8 @@ class TestBoardProfiles(unittest.TestCase):
         self.assertEqual(raw_subs["hvac_rx_pin"], "GPIO16")
         self.assertEqual(raw_subs["hvac_tx_pin"], "GPIO17")
         self.assertEqual(raw_subs["status_led_pin"], "GPIO2")
-        self.assertEqual(raw_subs["buck_adc_pin"], "GPIO33")
+        # The rail-monitor ADC pin is defined per revision by board_variants.h, not by the board YAML
+        self.assertNotIn("buck_adc_pin", raw_subs)
         self.assertEqual(raw_subs["diag_tx_pin"], "GPIO1")
         self.assertEqual(raw_subs["diag_rx_pin"], "GPIO3")
 
@@ -90,7 +91,7 @@ class TestBoardProfiles(unittest.TestCase):
         self.assertIn("id(core_system)->power().get_last_voltage()", core_yaml)
         self.assertIn("core.power().is_fault()", core_subsystem_sources)
         self.assertIn("core.bus().get_state()", core_subsystem_sources)
-        self.assertIn("identity().is_profile_mismatch()", core_subsystem_sources)
+        self.assertIn("identity().is_unknown_revision()", core_subsystem_sources)
 
         # On-demand telemetry action in common.yaml and C++ dispatcher
         self.assertIn("service: request_telemetry", common_yaml)
@@ -113,6 +114,8 @@ class TestBoardProfiles(unittest.TestCase):
             "hardware/board_profile.h",
             "hardware/board_profile.cpp",
             "hardware/board_variants.h",
+            "hardware/board_descriptor.h",
+            "hardware/board_descriptor.cpp",
             "hardware/factory_data.h",
             "hardware/factory_calibration.h",
             "hardware/factory_calibration.cpp",

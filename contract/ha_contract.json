@@ -24,9 +24,9 @@
     "static": {
       "keys": ["brand", "firmware_version", "commit", "branch", "hvac_integration", "hvac_lib_version",
                "recipe_caps", "contract_version", "board_name", "board_rev", "hw_sku", "identity_status",
-               "auth_sig", "identity_source", "mfg_batch", "adc_divider", "v_cold_mv", "v_post_rf_mv",
+               "auth_sig", "identity_source", "rev_conflict", "mfg_batch", "adc_divider", "v_cold_mv", "v_post_rf_mv",
                "reset_reason", "boot_count", "build_time"],
-      "conditional": ["hvac_lib_version", "auth_sig", "v_post_rf_mv"]
+      "conditional": ["hvac_lib_version", "auth_sig", "rev_conflict", "v_post_rf_mv"]
     },
     "live": {
       "keys": ["supply_voltage", "voltage_dip_mv", "peak_noise_mv", "power_status", "power_fault",

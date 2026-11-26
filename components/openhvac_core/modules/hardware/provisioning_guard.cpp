@@ -1,7 +1,6 @@
 #include "provisioning_guard.h"
 #include <cstdio>
 #include "openhvac_hal.h"
-#include "board_profile.h"
 #include "../lifecycle/system_lifecycle.h"
 #include "factory_calibration.h"
 
@@ -49,17 +48,18 @@ RadioMode ProvisioningGuard::evaluate_boot_window(int status_led_pin, RadioMode 
   return current_mode;
 }
 
-void ProvisioningGuard::halt_if_unprovisioned(int status_led_pin) {
+void ProvisioningGuard::halt_if_unprovisioned(bool is_provisioned, int status_led_pin) {
 #ifdef USE_ESP32
-  if (!BoardResolver::is_unprovisioned()) {
+  if (is_provisioned) {
     return;
   }
 
   fputs("\n"
 "======================================================================\n"
 " [CRITICAL ERROR] UNPROVISIONED SILICON DETECTED!\n"
-" Neither eFuse OTP (BLK3) nor Factory Data (factory_data) is initialized.\n"
-" Hardware profile is unknown. System halted to protect hardware.\n"
+" Neither eFuse (BLK3) nor the factory_data partition holds a valid\n"
+" board identity. Hardware profile is unknown. System halted to\n"
+" protect hardware.\n"
 "\n"
 " ACTION REQUIRED:\n"
 "   Flash the factory_data partition before booting:\n"

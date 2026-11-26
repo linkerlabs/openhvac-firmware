@@ -43,12 +43,6 @@ inline uint16_t resolve_target_voltage_mv(const BoardProfile *hw) {
       : ((hw->power_target == PowerSenseTarget::BUCK_RAIL_3V3) ? 3300 : 12000);
 }
 
-enum class RadioMode : uint8_t {
-  NORMAL_WIFI       = 0, // Standard operating mode (Wi-Fi enabled)
-  NO_RADIO_CAL      = 1, // Factory calibration window asserted (Wi-Fi inhibited)
-  RECOVERY_OVERRIDE = 2, // 3-Reboot failsafe tripped (Wi-Fi forced ON, ignoring BOOT pin)
-};
-
 struct CalibrationResult {
   bool executed{false};
   bool success{false};

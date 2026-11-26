@@ -21,7 +21,7 @@ Legend: severity **H** (can brick or mislead operators), **M** (correctness or s
 | B4 | HVAC connection detection duplicated in telemetry | **Fixed** | Single hvac-online callback in the core; `TelemetryStreamer` only formats |
 | B5 | OTA rollback and RTC trial state split across subsystems | **Partial** | One `SystemRtcStore` exists, but `SystemLifecycle::poll_runtime` still writes rollback fields directly (see F-12) |
 | B6 | Wi-Fi association and diag-server init inside `SystemLifecycle::loop()` | **Fixed** | Moved to `OpenHVACCore::handle_wifi_association()`; the lifecycle only stores the result |
-| B7 | Inline static state and resolver logic in `board_profile.h` | **Partial** | Logic moved to `board_profile.cpp`, variants to `board_variants.h`; `BoardResolver` still lives in `board_profile.h` and exposes mutable statics (see F-07) |
+| B7 | Inline static state and resolver logic in `board_profile.h` | **Done** | `BoardResolver` removed; pure `resolve_board_descriptor()` in `board_descriptor.*`, variants in `board_variants.h`, one owner in `HardwareIdentity` |
 
 ### 1.2 Code quality audit
 
@@ -40,13 +40,13 @@ Legend: severity **H** (can brick or mislead operators), **M** (correctness or s
 
 | ID | Sev | Area | Finding | Where documented |
 | :---: | :---: | :--- | :--- | :--- |
-| F-01 | M | Identity | Factory-block "signature" is a SHA-512 digest by default and is never verified on the device; `genuine_calibrated` and the banner's "Ed25519 Provisioned" overstate it | [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md) §3.1, §6 |
+| F-01 | M | Identity | Factory-block "signature" is a SHA-512 digest by default and is never verified on the device. **Resolved:** status is now `signed`/`unsigned` (bytes present) and the banner says "not verified on device" | [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md) §3.1, §6 |
 | F-02 | M | Identity / Power | `FactoryCalibration::execute_self_calibration` result is discarded; `PowerMonitor` never uses a calibrated divider; header comment about a `factory_cal` NVS write is stale | same §3.3, §6 |
-| F-03 | L | Identity | `HalSyncState::HEALED_NVS_FROM_EFUSE` and `BoardResolver::is_auto_healed()` are unreachable | same §6 |
+| F-03 | L | Identity | **Resolved:** auto-heal concept and `HalSyncState` deleted | same doc |
 | F-04 | L | Identity | A future hardware revision borrows the last rainbow-table entry's pins; compiled revision is never compared with silicon | same §6 |
 | F-05 | L | Bus | `BusState::PROTOCOL_MISMATCH` is unreachable: `set_protocol_mismatch()` has no caller | [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) §6 |
 | F-06 | L | Docs | `AGENTS.md` and `rev1_0.yaml` comments call the HVAC UART "UART2"; code and sandbox use `UART_NUM_1`. `AGENTS.md` also mentions an `openhvac_nvs:` block; board identity now comes from substitutions | [`uart_sandbox.md`](uart_sandbox.md) §1.1 |
-| F-07 | L | Identity | `BoardResolver` exposes non-const statics and a `const_cast` test hook in a public header | hardware doc §6 |
+| F-07 | L | Identity | **Resolved:** `BoardResolver`, its mutable statics and `force_variant` deleted | hardware doc |
 | F-08 | M | OTA | An inactive slot with no OpenHVAC descriptor is accepted as a generic legacy binary, so brand lineage is not enforced for it | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) §3.3, §6 |
 | F-09 | L | OTA | Inspection (`esp_image_verify`, 4 KB stack buffer) runs on the loop task whenever the 10 s cache expires and something polls it | same §6 |
 | F-10 | L | OTA | Rollback threshold is a bare `2` in two places while Safe Recovery uses the named constant `3` | same §6 |

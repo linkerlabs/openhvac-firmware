@@ -193,6 +193,20 @@ void BusMonitor::notify_link_state_change() {
   this->link_callback_(this->get_link_event());
 }
 
+// Error checks shared by both pre-activity windows. Returns BOOT_GRACE when no error limit is exceeded.
+BusState BusMonitor::classify_pre_activity_fault() const {
+  if (this->errors_.break_detect > 0) {
+    return BusState::POLARITY_INVERTED;
+  }
+  if (this->errors_.framing > BOOT_FRAMING_ERROR_LIMIT) {
+    return BusState::NOISY_OR_BAUD_FAULT;
+  }
+  if (this->errors_.parity > PARITY_ERROR_LIMIT) {
+    return BusState::PARITY_ERROR;
+  }
+  return BusState::BOOT_GRACE;
+}
+
 void BusMonitor::loop(uint32_t boot_time_ms) {
   this->poll();
 
@@ -209,26 +223,12 @@ void BusMonitor::loop(uint32_t boot_time_ms) {
 
   BusState candidate = BusState::BOOT_GRACE;
 
-  // 1. Cold boot grace window: waiting for initial HVAC handshake
-  if (uptime < timeouts::BOOT_HANDSHAKE_GRACE_MS && this->stats_.activity_count == 0) {
-    if (this->errors_.break_detect > 0) {
-      candidate = BusState::POLARITY_INVERTED;
-    } else if (this->errors_.framing > BOOT_FRAMING_ERROR_LIMIT) {
-      candidate = BusState::NOISY_OR_BAUD_FAULT;
-    } else if (this->errors_.parity > PARITY_ERROR_LIMIT) {
-      candidate = BusState::PARITY_ERROR;
-    } else {
-      candidate = BusState::BOOT_GRACE;
-    }
-  } else if (this->stats_.activity_count == 0) {
-    // Grace period expired without any communication
-    if (this->errors_.break_detect > 0) {
-      candidate = BusState::POLARITY_INVERTED;
-    } else if (this->errors_.framing > BOOT_FRAMING_ERROR_LIMIT) {
-      candidate = BusState::NOISY_OR_BAUD_FAULT;
-    } else if (this->errors_.parity > PARITY_ERROR_LIMIT) {
-      candidate = BusState::PARITY_ERROR;
-    } else {
+  // 1. No activity yet: shared error checks; only the fallback differs
+  //    (cold boot grace window vs. grace expired without any communication)
+  if (this->stats_.activity_count == 0) {
+    const bool in_grace = uptime < timeouts::BOOT_HANDSHAKE_GRACE_MS;
+    candidate = this->classify_pre_activity_fault();
+    if (candidate == BusState::BOOT_GRACE && !in_grace) {
       candidate = BusState::CABLE_DISCONNECTED;
       this->disconnect_reason_ = "bus_silent";
     }

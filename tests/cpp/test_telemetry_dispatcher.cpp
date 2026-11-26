@@ -3,6 +3,7 @@
 #include "modules/utils/bounded_json_writer.h"
 #include "modules/telemetry/telemetry_dispatcher.h"
 #include "modules/hardware/hardware_identity.h"
+#include "test_board_helpers.h"
 #include <cstring>
 #include <string>
 
@@ -39,35 +40,67 @@ void clobber_stack_frame() {
 
 TEST_CASE(test_hardware_identity_board_rev_lifetime) {
   HardwareIdentity identity;
-  identity.set_compiled_profile("openhvac", "1.0");
+  IdentityInputs in;
+  in.factory_valid = true;
+  in.factory = test_make_factory_block(1, 0, true);
+  identity.resolve(in);
 
-  // 1. Verify get_board_rev() returns a const std::string& pointing to a persistent member
-  const std::string &rev_ref = identity.get_board_rev();
-  CHECK_EQ(rev_ref, "1.0");
-
-  const char *ptr1 = identity.get_board_rev().c_str();
-  const char *ptr2 = identity.get_board_rev().c_str();
-  CHECK_EQ(ptr1, ptr2);  // Must point to identical persistent memory, not a temporary
+  // 1. get_board_rev() points to persistent member storage, not a temporary
+  CHECK_EQ(std::string(identity.get_board_rev()), "1.0");
+  CHECK_EQ(identity.get_board_rev(), identity.get_board_rev());
 
   // 2. Capture in StaticTelemetrySlice
   StaticTelemetrySlice slice;
-  slice.board_name = identity.board_name.c_str();
-  slice.board_rev = identity.get_board_rev().c_str();
-  slice.auth_sig = identity.auth_sig.c_str();
-
-  // Call other accessors on identity to exercise member state
-  CHECK_FALSE(identity.is_hardware_signed());
-  std::string short_sig = identity.get_auth_sig_short();
-  CHECK_FALSE(short_sig.empty());
-
-  // Verify slice.board_rev pointer has not dangled or mutated
+  slice.board_name = identity.get_board_name();
+  slice.board_rev = identity.get_board_rev();
+  slice.auth_sig = identity.get_auth_sig();
+  slice.mfg_batch = identity.get_mfg_batch();
+  CHECK(identity.is_hardware_signed());
+  CHECK_EQ(std::string(slice.board_name), "openhvac");
   CHECK_EQ(std::string(slice.board_rev), "1.0");
+  CHECK_EQ(std::string(slice.auth_sig).size(), 16u);  // signature prefix only (budget)
 
-  // 3. Update compiled profile to 2.1 and verify stable persistence
-  identity.set_compiled_profile("openhvac", "2.1");
-  CHECK_EQ(identity.get_board_rev(), "2.1");
-  CHECK_EQ(identity.rev_major, 2);
-  CHECK_EQ(identity.rev_minor, 1);
+  // 3. Re-resolving to another revision keeps the same storage and updates the value
+  in.factory = test_make_factory_block(1, 1, false);
+  identity.resolve(in);
+  CHECK_EQ(std::string(slice.board_rev), "1.1");
+  CHECK_FALSE(identity.is_hardware_signed());
+  CHECK_EQ(std::string(identity.get_auth_sig()), "");
+}
+
+TEST_CASE(test_static_slice_budget_with_signature_prefix_and_conflict) {
+  MockJsonObject root;
+  StaticTelemetrySlice slice;
+  slice.brand = "mitsubishi";
+  slice.firmware_version = "0.1.0-alpha.6";
+  snprintf(slice.commit, sizeof(slice.commit), "43415648");
+  slice.branch = "main";
+  slice.hvac_integration = "echavet/MitsubishiCN105ESPHome";
+  slice.hvac_lib_version = "2026.11.0";
+  slice.board_rev = "1.0";
+  slice.hw_sku = 1;
+  slice.identity_status = "unknown_revision";
+  std::string sig(16, 'a');
+  slice.auth_sig = sig.c_str();
+  slice.identity_source = 1;
+  slice.rev_conflict = true;
+  slice.mfg_batch = "2026-W42";
+  slice.v_post_rf_mv = 3260;
+  slice.reset_reason = "Power On";
+  slice.boot_count = 12;
+
+  auto w = make_bounded_writer<640>(root, "static");
+  slice.serialize(w);
+  CHECK_FALSE(w.is_overflowed());
+  CHECK(w.estimated_bytes() <= 640u);
+  CHECK_EQ(root.get("rev_conflict"), "true");
+
+  // rev_conflict is conditional: absent when not set
+  root.clear();
+  slice.rev_conflict = false;
+  auto w2 = make_bounded_writer<640>(root, "static");
+  slice.serialize(w2);
+  CHECK_FALSE(root.has("rev_conflict"));
 }
 
 TEST_CASE(test_ota_slice_commit_copy_integrity) {
@@ -104,7 +137,7 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.board_name = "openhvac";
     slice.board_rev = "1.0";
     slice.hw_sku = 1;
-    slice.identity_status = "genuine_calibrated";
+    slice.identity_status = "signed";
     slice.auth_sig = "abcdef1234567890fedcba";
     slice.identity_source = 1;
     slice.mfg_batch = "2026-W42";

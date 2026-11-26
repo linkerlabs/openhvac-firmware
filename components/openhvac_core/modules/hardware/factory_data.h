@@ -20,12 +20,12 @@ namespace openhvac_core {
 #define FACTORY_STRUCT_V1   1u
 #define FACTORY_SIG_LEN     64u
 
-// Hardware Circuit Flags (Populated PCB options)
+// Hardware Circuit Flags (optional populated parts only; the PCB revision defines everything else)
 enum OpenHVACHardwareFlags : uint32_t {
   HW_FLAG_NONE              = 0,
   HW_FLAG_INVERTING_SHIFTER = (1u << 0), // Physical transceiver inverts RX/TX logic
   HW_FLAG_RS485_TRANSCEIVER = (1u << 1), // Onboard MAX3485 populated
-  HW_FLAG_VIN_SENSE_GPIO36  = (1u << 2), // High-voltage rail monitor on GPIO36 vs GPIO33
+  // Bit 2 is reserved (formerly VIN sense on GPIO36; the revision now defines the ADC pin)
   HW_FLAG_EXTERNAL_ANTENNA  = (1u << 3), // IPEX/U.FL external connector populated
   HW_FLAG_OPTO_ISOLATED     = (1u << 4), // Optocoupler isolated HVAC bus
 };
@@ -83,21 +83,6 @@ inline bool is_factory_block_valid(const OpenHVACFactoryV1Block &block) {
   return true;
 }
 
-inline bool populate_silicon_identity_from_factory(const OpenHVACFactoryV1Block &block, SiliconIdentity &id) {
-  if (!is_factory_block_valid(block)) {
-    return false;
-  }
-  id.magic = OPENHVAC_EFUSE_MAGIC;
-  id.pcb_major = block.body.pcb_major;
-  id.pcb_minor = block.body.pcb_minor;
-  id.hw_variant = block.body.hw_variant;
-  id.mfg_year = block.body.mfg_year;
-  id.mfg_week = block.body.mfg_week;
-  id.schema_ver = 1;
-  id.crc16 = calculate_identity_crc16(id);
-  return true;
-}
-
 inline bool format_factory_batch_string(uint8_t mfg_year, uint8_t mfg_week, char *out, size_t out_len) {
   if (out == nullptr || out_len < 11) return false;
   int ret = snprintf(out, out_len, "20%02u-W%02u", mfg_year, mfg_week);
@@ -143,47 +128,6 @@ class FactoryData {
 #else
     return false;
 #endif
-  }
-
-  // Bridges factory_data into SiliconIdentity structure for BoardResolver
-  static bool read_identity(SiliconIdentity &id) {
-    OpenHVACFactoryV1Block block{};
-    if (!read(block)) {
-      return false;
-    }
-    return populate_silicon_identity_from_factory(block, id);
-  }
-
-  // Reads hardware metadata and Ed25519 authentication signature
-  static bool read_calibration(
-      std::string &board_name,
-      std::string &batch,
-      std::string &auth_sig,
-      uint32_t &hw_flags
-  ) {
-    OpenHVACFactoryV1Block block{};
-    if (!read(block)) {
-      return false;
-    }
-
-    board_name = "openhvac";
-
-    char bbuf[16];
-    if (format_factory_batch_string(block.body.mfg_year, block.body.mfg_week, bbuf, sizeof(bbuf))) {
-      batch = std::string(bbuf);
-    } else {
-      batch = "UNKNOWN";
-    }
-    hw_flags = block.body.hw_flags;
-
-    char hex_sig[129] = {0};
-    if (format_factory_signature_hex(block.signature, 64, hex_sig, sizeof(hex_sig))) {
-      auth_sig = std::string(hex_sig);
-    } else {
-      auth_sig = "";
-    }
-
-    return true;
   }
 };
 

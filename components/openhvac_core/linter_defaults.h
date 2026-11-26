@@ -7,7 +7,9 @@
 // In real builds, the toolchain dynamically generates "build_info.h" directly
 // from the authoritative hardware profile in yaml/board/<board>.yaml.
 //
-// The dummy values below (all 0) must NEVER be used in production firmware.
+// Pin fallbacks below match the real frozen pins (identical across PCB revisions) so host
+// tests exercise them. Per-revision hardware (ADC pin, divider) comes from the
+// runtime variant table, not from here. Never use this file in production firmware.
 // ==============================================================================
 #pragma once
 
@@ -20,12 +22,6 @@
 #ifndef OPENHVAC_IS_DIRTY
 #define OPENHVAC_IS_DIRTY 0
 #endif
-#ifndef OPENHVAC_BOARD_NAME
-#define OPENHVAC_BOARD_NAME "openhvac"
-#endif
-#ifndef OPENHVAC_BOARD_REV
-#define OPENHVAC_BOARD_REV "1.0"
-#endif
 #ifndef OPENHVAC_BRAND
 #define OPENHVAC_BRAND "generic"
 #endif
@@ -33,24 +29,21 @@
 #define OPENHVAC_FIRMWARE_VERSION "0.0.0"
 #endif
 
-// Explicit dummy pin placeholders (dummy 0 for IDE symbol indexing only)
+// Frozen pin fallbacks (HVAC TX/RX GPIO17/16, LED GPIO2, console TX/RX GPIO1/3)
 #ifndef OPENHVAC_PIN_HVAC_TX
-#define OPENHVAC_PIN_HVAC_TX 0
+#define OPENHVAC_PIN_HVAC_TX 17
 #endif
 #ifndef OPENHVAC_PIN_HVAC_RX
-#define OPENHVAC_PIN_HVAC_RX 0
+#define OPENHVAC_PIN_HVAC_RX 16
 #endif
 #ifndef OPENHVAC_PIN_STATUS_LED
-#define OPENHVAC_PIN_STATUS_LED 0
-#endif
-#ifndef OPENHVAC_PIN_BUCK_ADC
-#define OPENHVAC_PIN_BUCK_ADC 0
+#define OPENHVAC_PIN_STATUS_LED 2
 #endif
 #ifndef OPENHVAC_PIN_DIAG_TX
-#define OPENHVAC_PIN_DIAG_TX 0
+#define OPENHVAC_PIN_DIAG_TX 1
 #endif
 #ifndef OPENHVAC_PIN_DIAG_RX
-#define OPENHVAC_PIN_DIAG_RX 0
+#define OPENHVAC_PIN_DIAG_RX 3
 #endif
 
 #ifndef OPENHVAC_HVAC_INTEGRATION

@@ -235,7 +235,7 @@ Pure functions, evaluated on demand for telemetry:
 | `flash_status` / `fail_reason` | `rolled_back`, `verifying`, `degraded`, `verified` | Rolled back first; then trial not yet stable; then profile mismatch, power fault, brownout reset (each `degraded` with its reason); otherwise `verified` |
 | `bus_status` | `bus_state_to_key(BusState)` | See [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) |
 | `power_status` | `brownout_risk`, `rf_sag_warning`, `nominal` | Fault, then dip over 250 mV |
-| `identity_status` | `profile_mismatch`, `genuine_calibrated`, `bench_prototype` | Based on mismatch and on whether a signature field is present (not verified) |
+| `identity_status` | `unknown_revision`, `signed`, `unsigned` | Unknown revision first, then whether signature bytes are present (not verified on device) |
 
 ---
 
@@ -316,8 +316,8 @@ driven by `production/docs/rogue_firmware_and_ota_rollback_testing.md`.
 - **State is shared across two classes.** `SystemLifecycle::poll_runtime` writes `s_system_rtc` fields directly
   (rollback count, alert, trial latch) in the 300 s ceiling path, duplicating what `OtaSlotManager` does for critical
   failures. Route both through one `OtaSlotManager::condemn_trial(reason)`.
-- **Identity verdict trusts an unverified signature.** `genuine_calibrated` means "signature field present";
-  see [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md) §6.
+- **Identity verdict does not verify the signature.** `signed` means "signature bytes present"; the factory jig verifies.
+  See [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md).
 - **Naming.** The code and older material call this a "5-gate" model; there are eight ordered checks (§3.1).
 - **Missing descriptor is accepted.** A slot image without an OpenHVAC descriptor passes inspection as "legacy/generic". If cross-brand
   protection must be airtight, require the descriptor for non-legacy builds.

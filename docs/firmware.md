@@ -75,7 +75,7 @@ diag_port   = "8888"
 The `openhvac_core` C++ component runs as an active supervisor (`setup_priority::HARDWARE`) directly on the ESP32.
 
 ### 3.1 Hardware Identity & Silicon Provisioning Guard
-- **Identity sources:** the board revision and production batch come from the 12-byte eFuse record (`EFUSE_BLK3`); if the eFuse is blank, a valid `factory_data` sector at `0x3FF000` is accepted as a *bench prototype*. Revisions are `MAJOR.MINOR` (for example `1.0`). Resolved by `BoardResolver` and `HardwareIdentity`.
+- **Identity sources:** the board revision and production batch come from the signed `factory_data` partition at `0x3FF000` (the normal production case) or, when present and valid, from the 12-byte eFuse record (`EFUSE_BLK3`), which wins. Revisions are `MAJOR.MINOR` (for example `1.0`). Resolved once by `resolve_board_descriptor()` and owned by `HardwareIdentity`. Every firmware runs on every revision; the profile is chosen at boot.
 - **Provisioning guard:** if neither source is valid the core halts startup and blinks the LED, so unknown silicon never drives the pins.
 - **Factory self-calibration (GPIO0):** holding the BOOT pin during the 500 ms boot window starts a Wi-Fi-off ADC calibration (128 oversampled measurements). The result is currently reported on the console only; it is not stored or applied (see the findings register).
 - Details: [`indepth/hardware_identity_and_provisioning.md`](indepth/hardware_identity_and_provisioning.md).

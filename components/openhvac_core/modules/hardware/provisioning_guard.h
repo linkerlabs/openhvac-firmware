@@ -17,11 +17,11 @@ class ProvisioningGuard {
   static RadioMode evaluate_boot_window(int status_led_pin, RadioMode current_mode);
 
   /**
-   * Evaluates silicon identity OTP / NVS. If silicon is unprovisioned,
-   * emits diagnostic recovery instructions over UART0 and halts execution in an
-   * infinite safe-blink loop to protect physical hardware.
+   * If the board has no valid identity (neither eFuse BLK3 nor factory_data), emits
+   * recovery instructions over UART0 and halts in an infinite safe-blink loop to
+   * protect physical hardware. Returns immediately when the board is provisioned.
    */
-  static void halt_if_unprovisioned(int status_led_pin);
+  static void halt_if_unprovisioned(bool is_provisioned, int status_led_pin);
 };
 
 }  // namespace openhvac_core

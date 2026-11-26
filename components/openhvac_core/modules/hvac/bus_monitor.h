@@ -158,6 +158,7 @@ class BusMonitor {
   uint32_t init_time_ms_{0};
 
   void notify_link_state_change();
+  BusState classify_pre_activity_fault() const;
 
 #ifdef USE_ESP32
   uart_port_t uart_port_{UART_NUM_1};

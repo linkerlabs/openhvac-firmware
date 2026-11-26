@@ -5,7 +5,7 @@
 #include "ota_slot_manager.h"
 #include "system_rtc_store.h"
 #include <esp_system.h>
-#include "../hardware/provisioning_guard.h"
+#include "../../openhvac_config.h"
 #include "../events/openhvac_events.h"
 #include "../utils/metric_recorder.h"
 
@@ -76,8 +76,11 @@ class SystemLifecycle {
  public:
   SystemLifecycle() = default;
 
-  // Early boot supervisor: initializes diagnostics, decodes reset reason, and evaluates boot-pin window
-  RadioMode setup(int status_led_pin, RadioMode current_mode);
+  // Early boot supervisor: starts the boot clock, initializes diagnostics and decodes the reset reason.
+  void setup();
+
+  // Records the radio mode decided by the boot window (ProvisioningGuard, called by OpenHVACCore).
+  void set_radio_mode(RadioMode mode) { this->radio_mode_ = mode; }
 
   // Initializes RTC memory, decodes reset reason, and tracks consecutive boots
   // Initializes boot diagnostics, RTC sanity checks, and rollback latch inspection.

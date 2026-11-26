@@ -11,32 +11,27 @@ using namespace esphome::openhvac_core;
 
 TEST_CASE(test_flash_verdict_evaluation) {
   // 1. Nominal committed stable slot
-  FlashVerdict nominal = evaluate_flash_verdict(false, false, true, false, false, 0, 0);
+  FlashVerdict nominal = evaluate_flash_verdict(false, false, true, false, 0, 0);
   CHECK_EQ(std::string(nominal.status), "verified");
   CHECK_EQ(std::string(nominal.fail_reason), "none");
 
   // 2. Active OTA trial pending 30s stability
-  FlashVerdict trial = evaluate_flash_verdict(false, true, false, false, false, 0, 0);
+  FlashVerdict trial = evaluate_flash_verdict(false, true, false, false, 0, 0);
   CHECK_EQ(std::string(trial.status), "verifying");
   CHECK_EQ(std::string(trial.fail_reason), "none");
 
   // 3. Rollback triggered
-  FlashVerdict rollback = evaluate_flash_verdict(true, false, false, false, false, 0, 0);
+  FlashVerdict rollback = evaluate_flash_verdict(true, false, false, false, 0, 0);
   CHECK_EQ(std::string(rollback.status), "rolled_back");
   CHECK_EQ(std::string(rollback.fail_reason), "ota_rollback_triggered");
 
-  // 4. Degraded operation: Profile mismatch
-  FlashVerdict mismatch = evaluate_flash_verdict(false, false, true, true, false, 0, 0);
-  CHECK_EQ(std::string(mismatch.status), "degraded");
-  CHECK_EQ(std::string(mismatch.fail_reason), "profile_mismatch");
-
   // 5. Degraded operation: Hardware power rail fault
-  FlashVerdict power_fault = evaluate_flash_verdict(false, false, true, false, true, 0, 0);
+  FlashVerdict power_fault = evaluate_flash_verdict(false, false, true, true, 0, 0);
   CHECK_EQ(std::string(power_fault.status), "degraded");
   CHECK_EQ(std::string(power_fault.fail_reason), "power_fault");
 
   // 6. Degraded operation: Brownout reset recorded
-  FlashVerdict brownout = evaluate_flash_verdict(false, false, true, false, false, 1, ESP_RST_BROWNOUT);
+  FlashVerdict brownout = evaluate_flash_verdict(false, false, true, false, 1, ESP_RST_BROWNOUT);
   CHECK_EQ(std::string(brownout.status), "degraded");
   CHECK_EQ(std::string(brownout.fail_reason), "brownout_reset");
 }
@@ -78,13 +73,17 @@ TEST_CASE(test_power_verdict_evaluation) {
 }
 
 TEST_CASE(test_identity_verdict_evaluation) {
-  // 1. Cryptographically verified silicon with Ed25519 signature
-  CHECK_EQ(std::string(evaluate_identity_verdict(false, true)), "genuine_calibrated");
+  // Signature presence is reported, never verified on the device
+  CHECK_EQ(std::string(evaluate_identity_verdict(false, true)), "signed");
+  CHECK_EQ(std::string(evaluate_identity_verdict(false, false)), "unsigned");
 
-  // 2. Unsigned bench development prototype
-  CHECK_EQ(std::string(evaluate_identity_verdict(false, false)), "bench_prototype");
+  // Unknown (future) revision takes precedence over signed / unsigned
+  CHECK_EQ(std::string(evaluate_identity_verdict(true, true)), "unknown_revision");
+  CHECK_EQ(std::string(evaluate_identity_verdict(true, false)), "unknown_revision");
+}
 
-  // 3. Hardware revision mismatch (newer PCB revision than firmware)
-  CHECK_EQ(std::string(evaluate_identity_verdict(true, true)), "profile_mismatch");
-  CHECK_EQ(std::string(evaluate_identity_verdict(true, false)), "profile_mismatch");
+TEST_CASE(test_hardware_safety_ignores_identity) {
+  // Only the power rail decides hardware safety; identity (unknown revision included) is informational
+  CHECK(evaluate_hardware_safe(false));
+  CHECK_FALSE(evaluate_hardware_safe(true));
 }

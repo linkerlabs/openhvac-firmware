@@ -31,7 +31,6 @@ static const char *const TAG = "openhvac.banner";
 static const char SEP_DOUBLE[] = "========================================================";
 static const char SEP_SINGLE[] = "--------------------------------------------------------";
 static const char SEP_STAR[]   = "**********************************************************************";
-static const char SEP_PLUS[]   = "++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++";
 
 void BootBanner::dump(const OpenHVACCore &core, DiagServer *tcp_stream) {
   const bool is_tcp = (tcp_stream != nullptr);
@@ -103,10 +102,10 @@ R"(========================================================
   snprintf(boot_token, sizeof(boot_token),
            "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=%u batch=%s efuse_crc=0x%04X signed=%u reset=%s slot=%s sha=%s flash_kb=%u\r\n\r\n",
            get_mac_address_pretty().c_str(),
-           core.identity().rev_major,
-           core.identity().rev_minor,
+           core.identity().rev_major(),
+           core.identity().rev_minor(),
            core.identity().get_hw_variant(),
-           core.identity().mfg_batch.c_str(),
+           core.identity().get_mfg_batch(),
            core.identity().get_identity_crc(),
            core.identity().is_hardware_signed() ? 1 : 0,
            reset_reason_str(core.lifecycle().get_reset_reason_code()),
@@ -130,71 +129,49 @@ R"(========================================================
   }
   emit_kv("HVAC Integration", "%s", system_info::get_hvac_lib_summary().c_str());
 
-  if (BoardResolver::is_bench_mode()) {
-    emit_raw("\n");
-    emit_raw(SEP_STAR);
-    emit_raw("\n*** NOTICE: BENCH PROTOTYPE MODE                                  ***\n"
-             "*** Silicon eFuse OTP is unburned. Active identity loaded from NVS.***\n"
-             "*** Hardware revision is mutable for bench testing.                ***\n");
-    emit_raw(SEP_STAR);
-    emit_raw("\n\n");
-  }
-
-  if (BoardResolver::is_auto_healed()) {
-    emit_raw("\n");
-    emit_raw(SEP_PLUS);
-    emit_raw("\n+++ NOTICE: NVS AUTO-HEALED FROM SILICON EFUSE                     +++\n"
-             "+++ Partition 'factory_cal' was reconstructed from immutable OTP.  +++\n");
-    emit_raw(SEP_PLUS);
-    emit_raw("\n\n");
-  }
-
-  if (BoardResolver::is_future_revision()) {
-    char notice[384];
-    const BoardProfile *hw = core.identity().get_profile();
-    snprintf(notice, sizeof(notice),
-             "\n%s\n"
-             "*** NOTICE: FUTURE HARDWARE REVISION DETECTED (Rev %u.%u)           ***\n"
-             "*** Operating in backwards-compatible mode via %s profile.        ***\n"
-             "*** Core dongle features active. Update firmware for full profile. ***\n"
-             "%s\n\n",
-             SEP_STAR,
-             core.identity().rev_major, core.identity().rev_minor,
-             hw ? hw->rev_name : "baseline",
-             SEP_STAR);
-    emit_raw(notice);
-  }
-
   const BoardProfile *hw = core.identity().get_profile();
+
+  // Notices: separators go out via fputs; only the short dynamic lines are formatted (well under 256 bytes).
+  if (core.identity().is_unknown_revision()) {
+    char notice[160];
+    snprintf(notice, sizeof(notice),
+             "*** NOTICE: UNKNOWN HARDWARE REVISION (Rev %s)\n"
+             "*** Running on the newest known profile (Rev %s). Update firmware.\n",
+             core.identity().get_board_rev(), core.identity().get_newest_known_rev());
+    emit_raw("\n");
+    emit_raw(SEP_STAR);
+    emit_raw("\n");
+    emit_raw(notice);
+    emit_raw(SEP_STAR);
+    emit_raw("\n\n");
+  }
+
+  if (core.identity().has_revision_conflict()) {
+    char notice[160];
+    snprintf(notice, sizeof(notice),
+             "*** NOTICE: REVISION CONFLICT between eFuse and factory_data.\n"
+             "*** eFuse wins: running as Rev %s. Nothing is rewritten.\n",
+             core.identity().get_board_rev());
+    emit_raw("\n");
+    emit_raw(SEP_STAR);
+    emit_raw("\n");
+    emit_raw(notice);
+    emit_raw(SEP_STAR);
+    emit_raw("\n\n");
+  }
+
   if (hw != nullptr) {
     emit_kv("Hardware Variant", "%s [%s] (ADC: GPIO%u | Divider: %.2f)",
             hw->rev_name, hw->hw_sku, hw->adc_pin, hw->divider_ratio);
     emit_kv("Power Topology", "%s (Acceptance: %.1fV - %.1fV | Current: %.2fV)",
             hw->power_target_name, hw->min_operating_v, hw->max_operating_v, core.power().get_last_voltage());
-  } else {
-    emit_kv("Hardware Profile", "%s Rev %u.%u [%s]",
-            core.identity().board_name.c_str(), core.identity().rev_major, core.identity().rev_minor, core.identity().source.c_str());
   }
 
-  if (core.identity().is_profile_mismatch()) {
-    if (is_tcp) {
-      tcp_stream->send(" ! MISMATCH ALERT  : Binary compiled for ");
-      tcp_stream->send(core.identity().compiled.name.c_str());
-      tcp_stream->send("!\r\n");
-    } else {
-      char alert[160];
-      snprintf(alert, sizeof(alert), "[E][%s]: MISMATCH ALERT   : Binary compiled for %s Rev %u.x!\r\n",
-               TAG, core.identity().compiled.name.c_str(), core.identity().compiled.rev_major);
-      fputs(alert, stdout);
-      fflush(stdout);
-    }
-  }
-
-  const auto &id = BoardResolver::get_identity();
-  emit_kv("Silicon Identity", "%s [CRC: 0x%04X] | Batch: %s | Variant: %u | Schema: v%u",
-          core.identity().source.c_str(), id.crc16, core.identity().mfg_batch.c_str(), id.hw_variant, id.schema_ver);
-  emit_kv("Authenticity Sig", "%s", core.identity().get_auth_sig_short().c_str());
-  emit_kv("Hardware Divider", "Ratio=%.2fx (eFuse ADC + Fixed Divider)",
+  emit_kv("Silicon Identity", "%s [CRC: 0x%04X] | Batch: %s | Variant: %u",
+          core.identity().get_source_label(), core.identity().get_identity_crc(),
+          core.identity().get_mfg_batch(), core.identity().get_hw_variant());
+  emit_kv("Signature", "%s", core.identity().get_auth_sig_short().c_str());
+  emit_kv("Hardware Divider", "Ratio=%.2fx (from board profile)",
           core.power().get_divider());
   emit_kv("Build Timestamp", "%s", __DATE__ " " __TIME__);
   emit_kv("Active Boot Slot", "%s", core.ota().get_running_partition_name());
@@ -253,7 +230,9 @@ R"(========================================================
   emit_kv("HVAC UART Bus", "Port %d (TX=GPIO%u | RX=GPIO%u)",
           static_cast<int>(core.bus().get_uart_port()), OPENHVAC_PIN_HVAC_TX, OPENHVAC_PIN_HVAC_RX);
   emit_kv("Status Indicator", "LED=GPIO%u", OPENHVAC_PIN_STATUS_LED);
-  emit_kv("Rail Monitor ADC", "ADC=GPIO%u", OPENHVAC_PIN_BUCK_ADC);
+  if (hw != nullptr) {
+    emit_kv("Rail Monitor ADC", "ADC=GPIO%u", hw->adc_pin);
+  }
   emit_kv("Factory Diag Port", "TX=GPIO%u | RX=GPIO%u (115200 baud)",
           OPENHVAC_PIN_DIAG_TX, OPENHVAC_PIN_DIAG_RX);
   emit_sep(SEP_DOUBLE);

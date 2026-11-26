@@ -156,7 +156,8 @@ TEST_CASE(system_lifecycle_loop_tick_integration) {
   openhvac_test::reset_millis();
 
   SystemLifecycle sys;
-  sys.setup(2, RadioMode::NORMAL_WIFI);
+  sys.setup();
+  sys.set_radio_mode(RadioMode::NORMAL_WIFI);
 
   CHECK_EQ(sys.get_state(), LifecycleState::BOOT_INIT);
   CHECK_FALSE(sys.is_no_radio_mode());

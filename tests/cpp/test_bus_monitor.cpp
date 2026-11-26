@@ -599,3 +599,70 @@ TEST_CASE(test_bus_monitor_transaction_latency_tracking) {
   CHECK_EQ(bus.get_response_latency_ms(), 85u);
   CHECK_EQ(bus.get_consecutive_dropped_polls(), 0u);
 }
+
+// Pre-activity classification (no RX/TX ever seen): the cold-boot grace window and the
+// post-grace window share the same error checks and differ only in the fallback state.
+namespace {
+BusState classify_no_activity(uint32_t now_ms, uint32_t framing, uint32_t parity, uint32_t brk) {
+  openhvac_test::set_millis(now_ms);
+  BusMonitor bus;
+  UartErrorCounters e;
+  e.framing = framing;
+  e.parity = parity;
+  e.break_detect = brk;
+  bus.set_error_counters_for_test(e);
+  bus.loop(0);
+  return bus.get_state();
+}
+}  // namespace
+
+TEST_CASE(test_bus_monitor_no_activity_grace_window_classification) {
+  const uint32_t t = 10000;  // inside the 30s grace window
+  CHECK_EQ(classify_no_activity(t, 0, 0, 0), BusState::BOOT_GRACE);
+  CHECK_EQ(classify_no_activity(t, 5, 5, 0), BusState::BOOT_GRACE);  // limits are exclusive
+  CHECK_EQ(classify_no_activity(t, 0, 0, 1), BusState::POLARITY_INVERTED);
+  CHECK_EQ(classify_no_activity(t, 6, 0, 0), BusState::NOISY_OR_BAUD_FAULT);
+  CHECK_EQ(classify_no_activity(t, 0, 6, 0), BusState::PARITY_ERROR);
+  // Priority: break > framing > parity
+  CHECK_EQ(classify_no_activity(t, 6, 6, 1), BusState::POLARITY_INVERTED);
+  CHECK_EQ(classify_no_activity(t, 6, 6, 0), BusState::NOISY_OR_BAUD_FAULT);
+}
+
+TEST_CASE(test_bus_monitor_no_activity_after_grace_classification) {
+  const uint32_t t = 40000;  // past the 30s grace window
+  CHECK_EQ(classify_no_activity(t, 0, 0, 0), BusState::CABLE_DISCONNECTED);
+  CHECK_EQ(classify_no_activity(t, 5, 5, 0), BusState::CABLE_DISCONNECTED);
+  CHECK_EQ(classify_no_activity(t, 0, 0, 1), BusState::POLARITY_INVERTED);
+  CHECK_EQ(classify_no_activity(t, 6, 0, 0), BusState::NOISY_OR_BAUD_FAULT);
+  CHECK_EQ(classify_no_activity(t, 0, 6, 0), BusState::PARITY_ERROR);
+  CHECK_EQ(classify_no_activity(t, 6, 6, 1), BusState::POLARITY_INVERTED);
+  CHECK_EQ(classify_no_activity(t, 6, 6, 0), BusState::NOISY_OR_BAUD_FAULT);
+}
+
+TEST_CASE(test_bus_monitor_no_activity_disconnect_reason_side_effect) {
+  // Grace window: reason is never touched
+  openhvac_test::set_millis(10000);
+  BusMonitor grace;
+  grace.loop(0);
+  CHECK_EQ(std::string(grace.get_disconnect_reason()), "active");
+
+  // After grace, silent: reason becomes bus_silent
+  openhvac_test::set_millis(40000);
+  BusMonitor bus;
+  bus.loop(0);
+  CHECK_EQ(bus.get_state(), BusState::CABLE_DISCONNECTED);
+  CHECK_EQ(std::string(bus.get_disconnect_reason()), "bus_silent");
+
+  // Error candidates after grace leave the reason untouched
+  UartErrorCounters brk;
+  brk.break_detect = 1;
+  bus.set_error_counters_for_test(brk);
+  bus.loop(0);
+  CHECK_EQ(bus.get_state(), BusState::POLARITY_INVERTED);
+  CHECK_EQ(std::string(bus.get_disconnect_reason()), "bus_silent");
+
+  BusMonitor fresh;
+  fresh.set_error_counters_for_test(brk);
+  fresh.loop(0);
+  CHECK_EQ(std::string(fresh.get_disconnect_reason()), "active");
+}

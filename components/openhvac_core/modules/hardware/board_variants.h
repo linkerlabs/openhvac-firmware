@@ -1,13 +1,18 @@
 #pragma once
 
+#include <cstddef>
+#include "board_profile.h"
+
 namespace esphome {
 namespace openhvac_core {
 
 // ==============================================================================
 // THE RAINBOW TABLE: Immutable Silicon Configurations (.rodata)
 // Single Source of Truth for all physical PCB spins and hardware variants.
+// Every firmware image runs on every revision listed here; the profile is chosen at boot.
+// Keep entries in ascending revision order (the last entry is the newest known profile).
 // ==============================================================================
-static const BoardProfile HARDWARE_VARIANTS[] = {
+inline const BoardProfile HARDWARE_VARIANTS[] = {
   // Index 0: REV 1.0 (Pilot / Early Mass Production)
   {
     .rev_major         = 1,
@@ -50,7 +55,7 @@ static const BoardProfile HARDWARE_VARIANTS[] = {
   }
 };
 
-static const size_t HARDWARE_VARIANT_COUNT = sizeof(HARDWARE_VARIANTS) / sizeof(HARDWARE_VARIANTS[0]);
+inline constexpr size_t HARDWARE_VARIANT_COUNT = sizeof(HARDWARE_VARIANTS) / sizeof(HARDWARE_VARIANTS[0]);
 
 }  // namespace openhvac_core
 }  // namespace esphome

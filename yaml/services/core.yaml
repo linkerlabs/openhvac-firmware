@@ -11,8 +11,6 @@ openhvac_core:
   climate_id: hvac_unit
   firmware_version: "${firmware_version}"
   brand: "${brand}"
-  board_name: "${board_name}"
-  board_rev: "${board_rev}"
   hvac_integration: "${hvac_integration}"
   hvac_lib_version: "${hvac_lib_version}"
   hvac_baud_rate: ${hvac_baud_rate}

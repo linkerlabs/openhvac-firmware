@@ -40,7 +40,7 @@
 | Fault injector | `diagnostics/fault_injector.*` | none (compiled out) | Bench only | Exercised by the rogue-firmware suite |
 | Captive portal | `components/captive_portal/` | none | **Gap** | `/config.json` escaping, AP/station gate, packer round trip |
 
-Suggested next tests, by value: `BoardResolver`/`HardwareIdentity` resolution (needs an injectable eFuse and factory-block reader),
+Suggested next tests, by value: (identity resolution is now covered by `test_board_descriptor.cpp`),
 `TelemetryStreamer` gating (use the existing diag mock), `BootBanner` line-length guard, `ProvisioningGuard` window logic via the HAL stub.
 
 ---
