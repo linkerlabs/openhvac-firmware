@@ -16,8 +16,6 @@ namespace esphome {
 
 namespace openhvac_core {
 
-class DiagServer;
-
 enum class BusState : uint8_t {
   BOOT_GRACE = 0,
   SYNCED_ACTIVE,
@@ -30,13 +28,6 @@ enum class BusState : uint8_t {
 
 const char *bus_state_to_string(BusState state);
 const char *bus_state_to_key(BusState state);
-
-struct BusFrame {
-  uint32_t timestamp_ms{0};
-  BusDirection dir{BusDirection::RX};
-  uint8_t len{0};
-  uint8_t data[32]{0};  // HVAC packets are typically 5-24 bytes
-};
 
 // Cohesive physical bus activity, sync, and timing telemetry
 struct BusActivityStats {
@@ -59,36 +50,6 @@ struct UartErrorCounters {
     return (framing | parity | fifo_overflow | break_detect) != 0;
   }
   void reset() { *this = {}; }
-};
-
-template <typename T, size_t N>
-struct FifoQueue {
-  T items[N]{};
-  size_t read_idx{0};
-  size_t write_idx{0};
-  size_t count{0};
-
-  void push(const T &item) {
-    if (this->count >= N) {
-      this->read_idx = (this->read_idx + 1) % N;
-      this->count--;
-    }
-    this->items[this->write_idx] = item;
-    this->write_idx = (this->write_idx + 1) % N;
-    this->count++;
-  }
-
-  bool pop(T &out) {
-    if (this->count == 0) return false;
-    out = this->items[this->read_idx];
-    this->read_idx = (this->read_idx + 1) % N;
-    this->count--;
-    return true;
-  }
-
-  size_t size() const { return this->count; }
-  bool empty() const { return this->count == 0; }
-  void clear() { this->read_idx = this->write_idx = this->count = 0; }
 };
 
 class BusMonitor {
@@ -139,9 +100,6 @@ class BusMonitor {
   // Sniffer & Snoop API
   void snoop_tx(const uint8_t *data, size_t len);
   void snoop_rx(const uint8_t *data, size_t len);
-  void record_frame(BusDirection dir, const uint8_t *data, size_t len);
-  void drain_to(DiagServer &stream);
-  void clear_pending() { this->pending_.clear(); }
 
   // Hardware counters & Activity stats
   const UartErrorCounters &get_error_counters() const { return this->errors_; }
@@ -193,10 +151,6 @@ class BusMonitor {
   uint32_t last_tx_ms_{0};
   uint8_t consecutive_dropped_polls_{0};
   const char *disconnect_reason_{"active"};
-
-  // Live sniffer frame queue
-  static constexpr size_t MAX_SNIFFER_FRAMES = 8;
-  FifoQueue<BusFrame, MAX_SNIFFER_FRAMES> pending_{};
 };
 
 }  // namespace openhvac_core

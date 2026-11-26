@@ -54,12 +54,9 @@ void OpenHVACCore::loop() {
   // 2. Wi-Fi Association & Post-RF Rail Voltage Sampling (One-shot)
   this->handle_wifi_association(now);
 
-  // 3. Physical HVAC Comm Bus & Sniffer Draining (Bypassed in Safe Recovery)
+  // 3. Physical HVAC Comm Bus & Diagnostic Server Poll (Bypassed in Safe Recovery)
   if (!this->lifecycle_.is_safe_recovery()) {
     this->bus_monitor_.loop(this->lifecycle_.get_boot_time());
-    if (this->diag_server_.is_client_connected()) {
-      this->bus_monitor_.drain_to(this->diag_server_);
-    }
     this->diag_server_.loop();
   }
 
@@ -111,12 +108,12 @@ void OpenHVACCore::bootstrap_hardware() {
 
 void OpenHVACCore::wire_subsystems() {
 #ifdef USE_ESP32
-  // 1. Bus Frame Snoop Callback: activity wink, boot flight log, & verbose telemetry
+  // 1. Bus Frame Snoop Callback: activity wink, flight log, & live telemetry
   this->bus_monitor_.set_frame_callback([this](const BusFrameEvent &e) {
     if (e.dir == BusDirection::RX) {
       this->status_led_.trigger_activity_wink(e.timestamp_ms);
     }
-    this->telemetry_.record_bus_frame(e.timestamp_ms, bus_direction_str(e.dir), e.data, e.len);
+    this->telemetry_.on_bus_frame(e.timestamp_ms, bus_direction_str(e.dir), e.data, e.len);
     if (this->telemetry_.is_verbose_debug()) {
       this->telemetry_.log_uart_frame(bus_direction_str(e.dir), e.data, e.len);
     }
@@ -135,7 +132,6 @@ void OpenHVACCore::wire_subsystems() {
   this->diag_server_.set_on_connect([this](DiagServer &stream) {
     BootBanner::dump(*this, &stream);
     this->telemetry_.dump_flight_log(stream);
-    this->bus_monitor_.clear_pending();
   });
 
   // 4. Observability: Climate State & Driver Logger Interceptors

@@ -6,46 +6,6 @@
 
 using namespace esphome::openhvac_core;
 
-TEST_CASE(test_fifo_queue) {
-  FifoQueue<int, 3> fifo{};
-
-  // 1. Initial state
-  CHECK_EQ(fifo.size(), 0u);
-  CHECK(fifo.empty());
-
-  int out = -1;
-  CHECK_FALSE(fifo.pop(out));  // Pop on empty returns false
-
-  // 2. Push & Pop FIFO ordering
-  fifo.push(100);
-  fifo.push(200);
-  CHECK_EQ(fifo.size(), 2u);
-
-  CHECK(fifo.pop(out));
-  CHECK_EQ(out, 100);
-  CHECK_EQ(fifo.size(), 1u);
-
-  CHECK(fifo.pop(out));
-  CHECK_EQ(out, 200);
-  CHECK_EQ(fifo.size(), 0u);
-  CHECK(fifo.empty());
-
-  // 3. Overflow drop policy (pushes 1, 2, 3, 4 into size 3 queue)
-  fifo.push(1);
-  fifo.push(2);
-  fifo.push(3);
-  fifo.push(4);  // 1 is dropped
-  CHECK_EQ(fifo.size(), 3u);
-
-  CHECK(fifo.pop(out));
-  CHECK_EQ(out, 2);
-  CHECK(fifo.pop(out));
-  CHECK_EQ(out, 3);
-  CHECK(fifo.pop(out));
-  CHECK_EQ(out, 4);
-  CHECK(fifo.empty());
-}
-
 TEST_CASE(test_uart_error_counters) {
   UartErrorCounters err{};
 

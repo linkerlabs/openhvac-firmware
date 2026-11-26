@@ -75,6 +75,42 @@ void TelemetryStreamer::log_uart_frame(const char *direction, const uint8_t *dat
   ESP_LOGD("openhvac.uart", "%s [%zuB]: %s", direction, len, hex_buf);
 }
 
+void TelemetryStreamer::on_bus_frame(uint32_t timestamp_ms, const char *direction, const uint8_t *data, size_t len) {
+  if (data == nullptr || len == 0) return;
+
+  // 1. Record raw frame into 35s cold-boot capture if active
+  if (!this->flight_log_.is_boot_frozen()) {
+    this->flight_log_.record_frame(timestamp_ms, direction, data, len);
+  }
+
+  // 2. Stream live in real time to connected diagnostic client
+  if (this->diag_ != nullptr && this->diag_->is_client_connected()) {
+    char buf[320];
+    const char *dir = (direction != nullptr) ? direction : "??";
+    int offset = snprintf(buf, sizeof(buf), "[+%06.3fs] %s [%02zuB] ",
+                          timestamp_ms / 1000.0f, dir, len);
+    if (offset > 0 && static_cast<size_t>(offset) < sizeof(buf)) {
+      for (size_t i = 0; i < len; i++) {
+        if (static_cast<size_t>(offset) + 4 >= sizeof(buf)) {
+          break;
+        }
+        int written = snprintf(buf + offset, sizeof(buf) - offset, "%02X ", data[i]);
+        if (written <= 0 || static_cast<size_t>(offset + written) >= sizeof(buf)) {
+          break;
+        }
+        offset += written;
+      }
+      if (static_cast<size_t>(offset) + 3 <= sizeof(buf)) {
+        buf[offset++] = '\r';
+        buf[offset++] = '\n';
+        buf[offset] = '\0';
+      }
+      this->diag_->kick_watchdog(timeouts::DIAG_SERVER_WATCHDOG_MS);
+      this->diag_->send(buf);
+    }
+  }
+}
+
 void TelemetryStreamer::format_climate_state(climate::Climate &c) {
   char cur_temp[16];
   if (!std::isnan(c.current_temperature)) {

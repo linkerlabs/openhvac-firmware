@@ -35,6 +35,7 @@ class TelemetryStreamer {
   void format_climate_state(climate::Climate &c);
   void intercept_log_message(uint8_t level, const char *tag, const char *message, size_t message_len);
   void log_uart_frame(const char *direction, const uint8_t *data, size_t len);
+  void on_bus_frame(uint32_t timestamp_ms, const char *direction, const uint8_t *data, size_t len);
 
   // Periodic telemetry loop (Health telemetry on timeouts::PERIODIC_HEALTH_DUMP_MS)
   void loop(uint32_t now, OpenHVACCore &core);

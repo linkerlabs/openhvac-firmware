@@ -32,6 +32,7 @@ class FlightLogBuffer {
   FlightLogBuffer() = default;
 
   void record(uint32_t timestamp_ms, const char *tag, const char *message, size_t message_len);
+  void record_frame(uint32_t timestamp_ms, const char *direction, const uint8_t *data, size_t len);
   void dump_to(DiagServer &stream);
   void clear();
 

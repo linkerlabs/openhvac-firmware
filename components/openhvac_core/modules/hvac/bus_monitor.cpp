@@ -1,5 +1,4 @@
 #include "bus_monitor.h"
-#include "../telemetry/diag_server.h"
 #include "hvac_config.h"
 #include "esphome/core/log.h"
 #include <cstdio>
@@ -341,7 +340,6 @@ void BusMonitor::mark_rx_activity() {
 
 void BusMonitor::snoop_tx(const uint8_t *data, size_t len) {
   this->mark_tx_activity();
-  this->record_frame(BusDirection::TX, data, len);
   if (this->frame_callback_) {
     BusFrameEvent ev{
         .timestamp_ms = millis(),
@@ -355,7 +353,6 @@ void BusMonitor::snoop_tx(const uint8_t *data, size_t len) {
 
 void BusMonitor::snoop_rx(const uint8_t *data, size_t len) {
   this->mark_rx_activity();
-  this->record_frame(BusDirection::RX, data, len);
   if (this->frame_callback_) {
     BusFrameEvent ev{
         .timestamp_ms = millis(),
@@ -378,69 +375,6 @@ bool BusMonitor::is_bus_silent(uint32_t timeout_ms) const {
     return true;
   }
   return (millis() - this->stats_.last_activity_ms > timeout_ms);
-}
-
-void BusMonitor::record_frame(BusDirection dir, const uint8_t *data, size_t len) {
-  if (data == nullptr || len == 0) {
-    return;
-  }
-
-  BusFrame frame{};
-  frame.timestamp_ms = millis();
-  frame.dir = dir;
-  frame.len = static_cast<uint8_t>(std::min(len, sizeof(frame.data)));
-  std::memcpy(frame.data, data, frame.len);
-
-  // Add to pending queue for live streaming (ring buffer overwrite policy)
-  this->pending_.push(frame);
-}
-
-static void format_frame(const BusFrame &f, char *dest, size_t max_len) {
-  if (dest == nullptr || max_len < 16) {
-    return;
-  }
-  const char *arrow = (f.dir == BusDirection::TX) ? "TX ->" : "RX <-";
-  int offset = snprintf(dest, max_len, "[+%06.3fs] %s [%02uB] ",
-                        f.timestamp_ms / 1000.0f, arrow, f.len);
-  if (offset < 0 || (size_t)offset >= max_len) {
-    dest[max_len - 1] = '\0';
-    return;
-  }
-
-  for (size_t i = 0; i < f.len; i++) {
-    if ((size_t)offset + 4 >= max_len) {
-      break;
-    }
-    int written = snprintf(dest + offset, max_len - offset, "%02X ", f.data[i]);
-    if (written < 0 || (size_t)(offset + written) >= max_len) {
-      break;
-    }
-    offset += written;
-  }
-
-  if ((size_t)offset + 3 <= max_len) {
-    dest[offset++] = '\r';
-    dest[offset++] = '\n';
-    dest[offset] = '\0';
-  } else if (max_len > 0) {
-    dest[max_len - 1] = '\0';
-  }
-}
-
-void BusMonitor::drain_to(DiagServer &stream) {
-  if (!stream.is_client_connected() || this->pending_.empty()) {
-    return;
-  }
-
-  // Refresh watchdog as long as HVAC bus frames are actively streaming
-  stream.kick_watchdog(10000);
-
-  char buf[160];
-  BusFrame f;
-  while (this->pending_.pop(f)) {
-    format_frame(f, buf, sizeof(buf));
-    stream.send(buf);
-  }
 }
 
 }  // namespace openhvac_core
