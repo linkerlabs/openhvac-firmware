@@ -187,8 +187,8 @@ void DiagServer::send(const uint8_t *data, size_t len) {
     int res = ::send(this->session_.fd, data + sent, len - sent, MSG_DONTWAIT);
     if (res < 0) {
       if ((errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) && retries < 5) {
-        // TCP TX window full during snapshot burst: yield 1ms to let LwIP drain packet
-        vTaskDelay(pdMS_TO_TICKS(1));
+        // TCP TX window full during snapshot burst: yield 1 tick (10ms in IDF) to let LwIP/Wi-Fi drain packet
+        vTaskDelay(1);
         retries++;
         continue;
       }

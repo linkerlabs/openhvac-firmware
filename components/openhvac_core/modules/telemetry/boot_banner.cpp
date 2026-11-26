@@ -411,13 +411,20 @@ void BootBanner::format_compact_health(const SystemHealthTelemetry &health, char
   if (health.rssi.empty() || rssi_last == 0) {
     snprintf(dest, max_len,
              "[SYS-HEALTH] up=%s | heap=%.1fKB(min:%.1fK) | maxblk=%.1fK | loop=%ums(max:%ums) | rail=%.2fV(dip:%+ddmV) | wifi=DISC | uart_err=%u",
-             up_buf, heap_last, life_min, block_last, loop_last, health.lifetime_max_loop,
-             rail_last, health.voltage_dip_mv, total_uart_errors);
+             up_buf, heap_last, life_min, block_last,
+             static_cast<unsigned int>(loop_last),
+             static_cast<unsigned int>(health.lifetime_max_loop),
+             rail_last, static_cast<int>(health.voltage_dip_mv),
+             static_cast<unsigned int>(total_uart_errors));
   } else {
     snprintf(dest, max_len,
              "[SYS-HEALTH] up=%s | heap=%.1fKB(min:%.1fK) | maxblk=%.1fK | loop=%ums(max:%ums) | rail=%.2fV(dip:%+ddmV) | wifi=%ddBm | uart_err=%u",
-             up_buf, heap_last, life_min, block_last, loop_last, health.lifetime_max_loop,
-             rail_last, health.voltage_dip_mv, rssi_last, total_uart_errors);
+             up_buf, heap_last, life_min, block_last,
+             static_cast<unsigned int>(loop_last),
+             static_cast<unsigned int>(health.lifetime_max_loop),
+             rail_last, static_cast<int>(health.voltage_dip_mv),
+             static_cast<int>(rssi_last),
+             static_cast<unsigned int>(total_uart_errors));
   }
 }
 

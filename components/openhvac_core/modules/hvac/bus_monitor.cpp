@@ -391,10 +391,7 @@ void BusMonitor::record_frame(BusDirection dir, const uint8_t *data, size_t len)
   frame.len = static_cast<uint8_t>(std::min(len, sizeof(frame.data)));
   std::memcpy(frame.data, data, frame.len);
 
-  // 1. Add to rolling flight recorder history
-  this->history_.push(frame);
-
-  // 2. Add to pending queue for live streaming (ring buffer overwrite policy)
+  // Add to pending queue for live streaming (ring buffer overwrite policy)
   this->pending_.push(frame);
 }
 
@@ -444,20 +441,6 @@ void BusMonitor::drain_to(DiagServer &stream) {
     format_frame(f, buf, sizeof(buf));
     stream.send(buf);
   }
-}
-
-void BusMonitor::dump_history_to(DiagServer &stream) {
-  if (!stream.is_client_connected() || this->history_.empty()) {
-    return;
-  }
-
-  stream.send("--- [3/3] RECENT BUS ACTIVITY & FLIGHT RECORDER (Recent Frames) ---\r\n");
-  char buf[160];
-  for (size_t i = 0; i < this->history_.size(); i++) {
-    format_frame(this->history_[i], buf, sizeof(buf));
-    stream.send(buf);
-  }
-  stream.send("-------------------------------------------------------------------\r\n\r\n");
 }
 
 }  // namespace openhvac_core

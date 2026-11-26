@@ -91,7 +91,7 @@ TEST_CASE(flight_log_capacity_saturation_and_seal) {
 
   const std::string &dump = openhvac_test::get_diag_sent_text();
   CHECK_FALSE(dump.empty());
-  CHECK(dump.find("--- [2/3] BOOT HVAC LOG CAPTURE") != std::string::npos);
+  CHECK(dump.find("--- BOOT HVAC LOG CAPTURE") != std::string::npos);
   // Verify clean capacity seal sentinel is present
   CHECK(dump.find("[BOOT LOG SEALED: CAPACITY REACHED]") != std::string::npos);
 }
@@ -116,4 +116,32 @@ TEST_CASE(flight_log_disconnected_diag_server_suppression) {
 
   log.dump_to(diag);
   CHECK(openhvac_test::get_diag_sent_text().empty());
+}
+
+TEST_CASE(flight_log_record_bus_frame) {
+  FlightLogBuffer log;
+  uint8_t tx_data[] = {0xF4, 0xF5, 0x00, 0x40, 0x0C};
+  uint8_t rx_data[] = {0xF4, 0xF5, 0x01, 0x40, 0x49};
+
+  log.record_frame(1000, "TX ->", tx_data, sizeof(tx_data));
+  log.record_frame(1050, "RX <-", rx_data, sizeof(rx_data));
+
+  DiagServer diag;
+  openhvac_test::clear_diag_capture();
+  openhvac_test::set_diag_client_connected(diag, true);
+  log.dump_to(diag);
+
+  const std::string &dump = openhvac_test::get_diag_sent_text();
+  CHECK(dump.find("[+01.000s] TX -> [05B] F4 F5 00 40 0C") != std::string::npos);
+  CHECK(dump.find("[+01.050s] RX <- [05B] F4 F5 01 40 49") != std::string::npos);
+}
+
+TEST_CASE(flight_log_record_bus_frame_freeze_after_35s) {
+  FlightLogBuffer log;
+  uint8_t data[] = {0x01, 0x02, 0x03};
+
+  // Frame recorded after 35s must trigger freeze and not be recorded
+  log.record_frame(36000, "TX ->", data, sizeof(data));
+  CHECK(log.is_boot_frozen());
+  CHECK_EQ(log.get_boot_bytes_used(), 0u);
 }

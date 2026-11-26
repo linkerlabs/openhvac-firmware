@@ -6,47 +6,6 @@
 
 using namespace esphome::openhvac_core;
 
-TEST_CASE(test_circular_history_buffer) {
-  CircularHistory<int, 4> history{};
-
-  // 1. Initial empty state
-  CHECK_EQ(history.size(), 0u);
-  CHECK(history.empty());
-
-  // 2. Sequential pushes below capacity
-  history.push(10);
-  history.push(20);
-  CHECK_EQ(history.size(), 2u);
-  CHECK_FALSE(history.empty());
-  CHECK_EQ(history[0], 10);
-  CHECK_EQ(history[1], 20);
-
-  // 3. Fill to exact capacity
-  history.push(30);
-  history.push(40);
-  CHECK_EQ(history.size(), 4u);
-  CHECK_EQ(history[0], 10);  // Oldest
-  CHECK_EQ(history[3], 40);  // Newest
-
-  // 4. Overwrite oldest on overflow (push 50 and 60)
-  history.push(50);
-  CHECK_EQ(history.size(), 4u);  // Size remains capped at 4
-  CHECK_EQ(history[0], 20);      // 10 was dropped
-  CHECK_EQ(history[3], 50);
-
-  history.push(60);
-  CHECK_EQ(history.size(), 4u);
-  CHECK_EQ(history[0], 30);      // 20 was dropped
-  CHECK_EQ(history[1], 40);
-  CHECK_EQ(history[2], 50);
-  CHECK_EQ(history[3], 60);
-
-  // 5. Clear resets state
-  history.clear();
-  CHECK_EQ(history.size(), 0u);
-  CHECK(history.empty());
-}
-
 TEST_CASE(test_fifo_queue) {
   FifoQueue<int, 3> fifo{};
 

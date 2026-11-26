@@ -36,7 +36,7 @@ void BootLogZone::dump_to(DiagServer &stream) const {
   if (this->len > 0) {
     stream.send("=================================================================\r\n");
     char hdr[128];
-    snprintf(hdr, sizeof(hdr), "--- [2/3] BOOT HVAC LOG CAPTURE (%zu bytes / first %us) ---\r\n",
+    snprintf(hdr, sizeof(hdr), "--- BOOT HVAC LOG CAPTURE (%zu bytes / first %us) ---\r\n",
              this->len,
              static_cast<unsigned int>(flight_log::BOOT_FREEZE_TIME_MS / 1000));
     stream.send(hdr);
@@ -90,6 +90,53 @@ void FlightLogBuffer::record(uint32_t timestamp_ms, const char *tag, const char 
   this->boot_zone_.append(line_buf, len);
 }
 
+void FlightLogBuffer::record_frame(uint32_t timestamp_ms, const char *direction, const uint8_t *data, size_t len) {
+  if (data == nullptr || len == 0) {
+    return;
+  }
+
+  // Freeze boot zone once cold boot window expires
+  if (timestamp_ms >= flight_log::BOOT_FREEZE_TIME_MS) {
+    this->boot_zone_.frozen = true;
+    return;
+  }
+  if (this->boot_zone_.frozen) {
+    return;
+  }
+
+  char line_buf[256];
+  const char *dir = (direction != nullptr) ? direction : "??";
+  int offset = snprintf(line_buf, sizeof(line_buf), "[+%06.3fs] %s [%02zuB] ",
+                        timestamp_ms / 1000.0f, dir, len);
+  if (offset <= 0 || static_cast<size_t>(offset) >= sizeof(line_buf)) {
+    return;
+  }
+
+  for (size_t i = 0; i < len; i++) {
+    if (static_cast<size_t>(offset) + 4 >= sizeof(line_buf)) {
+      break;
+    }
+    int written = snprintf(line_buf + offset, sizeof(line_buf) - offset, "%02X ", data[i]);
+    if (written <= 0 || static_cast<size_t>(offset + written) >= sizeof(line_buf)) {
+      break;
+    }
+    offset += written;
+  }
+
+  if (static_cast<size_t>(offset) + 3 <= sizeof(line_buf)) {
+    line_buf[offset++] = '\r';
+    line_buf[offset++] = '\n';
+    line_buf[offset] = '\0';
+  } else if (sizeof(line_buf) >= 3) {
+    line_buf[sizeof(line_buf) - 3] = '\r';
+    line_buf[sizeof(line_buf) - 2] = '\n';
+    line_buf[sizeof(line_buf) - 1] = '\0';
+    offset = sizeof(line_buf) - 1;
+  }
+
+  this->boot_zone_.append(line_buf, offset);
+}
+
 void FlightLogBuffer::dump_to(DiagServer &stream) {
   if (!stream.is_client_connected()) {
     return;
@@ -104,6 +151,7 @@ void FlightLogBuffer::clear() {
 #else  // OPENHVAC_ENABLE_FLIGHT_LOG == 0
 
 void FlightLogBuffer::record(uint32_t, const char *, const char *, size_t) {}
+void FlightLogBuffer::record_frame(uint32_t, const char *, const uint8_t *, size_t) {}
 void FlightLogBuffer::dump_to(DiagServer &) {}
 void FlightLogBuffer::clear() {}
 

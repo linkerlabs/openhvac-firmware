@@ -111,11 +111,12 @@ void OpenHVACCore::bootstrap_hardware() {
 
 void OpenHVACCore::wire_subsystems() {
 #ifdef USE_ESP32
-  // 1. Bus Frame Snoop Callback: activity wink & verbose telemetry
+  // 1. Bus Frame Snoop Callback: activity wink, boot flight log, & verbose telemetry
   this->bus_monitor_.set_frame_callback([this](const BusFrameEvent &e) {
     if (e.dir == BusDirection::RX) {
       this->status_led_.trigger_activity_wink(e.timestamp_ms);
     }
+    this->telemetry_.record_bus_frame(e.timestamp_ms, bus_direction_str(e.dir), e.data, e.len);
     if (this->telemetry_.is_verbose_debug()) {
       this->telemetry_.log_uart_frame(bus_direction_str(e.dir), e.data, e.len);
     }
@@ -134,7 +135,6 @@ void OpenHVACCore::wire_subsystems() {
   this->diag_server_.set_on_connect([this](DiagServer &stream) {
     BootBanner::dump(*this, &stream);
     this->telemetry_.dump_flight_log(stream);
-    this->bus_monitor_.dump_history_to(stream);
     this->bus_monitor_.clear_pending();
   });
 

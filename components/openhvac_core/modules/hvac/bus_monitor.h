@@ -62,28 +62,6 @@ struct UartErrorCounters {
 };
 
 template <typename T, size_t N>
-struct CircularHistory {
-  T items[N]{};
-  size_t head{0};
-  size_t count{0};
-
-  void push(const T &item) {
-    this->items[this->head] = item;
-    this->head = (this->head + 1) % N;
-    if (this->count < N) this->count++;
-  }
-
-  size_t size() const { return this->count; }
-  bool empty() const { return this->count == 0; }
-  void clear() { this->head = this->count = 0; }
-
-  const T &operator[](size_t i) const {
-    size_t start = (this->head + N - this->count) % N;
-    return this->items[(start + i) % N];
-  }
-};
-
-template <typename T, size_t N>
 struct FifoQueue {
   T items[N]{};
   size_t read_idx{0};
@@ -163,7 +141,6 @@ class BusMonitor {
   void snoop_rx(const uint8_t *data, size_t len);
   void record_frame(BusDirection dir, const uint8_t *data, size_t len);
   void drain_to(DiagServer &stream);
-  void dump_history_to(DiagServer &stream);
   void clear_pending() { this->pending_.clear(); }
 
   // Hardware counters & Activity stats
@@ -217,9 +194,8 @@ class BusMonitor {
   uint8_t consecutive_dropped_polls_{0};
   const char *disconnect_reason_{"active"};
 
-  // Fixed rolling buffer of sniffer frames (Flight Recorder)
+  // Live sniffer frame queue
   static constexpr size_t MAX_SNIFFER_FRAMES = 8;
-  CircularHistory<BusFrame, MAX_SNIFFER_FRAMES> history_{};
   FifoQueue<BusFrame, MAX_SNIFFER_FRAMES> pending_{};
 };
 
