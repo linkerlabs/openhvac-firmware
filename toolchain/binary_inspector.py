@@ -6,6 +6,13 @@ from pathlib import Path
 
 MAGIC_ESP_APP_DESC = 0xABCD5432
 MAGIC_OPENHVAC_DESC = 0x4F485643  # "OHVC" in ASCII
+OPENHVAC_DESC_OFFSET_APP = 0x120  # fixed offset of the OpenHVAC descriptor in every app image
+OPENHVAC_DESC_SIZE = 80
+OPENHVAC_DESC_STRUCT_VERSION = 1
+
+
+class DescriptorGuardError(RuntimeError):
+    """The app image has no valid OpenHVAC descriptor at the fixed offset the device reads it from."""
 
 try:
     from .brands import (
@@ -33,6 +40,38 @@ def get_brand_profiles() -> list[tuple[str, str, str]]:
 
 # Dynamic brand profiles derived from YAML definitions
 BRAND_PROFILES = get_brand_profiles()
+
+
+def check_fixed_offset_descriptor(data: bytes) -> str | None:
+    """Mirror of the device check (is_descriptor_valid at OPENHVAC_DESC_OFFSET_APP). None = valid, else the reason.
+
+    The firmware reads exactly these 80 bytes at 0x120 of the inactive slot and rejects the image if they are not a
+    valid descriptor, so a build whose image fails this check could never be installed over the air.
+    """
+    end = OPENHVAC_DESC_OFFSET_APP + OPENHVAC_DESC_SIZE
+    if len(data) < end:
+        return f"image is {len(data)} bytes, shorter than the descriptor end (0x{end:X})"
+    magic, struct_version, _hw_family, _flags, brand, version = struct.unpack(
+        "<IBBH16s16s", data[OPENHVAC_DESC_OFFSET_APP : OPENHVAC_DESC_OFFSET_APP + 40]
+    )
+    if magic != MAGIC_OPENHVAC_DESC:
+        return f"magic at 0x{OPENHVAC_DESC_OFFSET_APP:X} is 0x{magic:08X}, expected 0x{MAGIC_OPENHVAC_DESC:08X}"
+    if struct_version != OPENHVAC_DESC_STRUCT_VERSION:
+        return f"descriptor struct_version is {struct_version}, expected {OPENHVAC_DESC_STRUCT_VERSION}"
+    if b"\x00" not in brand or brand[0] == 0:
+        return "descriptor brand is empty or not NUL-terminated"
+    if b"\x00" not in version:
+        return "descriptor firmware_version is not NUL-terminated"
+    return None
+
+
+def verify_fixed_offset_descriptor(filepath: Path) -> None:
+    """Raises DescriptorGuardError unless the app image carries a valid OpenHVAC descriptor at 0x120."""
+    with open(filepath, "rb") as f:
+        data = f.read(OPENHVAC_DESC_OFFSET_APP + OPENHVAC_DESC_SIZE)
+    reason = check_fixed_offset_descriptor(data)
+    if reason is not None:
+        raise DescriptorGuardError(f"{filepath.name}: no valid OpenHVAC descriptor at 0x{OPENHVAC_DESC_OFFSET_APP:X}: {reason}")
 
 
 def inspect_binary(filepath: Path) -> dict | None:

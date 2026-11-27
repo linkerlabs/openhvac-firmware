@@ -11,48 +11,10 @@
 #include "../platform_snapshot.h"
 #include "../lifecycle/system_evaluator.h"
 #include "../utils/bounded_json_writer.h"
+#include "../utils/build_epoch.h"
 
 namespace esphome {
 namespace openhvac_core {
-
-/// Converts compiler __DATE__ ("Mmm dd yyyy") and __TIME__ ("hh:mm:ss")
-/// into a Unix epoch timestamp at compile time with zero runtime or cache overhead.
-constexpr uint32_t parse_build_epoch(const char *date, const char *time) {
-  if (!date || !time) return 0;
-  uint32_t month = 1;
-  if (date[0] == 'J' && date[1] == 'a' && date[2] == 'n') month = 1;
-  else if (date[0] == 'F' && date[1] == 'e' && date[2] == 'b') month = 2;
-  else if (date[0] == 'M' && date[1] == 'a' && date[2] == 'r') month = 3;
-  else if (date[0] == 'A' && date[1] == 'p' && date[2] == 'r') month = 4;
-  else if (date[0] == 'M' && date[1] == 'a' && date[2] == 'y') month = 5;
-  else if (date[0] == 'J' && date[1] == 'u' && date[2] == 'n') month = 6;
-  else if (date[0] == 'J' && date[1] == 'u' && date[2] == 'l') month = 7;
-  else if (date[0] == 'A' && date[1] == 'u' && date[2] == 'g') month = 8;
-  else if (date[0] == 'S' && date[1] == 'e' && date[2] == 'p') month = 9;
-  else if (date[0] == 'O' && date[1] == 'c' && date[2] == 't') month = 10;
-  else if (date[0] == 'N' && date[1] == 'o' && date[2] == 'v') month = 11;
-  else if (date[0] == 'D' && date[1] == 'e' && date[2] == 'c') month = 12;
-
-  uint32_t day = (date[4] == ' ' ? 0 : static_cast<uint32_t>(date[4] - '0') * 10) +
-                 static_cast<uint32_t>(date[5] - '0');
-  uint32_t year = static_cast<uint32_t>(date[7] - '0') * 1000 +
-                  static_cast<uint32_t>(date[8] - '0') * 100 +
-                  static_cast<uint32_t>(date[9] - '0') * 10 +
-                  static_cast<uint32_t>(date[10] - '0');
-
-  uint32_t hour = static_cast<uint32_t>(time[0] - '0') * 10 + static_cast<uint32_t>(time[1] - '0');
-  uint32_t min = static_cast<uint32_t>(time[3] - '0') * 10 + static_cast<uint32_t>(time[4] - '0');
-  uint32_t sec = static_cast<uint32_t>(time[6] - '0') * 10 + static_cast<uint32_t>(time[7] - '0');
-
-  int32_t y = static_cast<int32_t>(year) - (month <= 2 ? 1 : 0);
-  int32_t era = (y >= 0 ? y : y - 399) / 400;
-  uint32_t yoe = static_cast<uint32_t>(y - era * 400);
-  uint32_t doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
-  uint32_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-  int32_t days = era * 146097 + static_cast<int32_t>(doe) - 719468;
-
-  return static_cast<uint32_t>(days) * 86400U + hour * 3600U + min * 60U + sec;
-}
 
 // 1. Static Invariant Identity Slice (~310B)
 // Polled strictly ONCE at boot / connection handshake. Never periodically polled.
@@ -336,6 +298,57 @@ struct SystemTelemetrySlice {
   }
 };
 
+// 7. Firmware History & Other-Slot Slice (~370B worst case)
+// What is installed in the other OTA slot, and what changed at this boot. On demand only.
+struct HistoryTelemetrySlice {
+  // The other OTA slot
+  char prev_slot[8]{"?"};
+  const char *prev_status{"pending"};
+  bool has_prev_image{false};  // an OpenHVAC image was read from the other slot
+  char prev_brand[FW_BRAND_LEN]{};
+  char prev_version[FW_VERSION_LEN]{};
+  char prev_commit[FW_COMMIT_LEN]{};
+  char prev_sha[FW_SHA_LEN]{};
+  uint32_t prev_built{0};
+  bool prev_official{false};
+
+  // The change detected at this boot
+  const char *last_change{"none"};
+  bool has_changed_from{false};  // false for none / first_install
+  char changed_from_brand[FW_BRAND_LEN]{};
+  char changed_from_version[FW_VERSION_LEN]{};
+  char changed_from_commit[FW_COMMIT_LEN]{};
+  char changed_from_sha[FW_SHA_LEN]{};
+  bool is_brand_switch{false};
+  bool recipe_cleared{false};
+
+  static HistoryTelemetrySlice capture(const PlatformSnapshot &snap);
+
+  template <typename W>
+  void serialize(W &w) const {
+    w.put("prev_slot", this->prev_slot);
+    w.put("prev_status", this->prev_status);
+    if (this->has_prev_image) {
+      w.put("prev_brand", this->prev_brand);
+      w.put("prev_version", this->prev_version);
+      w.put("prev_commit", this->prev_commit);
+      w.put("prev_sha", this->prev_sha);
+      w.put("prev_built", this->prev_built);
+      w.put("prev_official", this->prev_official);
+    }
+    w.put("last_change", this->last_change);
+    if (this->has_changed_from) {
+      w.put("changed_from_brand", this->changed_from_brand);
+      w.put("changed_from_version", this->changed_from_version);
+      w.put("changed_from_commit", this->changed_from_commit);
+      w.put("changed_from_sha", this->changed_from_sha);
+    }
+    if (this->is_brand_switch) {
+      w.put("recipe_cleared", this->recipe_cleared);
+    }
+  }
+};
+
 // Clean Backward-Compatibility Type Alias
 using BuildTelemetrySlice = OtaTelemetrySlice;
 using IdentityTelemetrySlice = StaticTelemetrySlice;
@@ -358,6 +371,7 @@ class TelemetryDispatcher {
    *     "power"  -> Granular Power Rail Diagnostics (on-demand).
    *     "bus"    -> Granular HVAC Bus Diagnostics (on-demand).
    *     "system" -> Granular System & Memory Diagnostics (on-demand).
+   *     "history" -> Other-slot image and last firmware change (on-demand).
    * - Zero Monolithic Bloat: The anti-pattern "all" composite is eliminated.
    */
   template <typename T>
@@ -397,6 +411,12 @@ class TelemetryDispatcher {
     if (subpath == "system") {
       auto w = make_bounded_writer<512>(root, "system");
       SystemTelemetrySlice::capture(snap).serialize(w);
+      return;
+    }
+
+    if (subpath == "history") {
+      auto w = make_bounded_writer<512>(root, "history");
+      HistoryTelemetrySlice::capture(snap).serialize(w);
       return;
     }
 

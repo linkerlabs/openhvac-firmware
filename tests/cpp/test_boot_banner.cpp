@@ -8,6 +8,7 @@
 #include "modules/power/power_monitor.h"
 #include "modules/hvac/bus_monitor.h"
 #include "modules/lifecycle/system_lifecycle.h"
+#include "modules/lifecycle/firmware_history.h"
 
 #include <cstdio>
 #include <string>
@@ -258,4 +259,42 @@ TEST_CASE(test_banner_health_compact_line_is_stable) {
   CHECK_EQ(std::string(buf),
            "[SYS-HEALTH] up=45s | heap=100.0KB(min:90.0K) | maxblk=50.0K | loop=7ms(max:21ms) | "
            "rail=3.30V(dip:+12dmV) | wifi=-60dBm | uart_err=10");
+}
+
+TEST_CASE(test_banner_shows_firmware_change_and_other_slot_lines) {
+  BannerFixture f;
+
+  // Defaults: nothing changed, other slot not inspected yet
+  std::string out = tcp_dump(f);
+  CHECK(contains(out, " Active Boot Slot : ota_0\r\n Firmware Change  : none\r\n Other Slot       : ? pending\r\n"));
+
+  // A detected update and an inspected other slot
+  PlatformSnapshot snap = f.snap();
+  FirmwareIdentity before = make_firmware_identity("hisense", "0.1.0-alpha.5", "abc1234", 0, "cab92a4b00000000");
+  snap.history.last_change = classify_firmware_change(&before, make_firmware_identity("hisense", "0.1.0-alpha.6", "c71e371", 0),
+                                                      nullptr, false, false);
+  SlotInspectionResult other;
+  other.inactive_slot = "ota_1";
+  other.is_safe_to_boot = true;
+  other.found_brand = "mitsubishi";
+  other.desc_version = "0.1.0-alpha.6";
+  other.desc_commit = "c71e371";
+  other.short_sha = "50b7150d00000000";
+  snap.history.other_slot = other_slot_info_from_inspection(other, "ota_0");
+
+  DiagServer diag;
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump(snap, &diag);
+  out = openhvac_test::get_diag_sent_text();
+  CHECK(contains(out, " Firmware Change  : update from hisense 0.1.0-alpha.5 (abc1234) [cab92a4b]\r\n"));
+  CHECK(contains(out, " Other Slot       : ota_1 bootable mitsubishi 0.1.0-alpha.6 (c71e371) [50b7150d]\r\n"));
+  // The jig token is untouched
+  CHECK(contains(out, "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0"));
+
+  // First install
+  snap.history.last_change = FirmwareChange{};
+  snap.history.last_change.kind = FirmwareChangeKind::FIRST_INSTALL;
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump(snap, &diag);
+  CHECK(contains(openhvac_test::get_diag_sent_text(), " Firmware Change  : first install\r\n"));
 }

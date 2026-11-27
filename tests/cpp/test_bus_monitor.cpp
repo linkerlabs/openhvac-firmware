@@ -658,3 +658,32 @@ TEST_CASE(test_bus_monitor_no_activity_disconnect_reason_side_effect) {
   fresh.loop(0);
   CHECK_EQ(std::string(fresh.get_disconnect_reason()), "active");
 }
+
+TEST_CASE(test_forget_recipe_of_previous_brand) {
+  MemStore store;
+
+  // The old brand saved a recipe
+  BusMonitor old_brand;
+  old_brand.set_recipe_store(&store);
+  old_brand.set_brand("hisense");
+  old_brand.set_compiled_base(9600, 0, 1);
+  CHECK(old_brand.apply_recipe("HS-RECIPE", RECIPE_OVR_INV_RX, 9600, 0, 1, true, false));
+  CHECK(store.has);
+
+  // The new brand boots: the record is ignored (wrong brand tag) but still sitting in NVS
+  BusMonitor bus;
+  setup_mitsubishi(bus, store);
+  CHECK_FALSE(bus.load_recipe());
+  CHECK(store.has);
+
+  // The brand-switch cleanup erases it and reports that a record existed
+  CHECK(bus.forget_recipe_of_previous_brand());
+  CHECK_FALSE(store.has);
+  CHECK_EQ(store.erases, 1);
+  CHECK_EQ(bus.get_recipe_id(), "");
+  CHECK_EQ(std::string(bus.get_recipe_source()), "compiled");
+  CHECK_EQ(bus.get_effective_baud(), 2400u);  // back on the compiled base
+
+  // Nothing left to forget the second time
+  CHECK_FALSE(bus.forget_recipe_of_previous_brand());
+}

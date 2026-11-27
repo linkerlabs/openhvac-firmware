@@ -58,6 +58,14 @@
                "free_heap_kb", "min_heap_kb", "free_block_kb", "heap_frag_pct", "internal_temp_c",
                "wifi_rssi", "uptime_s"],
       "conditional": ["free_heap_kb", "min_heap_kb", "free_block_kb", "heap_frag_pct", "internal_temp_c"]
+    },
+    "history": {
+      "keys": ["prev_slot", "prev_status", "prev_brand", "prev_version", "prev_commit", "prev_sha", "prev_built",
+               "prev_official", "last_change", "changed_from_brand", "changed_from_version",
+               "changed_from_commit", "changed_from_sha", "recipe_cleared"],
+      "conditional": ["prev_brand", "prev_version", "prev_commit", "prev_sha", "prev_built", "prev_official",
+                      "changed_from_brand", "changed_from_version", "changed_from_commit", "changed_from_sha",
+                      "recipe_cleared"]
     }
   },
   "events": {
@@ -81,7 +89,11 @@
       "bus_disconnected": {"keys": ["polarity_inverted", "reason", "bus_status"], "conditional": ["bus_status"]},
       "bus_connected": {"keys": ["polarity_inverted", "reason", "bus_status"], "conditional": ["bus_status"]},
       "profile_mismatch": {"keys": ["expected", "detected"], "conditional": []},
-      "ota_rejected": {"keys": ["reason", "found_brand", "running_brand"], "conditional": []}
+      "ota_rejected": {"keys": ["reason", "found_brand", "running_brand", "after_reboot"], "conditional": []},
+      "firmware_changed": {
+        "keys": ["kind", "from_brand", "from_version", "from_commit", "from_sha", "slot", "recipe_cleared"],
+        "conditional": ["from_brand", "from_version", "from_commit", "from_sha", "recipe_cleared"]
+      }
     }
   }
 }

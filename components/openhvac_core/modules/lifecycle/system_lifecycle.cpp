@@ -1,11 +1,13 @@
 #include "system_lifecycle.h"
 #include "ota_slot_manager.h"
 #include "system_rtc_store.h"
+#include "../utils/console_uart.h"
 #include "../../openhvac_config.h"
 #include "../hardware/openhvac_hal.h"
 #include "../diagnostics/fault_injector.h"
 #include "esphome/core/hal.h"
 #include <cstdio>
+#include <cstring>
 
 #ifdef USE_ESP32
 #include <esp_system.h>
@@ -114,6 +116,17 @@ void SystemLifecycle::init(uint32_t current_token) {
     uint32_t prev_rollback_count = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.rollback_count : 0;
     uint32_t prev_pending_alert = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.pending_alert : 0;
     uint32_t prev_fail_code = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.last_fail_reset_code : 0;
+    // Hand-over notes written by the previous boot (possibly of another image) must survive the image change:
+    // a manual revert and an OTA rejection are exactly the cases where the next boot runs a different image.
+    const bool had_notes = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC);
+    const uint32_t prev_revert_pending = had_notes ? s_system_rtc.revert_pending : 0;
+    const uint32_t prev_rejection_pending = had_notes ? s_system_rtc.rejection_pending : 0;
+    char prev_rejection_reason[sizeof(s_system_rtc.rejection_reason)] = {};
+    char prev_rejection_brand[sizeof(s_system_rtc.rejection_found_brand)] = {};
+    if (had_notes && prev_rejection_pending == 1) {
+      memcpy(prev_rejection_reason, s_system_rtc.rejection_reason, sizeof(prev_rejection_reason) - 1);
+      memcpy(prev_rejection_brand, s_system_rtc.rejection_found_brand, sizeof(prev_rejection_brand) - 1);
+    }
 
     s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
     s_system_rtc.firmware_token = current_token;
@@ -126,6 +139,10 @@ void SystemLifecycle::init(uint32_t current_token) {
     s_system_rtc.rollback_count = prev_rollback_count;
     s_system_rtc.pending_alert = prev_pending_alert;
     s_system_rtc.last_fail_reset_code = prev_fail_code;
+    s_system_rtc.revert_pending = (prev_revert_pending == 1) ? 1 : 0;
+    s_system_rtc.rejection_pending = (prev_rejection_pending == 1) ? 1 : 0;
+    memcpy(s_system_rtc.rejection_reason, prev_rejection_reason, sizeof(prev_rejection_reason));
+    memcpy(s_system_rtc.rejection_found_brand, prev_rejection_brand, sizeof(prev_rejection_brand));
   } else {
     // Normal warm restart, crash recovery, or watchdog reboot of the same firmware image.
     s_system_rtc.boot_count++;
@@ -269,6 +286,7 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
           s_system_rtc.trial_active = 0;
         }
 #ifdef USE_ESP32
+        console_uart::flush(200);
         esp_ota_mark_app_invalid_rollback_and_reboot();
 #endif
         return;

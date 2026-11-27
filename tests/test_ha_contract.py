@@ -205,6 +205,23 @@ class TestHaContract(unittest.TestCase):
     def test_events_match_firmware(self):
         self.assertEqual(diff_events(self.contract, _read(EVENTS_H), _read(EVENTS_CPP)), [])
 
+    def test_event_payload_capacity_covers_every_event(self):
+        """mac + event + every documented key must fit the static payload (put() silently drops overflow)."""
+        events_h = _read(EVENTS_H)
+        default = int(re.search(r"struct EventPayloadCapacity \{\s*static constexpr size_t value = (\d+);", events_h).group(1))
+        special = {k: int(v) for k, v in re.findall(
+            r"struct EventPayloadCapacity<(\w+)> \{\s*static constexpr size_t value = (\d+);", events_h)}
+        for struct, (keys, _cond) in parse_event_payloads(events_h).items():
+            capacity = special.get(struct, default)
+            self.assertLessEqual(2 + len(keys), capacity, f"{struct}: {2 + len(keys)} entries exceed payload capacity {capacity}")
+        self.assertEqual(special.get("FirmwareChangedEvent"), 9)
+
+    def test_firmware_changed_and_history_carry_the_build_sha(self):
+        self.assertIn("from_sha", self.contract["events"]["types"]["firmware_changed"]["keys"])
+        for key in ("prev_sha", "changed_from_sha"):
+            self.assertIn(key, self.contract["telemetry"]["history"]["keys"])
+            self.assertIn(key, self.contract["telemetry"]["history"]["conditional"])
+
     def test_contract_version_matches_cpp_constant(self):
         self.assertEqual(self.contract["contract_version"], parse_contract_version(_read(CONFIG_H)))
 
@@ -227,7 +244,7 @@ class TestHaContract(unittest.TestCase):
         self.assertTrue(any("zzz_new" in d for d in diff_telemetry(self.contract, drifted)))
 
     def test_detects_new_event_key(self):
-        drifted = _read(EVENTS_H).replace("data.put(event_keys::SLOT, (e.active_slot", "data.put(event_keys::MAC, 1);\n  data.put(event_keys::SLOT, (e.active_slot", 1)
+        drifted = _read(EVENTS_H).replace("data.put(event_keys::SLOT, (!e.active_slot", "data.put(event_keys::MAC, 1);\n  data.put(event_keys::SLOT, (!e.active_slot", 1)
         self.assertTrue(any("event[flash_stability_sealed]" in d for d in diff_events(self.contract, drifted, _read(EVENTS_CPP))))
 
 

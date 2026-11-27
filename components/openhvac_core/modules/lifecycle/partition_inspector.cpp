@@ -2,11 +2,14 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdio>
+#include <memory>
 #include "../../openhvac_config.h"
 #include "../hardware/hardware_identity.h"
 #include "../hardware/openhvac_descriptor.h"
+#include "../utils/build_epoch.h"
 
 #ifdef USE_ESP32
+#include <new>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_image_format.h>
@@ -87,8 +90,28 @@ std::string resolve_inactive_slot_status(const SlotInspectionResult &res) {
   return "Invalid / Incompatible";
 }
 
-SlotInspectionResult PartitionInspector::inspect_inactive_slot() {
+#ifdef USE_ESP32
+// Stack budget: the headers-only inspection runs inside ESPHome's OTA completion callback on the 8 KB loop task (about
+// 4.5 KB of headroom there), so it keeps its footprint to a few hundred bytes: the 80-byte descriptor on the stack,
+// and the 256-byte app descriptor plus the ~200-byte image metadata in one short-lived heap block. It reads the
+// descriptor from its fixed offset (OPENHVAC_DESC_OFFSET_APP) and never scans the image. The full inspection also
+// runs esp_image_verify (hash over the whole image, the deepest call); that one is used only from the plain loop,
+// once per boot, never inside a callback.
+namespace {
+struct InspectionScratch {
+  esp_app_desc_t app_desc;
+  esp_image_metadata_t img_data;
+};
+}  // namespace
+#endif
+
+SlotInspectionResult PartitionInspector::inspect_inactive_slot() { return inspect_slot(true); }
+
+SlotInspectionResult PartitionInspector::inspect_inactive_slot_headers_only() { return inspect_slot(false); }
+
+SlotInspectionResult PartitionInspector::inspect_slot(bool verify_image) {
 #ifndef USE_ESP32
+  (void) verify_image;
   SlotInspectionResult res;
   res.rejection_reason = "Host environment (physical flash partition unavailable)";
   return res;
@@ -128,27 +151,37 @@ SlotInspectionResult PartitionInspector::inspect_inactive_slot() {
     }
   }
 
-  // 2. Full flash segment and SHA-256 cryptographic verification
-  esp_partition_pos_t part_pos;
-  part_pos.offset = next->address;
-  part_pos.size = next->size;
-
-  esp_image_metadata_t img_data;
-  img_data.start_addr = part_pos.offset;
-
-  esp_err_t verify_err = esp_image_verify(ESP_IMAGE_VERIFY_SILENT, &part_pos, &img_data);
-  if (verify_err != ESP_OK) {
-    res.is_empty = (verify_err == ESP_ERR_IMAGE_INVALID);
-    char buf[128];
-    snprintf(buf, sizeof(buf), "Image validation failed: %s (empty/corrupted flash)",
-             esp_err_to_name(verify_err));
-    res.rejection_reason = buf;
-    res.reject_code = REJECT_CODE_INVALID_IMAGE;
+  InspectionScratch *scratch = new (std::nothrow) InspectionScratch;
+  if (scratch == nullptr) {
+    res.rejection_reason = "Out of memory for slot inspection";
     return res;
+  }
+  std::unique_ptr<InspectionScratch> scratch_owner(scratch);
+
+  // 2. Full flash segment and SHA-256 cryptographic verification. Skipped right after an OTA: esp_ota_end() has already
+  //    validated the whole image before ESPHome activated it, and this path runs inside the OTA callback.
+  if (verify_image) {
+    esp_partition_pos_t part_pos;
+    part_pos.offset = next->address;
+    part_pos.size = next->size;
+
+    esp_image_metadata_t &img_data = scratch->img_data;
+    img_data.start_addr = part_pos.offset;
+
+    esp_err_t verify_err = esp_image_verify(ESP_IMAGE_VERIFY_SILENT, &part_pos, &img_data);
+    if (verify_err != ESP_OK) {
+      res.is_empty = (verify_err == ESP_ERR_IMAGE_INVALID);
+      char buf[128];
+      snprintf(buf, sizeof(buf), "Image validation failed: %s (empty/corrupted flash)",
+               esp_err_to_name(verify_err));
+      res.rejection_reason = buf;
+      res.reject_code = REJECT_CODE_INVALID_IMAGE;
+      return res;
+    }
   }
 
   // 3. Inspect application descriptor
-  esp_app_desc_t app_desc;
+  esp_app_desc_t &app_desc = scratch->app_desc;
   esp_err_t desc_err = esp_ota_get_partition_description(next, &app_desc);
   if (desc_err != ESP_OK) {
     res.rejection_reason = "Failed to extract ESP-IDF app descriptor";
@@ -177,34 +210,13 @@ SlotInspectionResult PartitionInspector::inspect_inactive_slot() {
     return res;
   }
 
-  // Parse OpenHVAC descriptor inside the inactive binary
-  uint8_t buffer[4096];
+  // The OpenHVAC descriptor lives at one fixed offset of every OpenHVAC image. Read exactly those 80 bytes: no scanning,
+  // no 4 KB buffer. No valid descriptor there means this is not an OpenHVAC image.
   OpenHvacBinaryDescriptor found_desc{};
-  bool descriptor_found = false;
-
-  // Fast-path: Check known fixed offset in ESP32 app binary (0x120)
-  if (esp_partition_read(next, 0, buffer, sizeof(buffer)) == ESP_OK &&
-      sizeof(buffer) >= OPENHVAC_DESC_OFFSET_APP + sizeof(OpenHvacBinaryDescriptor)) {
-    const auto *candidate = reinterpret_cast<const OpenHvacBinaryDescriptor *>(buffer + OPENHVAC_DESC_OFFSET_APP);
-    if (is_descriptor_valid(*candidate)) {
-      found_desc = *candidate;
-      descriptor_found = true;
-    }
-  }
-
-  if (!descriptor_found) {
-    for (size_t offset = 0; offset < std::min((size_t)next->size, (size_t)(1024 * 1024)); offset += sizeof(buffer)) {
-      if (esp_partition_read(next, offset, buffer, sizeof(buffer)) != ESP_OK) {
-        break;
-      }
-      const auto *desc = find_descriptor_in_buffer(buffer, sizeof(buffer));
-      if (desc != nullptr) {
-        found_desc = *desc;
-        descriptor_found = true;
-        break;
-      }
-    }
-  }
+  uint8_t raw_desc[sizeof(OpenHvacBinaryDescriptor)];
+  const bool descriptor_found =
+      esp_partition_read(next, OPENHVAC_DESC_OFFSET_APP, raw_desc, sizeof(raw_desc)) == ESP_OK &&
+      read_descriptor_from_bytes(raw_desc, sizeof(raw_desc), found_desc);
 
   // An image without an OpenHVAC descriptor is rejected: it cannot prove which HVAC protocol it speaks.
   // Recovery for non-OpenHVAC images is USB / jig only.
@@ -212,6 +224,17 @@ SlotInspectionResult PartitionInspector::inspect_inactive_slot() {
       evaluate_descriptor_verdict(descriptor_found ? &found_desc : nullptr, &res.found_brand);
   if (descriptor_found) {
     res.is_official = is_official_build(found_desc);
+    // The descriptor fields are fixed arrays without a guaranteed terminator: bound every read.
+    res.desc_version.assign(found_desc.firmware_version, strnlen(found_desc.firmware_version, sizeof(found_desc.firmware_version)));
+    res.desc_commit.assign(found_desc.git_commit, strnlen(found_desc.git_commit, sizeof(found_desc.git_commit)));
+    char date[sizeof(found_desc.build_date) + 1] = {};
+    char time[sizeof(found_desc.build_time) + 1] = {};
+    memcpy(date, found_desc.build_date, sizeof(found_desc.build_date));
+    memcpy(time, found_desc.build_time, sizeof(found_desc.build_time));
+    // parse_build_epoch needs the full "Mmm dd yyyy" / "hh:mm:ss" shapes; anything shorter means "unknown".
+    if (strlen(date) == 11 && strlen(time) == 8) {
+      res.desc_build_time = parse_build_epoch(date, time);
+    }
   }
   if (verdict == DescriptorVerdict::NO_DESCRIPTOR) {
     res.reject_code = REJECT_CODE_NO_DESCRIPTOR;

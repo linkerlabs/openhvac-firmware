@@ -1,5 +1,6 @@
 #include "system_info.h"
 #include "openhvac_math.h"
+#include "build_epoch.h"
 #include "../../openhvac_config.h"
 #include <cstdio>
 #include <cstring>
@@ -79,6 +80,30 @@ bool get_short_sha(char *out_buf, size_t out_len) {
 #endif
   snprintf(out_buf, out_len, "unknown");
   return false;
+}
+
+bool get_build_sha(char *out_buf, size_t out_len) {
+  if (out_buf == nullptr || out_len == 0) {
+    return false;
+  }
+  out_buf[0] = '\0';
+  if (out_len < 17) {
+    return false;
+  }
+#ifndef USE_ESP32
+  snprintf(out_buf, out_len, "0000000000000000");
+  return true;
+#else
+  const esp_app_desc_t *app_desc = esp_app_get_description();
+  if (app_desc == nullptr) {
+    return false;
+  }
+  for (size_t i = 0; i < 8; ++i) {
+    snprintf(&out_buf[i * 2], 3, "%02x", app_desc->app_elf_sha256[i]);
+  }
+  out_buf[16] = '\0';
+  return true;
+#endif
 }
 
 std::string get_short_sha() {
@@ -184,6 +209,10 @@ float get_internal_temp_c() {
   }
 #endif
   return NAN;
+}
+
+uint32_t get_build_epoch() {
+  return parse_build_epoch(__DATE__, __TIME__);
 }
 
 const char *get_firmware_version() {

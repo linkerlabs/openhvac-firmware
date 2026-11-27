@@ -200,7 +200,9 @@ waits 200 ms and restarts. The swapped-to image then runs as a trial like any ot
 
 ### 3.3 Inactive Slot Inspection (`PartitionInspector`)
 
-`inspect_inactive_slot()` walks these steps and stops at the first failure, recording `rejection_reason`:
+`inspect_inactive_slot()` walks these steps and stops at the first failure, recording `rejection_reason`. It has two
+depths: the **full** inspection below (once per boot, from the plain loop) and a **headers-only** one for the OTA-completed
+guard that skips step 3 (see "Guard on the normal update paths").
 
 1. Resolve the other OTA slot. None found: reject.
 2. Image state `INVALID` or `ABORTED`: **condemned**, reject.
@@ -208,8 +210,9 @@ waits 200 ms and restarts. The swapped-to image then runs as a trial like any ot
    image is simply invalid.
 4. Read the ESP-IDF app descriptor (version, date, project name, ELF SHA).
 5. Project name must be the canonical or the legacy OpenHVAC project name.
-6. Look for the OpenHVAC descriptor: first at the fixed offset `0x120`, then by scanning up to the first 1 MB.
-   The verdict is the pure function `evaluate_descriptor_verdict(descriptor_or_null, found_brand_out)`:
+6. Read the OpenHVAC descriptor at the fixed offset `0x120`: exactly 80 bytes, no scanning and no large buffer. The build
+   toolchain fails any build whose `.ota.bin` has no valid descriptor there (`toolchain/binary_inspector.py`
+   `verify_fixed_offset_descriptor`, called from `stage_brand_artifacts`). The verdict is the pure function `evaluate_descriptor_verdict(descriptor_or_null, found_brand_out)`:
    - **No descriptor: rejected** (`is_safe_to_boot=false`, reason `No OpenHVAC descriptor`, code `no_descriptor`).
      Recovery for non-OpenHVAC images is USB or the factory jig only.
    - Descriptor present: accepted, whatever the HVAC brand. OpenHVAC is a universal multi-brand dongle, so a
@@ -230,7 +233,11 @@ never consult the inspector. `OpenHVACCore::setup()` therefore registers a liste
 (`ota::get_global_ota_callback()->add_global_state_listener`, enabled with `USE_OTA_STATE_LISTENER` from
 `components/openhvac_core/__init__.py`). On `OTA_COMPLETED`:
 
-1. Re-inspect the slot that was just written, bypassing the 10 s cache.
+1. Re-inspect the slot that was just written with the **headers-only** inspection (`inspect_inactive_slot_after_ota()`).
+   It does not call `esp_image_verify`: ESPHome's `IDFOTABackend::end()` calls `esp_ota_end()` (checksum / SHA,
+   `ESP_ERR_OTA_VALIDATE_FAILED` on failure) and only then `esp_ota_set_boot_partition()`, so the image is already known
+   to be intact when `OTA_COMPLETED` arrives. Only the app descriptor (project name) and the 80-byte OpenHVAC descriptor are
+   read. The guard therefore rejects exactly two things: no OpenHVAC descriptor and a different project.
 2. If otadata now selects that slot and the inspection is not safe (`decide_ota_guard`), call
    `esp_ota_set_boot_partition(running)`, erase the first 4 KB of the rejected slot so a later trial rollback cannot
    fall back onto it, print one `fputs` line and dispatch the immediate `ota_rejected` event
@@ -241,8 +248,11 @@ Timing, from the 2026.10.2 sources: native OTA calls `notify_state_(OTA_COMPLETE
 after `backend_->end()` and before `delay(100)` and `App.safe_reboot()` (`esphome/ota/ota_esphome.cpp`). `web_server`
 OTA calls `notify_state_deferred_(OTA_COMPLETED)` and schedules the reboot with `set_timeout(100)`
 (`web_server/ota/ota_web_server.cpp`); the scheduler drains the defer queue before timers, so the listener runs first.
-Cost: `esp_image_verify` over a roughly 1 MB image plus a 4 KB descriptor read, estimated at 100 to 300 ms (not
-measured on hardware), once per OTA, on the loop task.
+Stack budget: this runs inside ESPHome's OTA handler on the 8 KB loop task with about 4.5 KB of headroom. An earlier
+version (4 KB scan buffer on the stack plus `esp_image_verify`) overflowed it on every OTA ("A stack overflow in task
+loopTask has been detected"; the old image kept running). The headers-only path keeps a few hundred bytes of stack: the
+80-byte descriptor, with the 256-byte app descriptor and the image metadata in a short-lived heap block. The full
+inspection (with `esp_image_verify`) never runs inside a callback.
 
 Limits: the OTA client already received a success response, so the device simply comes back on the old firmware;
 `ota_rejected` is the signal. The event is sent best effort before the reboot and is lost if the API client is not
@@ -250,6 +260,23 @@ connected.
 
 `resolve_inactive_slot_status()` turns the result into `Ready for Swap`, `Empty / Unwritten`, `Condemned ...` or the
 specific rejection text.
+
+#### Once-per-boot inspection and the other-slot record (closes F-09)
+
+The inactive slot only changes through an OTA, and an OTA reboots, so `OtaSlotManager::inspect_inactive_slot()` inspects
+**once per boot** and keeps the result (the 10 s re-inspection cache is gone). Callers:
+
+| Caller | When | Cost |
+| :--- | :--- | :--- |
+| `OpenHVACCore::tick_other_slot_inspection` | one shot, 30 s after Wi-Fi association (`OTHER_SLOT_SCAN_DELAY_MS`) | one full inspection on the loop task |
+| `detect_firmware_change` | at boot, only when there is no history record (once in a device's life, see 3.5) | one full inspection in `setup()` |
+| `is_swap_ready()`, `execute_safe_slot_swap()`, slot getters | when the user asks; they inspect now if still pending | one full inspection if not done yet |
+| OTA-completed guard | after an OTA | headers-only, never cached |
+
+Until the first inspection the other slot reports `pending`. The result is exposed as `OtherSlotInfo` (fixed char arrays:
+slot label, status `pending | bootable | empty | invalid | condemned`, and brand, version, commit, build time, official flag
+when an OpenHVAC descriptor was read) through `PlatformSnapshot::history` into the `history` telemetry subpath and the boot
+banner. A condemned slot is reported without brand details because the inspection stops at the condemned check.
 
 ### 3.4 RTC Store Semantics
 
@@ -259,6 +286,45 @@ firmware identity (first 4 bytes of the app ELF SHA-256) also counts as a fresh 
 `unstable_reboot_count = 1`) while an active trial latch, fallback address and unacknowledged rollback alert are kept.
 
 Consequence: `rollback_count` and `boot_count` are **per power session**, not lifetime totals.
+
+Two hand-over notes also live in the RTC store and survive the image change (the fresh-image branch of
+`SystemLifecycle::init` keeps them): `revert_pending` (set by `execute_safe_slot_swap` just before the reboot, consumed once at
+the next boot so it reports `revert`) and `rejection_pending` with `rejection_reason` / `rejection_found_brand` (set by the
+OTA guard, consumed once at the next boot to re-send `ota_rejected` with `after_reboot: true`).
+
+### 3.5 Firmware History & Change Classification (`firmware_history.h`)
+
+OpenHVAC is a universal multi-brand dongle, so after every firmware change Home Assistant needs to know what changed.
+
+**NVS record.** Namespace `fw_history`, key `last_boot`: an 83-byte packed `FirmwareHistoryRecord` (`magic 'F'`, `record_ver 2`,
+`brand[16]`, `version[24]`, `commit[16]`, `sha[17]`, `build_time u32`, CRC-32 over the preceding bytes). `sha` is the image build SHA:
+the first 8 bytes of `esp_app_desc_t::app_elf_sha256` as 16 lowercase hex chars (the value the banner prints as "Firmware Build SHA";
+every `-dirty` desk build has the same commit, so the SHA is what tells builds apart). A version-1 record (66 bytes, no SHA) still loads
+with an unknown (empty) SHA and is rewritten once. A record with a wrong length, magic, version or CRC counts as "no record". It is read in `OpenHVACCore::detect_firmware_change()` (after `wire_subsystems`, before
+the boot banner) and the running identity is written **only if it differs** from the record (brand, version, commit or build SHA), so a
+normal reboot never touches flash. The running identity comes from the build macros and `system_info::get_build_epoch()`.
+
+**Classification** (`classify_firmware_change`, pure and table-tested in `tests/cpp/test_firmware_history.cpp`), first match wins:
+
+| # | Rule | Kind | `from` |
+| :-: | :--- | :--- | :--- |
+| 1 | the lifecycle detected a rollback | `rollback` | the record (the image that failed) |
+| 2 | RTC `revert_pending` (manual `rollback_boot_slot`) | `revert` | the record (the image the user left) |
+| 3 | no record, other slot holds an OpenHVAC image | rules 4 to 7 against the other slot | other slot |
+| 3 | no record, no image in the other slot | `first_install` | none |
+| 4 | brand differs (normalized: lower case, `openhvac-` stripped) | `brand_switch` (wins even if the version also differs) | record |
+| 5 | SemVer greater / lower (full SemVer 2.0 precedence, `v` prefix and build metadata ignored) | `update` / `downgrade` | record |
+| 6 | same version (or not SemVer), and (different commit **or** both SHAs known and different) | `rebuild` | record |
+| 7 | identical (equal SHA whenever both SHAs are known; an unknown SHA never counts as different) | `none` (no event) | none |
+
+`0.1.0-alpha.6 < 0.1.0-alpha.10 < 0.1.0-beta < 0.1.0`. Versions that do not parse as SemVer fall through to the commit check.
+
+**Brand switch cleanup.** The one call site is `OpenHVACCore::detect_firmware_change()`:
+`change.recipe_cleared = this->bus_monitor_.forget_recipe_of_previous_brand();` (see `hvac_bus_monitor_and_recipes.md`).
+
+**Reporting.** The change is announced by the latched `firmware_changed` event (once per boot, held until Home Assistant
+connects), stored in `PlatformSnapshot::history.last_change` for the `history` telemetry subpath, and printed in the boot banner
+as `Firmware Change` and `Other Slot` lines after `Active Boot Slot`.
 
 ### 3.5 Verdicts (`SystemEvaluator`)
 

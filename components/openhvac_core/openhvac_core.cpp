@@ -14,19 +14,56 @@
 #include "modules/telemetry/telemetry_streamer.h"
 #include "modules/events/openhvac_events.h"
 #include "modules/lifecycle/ota_slot_manager.h"
+#include "modules/lifecycle/firmware_history.h"
 #include "modules/hardware/openhvac_descriptor.h"
 #include "modules/hvac/hvac_config.h"
+#include "modules/utils/console_uart.h"
 
 #include <cstdio>
 #include <cstring>
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include "esphome/components/wifi/wifi_component.h"
+#ifdef USE_ESP32
+#include <esp_timer.h>
+#endif
 
 namespace esphome {
 namespace openhvac_core {
 
 static const char *const TAG = "openhvac.core";
+
+// Console timing probe: remove after board validation.
+// Logs how long the console-heavy calls block the loop. Health ticks: first 3 that emit; markers: once each.
+#ifdef USE_ESP32
+static const char *const PERF_TAG = "openhvac.perf";
+
+class ConsoleTimingProbe {
+ public:
+  ConsoleTimingProbe(const char *label, uint8_t *counter, uint8_t limit)
+      : label_(label), counter_(counter), limit_(limit), start_(esp_timer_get_time()) {}
+  ~ConsoleTimingProbe() {
+    const uint8_t n = *this->counter_;
+    if (n >= this->limit_) {
+      return;
+    }
+    (*this->counter_)++;
+    ESP_LOGI(PERF_TAG, "%s %lld us (#%u/%u)", this->label_, static_cast<long long>(esp_timer_get_time() - this->start_),
+             static_cast<unsigned>(n + 1), static_cast<unsigned>(this->limit_));
+  }
+  ConsoleTimingProbe(const ConsoleTimingProbe &) = delete;
+  ConsoleTimingProbe &operator=(const ConsoleTimingProbe &) = delete;
+
+ private:
+  const char *label_;
+  uint8_t *counter_;
+  uint8_t limit_;
+  int64_t start_;
+};
+static uint8_t s_health_probe_count = 0;
+static uint8_t s_wifi_probe_count = 0;
+static uint8_t s_hvac_probe_count = 0;
+#endif
 
 // ==============================================================================
 // 1. ESPHome Component Lifecycle Hooks
@@ -34,15 +71,26 @@ static const char *const TAG = "openhvac.core";
 
 void OpenHVACCore::setup() {
 #ifdef USE_ESP32
+  // Single console writer: the logger (Logger::pre_setup, called from generated main() before App.setup(), and
+  // setup priority BUS+500 > HARDWARE) has already installed the UART0 driver, so stdout (banners, jig tokens)
+  // can share its TX ring. Must precede the first fputs.
+  if (console_uart::attach_stdout_to_driver() != console_uart::AttachResult::ATTACHED) {
+    ESP_LOGW(TAG, "UART0 driver not installed; console stays in polling mode (banner/log interleave possible)");
+  }
   FaultInjector::init();
   FaultInjector::on_setup_stage();
   this->bootstrap_hardware();
   this->wire_subsystems();
+  this->detect_firmware_change();
   this->ota_manager_.install_ota_guard(
       [this](const OtaRejectedEvent &evt) { this->event_dispatcher_.dispatch_ota_rejected(evt); });
   this->dispatch_boot_verdicts();
 #endif
 }
+
+// Reboot paths that go through ESPHome (restart button, API reboot, OTA, App.safe_reboot) run these hooks first.
+void OpenHVACCore::on_safe_shutdown() { console_uart::flush(200); }
+void OpenHVACCore::on_shutdown() { console_uart::flush(200); }
 
 void OpenHVACCore::loop() {
 #ifdef USE_ESP32
@@ -57,6 +105,7 @@ void OpenHVACCore::loop() {
 
   // 2. Wi-Fi Association & Post-RF Rail Voltage Sampling (One-shot)
   this->handle_wifi_association(now);
+  this->tick_other_slot_inspection(now);
 
   // 3. Physical HVAC Comm Bus & Diagnostic Server Poll (Bypassed in Safe Recovery)
   if (!this->lifecycle_.is_safe_recovery()) {
@@ -129,7 +178,11 @@ void OpenHVACCore::wire_subsystems() {
 
   // 2. HVAC Online Latched Confirmation: banner & bus link dispatch
   this->bus_monitor_.set_hvac_online_callback([this](const HvacOnlineEvent &) {
-    BootBanner::dump_hvac_connected(this->snapshot(), this->telemetry_.live_diag());
+    {
+      // Console timing probe: remove after board validation
+      ConsoleTimingProbe probe("hvac marker", &s_hvac_probe_count, 1);
+      BootBanner::dump_hvac_connected(this->snapshot(), this->telemetry_.live_diag());
+    }
     this->event_dispatcher_.dispatch_bus_link({true, false, event_defaults::HVAC_ONLINE});
   });
 
@@ -164,6 +217,64 @@ void OpenHVACCore::wire_subsystems() {
 #endif
 }
 
+// How long after Wi-Fi association the other slot is inspected. Why: the inspection reads the whole image
+// (SHA-256) on the loop task, so it waits until boot-critical work is done; only the boot with no history
+// record inspects earlier, in detect_firmware_change().
+static constexpr uint32_t OTHER_SLOT_SCAN_DELAY_MS = 30000;
+
+// Compares the running firmware with the one that booted last time, applies the brand-switch cleanup, and
+// remembers the running firmware. The result is announced later, in dispatch_boot_verdicts().
+void OpenHVACCore::detect_firmware_change() {
+  const FirmwareIdentity running = running_firmware_identity();
+
+  FirmwareIdentity previous;
+  const bool has_previous = this->firmware_history_.load_previous(previous);
+
+  // Why: a user-requested slot swap leaves a note in RTC RAM; consuming it makes only this boot report "revert".
+  const bool manual_revert = OtaSlotManager::consume_manual_revert();
+
+  // Why: a device from before this feature has no record, but the other slot still holds what ran before.
+  FirmwareIdentity other_slot_image;
+  bool has_other_slot_image = false;
+  if (!has_previous) {
+    has_other_slot_image = this->ota_manager_.read_other_slot_identity(other_slot_image);
+  }
+
+  FirmwareChange change = classify_firmware_change(has_previous ? &previous : nullptr, running,
+                                                   has_other_slot_image ? &other_slot_image : nullptr,
+                                                   this->lifecycle_.is_ota_rolled_back(), manual_revert);
+
+  // A different HVAC brand is now running. Its saved recipe belonged to the old brand,
+  // so erase it rather than merely ignoring it.
+  if (change.kind == FirmwareChangeKind::BRAND_SWITCH) {
+    change.recipe_cleared = this->bus_monitor_.forget_recipe_of_previous_brand();  // true if a record existed
+  }
+
+  // Why only now: the write happens after classification, and only if this firmware differs from the record.
+  this->firmware_history_.remember_running(running, has_previous ? &previous : nullptr);
+  this->boot_change_ = change;
+}
+
+// Inspects the other slot once, ~30 s after Wi-Fi is up, unless a swap or the no-history check already did.
+void OpenHVACCore::tick_other_slot_inspection(uint32_t now) {
+#ifdef USE_ESP32
+  if (this->other_slot_scan_done_ || !this->wifi_rf_sampled_) {
+    return;
+  }
+  if (this->ota_manager_.is_other_slot_inspected()) {
+    this->other_slot_scan_done_ = true;
+    return;
+  }
+  if (now - this->wifi_connected_ms_ < OTHER_SLOT_SCAN_DELAY_MS) {
+    return;
+  }
+  this->other_slot_scan_done_ = true;
+  this->ota_manager_.inspect_inactive_slot();
+#else
+  (void) now;
+#endif
+}
+
 void OpenHVACCore::dispatch_boot_verdicts() {
   if (this->lifecycle_.is_ota_trial()) {
     const char *slot = this->ota_manager_.get_running_partition_name();
@@ -185,6 +296,24 @@ void OpenHVACCore::dispatch_boot_verdicts() {
         this->lifecycle_.get_rollback_event(this->ota_manager_.get_running_partition_name()));
   }
 
+  // The firmware differs from the one that ran before: tell Home Assistant once it connects.
+  if (this->boot_change_.kind != FirmwareChangeKind::NONE) {
+    this->event_dispatcher_.dispatch_firmware_changed(
+        build_firmware_changed_event(this->boot_change_, this->ota_manager_.get_running_partition_name()));
+  }
+
+  // An OTA was rejected just before this reboot: the live event is usually lost, so send it again (after_reboot).
+  char rejected_reason[16];
+  char rejected_brand[16];
+  if (OtaSlotManager::consume_ota_rejection(rejected_reason, sizeof(rejected_reason), rejected_brand,
+                                            sizeof(rejected_brand))) {
+    OtaRejectedEvent rejection;
+    rejection.reason = rejected_reason;
+    rejection.found_brand = rejected_brand;
+    rejection.running_brand = system_info::get_brand();
+    this->event_dispatcher_.dispatch_ota_rejected_after_reboot(rejection);
+  }
+
   // Unknown (future) revision: informational event only; the board runs on the newest known profile.
   if (this->identity_.is_unknown_revision()) {
     this->event_dispatcher_.dispatch_profile_mismatch(
@@ -203,6 +332,8 @@ void OpenHVACCore::tick_health_telemetry(uint32_t now) {
     return;
   }
   this->last_health_ms_ = now;
+  // Console timing probe: remove after board validation
+  ConsoleTimingProbe probe("health tick", &s_health_probe_count, 3);
 
   const PlatformSnapshot snap = this->snapshot();
   SystemHealthTelemetry health{};
@@ -233,6 +364,8 @@ PlatformSnapshot OpenHVACCore::snapshot() const {
   s.lifecycle = this->lifecycle_.snapshot();
   s.identity = this->identity_.snapshot();
   s.health = this->health_.snapshot();
+  s.history.other_slot = this->ota_manager_.get_other_slot_info();
+  s.history.last_change = this->boot_change_;
   return s;
 }
 
@@ -250,12 +383,17 @@ void OpenHVACCore::handle_wifi_association(uint32_t now) {
   uint16_t assoc_ms = static_cast<uint16_t>(now - this->lifecycle_.get_boot_time());
   int8_t rssi = static_cast<int8_t>(wifi::global_wifi_component->wifi_rssi());
   this->lifecycle_.record_wifi_connected(assoc_ms, rssi);
+  this->wifi_connected_ms_ = now;
 
   this->power_monitor_.sample_post_rf();
   this->diag_server_.init(ports::DIAG_SERVER);
 
   // Announce Wi-Fi connection marker on UART0 console
-  BootBanner::dump_wifi_connected(this->snapshot(), nullptr);
+  {
+    // Console timing probe: remove after board validation
+    ConsoleTimingProbe probe("wifi marker", &s_wifi_probe_count, 1);
+    BootBanner::dump_wifi_connected(this->snapshot(), nullptr);
+  }
 #endif
 }
 

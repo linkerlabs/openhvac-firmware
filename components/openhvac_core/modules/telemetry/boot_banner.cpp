@@ -2,7 +2,9 @@
 #include "../../openhvac_config.h"
 #include "diag_server.h"
 #include "../utils/system_info.h"
+#include "../utils/console_uart.h"
 #include "../lifecycle/system_lifecycle.h"
+#include "../lifecycle/firmware_history.h"
 #include "../hardware/board_profile.h"
 
 #include "../../openhvac_build_info.h"
@@ -38,8 +40,7 @@ void BannerSink::raw(const char *text) {
     return;
   }
   if (this->tcp_ == nullptr) {
-    fputs(text, stdout);
-    fflush(stdout);
+    console_uart::write(text);
     return;
   }
 
@@ -71,8 +72,7 @@ void BannerSink::kv(const char *key, const char *fmt, ...) {
   } else {
     char text[320];
     snprintf(text, sizeof(text), "[I][%s]: %-17s: %s\r\n", TAG, key, val);
-    fputs(text, stdout);
-    fflush(stdout);
+    console_uart::write(text);
   }
 }
 
@@ -83,8 +83,7 @@ void BannerSink::sep(const char *rule) {
   } else {
     char text[128];
     snprintf(text, sizeof(text), "[I][%s]: %s\r\n", TAG, rule);
-    fputs(text, stdout);
-    fflush(stdout);
+    console_uart::write(text);
   }
 }
 
@@ -93,9 +92,8 @@ void BannerSink::line(const char *text) {
     this->tcp_->send(text);
     this->tcp_->send("\r\n");
   } else {
-    fputs(text, stdout);
-    fputs("\n", stdout);
-    fflush(stdout);
+    console_uart::write(text);
+    console_uart::write("\n", 1);
   }
 }
 
@@ -210,6 +208,13 @@ R"(========================================================
   out.kv("Hardware Divider", "Ratio=%.2fx (from board profile)", snap.power.divider);
   out.kv("Build Timestamp", "%s", __DATE__ " " __TIME__);
   out.kv("Active Boot Slot", "%s", lc.running_slot);
+  {
+    char summary[96];
+    format_firmware_change_summary(snap.history.last_change, summary, sizeof(summary));
+    out.kv("Firmware Change", "%s", summary);
+    format_other_slot_summary(snap.history.other_slot, summary, sizeof(summary));
+    out.kv("Other Slot", "%s", summary);
+  }
   {
     std::string short_sha = system_info::get_short_sha();
     std::string full_sha = system_info::get_elf_sha256();

@@ -101,6 +101,14 @@ void BusMonitor::reset_config() {
   this->apply_live();
 }
 
+bool BusMonitor::forget_recipe_of_previous_brand() {
+  HvacRecipeRecord rec{};
+  size_t len = 0;
+  const bool had_record = this->store().read(rec, len);
+  this->reset_config();  // erases the record (namespace hvac_cfg, key recipe) and applies the compiled base live
+  return had_record;
+}
+
 void BusMonitor::poll() {
 #ifdef USE_ESP32
   uint32_t now = millis();

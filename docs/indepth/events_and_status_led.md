@@ -95,7 +95,8 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | `profile_mismatch` | latched | `expected`, `detected` | Boot verdicts |
 | `safe_recovery_cleared` | immediate | `slot`, `uptime_s` | Recovery cleared callback |
 | `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` | `rollback_boot_slot` service |
-| `ota_rejected` | immediate | `reason` (`no_descriptor`, `invalid_image`), `found_brand`, `running_brand` (informational; a different brand is never a rejection) | OTA-completed guard in `OtaSlotManager` |
+| `ota_rejected` | immediate, and latched after the reboot | `reason` (`no_descriptor`, `invalid_image`), `found_brand`, `running_brand` (informational; a different brand is never a rejection), `after_reboot` (`false` live, `true` for the re-send) | OTA-completed guard in `OtaSlotManager`; the re-send comes from `OpenHVACCore::dispatch_boot_verdicts` |
+| `firmware_changed` | latched | `kind` (`first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`), `slot`, `from_brand`, `from_version`, `from_commit`, `from_sha` (both absent for `first_install`; 16 hex chars of the image build SHA, empty if unknown), `recipe_cleared` (`brand_switch` only); `none` emits nothing | `OpenHVACCore::detect_firmware_change` / `dispatch_boot_verdicts` |
 | `power_fault_triggered` / `power_fault_cleared` | debounced (2 s) | `dip_mv`, `supply_mv`, `reason` | `PowerMonitor::as_event()` every tick |
 | `bus_connected` / `bus_disconnected` | debounced (1 s) | `polarity_inverted`, `reason`, `bus_status` | `BusMonitor` link callback, and the latched HVAC-online confirmation |
 
@@ -124,6 +125,15 @@ flowchart TD
   (a later occurrence is latched again). A rollback additionally clears the RTC alert
   (via the injected `set_rollback_ack_callback`, wired to `OtaSlotManager::acknowledge_rollback_alert()` in
   `OpenHVACCore::wire_subsystems()`) when delivered.
+- **`firmware_changed`** is latched like the others and emitted at most once per boot, after the first Home Assistant API
+  connection. Its 8 entries (`mac`, `event`, `kind`, three `from_*`, `slot`, `recipe_cleared`) exactly fill the static payload.
+- **`ota_rejected` after the reboot.** The live event is usually lost because the device reboots right after a rejection. The
+  guard therefore also leaves a note in RTC RAM (`reason`, `found_brand`); the next boot consumes it once and latches the same
+  event with `after_reboot: true`. Home Assistant should show one notification per rejection and dedupe the pair.
+- **Latched events own their text.** Every latched payload stores its strings in fixed `FixedText<N>` arrays (copied and
+  truncated on construction), never `const char *` to a temporary. An earlier `ota_trial_started` pointed at a destroyed
+  `std::string` and printed garbage when Home Assistant connected; `test_latched_events_own_their_text_after_the_source_is_gone`
+  guards every latched type.
 - **Debounced** events fire immediately on the first change, absorb chatter, and finally send the settled state. A
   bounce back to the already-delivered state sends nothing.
 

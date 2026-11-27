@@ -225,6 +225,7 @@ Request/response only: `api.respond` with the subpath as the key. Every slice is
 | `power` | Rail, dip, noise, calibration | 512 B | On demand |
 | `bus` | Bus verdict, baud, error counters | 512 B | On demand |
 | `system` | Boot/brownout counts, heap, RSSI, temperature | 512 B | On demand |
+| `history` | Other-slot image (slot, status, brand, version, commit, build time, official) and the firmware change detected at this boot (`last_change`, `changed_from_*`, `recipe_cleared`); about 380 B worst case | 512 B | On demand |
 
 An unknown subpath returns `{"error": "unknown_subpath", "requested": ...}` and logs a warning. There is
 deliberately **no** composite `all` slice.
@@ -256,6 +257,28 @@ if the gate is open, to the diagnostic client.
 
 Per `AGENTS.md`, pre-formatted buffers go out with `fputs(buf, stdout); fflush(stdout);`, never
 `printf("%s", ...)`, because `enable_full_printf: false` caps a formatted output at 256 bytes and overflow aborts.
+
+### Console output path
+
+UART0 used to have two writers: ESPHome's logger (`uart_write_bytes` into the driver TX ring) and our banners/markers
+(`fputs(stdout)`, which in VFS polling mode busy-writes the UART FIFO). That produced multi-ten-millisecond loop stalls
+("took a long time for an operation") after the `[OPENHVAC:WIFI_ONLINE]` box and the first health box, and an `fputs`
+line landing in the middle of a logger line. The path is now:
+
+- **Single writer.** `OpenHVACCore::setup()` calls `console_uart::attach_stdout_to_driver()` first, which runs
+  `uart_vfs_dev_use_driver(UART_NUM_0)` (`driver/uart_vfs.h`, IDF 5.5) so `fputs(stdout)` goes through the same driver TX
+  ring as the logger. The logger installs that driver in `Logger::pre_setup()` (called from generated `main()` before
+  `App.setup()`, and its setup priority `BUS + 500` outranks `HARDWARE`). If the driver is missing the helper leaves
+  polling mode and `setup()` logs one warning.
+- **2 KB queue.** `logger: tx_buffer_size: 2048` (`yaml/services/common.yaml`) sizes that ring (`uart_driver_install`
+  TX buffer). The full health box is about 1.2 KB because box-drawing characters are 3 bytes each; at the default 512
+  bytes the writer blocked until the FIFO drained at 115200 baud (about 87 us per byte).
+- **Flush before reboot.** `console_uart::flush(200)` (`uart_wait_tx_done`) runs before every OpenHVAC reboot path:
+  the OTA-completed guard, `execute_safe_slot_swap`, the three `esp_ota_mark_app_invalid_rollback_and_reboot()` sites,
+  and `OpenHVACCore::on_safe_shutdown()` / `on_shutdown()`, which ESPHome runs for the restart button, API reboot and
+  OTA `App.safe_reboot()`.
+- **Probe.** The `openhvac.perf` lines (first 3 health ticks, each marker once) are a temporary timing probe, marked
+  `Console timing probe: remove after board validation` in `openhvac_core.cpp`.
 
 ---
 

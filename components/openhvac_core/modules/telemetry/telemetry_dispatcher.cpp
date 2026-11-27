@@ -35,7 +35,7 @@ StaticTelemetrySlice StaticTelemetrySlice::capture(const PlatformSnapshot &snap,
   slice.v_post_rf_mv = snap.power.post_rf_mv;
   slice.reset_reason = snap.lifecycle.reset_reason;
   slice.boot_count = snap.lifecycle.boot_count;
-  slice.build_time = parse_build_epoch(__DATE__, __TIME__);
+  slice.build_time = system_info::get_build_epoch();
   return slice;
 }
 
@@ -154,6 +154,37 @@ SystemTelemetrySlice SystemTelemetrySlice::capture(const PlatformSnapshot &snap)
       snap.health.wifi_rssi,
       snap.health.uptime_s,
   };
+}
+
+// 7. Firmware History & Other-Slot Slice
+HistoryTelemetrySlice HistoryTelemetrySlice::capture(const PlatformSnapshot &snap) {
+  HistoryTelemetrySlice slice;
+  const OtherSlotInfo &other = snap.history.other_slot;
+  const FirmwareChange &change = snap.history.last_change;
+
+  copy_text(slice.prev_slot, sizeof(slice.prev_slot), other.slot);
+  slice.prev_status = other_slot_status_str(other.status);
+  if (other.has_image) {
+    slice.has_prev_image = true;
+    copy_text(slice.prev_brand, sizeof(slice.prev_brand), other.image.brand);
+    copy_text(slice.prev_version, sizeof(slice.prev_version), other.image.version);
+    copy_text(slice.prev_commit, sizeof(slice.prev_commit), other.image.commit);
+    copy_text(slice.prev_sha, sizeof(slice.prev_sha), other.image.sha);
+    slice.prev_built = other.image.build_time;
+    slice.prev_official = other.official;
+  }
+
+  slice.last_change = firmware_change_kind_str(change.kind);
+  if (change.has_from) {
+    slice.has_changed_from = true;
+    copy_text(slice.changed_from_brand, sizeof(slice.changed_from_brand), change.from.brand);
+    copy_text(slice.changed_from_version, sizeof(slice.changed_from_version), change.from.version);
+    copy_text(slice.changed_from_commit, sizeof(slice.changed_from_commit), change.from.commit);
+    copy_text(slice.changed_from_sha, sizeof(slice.changed_from_sha), change.from.sha);
+  }
+  slice.is_brand_switch = (change.kind == FirmwareChangeKind::BRAND_SWITCH);
+  slice.recipe_cleared = change.recipe_cleared;
+  return slice;
 }
 
 }  // namespace openhvac_core

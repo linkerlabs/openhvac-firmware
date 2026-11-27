@@ -54,6 +54,8 @@ def get_test_sources() -> list[str]:
         "tests/cpp/test_platform_snapshot.cpp",
         "tests/cpp/test_captive_portal.cpp",
         "tests/cpp/test_partition_inspector.cpp",
+        "tests/cpp/test_console_uart.cpp",
+        "tests/cpp/test_firmware_history.cpp",
         "components/openhvac_core/modules/hardware/board_profile.cpp",
         "components/openhvac_core/modules/hardware/board_descriptor.cpp",
         "components/openhvac_core/modules/hardware/hardware_identity.cpp",
@@ -64,6 +66,7 @@ def get_test_sources() -> list[str]:
         "components/openhvac_core/modules/lifecycle/ota_slot_manager.cpp",
         "components/openhvac_core/modules/lifecycle/partition_inspector.cpp",
         "components/openhvac_core/modules/lifecycle/boot_qualifier.cpp",
+        "components/openhvac_core/modules/lifecycle/firmware_history.cpp",
         "components/openhvac_core/modules/lifecycle/system_evaluator.cpp",
         "components/openhvac_core/modules/events/event_dispatcher.cpp",
         "components/openhvac_core/modules/telemetry/flight_log_buffer.cpp",
@@ -76,6 +79,7 @@ def get_test_sources() -> list[str]:
         "components/openhvac_core/modules/hvac/uart_sandbox.cpp",
         "components/openhvac_core/modules/utils/system_info.cpp",
         "components/openhvac_core/modules/utils/system_health.cpp",
+        "components/openhvac_core/modules/utils/console_uart.cpp",
         "tests/cpp/stubs/diag_server_mock.cpp",
     ]
     return sources

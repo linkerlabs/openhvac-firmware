@@ -37,6 +37,7 @@ Each slice is serialized into a fixed stack buffer (no heap). Unknown subpaths r
 | `power` | `power_status, supply_voltage, voltage_dip_mv, peak_noise_mv, power_fault, v_cold_mv, [v_post_rf_mv], adc_divider` | On demand |
 | `bus` | `bus_status, recipe, recipe_src, recipe_ovr, uart_cfg, baud, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, fifo_overflows, break_detects` | On demand |
 | `system` | `boot_count, brownouts, unstable_boots, reset_reason, profile_mismatch, [heap fields], [internal_temp_c], wifi_rssi, uptime_s` | On demand |
+| `history` | `prev_slot, prev_status, [prev_brand, prev_version, prev_commit, prev_sha, prev_built, prev_official], last_change, [changed_from_brand, changed_from_version, changed_from_commit, changed_from_sha], [recipe_cleared]` | On demand (device page, after a change) |
 
 Fields in brackets are omitted when empty or unavailable. Writer budgets: `static` and `live` 640 B, others 512 B. `recipe_caps` bit0 = layered recipes. `uart_cfg` is the effective line profile (bit0 inv_rx, bit1 inv_tx, bit2-3 parity, bit4 2 stop bits); `recipe_ovr` is the override mask (bit0 baud .. bit4 inv_tx). `polarity_reversed` comes from break-detect only.
 
@@ -58,7 +59,13 @@ Fired as `esphome.openhvac_event` with `mac` and `event` plus per-event fields; 
 debounced) and payloads in [`events_and_status_led.md`](events_and_status_led.md) §2.2:
 `ota_rollback`, `flash_stability_sealed`, `ota_trial_started`, `safe_recovery_entered`, `safe_recovery_cleared`,
 `ota_slot_swap_initiated`, `power_fault_triggered`, `power_fault_cleared`, `bus_connected`, `bus_disconnected`, `profile_mismatch`,
-`ota_rejected`.
+`ota_rejected` (now also re-sent after the reboot with `after_reboot: true`), `firmware_changed`.
+
+`history` and `firmware_changed` tell Home Assistant what is installed in the other slot and what changed at this boot
+(`kind`: `first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`). `prev_status` is
+`pending` (not inspected yet, about 30 s after Wi-Fi), `bootable`, `empty`, `invalid` or `condemned`; the `prev_*` details
+exist only when the other slot holds an OpenHVAC image. `recipe_cleared` appears only for `brand_switch`. Every key is optional
+for older firmware. Spec: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) §3.5.
 
 ---
 

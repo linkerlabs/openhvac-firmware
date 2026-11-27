@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from toolchain.artifacts import stage_brand_artifacts
+from toolchain.binary_inspector import DescriptorGuardError
 from toolchain.binary_inspector import print_binary_info
 from toolchain.boards import (
     get_available_boards,
@@ -336,6 +337,10 @@ Examples:
                     print(f"  • OTA Binary     : {Colors.CYAN}{rel_ota}{Colors.RESET}")
                     print(f"  • Flash via USB  : {Colors.YELLOW}esptool.py --chip esp32 write_flash 0x0 {rel_factory}{Colors.RESET}")
                     print()
+                except DescriptorGuardError as e:
+                    log_error(f"Descriptor guard failed for '{target}': {e}")
+                    tracker.set_failed(f"Descriptor guard failed on {target}")
+                    return 1
                 except Exception as e:
                     log_warn(f"Artifact staging or memory analysis skipped: {e}")
 

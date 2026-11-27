@@ -43,7 +43,13 @@ class EventDispatcher {
   void dispatch_slot_swap_initiated(const OtaSlotSwapInitiatedEvent &evt);
   void dispatch_profile_mismatch(const ProfileMismatchEvent &evt);
   // Immediate (not latched): the device reboots right after an OTA is rejected, so there is nothing to wait for.
+  // The payload always says after_reboot=false.
   void dispatch_ota_rejected(const OtaRejectedEvent &evt);
+  // The same rejection re-sent after the reboot, because the live one is usually lost with the connection.
+  // Latched until Home Assistant connects; the payload says after_reboot=true.
+  void dispatch_ota_rejected_after_reboot(const OtaRejectedEvent &evt);
+  // Firmware change detected at this boot. Latched until Home Assistant connects (at most one per boot).
+  void dispatch_firmware_changed(const FirmwareChangedEvent &evt);
   void dispatch_power_fault(const PowerFaultEvent &evt, uint32_t now = 0);
   void dispatch_bus_link(const BusLinkEvent &evt, uint32_t now = 0);
 
@@ -53,10 +59,13 @@ class EventDispatcher {
   bool has_pending_trial_started() const { return this->trial_started_latch_.is_pending(); }
   bool has_pending_safe_recovery() const { return this->safe_recovery_latch_.is_pending(); }
   bool has_pending_profile_mismatch() const { return this->mismatch_latch_.is_pending(); }
+  bool has_pending_firmware_changed() const { return this->firmware_changed_latch_.is_pending(); }
+  bool has_pending_ota_rejected() const { return this->ota_rejected_latch_.is_pending(); }
   bool has_pending_boot_alerts() const {
     return this->has_pending_rollback() || this->has_pending_stability() ||
            this->has_pending_trial_started() || this->has_pending_safe_recovery() ||
-           this->has_pending_profile_mismatch();
+           this->has_pending_profile_mismatch() || this->has_pending_firmware_changed() ||
+           this->has_pending_ota_rejected();
   }
   bool has_pending_power_fault() const { return this->power_fault_debouncer_.is_pending(); }
   bool has_pending_bus_link() const { return this->bus_link_debouncer_.is_pending(); }
@@ -69,6 +78,8 @@ class EventDispatcher {
   const OtaTrialStartedEvent &get_pending_trial_started() const { return this->trial_started_latch_.get(); }
   const SafeRecoveryEnteredEvent &get_pending_safe_recovery() const { return this->safe_recovery_latch_.get(); }
   const ProfileMismatchEvent &get_pending_profile_mismatch() const { return this->mismatch_latch_.get(); }
+  const FirmwareChangedEvent &get_pending_firmware_changed() const { return this->firmware_changed_latch_.get(); }
+  const OtaRejectedEvent &get_pending_ota_rejected() const { return this->ota_rejected_latch_.get(); }
 
  private:
   template <typename T>
@@ -86,6 +97,8 @@ class EventDispatcher {
   ConnectionLatch<OtaTrialStartedEvent>    trial_started_latch_{};
   ConnectionLatch<SafeRecoveryEnteredEvent> safe_recovery_latch_{};
   ConnectionLatch<ProfileMismatchEvent>    mismatch_latch_{};
+  ConnectionLatch<FirmwareChangedEvent>    firmware_changed_latch_{};
+  ConnectionLatch<OtaRejectedEvent>        ota_rejected_latch_{};  // only the after-reboot re-send is latched
 
   // Modular per-topic egress rate-limiters & debouncers for recurring telemetry
   EgressDebouncer<PowerFaultEvent>         power_fault_debouncer_{timeouts::POWER_FAULT_DEBOUNCE_MS};

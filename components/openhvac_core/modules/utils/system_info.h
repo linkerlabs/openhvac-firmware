@@ -45,6 +45,10 @@ std::string get_short_sha();
 // Zero-allocation short SHA copy into caller-provided stack buffer (minimum 9 bytes)
 bool get_short_sha(char *out_buf, size_t out_len);
 
+// The image build SHA as 16 lowercase hex chars (first 8 bytes of esp_app_desc_t::app_elf_sha256); needs out_len >= 17.
+// On failure `out_buf` is an empty string and false is returned. Host builds report all zeros.
+bool get_build_sha(char *out_buf, size_t out_len);
+
 // Formats compiled Git branch, commit, and date/time summary
 std::string get_build_summary();
 
@@ -65,6 +69,9 @@ float get_internal_temp_c();
 
 // Compiled metadata accessors
 const char *get_firmware_version();
+// Unix seconds of the build, from the compiler's __DATE__ / __TIME__. The one build-time source for telemetry,
+// the firmware history record and the boot banner.
+uint32_t get_build_epoch();
 const char *get_brand();
 const char *get_git_commit();
 const char *get_git_branch();

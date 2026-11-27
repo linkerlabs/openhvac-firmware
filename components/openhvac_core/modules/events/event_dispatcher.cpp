@@ -59,7 +59,7 @@ void EventDispatcher::on_client_connected() {
   this->trial_started_latch_.flush([this](const OtaTrialStartedEvent &e) {
     this->emit(OpenHvacEventType::OTA_TRIAL_STARTED, e);
 #ifdef USE_ESP32
-    ESP_LOGI(TAG, "Dispatched pending OTA trial started event to Home Assistant (slot: %s, ver: %s)", e.slot, e.version);
+    ESP_LOGI(TAG, "Dispatched pending OTA trial started event to Home Assistant (slot: %s, ver: %s)", e.slot.c_str(), e.version.c_str());
 #endif
   });
 
@@ -67,7 +67,7 @@ void EventDispatcher::on_client_connected() {
     this->emit(OpenHvacEventType::SAFE_RECOVERY_ENTERED, e);
 #ifdef USE_ESP32
     ESP_LOGW(TAG, "Dispatched pending safe recovery entered event to Home Assistant (slot: %s, crashes: %u)",
-             e.slot, (unsigned int) e.unstable_boots);
+             e.slot.c_str(), (unsigned int) e.unstable_boots);
 #endif
   });
 
@@ -75,6 +75,20 @@ void EventDispatcher::on_client_connected() {
     this->emit(OpenHvacEventType::PROFILE_MISMATCH, e);
 #ifdef USE_ESP32
     ESP_LOGW(TAG, "Dispatched pending hardware profile mismatch event to Home Assistant");
+#endif
+  });
+
+  this->firmware_changed_latch_.flush([this](const FirmwareChangedEvent &e) {
+    this->emit(OpenHvacEventType::FIRMWARE_CHANGED, e);
+#ifdef USE_ESP32
+    ESP_LOGI(TAG, "Dispatched pending firmware change to Home Assistant (kind: %s)", e.kind.c_str());
+#endif
+  });
+
+  this->ota_rejected_latch_.flush([this](const OtaRejectedEvent &e) {
+    this->emit(OpenHvacEventType::OTA_REJECTED, e);
+#ifdef USE_ESP32
+    ESP_LOGW(TAG, "Dispatched pending OTA rejection (after reboot) to Home Assistant (reason: %s)", e.reason.c_str());
 #endif
   });
 }
@@ -116,7 +130,25 @@ void EventDispatcher::dispatch_slot_swap_initiated(const OtaSlotSwapInitiatedEve
 }
 
 void EventDispatcher::dispatch_ota_rejected(const OtaRejectedEvent &evt) {
-  this->emit(OpenHvacEventType::OTA_REJECTED, evt);
+  OtaRejectedEvent live = evt;
+  live.after_reboot = false;
+  this->emit(OpenHvacEventType::OTA_REJECTED, live);
+}
+
+void EventDispatcher::dispatch_ota_rejected_after_reboot(const OtaRejectedEvent &evt) {
+  OtaRejectedEvent replay = evt;
+  replay.after_reboot = true;
+  this->ota_rejected_latch_.set(replay);
+  if (this->is_api_connected()) {
+    this->on_client_connected();
+  }
+}
+
+void EventDispatcher::dispatch_firmware_changed(const FirmwareChangedEvent &evt) {
+  this->firmware_changed_latch_.set(evt);
+  if (this->is_api_connected()) {
+    this->on_client_connected();
+  }
 }
 
 void EventDispatcher::dispatch_profile_mismatch(const ProfileMismatchEvent &evt) {
@@ -148,7 +180,7 @@ void EventDispatcher::dispatch_bus_link(const BusLinkEvent &evt, uint32_t now) {
 
 template <typename T>
 void EventDispatcher::emit(OpenHvacEventType type, const T &event) {
-  StaticEventPayload<8> payload;
+  StaticEventPayload<EventPayloadCapacity<T>::value> payload;
   payload.put(event_keys::MAC, system_info::get_mac_address().c_str());
   payload.put(event_keys::EVENT, openhvac_event_type_to_str(type));
   populate_event_payload(event, payload);
@@ -164,6 +196,7 @@ template void EventDispatcher::emit<SafeRecoveryClearedEvent>(OpenHvacEventType,
 template void EventDispatcher::emit<OtaSlotSwapInitiatedEvent>(OpenHvacEventType, const OtaSlotSwapInitiatedEvent &);
 template void EventDispatcher::emit<ProfileMismatchEvent>(OpenHvacEventType, const ProfileMismatchEvent &);
 template void EventDispatcher::emit<OtaRejectedEvent>(OpenHvacEventType, const OtaRejectedEvent &);
+template void EventDispatcher::emit<FirmwareChangedEvent>(OpenHvacEventType, const FirmwareChangedEvent &);
 template void EventDispatcher::emit<PowerFaultEvent>(OpenHvacEventType, const PowerFaultEvent &);
 template void EventDispatcher::emit<BusLinkEvent>(OpenHvacEventType, const BusLinkEvent &);
 
@@ -173,6 +206,8 @@ void EventDispatcher::reset() {
   this->trial_started_latch_.reset();
   this->safe_recovery_latch_.reset();
   this->mismatch_latch_.reset();
+  this->firmware_changed_latch_.reset();
+  this->ota_rejected_latch_.reset();
   this->power_fault_debouncer_.reset();
   this->bus_link_debouncer_.reset();
   this->sink_ = nullptr;

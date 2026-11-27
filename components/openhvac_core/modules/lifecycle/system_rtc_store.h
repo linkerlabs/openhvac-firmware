@@ -15,7 +15,7 @@ namespace openhvac_core {
  * @brief Unified Silicon RTC Fast RAM Storage.
  *
  * Consolidates system lifecycle boot metrics, crash counters, and OTA trial
- * rollback latches into a single, cohesive 44-byte structure that survives
+ * rollback latches into a single, cohesive structure that survives
  * software restarts, watchdog panics, and brief power sags.
  */
 struct SystemRtcStore {
@@ -30,6 +30,11 @@ struct SystemRtcStore {
   uint32_t rollback_count;
   uint32_t pending_alert;
   uint32_t last_fail_reset_code;
+  // Hand-over notes from the boot that is ending to the next boot (firmware history, WP-HIST)
+  uint32_t revert_pending;       // 1 = the boot partition was switched on user request (rollback_boot_slot)
+  uint32_t rejection_pending;    // 1 = an OTA image was rejected just before this reboot
+  char rejection_reason[16];     // "no_descriptor" | "invalid_image"
+  char rejection_found_brand[16];
 };
 
 extern SystemRtcStore s_system_rtc;

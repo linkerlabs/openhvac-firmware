@@ -179,6 +179,11 @@ A recipe is a model-specific **override** of the brand's compiled UART profile. 
   (`UART_FORMAT`, `recipe_caps` bit1) are not implemented yet. It merges, applies live, then persists one record.
 - **`reset_config()`** erases the record and applies the **compiled base** live.
 - **Load (`setup()`).** Brand tag mismatch -> record ignored. v1 record (no brand tag) -> ignored, so it can never leak across a brand switch.
+- **Brand switch.** A recipe belongs to the brand it was saved under. When the firmware-history check detects a
+  `brand_switch` at boot, `forget_recipe_of_previous_brand()` (one call site, `OpenHVACCore::detect_firmware_change`) erases the
+  stored record (namespace `hvac_cfg`, key `recipe`) and falls back to the compiled base; it returns whether a record existed,
+  which becomes `recipe_cleared` in the `firmware_changed` event and the `history` telemetry. Ignoring it by brand tag
+  (above) stays as a safety net. Host test: `test_forget_recipe_of_previous_brand`.
 - **Faults.** `POLARITY_INVERTED` / `polarity_reversed` come from break-detect errors only, so an inverted recipe on a
   healthy bus reports `synced`.
 

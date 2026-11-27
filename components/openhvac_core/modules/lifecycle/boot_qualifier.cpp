@@ -1,4 +1,5 @@
 #include "boot_qualifier.h"
+#include "../utils/console_uart.h"
 #include <cstdio>
 #include <cstring>
 #include "system_rtc_store.h"
@@ -135,19 +136,19 @@ void BootQualifier::log_checkpoint(const BootQualificationMetrics &m, const char
            static_cast<unsigned>(m.max_loop_delta_ms),
            static_cast<unsigned>(m.min_free_dram / 1024),
            static_cast<unsigned>(m.stack_headroom_bytes));
-  fputs(buf, stdout);
+  console_uart::write(buf);
   fflush(stdout);
 }
 
 void BootQualifier::log_scorecard(const BootQualificationMetrics &m, QualificationFailureReason failure, const char *running_slot) {
   char buf[128];
-  fputs("================================================================================\n", stdout);
+  console_uart::write("================================================================================\n");
   snprintf(buf, sizeof(buf), "OpenHVAC OTA Boot Qualification Scorecard (Uptime: %u.%us | Slot: %s)\n",
            static_cast<unsigned>(m.uptime_ms / 1000),
            static_cast<unsigned>((m.uptime_ms % 1000) / 100),
            running_slot ? running_slot : "unknown");
-  fputs(buf, stdout);
-  fputs("================================================================================\n", stdout);
+  console_uart::write(buf);
+  console_uart::write("================================================================================\n");
 
   // Gate 1: Boot Stability
   bool g1_pass = m.unstable_reboot_count < 2;
@@ -155,14 +156,14 @@ void BootQualifier::log_scorecard(const BootQualificationMetrics &m, Qualificati
            g1_pass ? "PASS" : "FAIL",
            static_cast<unsigned>(m.unstable_reboot_count),
            static_cast<unsigned>(ota_constants::UNSTABLE_BOOT_THRESHOLD));
-  fputs(buf, stdout);
+  console_uart::write(buf);
 
   // Gate 2: OTA Transport
   bool g2_pass = m.ota_component_ready;
   snprintf(buf, sizeof(buf), "  [Gate 2] OTA Transport     : %s (%s)\n",
            g2_pass ? "PASS" : "FAIL",
            g2_pass ? "OTA server active, component in LOOP" : "OTA component failed/unready");
-  fputs(buf, stdout);
+  console_uart::write(buf);
 
   // Gate 3: Loop Scheduler
   bool g3_pass = m.max_loop_delta_ms < ota_constants::MAX_LOOP_DELTA_MS;
@@ -171,7 +172,7 @@ void BootQualifier::log_scorecard(const BootQualificationMetrics &m, Qualificati
            static_cast<unsigned>(m.max_loop_delta_ms),
            g3_pass ? "<" : ">=",
            static_cast<unsigned>(ota_constants::MAX_LOOP_DELTA_MS));
-  fputs(buf, stdout);
+  console_uart::write(buf);
 
   // Gate 4: Internal DRAM
   bool g4_pass = (m.min_free_dram >= ota_constants::MIN_FREE_DRAM) &&
@@ -180,7 +181,7 @@ void BootQualifier::log_scorecard(const BootQualificationMetrics &m, Qualificati
            g4_pass ? "PASS" : "FAIL",
            static_cast<unsigned>(m.min_free_dram / 1024),
            static_cast<unsigned>(m.largest_free_block / 1024));
-  fputs(buf, stdout);
+  console_uart::write(buf);
 
   // Gate 5: Task Stack Margin
   bool g5_pass = m.stack_headroom_bytes >= ota_constants::MIN_STACK_HEADROOM;
@@ -189,27 +190,27 @@ void BootQualifier::log_scorecard(const BootQualificationMetrics &m, Qualificati
            static_cast<unsigned>(m.stack_headroom_bytes),
            g5_pass ? ">=" : "<",
            static_cast<unsigned>(ota_constants::MIN_STACK_HEADROOM));
-  fputs(buf, stdout);
+  console_uart::write(buf);
 
-  fputs("--------------------------------------------------------------------------------\n", stdout);
+  console_uart::write("--------------------------------------------------------------------------------\n");
 
   if (failure == QualificationFailureReason::NONE) {
     snprintf(buf, sizeof(buf), "VERDICT: ALL GATES QUALIFIED -> Slot '%s' permanently COMMITTED to flash.\n",
              running_slot ? running_slot : "unknown");
-    fputs(buf, stdout);
+    console_uart::write(buf);
   } else {
     snprintf(buf, sizeof(buf), "VERDICT: QUALIFICATION FAILED [%s]\n",
              qualification_failure_reason_to_str(failure));
-    fputs(buf, stdout);
+    console_uart::write(buf);
     if (is_critical_qualification_failure(failure)) {
       snprintf(buf, sizeof(buf), "ACTION: Marking slot '%s' invalid and commanding hardware rollback...\n",
                running_slot ? running_slot : "unknown");
-      fputs(buf, stdout);
+      console_uart::write(buf);
     } else {
-      fputs("ACTION: Non-critical failure; remaining in extended probation.\n", stdout);
+      console_uart::write("ACTION: Non-critical failure; remaining in extended probation.\n");
     }
   }
-  fputs("================================================================================\n", stdout);
+  console_uart::write("================================================================================\n");
   fflush(stdout);
 }
 

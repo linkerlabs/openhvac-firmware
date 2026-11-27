@@ -4,6 +4,7 @@
 #include "power/power_snapshot.h"
 #include "hvac/bus_snapshot.h"
 #include "lifecycle/lifecycle_snapshot.h"
+#include "lifecycle/firmware_history.h"
 #include "hardware/identity_snapshot.h"
 #include "utils/system_health.h"
 
@@ -21,6 +22,7 @@ struct PlatformSnapshot {
   LifecycleSnapshot lifecycle{};
   IdentitySnapshot identity{};
   SystemHealthSnapshot health{};
+  FirmwareHistorySnapshot history{};
 };
 
 static_assert(sizeof(PlatformSnapshot) < 512, "PlatformSnapshot must stay a small stack-only value");

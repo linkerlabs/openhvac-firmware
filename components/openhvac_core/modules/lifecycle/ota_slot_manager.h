@@ -8,6 +8,7 @@
 #include "system_rtc_store.h"
 #include "partition_inspector.h"
 #include "boot_qualifier.h"
+#include "firmware_history.h"
 
 #ifdef USE_ESP32
 #include <esp_partition.h>
@@ -43,12 +44,26 @@ class OtaSlotManager {
  public:
   OtaSlotManager() = default;
 
-  // Runs full structural and cryptographic inspection on the inactive partition
+  // Inspection of the inactive partition (structure, SHA-256, OpenHVAC descriptor). Runs ONCE per boot: the first
+  // caller pays for it and the result is kept, because the slot only changes through an OTA, which reboots.
   SlotInspectionResult inspect_inactive_slot() const;
 
-  // Same inspection, bypassing the 10 s cache. Used right after an OTA wrote the slot, where a cached verdict from
-  // before the write would be stale.
+  // Inspects again and replaces the kept result (full inspection).
   SlotInspectionResult inspect_inactive_slot_uncached() const;
+
+  // For the OTA-completed guard: the slot was just written and validated by esp_ota_end(), so only its headers are
+  // read (app descriptor and the OpenHVAC descriptor). Shallow on purpose: it runs inside ESPHome's OTA callback.
+  SlotInspectionResult inspect_inactive_slot_after_ota() const;
+
+  // Replaces the inspection function. Tests inject a fake; production uses the default.
+  using SlotInspectFn = SlotInspectionResult (*)();
+  void set_slot_inspector(SlotInspectFn fn) { this->inspector_ = fn; }
+
+  // What the other slot holds, without inspecting: status PENDING until the first inspection has run.
+  OtherSlotInfo get_other_slot_info() const;
+  bool is_other_slot_inspected() const { return this->inspected_; }
+  // Identity of the image in the other slot (inspects now if still pending). False if it holds no OpenHVAC image.
+  bool read_other_slot_identity(FirmwareIdentity &out) const;
 
   // Checks whether the inactive slot is valid, compatible, and safe to boot
   bool is_swap_ready() const;
@@ -63,6 +78,13 @@ class OtaSlotManager {
 
   // Executes a guarded boot slot swap with RTC trial latch and graceful reboot
   bool execute_safe_slot_swap();
+
+  // Hand-over notes to the next boot (RTC RAM). The boot after a manual swap reports "revert", and the boot after a
+  // rejected OTA re-sends the rejection, because the live event is usually lost with the connection.
+  static void note_manual_revert();
+  static bool consume_manual_revert();  // true once, then cleared
+  static void note_ota_rejection(const char *reason, const char *found_brand);
+  static bool consume_ota_rejection(char *reason, size_t reason_cap, char *found_brand, size_t brand_cap);
 
   // Status accessors for Home Assistant sensors
   static const char *get_running_partition_name();
@@ -95,7 +117,8 @@ class OtaSlotManager {
   std::string brand_{"unknown"};
 #endif
   bool ota_guard_installed_{false};
-  mutable uint32_t last_inspection_ms_{0};
+  SlotInspectFn inspector_{nullptr};  // nullptr = PartitionInspector::inspect_inactive_slot
+  mutable bool inspected_{false};
   mutable SlotInspectionResult cached_inspection_{};
 };
 

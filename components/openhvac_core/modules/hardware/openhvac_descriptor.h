@@ -63,23 +63,20 @@ inline bool is_descriptor_valid(const OpenHvacBinaryDescriptor &desc) {
   return true;
 }
 
-// Scans an in-memory buffer (e.g. flash chunk) for a valid OpenHvacBinaryDescriptor
-inline const OpenHvacBinaryDescriptor *find_descriptor_in_buffer(const uint8_t *buffer, size_t len) {
-  if (buffer == nullptr || len < sizeof(OpenHvacBinaryDescriptor)) {
-    return nullptr;
+// The descriptor sits at one fixed offset of every OpenHVAC app image (OPENHVAC_DESC_OFFSET_APP). `raw` holds exactly
+// the sizeof(OpenHvacBinaryDescriptor) bytes read from there. The bytes are copied (flash reads are not aligned to the
+// struct) and the copy is validated. Anything else, including no descriptor at that offset, means "not an OpenHVAC image".
+inline bool read_descriptor_from_bytes(const void *raw, size_t len, OpenHvacBinaryDescriptor &out) {
+  if (raw == nullptr || len != sizeof(OpenHvacBinaryDescriptor)) {
+    return false;
   }
-  // 4-byte aligned search for OPENHVAC_DESC_MAGIC
-  for (size_t i = 0; i + sizeof(OpenHvacBinaryDescriptor) <= len; i += 4) {
-    uint32_t candidate_magic;
-    memcpy(&candidate_magic, buffer + i, sizeof(candidate_magic));
-    if (candidate_magic == static_cast<uint32_t>(OPENHVAC_DESC_MAGIC)) {
-      const auto *desc = reinterpret_cast<const OpenHvacBinaryDescriptor *>(buffer + i);
-      if (is_descriptor_valid(*desc)) {
-        return desc;
-      }
-    }
+  OpenHvacBinaryDescriptor candidate;
+  memcpy(&candidate, raw, sizeof(candidate));
+  if (!is_descriptor_valid(candidate)) {
+    return false;
   }
-  return nullptr;
+  out = candidate;
+  return true;
 }
 
 }  // namespace openhvac_core

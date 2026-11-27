@@ -84,39 +84,46 @@ TEST_CASE(test_descriptor_string_null_termination_safety) {
   CHECK_FALSE(is_descriptor_valid(erased));
 }
 
-TEST_CASE(test_find_descriptor_in_buffer_sliding_window) {
-  uint8_t buffer[512];
-  std::memset(buffer, 0xAA, sizeof(buffer));
-
+TEST_CASE(test_read_descriptor_from_fixed_offset_bytes) {
   OpenHvacBinaryDescriptor valid_desc{};
-  std::memset(&valid_desc, 0, sizeof(valid_desc));
   valid_desc.magic = OPENHVAC_DESC_MAGIC;
   valid_desc.struct_version = 1;
   valid_desc.hw_family = 1;
   snprintf(valid_desc.brand, sizeof(valid_desc.brand), "daikin");
   snprintf(valid_desc.firmware_version, sizeof(valid_desc.firmware_version), "1.2.0");
 
-  // 1. Descriptor located at offset 0
-  std::memcpy(buffer, &valid_desc, sizeof(valid_desc));
-  const auto *found = find_descriptor_in_buffer(buffer, sizeof(buffer));
-  CHECK(found != nullptr);
-  CHECK_EQ(std::string(found->brand), "daikin");
+  // The inspector reads exactly 80 bytes at OPENHVAC_DESC_OFFSET_APP (0x120) and nothing else.
+  CHECK_EQ(static_cast<size_t>(OPENHVAC_DESC_OFFSET_APP), static_cast<size_t>(0x120));
 
-  // 2. Descriptor straddling chunk boundary (e.g. offset 248)
-  std::memset(buffer, 0xAA, sizeof(buffer));
-  std::memcpy(buffer + 248, &valid_desc, sizeof(valid_desc));
-  const auto *found_boundary = find_descriptor_in_buffer(buffer, sizeof(buffer));
-  CHECK(found_boundary != nullptr);
-  CHECK_EQ(std::string(found_boundary->brand), "daikin");
+  // 1. A valid descriptor is accepted, from a deliberately misaligned source
+  uint8_t raw[sizeof(OpenHvacBinaryDescriptor) + 1];
+  std::memcpy(raw + 1, &valid_desc, sizeof(valid_desc));
+  OpenHvacBinaryDescriptor out{};
+  CHECK(read_descriptor_from_bytes(raw + 1, sizeof(valid_desc), out));
+  CHECK_EQ(std::string(out.brand), "daikin");
+  CHECK_EQ(std::string(out.firmware_version), "1.2.0");
 
-  // 3. Corrupted magic in buffer returns nullptr
-  valid_desc.magic = 0x12345678;
-  std::memcpy(buffer + 248, &valid_desc, sizeof(valid_desc));
-  CHECK(find_descriptor_in_buffer(buffer, sizeof(buffer)) == nullptr);
+  // 2. Bad magic, bad struct version, erased flash and zeroed flash: no descriptor at the fixed offset = not OpenHVAC
+  OpenHvacBinaryDescriptor bad = valid_desc;
+  bad.magic = 0x12345678;
+  CHECK_FALSE(read_descriptor_from_bytes(&bad, sizeof(bad), out));
+  bad = valid_desc;
+  bad.struct_version = 2;
+  CHECK_FALSE(read_descriptor_from_bytes(&bad, sizeof(bad), out));
+  uint8_t erased[sizeof(OpenHvacBinaryDescriptor)];
+  std::memset(erased, 0xFF, sizeof(erased));
+  CHECK_FALSE(read_descriptor_from_bytes(erased, sizeof(erased), out));
+  std::memset(erased, 0x00, sizeof(erased));
+  CHECK_FALSE(read_descriptor_from_bytes(erased, sizeof(erased), out));
 
-  // 4. Undersized buffer (< 80B) returns nullptr
-  CHECK(find_descriptor_in_buffer(buffer, 79) == nullptr);
-  CHECK(find_descriptor_in_buffer(nullptr, sizeof(buffer)) == nullptr);
+  // 3. A descriptor that is NOT at the fixed offset is not found (no scanning): 4 bytes of shift breaks it
+  uint8_t shifted[sizeof(OpenHvacBinaryDescriptor) + 4] = {};
+  std::memcpy(shifted + 4, &valid_desc, sizeof(valid_desc));
+  CHECK_FALSE(read_descriptor_from_bytes(shifted, sizeof(valid_desc), out));
+
+  // 4. Wrong length or null source
+  CHECK_FALSE(read_descriptor_from_bytes(&valid_desc, sizeof(valid_desc) - 1, out));
+  CHECK_FALSE(read_descriptor_from_bytes(nullptr, sizeof(valid_desc), out));
 }
 
 TEST_CASE(test_cross_brand_switch_is_accepted) {

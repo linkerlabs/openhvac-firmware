@@ -31,6 +31,9 @@ class OpenHVACCore : public Component {
   // 1. ESPHome Component Lifecycle
   void setup() override;
   void loop() override;
+  // Drain the console TX queue before any ESPHome-driven reboot.
+  void on_safe_shutdown() override;
+  void on_shutdown() override;
 
   // 2. Subsystem Mediators
   PowerMonitor &power() { return this->power_monitor_; }
@@ -61,7 +64,9 @@ class OpenHVACCore : public Component {
   // Phase-driven lifecycle orchestrators
   void bootstrap_hardware();
   void wire_subsystems();
+  void detect_firmware_change();
   void dispatch_boot_verdicts();
+  void tick_other_slot_inspection(uint32_t now);
   void tick_health_telemetry(uint32_t now);
 
   // Tick task handlers & state predicates
@@ -83,6 +88,12 @@ class OpenHVACCore : public Component {
   SystemHealthSampler health_{};
   uint32_t last_health_ms_{0};
   bool wifi_rf_sampled_{false};
+
+  // Firmware history (what ran before this image, and what the other slot holds)
+  FirmwareHistory firmware_history_{};
+  FirmwareChange boot_change_{};
+  uint32_t wifi_connected_ms_{0};
+  bool other_slot_scan_done_{false};
 };
 
 }  // namespace openhvac_core

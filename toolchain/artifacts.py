@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 from typing import NamedTuple
 
+from .binary_inspector import verify_fixed_offset_descriptor
 from .config import (
     DIST_DIR,
     get_app_name,
@@ -51,6 +52,10 @@ def stage_brand_artifacts(brand: str, board: str, version: str) -> StagedArtifac
 
     if not factory_src or not ota_src:
         raise FileNotFoundError(f"Could not locate compiled binaries for '{brand}' in {binary_dir}")
+
+    # Guard: the device accepts an OTA image only if it carries the OpenHVAC descriptor at its fixed offset.
+    # Fail the build here rather than ship an image that every device would reject.
+    verify_fixed_offset_descriptor(ota_src)
 
     # Clean previous binary artifacts for this brand to keep dist/<brand>/ neat
     for old_bin in brand_dist.glob("*.bin"):

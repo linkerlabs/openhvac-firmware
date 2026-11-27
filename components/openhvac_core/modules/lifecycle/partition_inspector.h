@@ -25,6 +25,10 @@ struct SlotInspectionResult {
   // (structure / lineage failures), or "" when safe or not inspectable. The HVAC brand never rejects an image.
   std::string reject_code{""};
   std::string found_brand{""};  // Brand read from the image descriptor (informational only, empty if none)
+  // Identity as written by the build into the OpenHVAC descriptor (empty / 0 when no descriptor was found)
+  std::string desc_version{""};
+  std::string desc_commit{""};
+  uint32_t desc_build_time{0};  // unix seconds parsed from the descriptor's build date and time
 };
 
 // Verdict of the OpenHVAC descriptor check on an image (pure, host-testable)
@@ -57,8 +61,16 @@ class PartitionInspector {
  public:
   PartitionInspector() = default;
 
-  // Inspect the inactive OTA partition (structure, ELF header, SHA256, OpenHVAC descriptor)
+  // Inspect the inactive OTA partition (structure, ELF header, SHA256, OpenHVAC descriptor). Runs esp_image_verify:
+  // call it from the plain loop, never from inside a callback.
   static SlotInspectionResult inspect_inactive_slot();
+
+  // Same, minus esp_image_verify: reads only the app descriptor and the 80-byte OpenHVAC descriptor. For the OTA
+  // completed guard, where the image was already validated by esp_ota_end() and stack is tight.
+  static SlotInspectionResult inspect_inactive_slot_headers_only();
+
+ private:
+  static SlotInspectionResult inspect_slot(bool verify_image);
 };
 
 }  // namespace openhvac_core

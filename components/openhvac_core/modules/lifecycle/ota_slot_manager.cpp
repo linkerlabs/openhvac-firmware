@@ -1,9 +1,11 @@
 #include "ota_slot_manager.h"
 #include <cstdio>
 #include <cstring>
+#include <new>
 #include "partition_inspector.h"
 #include "boot_qualifier.h"
 #include "system_rtc_store.h"
+#include "../utils/console_uart.h"
 #include <esp_system.h>
 
 #ifdef USE_ESP32
@@ -64,31 +66,44 @@ OtaGuardDecision decide_ota_guard(const SlotInspectionResult &inspection, bool b
 // ==============================================================================
 // 3. Partition Inspection & Safe Swap Execution
 // ==============================================================================
+
 SlotInspectionResult OtaSlotManager::inspect_inactive_slot() const {
-#ifdef USE_ESP32
-  uint32_t now = millis();
-  if (this->last_inspection_ms_ != 0 && (now - this->last_inspection_ms_ < 10000)) {
-    return this->cached_inspection_;
+  // Why once per boot: the other slot only changes through an OTA, and an OTA reboots. Inspecting costs a SHA-256
+  // over the whole image, so the first caller pays and everyone else reads the kept result.
+  if (!this->inspected_) {
+    return this->inspect_inactive_slot_uncached();
   }
-  this->cached_inspection_ = PartitionInspector::inspect_inactive_slot();
-  this->last_inspection_ms_ = now;
   return this->cached_inspection_;
-#else
-  return PartitionInspector::inspect_inactive_slot();
-#endif
 }
 
 SlotInspectionResult OtaSlotManager::inspect_inactive_slot_uncached() const {
-#ifdef USE_ESP32
-  this->cached_inspection_ = PartitionInspector::inspect_inactive_slot();
-  this->last_inspection_ms_ = millis();
-  if (this->last_inspection_ms_ == 0) {
-    this->last_inspection_ms_ = 1;  // 0 means "never inspected"
-  }
+  this->cached_inspection_ = (this->inspector_ != nullptr) ? this->inspector_() : PartitionInspector::inspect_inactive_slot();
+  this->inspected_ = true;
   return this->cached_inspection_;
-#else
-  return PartitionInspector::inspect_inactive_slot();
-#endif
+}
+
+SlotInspectionResult OtaSlotManager::inspect_inactive_slot_after_ota() const {
+  // Headers only (see the guard). The result is not kept as the boot's inspection: it was not fully verified, and
+  // the device reboots right after anyway.
+  return PartitionInspector::inspect_inactive_slot_headers_only();
+}
+
+OtherSlotInfo OtaSlotManager::get_other_slot_info() const {
+  const char *running = get_running_partition_name();
+  if (!this->inspected_) {
+    return other_slot_info_pending(running);
+  }
+  return other_slot_info_from_inspection(this->cached_inspection_, running);
+}
+
+bool OtaSlotManager::read_other_slot_identity(FirmwareIdentity &out) const {
+  this->inspect_inactive_slot();  // inspects now if this is the first look
+  const OtherSlotInfo info = this->get_other_slot_info();
+  if (!info.has_image) {
+    return false;
+  }
+  out = info.image;
+  return true;
 }
 
 bool OtaSlotManager::is_swap_ready() const {
@@ -117,8 +132,12 @@ class OtaCompletedGuard final : public ::esphome::ota::OTAGlobalStateListener {
     if (state != ::esphome::ota::OTA_COMPLETED) {
       return;
     }
-    // Bounded work on the loop task: esp_image_verify (SHA-256 over the image) plus a 4 KB descriptor read.
-    const SlotInspectionResult inspection = this->manager_->inspect_inactive_slot_uncached();
+    // Stack budget: this runs inside ESPHome's OTA handler on the 8 KB loop task with ~4.5 KB of headroom (an earlier
+    // build overflowed here and panicked after every update). So it must stay shallow: no esp_image_verify, which is
+    // not needed anyway because esp_ota_end() validated the whole image before esp_ota_set_boot_partition() ran.
+    // Only two headers are read: the app descriptor (project name) and the 80-byte OpenHVAC descriptor at 0x120.
+    // The guard therefore rejects exactly two things: no OpenHVAC descriptor, and a different project.
+    const SlotInspectionResult inspection = this->manager_->inspect_inactive_slot_after_ota();
     const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_partition_t *boot = esp_ota_get_boot_partition();
     const bool boot_points_at_inactive = running != nullptr && boot != nullptr && boot != running &&
@@ -144,6 +163,11 @@ class OtaCompletedGuard final : public ::esphome::ota::OTAGlobalStateListener {
              running != nullptr ? running->label : "?");
     fputs(line, stdout);
     fflush(stdout);
+    // A reboot follows shortly (App.safe_reboot); let the console queue drain so this line is not cut off.
+    console_uart::flush(200);
+
+    // Why: the live event below usually dies with the connection when the device reboots; the next boot re-sends it.
+    OtaSlotManager::note_ota_rejection(decision.reason, inspection.found_brand.empty() ? "none" : inspection.found_brand.c_str());
 
     if (this->sink_) {
       OtaRejectedEvent evt;
@@ -224,9 +248,13 @@ bool OtaSlotManager::execute_safe_slot_swap() {
     return false;
   }
 
+  // Why: the next boot runs a different image; this note lets it report "revert" instead of guessing.
+  OtaSlotManager::note_manual_revert();
+
   fputs("[SYSTEM] otadata updated successfully. Rebooting into trial slot in 200ms...\n", stdout);
   fflush(stdout);
 
+  console_uart::flush(200);
   delay(200);
   esp_restart();
   return true;
@@ -261,6 +289,53 @@ std::string OtaSlotManager::get_inactive_slot_version() const {
 
 std::string OtaSlotManager::get_inactive_slot_status() const {
   return resolve_inactive_slot_status(this->inspect_inactive_slot());
+}
+
+// ==============================================================================
+// 4b. Hand-over notes to the next boot (RTC RAM)
+// ==============================================================================
+// An RTC store with an invalid magic holds garbage; claim it (zeroed) before writing a note into it.
+static void claim_rtc_if_uninitialised() {
+  if (s_system_rtc.magic != OPENHVAC_RTC_MAGIC) {
+    s_system_rtc = {};
+    s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
+  }
+}
+
+void OtaSlotManager::note_manual_revert() {
+  claim_rtc_if_uninitialised();
+  s_system_rtc.revert_pending = 1;
+}
+
+bool OtaSlotManager::consume_manual_revert() {
+  const bool pending = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) && (s_system_rtc.revert_pending == 1);
+  if (pending) {
+    s_system_rtc.revert_pending = 0;
+  }
+  return pending;
+}
+
+void OtaSlotManager::note_ota_rejection(const char *reason, const char *found_brand) {
+  claim_rtc_if_uninitialised();
+  s_system_rtc.rejection_pending = 1;
+  snprintf(s_system_rtc.rejection_reason, sizeof(s_system_rtc.rejection_reason), "%s", reason != nullptr ? reason : "");
+  snprintf(s_system_rtc.rejection_found_brand, sizeof(s_system_rtc.rejection_found_brand), "%s",
+           found_brand != nullptr ? found_brand : "");
+}
+
+bool OtaSlotManager::consume_ota_rejection(char *reason, size_t reason_cap, char *found_brand, size_t brand_cap) {
+  if (s_system_rtc.magic != OPENHVAC_RTC_MAGIC || s_system_rtc.rejection_pending != 1) {
+    return false;
+  }
+  s_system_rtc.rejection_pending = 0;  // consumed exactly once
+  // The RTC text may be unterminated if it was damaged: bound the read.
+  char bounded_reason[sizeof(s_system_rtc.rejection_reason) + 1] = {};
+  char bounded_brand[sizeof(s_system_rtc.rejection_found_brand) + 1] = {};
+  memcpy(bounded_reason, s_system_rtc.rejection_reason, sizeof(s_system_rtc.rejection_reason));
+  memcpy(bounded_brand, s_system_rtc.rejection_found_brand, sizeof(s_system_rtc.rejection_found_brand));
+  snprintf(reason, reason_cap, "%s", bounded_reason);
+  snprintf(found_brand, brand_cap, "%s", bounded_brand);
+  return true;
 }
 
 // ==============================================================================
@@ -407,6 +482,7 @@ bool OtaSlotManager::evaluate_trial_boot(uint32_t unstable_reboot_count) {
     }
 
 #ifdef USE_ESP32
+    console_uart::flush(200);
     esp_ota_mark_app_invalid_rollback_and_reboot();
 #endif
     return true;
@@ -447,6 +523,7 @@ QualificationFailureReason OtaSlotManager::process_trial_qualification(const Boo
       s_system_rtc.trial_active = 0;
     }
 #ifdef USE_ESP32
+    console_uart::flush(200);
     esp_ota_mark_app_invalid_rollback_and_reboot();
 #endif
   }
