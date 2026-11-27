@@ -35,13 +35,26 @@ extern "C" bool verifyRollbackLater() {
 // ==============================================================================
 // 2. Pure Decision Functions
 // ==============================================================================
-bool should_trigger_trial_rollback(bool is_trial_active, bool is_pending_verify, uint32_t unstable_reboot_count) {
-  return (is_trial_active || is_pending_verify) && (unstable_reboot_count >= 2);
+uint32_t fail_code_for_qualification(QualificationFailureReason reason) {
+  return FAIL_CODE_QUALIFICATION_BASE + static_cast<uint32_t>(reason);
+}
+
+static const char *qualification_failure_to_rollback_cause(QualificationFailureReason reason) {
+  switch (reason) {
+    case QualificationFailureReason::WIFI_CANNOT_ASSOCIATE: return "wifi_cannot_associate";
+    case QualificationFailureReason::OTA_COMPONENT_FAILED:  return "ota_component_failed";
+    case QualificationFailureReason::SCHEDULER_STARVATION:  return "scheduler_starvation";
+    case QualificationFailureReason::DRAM_STARVATION:       return "dram_starvation";
+    case QualificationFailureReason::DRAM_FRAGMENTATION:    return "dram_fragmentation";
+    case QualificationFailureReason::STACK_HEADROOM_LOW:    return "stack_headroom_low";
+    default:                                                return "bootloop_detected";
+  }
 }
 
 const char *reset_reason_to_rollback_cause(uint32_t reset_code) {
-  if (reset_code == 0xFE) {
-    return "wifi_timeout";
+  if (reset_code >= FAIL_CODE_QUALIFICATION_BASE) {
+    return qualification_failure_to_rollback_cause(
+        static_cast<QualificationFailureReason>(reset_code - FAIL_CODE_QUALIFICATION_BASE));
   }
   switch (static_cast<esp_reset_reason_t>(reset_code)) {
     case ESP_RST_PANIC:     return "panic_crash";
@@ -51,6 +64,17 @@ const char *reset_reason_to_rollback_cause(uint32_t reset_code) {
     case ESP_RST_BROWNOUT:  return "supply_brownout";
     default:                return "bootloop_detected";
   }
+}
+
+const char *rollback_reason_for_boot(bool rtc_alert_pending, uint32_t fail_code) {
+  return rtc_alert_pending ? reset_reason_to_rollback_cause(fail_code) : "reset_during_trial";
+}
+
+const char *slot_swap_refusal_reason(bool running_image_on_trial, bool inactive_slot_safe) {
+  if (running_image_on_trial) {
+    return "trial_active";
+  }
+  return inactive_slot_safe ? nullptr : "inactive_slot_invalid";
 }
 
 bool accept_rollback_signal(bool rtc_pending, bool image_is_new, bool other_slot_failed) {
@@ -132,11 +156,28 @@ namespace {
 
 class OtaCompletedGuard final : public ::esphome::ota::OTAGlobalStateListener {
  public:
-  OtaCompletedGuard(const OtaSlotManager *manager, OtaSlotManager::OtaRejectSink sink)
-      : manager_(manager), sink_(std::move(sink)) {}
+  OtaCompletedGuard(const OtaSlotManager *manager, OtaSlotManager::OtaRejectSink sink,
+                    OtaSlotManager::OtaStartedSink on_started)
+      : manager_(manager), sink_(std::move(sink)), on_started_(std::move(on_started)) {}
 
   void on_ota_global_state(::esphome::ota::OTAState state, float progress, uint8_t error,
                            ::esphome::ota::OTAComponent *component) override {
+    if (state == ::esphome::ota::OTA_STARTED) {
+      // An update is about to overwrite the other slot. If this image is still on probation, mark it VALID first: the other
+      // slot (the old image) is the rollback target and is about to be erased, and otadata is rewritten by the update.
+      // Native OTA (port 3232) notifies synchronously BEFORE backend->begin() (ota_esphome.cpp: notify_state_(OTA_STARTED)
+      // precedes backend_->begin()). web_server OTA notifies deferred (main loop) while its upload task already runs; there
+      // ESPHome's own backend begin() marks the app valid first (USE_OTA_ROLLBACK, ota_backend_esp_idf.cpp) and this call
+      // then only brings OpenHVAC's own state, event and recipe hook in line. commit_stable_slot() refuses once otadata
+      // already points at the new image.
+      // Stack budget (loop task, ~4.5 KB headroom inside the OTA handler): no local here; the sink builds one event
+      // (~50 B), esp_ota_mark_app_valid_cancel_rollback() holds two 32-byte otadata entries, the recipe hook one NVS read
+      // (a recipe record, < 100 B). Well under 512 B in total, no esp_image_verify, no large buffer.
+      if (this->on_started_) {
+        this->on_started_();
+      }
+      return;
+    }
     if (state != ::esphome::ota::OTA_COMPLETED) {
       return;
     }
@@ -189,12 +230,13 @@ class OtaCompletedGuard final : public ::esphome::ota::OTAGlobalStateListener {
  private:
   const OtaSlotManager *manager_;
   OtaSlotManager::OtaRejectSink sink_;
+  OtaSlotManager::OtaStartedSink on_started_;
 };
 
 }  // namespace
 #endif
 
-void OtaSlotManager::install_ota_guard(OtaRejectSink sink) {
+void OtaSlotManager::install_ota_guard(OtaRejectSink sink, OtaStartedSink on_started) {
 #if defined(USE_ESP32) && defined(USE_OTA_STATE_LISTENER)
   if (this->ota_guard_installed_) {
     return;
@@ -202,14 +244,33 @@ void OtaSlotManager::install_ota_guard(OtaRejectSink sink) {
   this->ota_guard_installed_ = true;
   // Lives for the life of the process, like ESPHome's own global OTA listeners.
   ::esphome::ota::get_global_ota_callback()->add_global_state_listener(
-      new OtaCompletedGuard(this, std::move(sink)));  // NOLINT(cppcoreguidelines-owning-memory)
+      new OtaCompletedGuard(this, std::move(sink), std::move(on_started)));  // NOLINT(cppcoreguidelines-owning-memory)
 #else
   (void) sink;
+  (void) on_started;
 #endif
+}
+
+const char *OtaSlotManager::swap_refusal_reason() const {
+  // The trial test is RAM / otadata only; the other slot is inspected (cached, once per boot) only when the swap is
+  // otherwise allowed.
+  if (is_running_image_on_trial()) {
+    return slot_swap_refusal_reason(true, true);
+  }
+  return slot_swap_refusal_reason(false, this->is_swap_ready());
 }
 
 bool OtaSlotManager::execute_safe_slot_swap() {
 #ifdef USE_ESP32
+  // Why refused during a trial: esp_ota_set_boot_partition() writes the new entry into the OTHER otadata sector, which holds
+  // the previous VALID entry (the rollback target). The trial image would then be left PENDING_VERIFY next to a NEW entry,
+  // and a reset would find no valid entry at all. The probation must finish (or the image be sealed) first.
+  if (is_running_image_on_trial()) {
+    fputs("[ERROR] Slot swap refused: the running image is still on OTA probation (trial_active). "
+          "Wait for the commit, then retry.\n", stdout);
+    fflush(stdout);
+    return false;
+  }
   SlotInspectionResult inspection = this->inspect_inactive_slot();
   if (!inspection.is_safe_to_boot) {
     char err_buf[128];
@@ -366,6 +427,20 @@ bool OtaSlotManager::is_trial_active() {
   return (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) && (s_system_rtc.trial_active == 1);
 }
 
+bool OtaSlotManager::is_running_image_on_trial() {
+  if (is_trial_active()) {
+    return true;
+  }
+#ifdef USE_ESP32
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
+  return running != nullptr && esp_ota_get_state_partition(running, &state) == ESP_OK &&
+         (state == ESP_OTA_IMG_PENDING_VERIFY || state == ESP_OTA_IMG_NEW);
+#else
+  return false;
+#endif
+}
+
 uint32_t OtaSlotManager::get_fallback_address() {
   return (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.fallback_address : 0;
 }
@@ -399,7 +474,7 @@ void OtaSlotManager::acknowledge_rollback_alert() {
   }
 }
 
-RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback(bool image_is_new) {
+RollbackDetectionResult OtaSlotManager::detect_rollback(bool image_is_new) {
 #ifndef USE_ESP32
   (void) image_is_new;  // host builds have no otadata: the RTC alert is the only signal
   RollbackDetectionResult res;
@@ -409,8 +484,7 @@ RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback(bool ima
     res.rollback_count = get_rollback_count();
     res.failed_slot = (s_system_rtc.fallback_address == 0x00010000u) ? "ota_1" : "ota_0";
     res.failed_version = "v0.2.0";
-    uint32_t fail_code = get_fail_reset_code();
-    res.reason = reset_reason_to_rollback_cause(fail_code);
+    res.reason = rollback_reason_for_boot(true, get_fail_reset_code());
   }
   return res;
 #else
@@ -439,9 +513,10 @@ RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback(bool ima
         const bool other_slot_failed =
             ota_state == ESP_OTA_IMG_VALID && (failed_state == ESP_OTA_IMG_INVALID || failed_state == ESP_OTA_IMG_ABORTED);
         if (accept_rollback_signal(is_rollback_pending(), image_is_new, other_slot_failed)) {
+          const bool rtc_alert = is_rollback_pending();
           res.has_rolled_back = true;
           res.failed_slot = failed_part->label;
-          res.is_pending = is_rollback_pending();
+          res.is_pending = rtc_alert;
           res.rollback_count = get_rollback_count();
 
           esp_app_desc_t desc;
@@ -449,10 +524,9 @@ RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback(bool ima
             res.failed_version = desc.version;
           }
 
-          uint32_t fail_code = get_fail_reset_code();
-          res.reason = reset_reason_to_rollback_cause(fail_code);
-
-          acknowledge_rollback_alert();
+          res.reason = rollback_reason_for_boot(rtc_alert, get_fail_reset_code());
+          // The RTC alert is NOT cleared here: it is cleared when the ota_rollback event was delivered to Home
+          // Assistant (EventDispatcher rollback ack callback), so a reboot before the API connects keeps it.
           return res;
         }
       }
@@ -462,48 +536,17 @@ RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback(bool ima
 #endif
 }
 
-bool OtaSlotManager::evaluate_trial_boot(uint32_t unstable_reboot_count) {
-  if (s_system_rtc.magic != OPENHVAC_RTC_MAGIC) {
-    s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
-    s_system_rtc.trial_active = 0;
-    s_system_rtc.fallback_address = 0;
-  }
-
-  bool is_pending_verify = false;
-#ifdef USE_ESP32
-  const esp_partition_t *running = esp_ota_get_running_partition();
-  esp_ota_img_states_t ota_state = ESP_OTA_IMG_UNDEFINED;
-  is_pending_verify = (running != nullptr &&
-                       esp_ota_get_state_partition(running, &ota_state) == ESP_OK &&
-                       (ota_state == ESP_OTA_IMG_PENDING_VERIFY || ota_state == ESP_OTA_IMG_NEW));
-#endif
-
-  if (should_trigger_trial_rollback(is_trial_active(), is_pending_verify, unstable_reboot_count)) {
-    char err_buf[160];
-    snprintf(err_buf, sizeof(err_buf),
-             "\n[CRITICAL] Consecutive unstable boots (%u) during OTA trial!\n"
-             "[CRITICAL] Triggering hardware bootloader rollback to alternate partition...\n\n",
-             static_cast<unsigned>(unstable_reboot_count));
-    fputs(err_buf, stdout);
-    fflush(stdout);
-
-    if (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) {
-      s_system_rtc.rollback_count++;
-      s_system_rtc.pending_alert = 1;
-      s_system_rtc.trial_active = 0;
-    }
-
-#ifdef USE_ESP32
-    console_uart::flush(200);
-    esp_ota_mark_app_invalid_rollback_and_reboot();
-#endif
-    return true;
-  }
-  return false;
-}
-
 bool OtaSlotManager::commit_stable_slot() {
 #ifdef USE_ESP32
+  // Only the image otadata currently selects may be sealed: after an OTA or a slot swap the active entry belongs to the new,
+  // unverified image, and marking it VALID would skip its probation.
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  const esp_partition_t *boot = esp_ota_get_boot_partition();
+  if (running == nullptr || boot == nullptr || running != boot) {
+    fputs("[OTA] Commit skipped: the boot partition already points at another image.\n", stdout);
+    fflush(stdout);
+    return false;
+  }
   cancel_trial_rollback();
   esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
   return (err == ESP_OK);
@@ -516,11 +559,27 @@ bool OtaSlotManager::commit_stable_slot() {
 // ==============================================================================
 // 6. 5-Gate Trial Qualification
 // ==============================================================================
+static ScorecardThrottle s_scorecard_throttle;
+
+void OtaSlotManager::reset_scorecard_throttle() {
+  s_scorecard_throttle.reset();
+}
+
 QualificationFailureReason OtaSlotManager::process_trial_qualification(const BootQualificationMetrics &m) {
   QualificationFailureReason failure = evaluate_boot_qualification(m);
 
-  // Print verbose scorecard banner to serial console
-  BootQualifier::log_scorecard(m, failure, get_running_partition_name());
+  // Scorecard banner only when the verdict changed (and at the final commit / condemn); a one-line status once a minute.
+  switch (s_scorecard_throttle.next(failure, m.wifi_gate, m.uptime_ms)) {
+    case ScorecardAction::FULL:
+      BootQualifier::log_scorecard(m, failure, get_running_partition_name());
+      break;
+    case ScorecardAction::STATUS_LINE:
+      BootQualifier::log_probation_status(failure, m.uptime_ms);
+      break;
+    case ScorecardAction::NONE:
+    default:
+      break;
+  }
 
   if (failure == QualificationFailureReason::NONE) {
     commit_stable_slot();
@@ -528,7 +587,7 @@ QualificationFailureReason OtaSlotManager::process_trial_qualification(const Boo
       s_system_rtc.unstable_reboot_count = 0;
     }
   } else if (is_critical_qualification_failure(failure)) {
-    record_fail_reset_code(static_cast<uint32_t>(failure));
+    record_fail_reset_code(fail_code_for_qualification(failure));
     if (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) {
       s_system_rtc.rollback_count++;
       s_system_rtc.pending_alert = 1;

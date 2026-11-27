@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .binary_inspector import verify_fixed_offset_descriptor
+from .build_guards import run_output_guards
 from .config import (
     DIST_DIR,
     get_app_name,
@@ -56,6 +57,9 @@ def stage_brand_artifacts(brand: str, board: str, version: str) -> StagedArtifac
     # Guard: the device accepts an OTA image only if it carries the OpenHVAC descriptor at its fixed offset.
     # Fail the build here rather than ship an image that every device would reject.
     verify_fixed_offset_descriptor(ota_src)
+
+    # Guard: rollback, task-WDT panic, no downgrade protection, and the NVS partition must be as shipped devices expect.
+    run_output_guards(brand)
 
     # Clean previous binary artifacts for this brand to keep dist/<brand>/ neat
     for old_bin in brand_dist.glob("*.bin"):

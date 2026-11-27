@@ -17,7 +17,7 @@ All are ESPHome native API services (`homeassistant_services: true`), called as 
 | `request_telemetry` | `subpath: string` | Returns one bounded JSON slice via `api.respond` (§2) | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) |
 | `apply_hvac_recipe` | `recipe: string, overrides: int, baud: int, parity: int, stop_bits: int, inv_rx: bool, inv_tx: bool` | `bus().apply_recipe(...)`: layered override on the compiled brand profile (`overrides` bit0 baud .. bit4 inv_tx; only inversion supported, otherwise rejected) | [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) |
 | `reset_hvac_config` | none | Erase the NVS recipe and apply the compiled brand profile | same |
-| `rollback_boot_slot` | none | Guarded swap to the other OTA slot if it passes inspection; emits `ota_slot_swap_initiated`, then restarts | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) |
+| `rollback_boot_slot` | none | Guarded swap to the other OTA slot if it passes inspection; emits `ota_slot_swap_initiated`, then restarts. **Refused** (event `slot_swap_refused`, nothing changes) while the running image is on OTA probation (`trial_active`) or the other slot failed pre-flight (`inactive_slot_invalid`) | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) |
 | `set_verbose_debug` | `enable: bool` | Raises the logger to DEBUG and turns on per-frame logging; or restores INFO | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) |
 
 Parity encoding for recipes: `0` none, `1` even, `2` odd. `stop_bits` is `1` or `2`. `poll_ms` outside 50 to 60000 falls back to 1000 ms, and the baud rate is clamped by `clamp_hvac_baud`.
@@ -33,7 +33,7 @@ Each slice is serialized into a fixed stack buffer (no heap). Unknown subpaths r
 | :--- | :--- | :--- |
 | `static` | `brand, firmware_version, commit, branch, hvac_integration, [hvac_lib_version], recipe_caps, board_name, board_rev, hw_sku, identity_status, [auth_sig], identity_source, [rev_conflict], mfg_batch, adc_divider, v_cold_mv, [v_post_rf_mv], reset_reason, boot_count, build_time` | Once per connection |
 | `live` | `supply_voltage, voltage_dip_mv, peak_noise_mv, power_status, power_fault, bus_status, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, recipe, recipe_src, recipe_ovr, uart_cfg, baud, official_build, [free_heap_kb, min_heap_kb, free_block_kb, heap_frag_pct], [internal_temp_c], wifi_rssi, uptime_s` | Periodic poll (1 s focused, 5 s eco) |
-| `ota` | `flash_status, running_slot, firmware_version, commit, [trial_remaining_s], fail_reason, [failed_slot], [failed_ver], [rollback_cnt], official_build, rollback_pending, uptime_s` | During updates |
+| `ota` | `flash_status, running_slot, firmware_version, commit, [trial_remaining_s], fail_reason, [failed_slot], [failed_ver], [rollback_cnt], official_build, rollback_pending, trial_active, [seal_reason], [wifi_gate, wifi_aps, wifi_own_ssid, wifi_last_reason], uptime_s` | During updates |
 | `power` | `power_status, supply_voltage, voltage_dip_mv, peak_noise_mv, power_fault, v_cold_mv, [v_post_rf_mv], adc_divider` | On demand |
 | `bus` | `bus_status, recipe, recipe_src, recipe_ovr, uart_cfg, baud, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, fifo_overflows, break_detects` | On demand |
 | `system` | `boot_count, brownouts, unstable_boots, reset_reason, profile_mismatch, [heap fields], [internal_temp_c], wifi_rssi, uptime_s` | On demand |
@@ -46,7 +46,10 @@ Fields in brackets are omitted when empty or unavailable. Writer budgets: `stati
 | Field | Values |
 | :--- | :--- |
 | `flash_status` | `verifying`, `verified`, `rolled_back`, `degraded` |
-| `fail_reason` | `none`, `power_fault`, `brownout_reset`, `ota_rollback_triggered`, or a rollback cause such as `wifi_timeout`, `bootloop_detected` |
+| `fail_reason` | `none`, `power_fault`, `brownout_reset`, `ota_rollback_triggered`, or a rollback cause: `reset_during_trial`, `wifi_cannot_associate`, `ota_component_failed`, `scheduler_starvation`, `dram_starvation`, `dram_fragmentation`, `stack_headroom_low`, `panic_crash`, `interrupt_watchdog`, `task_watchdog`, `other_watchdog`, `supply_brownout`, `bootloop_detected` |
+| `trial_active` | `true` while the running image is on OTA probation (update entity and the revert button should be disabled), else `false` |
+| `seal_reason` | How the image was sealed VALID (present once sealed on a trial boot): `probation_passed`, `ota_started`, `router_absent`, `credentials_changed`, `setup_ap_ok` |
+| `wifi_gate` | Wi-Fi gate verdict of the probation (present on trial boots): `connected`, `credentials_changed`, `router_absent`, `setup_ap_ok`, `wifi_cannot_associate`, `no_evidence`; with `wifi_aps` (APs in the latest scan), `wifi_own_ssid` (own SSID listed) and `wifi_last_reason` (last disconnect reason code) |
 | `bus_status` | `boot_grace`, `synced`, `cable_disconnected`, `polarity_inverted`, `noisy`, `parity_error`, `protocol_mismatch`. The `bus_connected`/`bus_disconnected` events also carry `reason` values `active`, `bus_silent`, `timeout`, `framing_fault` |
 | `power_status` | `nominal`, `rf_sag_warning`, `brownout_risk` (rail states: `undervoltage`, `overvoltage`, `unpowered`, `sensor_floating`) |
 | `identity_status` | `unknown_revision` (board revision newer than the firmware table), `signed` (signature bytes present, not verified on device), `unsigned` |
@@ -58,15 +61,19 @@ Fields in brackets are omitted when empty or unavailable. Writer budgets: `stati
 Fired as `esphome.openhvac_event` with `mac` and `event` plus per-event fields; full catalogue, delivery policy (latched or
 debounced) and payloads in [`events_and_status_led.md`](events_and_status_led.md) §2.2:
 `ota_rollback`, `flash_stability_sealed`, `ota_trial_started`, `safe_recovery_entered`, `safe_recovery_cleared`,
-`ota_slot_swap_initiated`, `power_fault_triggered`, `power_fault_cleared`, `bus_connected`, `bus_disconnected`, `profile_mismatch`,
+`ota_slot_swap_initiated`, `slot_swap_refused` (`reason`: `trial_active` | `inactive_slot_invalid`; immediate), `power_fault_triggered`, `power_fault_cleared`, `bus_connected`, `bus_disconnected`, `profile_mismatch`,
 `ota_rejected` (now also re-sent after the reboot with `after_reboot: true`), `firmware_changed`, `recipe_cleared`.
+
+`flash_stability_sealed` now carries `reason` (`probation_passed`, `ota_started`, `router_absent`, `credentials_changed`, `setup_ap_ok`) and, when known, `wifi_gate`.
+`ota_rollback.reason` adds `reset_during_trial` (no RTC alert: the trial image was reset and the bootloader rolled it back) and
+`wifi_cannot_associate`; the event now survives a reboot until it was actually delivered to the API client (the RTC alert is cleared on delivery, not on detection).
 
 `history` and `firmware_changed` tell Home Assistant what is installed in the other slot and what changed at this boot
 (`kind`: `first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`). `prev_status` is
 `pending` (not inspected yet, about 30 s after Wi-Fi), `bootable`, `empty`, `invalid` or `condemned`; the `prev_*` details
 exist only when the other slot holds an OpenHVAC image. `recipe_cleared` (history telemetry) is always present and says whether this boot's image commit erased a saved recipe of another
 brand; the same fact is the separate `recipe_cleared` event (`brand`, `reason: brand_switch`). Every key is optional
-for older firmware. Spec: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) §3.5.
+for older firmware. Spec: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) §3.5; OTA probation, Wi-Fi gate, swap refusal and rollback reasons: §3.6 to §3.8.
 
 ---
 

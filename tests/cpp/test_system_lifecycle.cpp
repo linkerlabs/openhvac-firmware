@@ -114,7 +114,6 @@ static bool trial_would_qualify(const OtaBootState &ota_state, uint32_t uptime_m
   }
   BootQualificationMetrics m{};
   m.uptime_ms = uptime_ms;
-  m.unstable_reboot_count = 1;
   m.ota_component_ready = true;
   m.wifi_component_ready = is_wifi_connected;
   m.max_loop_delta_ms = 10;
@@ -215,7 +214,6 @@ TEST_CASE(test_5_gate_router_independent_boot_qualification) {
   // Baseline valid metrics (Happy Path)
   BootQualificationMetrics valid{};
   valid.uptime_ms = ota_constants::PROBATION_MS; // 30000ms
-  valid.unstable_reboot_count = 1;
   valid.ota_component_ready = true;
   valid.wifi_component_ready = true;
   valid.max_loop_delta_ms = 45;                  // < 250ms
@@ -233,12 +231,6 @@ TEST_CASE(test_5_gate_router_independent_boot_qualification) {
   g1_uptime.uptime_ms = 29999;
   CHECK_EQ(evaluate_boot_qualification(g1_uptime), QualificationFailureReason::UPTIME_SUBTHRESHOLD);
   CHECK_FALSE(is_boot_qualified(g1_uptime));
-
-  // Gate 1 Fail: Unstable reboot loop (reboot count >= 2)
-  BootQualificationMetrics g1_loop = valid;
-  g1_loop.unstable_reboot_count = 2;
-  CHECK_EQ(evaluate_boot_qualification(g1_loop), QualificationFailureReason::UNSTABLE_REBOOT_LOOP);
-  CHECK_FALSE(is_boot_qualified(g1_loop));
 
   // 3. Gate 2 Fail: Core OTA component failed / socket unallocated
   BootQualificationMetrics g2_ota = valid;
@@ -327,18 +319,23 @@ TEST_CASE(test_option_2_safe_baseline_recovery_on_stable_crashloop) {
 TEST_CASE(test_trial_rollback_and_fallback_slot_token_diversity_clean_slate) {
   test::reset_test_rtc();
 
-  // 1. Simulate an active trial on Candidate Slot B with Token 0xCAFEBABE
+  // 1. A trial on Candidate Slot B (Token 0xCAFEBABE) fails a critical gate and condemns itself.
   const uint32_t candidate_token = 0xCAFEBABEu;
   const uint32_t golden_token = 0xDEADBEEFu;
 
   s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
   s_system_rtc.firmware_token = candidate_token;
   OtaSlotManager::arm_trial_rollback(0x10000);  // Fallback to ota_0
-  s_system_rtc.unstable_reboot_count = 2;
 
-  // evaluate_trial_boot evaluates trial with count == 2 -> triggers rollback!
-  bool rollback_triggered = OtaSlotManager::evaluate_trial_boot(s_system_rtc.unstable_reboot_count);
-  CHECK(rollback_triggered);
+  BootQualificationMetrics starved{};
+  starved.uptime_ms = ota_constants::PROBATION_MS;
+  starved.ota_component_ready = true;
+  starved.wifi_component_ready = true;
+  starved.max_loop_delta_ms = 10;
+  starved.min_free_dram = 1000;  // DRAM starvation: critical
+  starved.largest_free_block = ota_constants::MIN_LARGEST_BLOCK + 1000;
+  starved.stack_headroom_bytes = ota_constants::MIN_STACK_HEADROOM + 500;
+  CHECK(OtaSlotManager::process_trial_qualification(starved) == QualificationFailureReason::DRAM_STARVATION);
   CHECK_EQ(s_system_rtc.pending_alert, 1u);
   CHECK_EQ(s_system_rtc.trial_active, 0u);
   CHECK_EQ(s_system_rtc.rollback_count, 1u);
@@ -358,6 +355,7 @@ TEST_CASE(test_trial_rollback_and_fallback_slot_token_diversity_clean_slate) {
   CHECK_EQ(s_system_rtc.rollback_count, 1u);
   CHECK(golden_sys.is_ota_rolled_back());
   CHECK_EQ(golden_sys.get_state(), LifecycleState::ROLLBACK_TRIGGERED);
+  CHECK_EQ(golden_sys.get_rollback_reason(), "dram_starvation");  // the trial image named its own cause
   CHECK_EQ(s_system_rtc.pending_alert, 1u);  // Preserved until client/HA acknowledgment
 
   // Acknowledgment by client/HA clears the pending alert

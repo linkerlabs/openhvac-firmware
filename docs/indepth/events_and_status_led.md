@@ -89,12 +89,13 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | Event | Delivery | Fields | Raised by |
 | :--- | :--- | :--- | :--- |
 | `ota_rollback` | latched | `reverted_slot`, `reason`, `rollback_count` | Boot verdicts, after a rollback |
-| `flash_stability_sealed` | latched | `slot`, `uptime_s` | `SystemLifecycle` stability callback |
+| `flash_stability_sealed` | latched | `slot`, `uptime_s`, `reason` (`probation_passed` \| `ota_started` \| `router_absent` \| `credentials_changed` \| `setup_ap_ok`), `[wifi_gate]` | `SystemLifecycle` stability callback (probation pass, Wi-Fi gate at 300 s, or OTA start during the trial) |
 | `ota_trial_started` | latched | `slot`, `version`, `probation_s`, `boot_count` | Boot verdicts |
 | `safe_recovery_entered` | latched | `slot`, `unstable_boots`, `reset_reason`, `bus_suppressed` | Boot verdicts |
 | `profile_mismatch` | latched | `expected`, `detected` | Boot verdicts |
 | `safe_recovery_cleared` | immediate | `slot`, `uptime_s` | Recovery cleared callback |
 | `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` | `rollback_boot_slot` service |
+| `slot_swap_refused` | immediate | `reason` (`trial_active` \| `inactive_slot_invalid`) | `rollback_boot_slot` service (`OpenHVACCore::request_slot_swap`) when the swap is refused |
 | `ota_rejected` | immediate, and latched after the reboot | `reason` (`no_descriptor`, `invalid_image`), `found_brand`, `running_brand` (informational; a different brand is never a rejection), `after_reboot` (`false` live, `true` for the re-send) | OTA-completed guard in `OtaSlotManager`; the re-send comes from `OpenHVACCore::dispatch_boot_verdicts` |
 | `firmware_changed` | latched | `kind` (`first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`), `slot`, `from_brand`, `from_version`, `from_commit`, `from_sha` (all four `from_*` absent for `first_install`, `rollback` / `revert` without a readable other slot; `from_sha` is 16 hex chars of the image build SHA); `none` emits nothing | `OpenHVACCore::detect_firmware_change` / `dispatch_boot_verdicts` |
 | `recipe_cleared` | latched | `brand` (the running brand), `reason` (`brand_switch`) | `OpenHVACCore::on_image_committed`, at the probation commit, only when a saved recipe of another brand was erased |

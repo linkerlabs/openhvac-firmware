@@ -91,6 +91,12 @@ OtaTelemetrySlice OtaTelemetrySlice::capture(const PlatformSnapshot &snap, const
   slice.failed_ver = snap.lifecycle.failed_ver;
   slice.rollback_count = snap.lifecycle.rollback_count;
   slice.rollback_pending = snap.lifecycle.rollback_pending;
+  slice.trial_active = snap.lifecycle.ota_trial && !snap.lifecycle.boot_stable;
+  slice.seal_reason = snap.lifecycle.seal_reason;
+  slice.wifi_gate = snap.lifecycle.wifi_gate;
+  slice.wifi_aps = snap.lifecycle.wifi_aps;
+  slice.wifi_own_ssid_seen = snap.lifecycle.wifi_own_ssid_seen;
+  slice.wifi_last_reason = snap.lifecycle.wifi_last_reason;
   slice.uptime_s = snap.health.uptime_s;
   slice.official_build = is_official_build(G_OPENHVAC_DESCRIPTOR);
   return slice;

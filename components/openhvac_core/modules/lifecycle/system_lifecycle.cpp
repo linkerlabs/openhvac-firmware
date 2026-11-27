@@ -104,6 +104,10 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
   this->state_ = LifecycleState::BOOT_INIT;
   this->probation_checkpoint_logged_ = false;
   this->last_probation_eval_ms_ = 0;
+  this->seal_reason_ = "";
+  this->wifi_verdict_ = WifiGateVerdict::NO_EVIDENCE;
+  this->wifi_evidence_ = WifiGateEvidence{};
+  this->wifi_connected_last_ = false;
 
   this->reset_info_.reason = esp_reset_reason();
   this->reset_info_.description = reset_reason_text(this->reset_info_.raw_code()).brief;
@@ -158,11 +162,6 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
     }
   }
 
-  // If previous boot was unstable during active trial, preserve silicon reset code before rollback reboot
-  if (s_system_rtc.unstable_reboot_count > 1) {
-    OtaSlotManager::record_fail_reset_code(this->reset_info_.raw_code());
-  }
-
   bool is_trial = false;
 #ifdef USE_ESP32
   // 1. Inspect running partition OTA state directly from otadata
@@ -203,22 +202,19 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
     }
   }
 
-  // 2. Check if current boot is an active trial that failed to reach stable runtime
-  if (OtaSlotManager::evaluate_trial_boot(s_system_rtc.unstable_reboot_count)) {
+  // 2. Was this boot reached by a rollback? Strict rollback: while an image is PENDING_VERIFY the bootloader rolls back on
+  // the FIRST reset of any kind, so a trial image never gets a second boot and there is nothing to count here. A rollback
+  // is detected on the boot of the OLD image, from the RTC alert (a qualification failure the trial image wrote itself) or
+  // from otadata (the other slot is INVALID / ABORTED) for a new image: reason "reset_during_trial" when no RTC alert.
+  RollbackDetectionResult rb = OtaSlotManager::detect_rollback(image_is_new);
+  this->rollback_count_ = OtaSlotManager::get_rollback_count();
+  if (rb.has_rolled_back) {
     this->ota_state_.is_rolled_back = true;
     this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
-  } else {
-    // 3. Inspect NVS and otadata for an unacknowledged rollback from a previous crash
-    RollbackDetectionResult rb = OtaSlotManager::detect_and_acknowledge_rollback(image_is_new);
-    this->rollback_count_ = OtaSlotManager::get_rollback_count();
-    if (rb.has_rolled_back) {
-      this->ota_state_.is_rolled_back = true;
-      this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
-      this->failed_slot_ = rb.failed_slot;
-      this->failed_ver_ = rb.failed_version;
-      this->rollback_reason_ = rb.reason;
-      OtaSlotManager::cancel_trial_rollback();  // Clear latch so future boots are not falsely tainted
-    }
+    this->failed_slot_ = rb.failed_slot;
+    this->failed_ver_ = rb.failed_version;
+    this->rollback_reason_ = rb.reason;
+    OtaSlotManager::cancel_trial_rollback();  // Clear latch so future boots are not falsely tainted
   }
 }
 
@@ -251,10 +247,10 @@ OtaRollbackEvent SystemLifecycle::get_rollback_event(const char *running_slot) c
 
 void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bool is_wifi_connected) {
   s_system_rtc.prev_uptime_sec = uptime_ms / 1000;
+  this->wifi_connected_last_ = is_wifi_connected;
 
   auto gather_metrics = [&]() {
-    return BootQualifier::gather_metrics(uptime_ms, s_system_rtc.unstable_reboot_count,
-                                         this->loop_profile_.max_duration_ms, is_wifi_connected,
+    return BootQualifier::gather_metrics(uptime_ms, this->loop_profile_.max_duration_ms, is_wifi_connected,
                                          this->wifi_boot_.assoc_ms);
   };
 
@@ -267,54 +263,39 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
     }
   }
 
-  // 1. Qualify and commit active post-OTA trial via 5-Gate Router-Independent Supervisor
+  // 1. Qualify and commit active post-OTA trial via the 5-gate supervisor. Before the extended ceiling (300 s) only a
+  // connection commits; at the ceiling the Wi-Fi gate decides from the scan evidence (commit on a wrong password or an
+  // absent router, condemn when the own SSID is visible but unreachable, keep waiting when nothing was seen). A condemned
+  // image rolls back inside process_trial_qualification(); "no evidence" stays on trial and a reset rolls it back.
   if (this->ota_state_.is_trial && !this->ota_state_.is_stable) {
     if (uptime_ms >= ota_constants::PROBATION_MS) {
-      bool wifi_proven_trial = (is_wifi_connected || (this->wifi_boot_.assoc_ms > 0)) && !FaultInjector::is_wifi_blackout_active();
-
-      // Extended probation ceiling: If Wi-Fi fails to link within 5 minutes (300s),
-      // escalate to critical failure to prevent orphaning the device offline permanently.
-      if (uptime_ms >= ota_constants::EXTENDED_PROBATION_MAX_MS && !wifi_proven_trial) {
-        fputs("\n[CRITICAL] Extended probation ceiling (300s) reached without network proof-of-life!\n"
-              "[CRITICAL] Condemning trial slot for Wi-Fi blackout and initiating hardware rollback...\n\n", stdout);
-        fflush(stdout);
-
-        OtaSlotManager::record_fail_reset_code(0xFE);  // wifi_timeout
-        this->ota_state_.is_rolled_back = true;
-        this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
-        if (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) {
-          s_system_rtc.rollback_count++;
-          s_system_rtc.pending_alert = 1;
-          s_system_rtc.trial_active = 0;
-        }
-#ifdef USE_ESP32
-        console_uart::flush(200);
-        esp_ota_mark_app_invalid_rollback_and_reboot();
-#endif
-        return;
-      }
-
       // Throttle probation evaluation to once every 5 seconds (5000ms)
       if (this->last_probation_eval_ms_ == 0 ||
           (uptime_ms - this->last_probation_eval_ms_ >= ota_constants::PROBATION_RETRY_INTERVAL_MS)) {
         this->last_probation_eval_ms_ = uptime_ms;
 
         BootQualificationMetrics m = gather_metrics();
+        this->wifi_evidence_ = m.wifi_evidence;
+        this->wifi_verdict_ = m.wifi_gate;
         QualificationFailureReason failure = OtaSlotManager::process_trial_qualification(m);
 
         if (failure == QualificationFailureReason::NONE) {
           this->ota_state_.is_stable = true;
           this->state_ = LifecycleState::COMMITTED_STABLE;
+          // Connected: the plain probation. Otherwise the Wi-Fi gate committed at the ceiling (router_absent / credentials_changed).
+          this->seal_reason_ = m.wifi_component_ready ? "probation_passed" : wifi_gate_verdict_to_str(m.wifi_gate);
 
           if (this->stability_callback_) {
             StabilityQualifiedEvent evt{uptime_ms, OtaSlotManager::get_running_partition_name()};
+            evt.reason = this->seal_reason_;
+            evt.wifi_gate = wifi_gate_verdict_to_str(m.wifi_gate);
             this->stability_callback_(evt);
           }
         } else if (is_critical_qualification_failure(failure)) {
           this->ota_state_.is_rolled_back = true;
           this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
         }
-        // Non-critical (e.g. Wi-Fi router rebooting): Remains in extended probation until Wi-Fi links or 5-min ceiling!
+        // Non-critical (Wi-Fi not connected yet, or no evidence at the ceiling): stays on trial; commits as soon as Wi-Fi works.
       }
     }
   }
@@ -410,9 +391,49 @@ LifecycleSnapshot SystemLifecycle::snapshot() const {
   s.failed_slot = this->failed_slot_.c_str();
   s.failed_ver = this->failed_ver_.c_str();
   s.rollback_reason = this->rollback_reason_.c_str();
+  s.seal_reason = this->seal_reason_;
+  if (this->ota_state_.is_trial) {
+    // Live while on trial (the evidence moves as scans and disconnects arrive); frozen at the seal otherwise.
+    WifiGateEvidence ev = this->wifi_evidence_;
+    WifiGateVerdict verdict = this->wifi_verdict_;
+    if (!this->ota_state_.is_stable) {
+      ev = WifiGateObserver::snapshot(this->wifi_connected_last_ || this->wifi_boot_.assoc_ms > 0);
+      ev.ota_transport_ok = BootQualifier::is_ota_ready_now();
+      verdict = evaluate_wifi_gate(ev);
+    }
+    s.wifi_gate = wifi_gate_verdict_to_str(verdict);
+    s.wifi_aps = ev.ap_count;
+    s.wifi_own_ssid_seen = ev.own_ssid_seen;
+    s.wifi_last_reason = ev.last_reason;
+  }
   s.loop_ms = this->get_loop_time_ms();
   s.max_loop_ms = this->get_max_loop_time_ms();
   return s;
+}
+
+bool SystemLifecycle::seal_trial_for_ota(uint32_t uptime_ms) {
+  if (!this->ota_state_.is_trial || this->ota_state_.is_stable) {
+    return false;
+  }
+  if (!OtaSlotManager::commit_stable_slot()) {
+    return false;  // otadata already points at another image: nothing may be sealed any more
+  }
+  this->ota_state_.is_stable = true;
+  this->state_ = LifecycleState::COMMITTED_STABLE;
+  this->seal_reason_ = "ota_started";
+  if (s_system_rtc.unstable_reboot_count > 0) {
+    s_system_rtc.unstable_reboot_count = 0;
+  }
+  fputs("[OTA] Update started while the running image was on probation: sealed VALID first (seal reason ota_started).\n",
+        stdout);
+  fflush(stdout);
+  if (this->stability_callback_) {
+    StabilityQualifiedEvent evt{uptime_ms, OtaSlotManager::get_running_partition_name()};
+    evt.reason = this->seal_reason_;
+    evt.wifi_gate = wifi_gate_verdict_to_str(this->wifi_verdict_);
+    this->stability_callback_(evt);
+  }
+  return true;
 }
 
 uint16_t SystemLifecycle::get_trial_remaining_s(uint32_t now_ms) const {

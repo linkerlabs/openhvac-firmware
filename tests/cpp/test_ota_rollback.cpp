@@ -161,31 +161,6 @@ TEST_CASE(test_project_compatibility_rules) {
   CHECK_FALSE(is_project_compatible(""));
 }
 
-TEST_CASE(test_trial_rollback_threshold_logic) {
-  // 1. Stable, non-trial boots: NEVER rollback regardless of reboot count
-  CHECK_FALSE(should_trigger_trial_rollback(false, false, 0));
-  CHECK_FALSE(should_trigger_trial_rollback(false, false, 1));
-  CHECK_FALSE(should_trigger_trial_rollback(false, false, 2));
-  CHECK_FALSE(should_trigger_trial_rollback(false, false, 10));
-
-  // 2. Active RTC trial mode
-  // Count 0: First boot into trial -> no rollback
-  CHECK_FALSE(should_trigger_trial_rollback(true, false, 0));
-  // Count 1: Single crash / transient brownout -> trial still allowed
-  CHECK_FALSE(should_trigger_trial_rollback(true, false, 1));
-  // Count 2: Second consecutive crash -> CRASH-LOOP TRIGGERED!
-  CHECK(should_trigger_trial_rollback(true, false, 2));
-  // Count >= 3: Severe crash-loop -> rollback triggered
-  CHECK(should_trigger_trial_rollback(true, false, 3));
-  CHECK(should_trigger_trial_rollback(true, false, 99));
-
-  // 3. ESP-IDF pending verification state (otadata)
-  CHECK_FALSE(should_trigger_trial_rollback(false, true, 0));
-  CHECK_FALSE(should_trigger_trial_rollback(false, true, 1));
-  CHECK(should_trigger_trial_rollback(false, true, 2));
-  CHECK(should_trigger_trial_rollback(false, true, 5));
-}
-
 TEST_CASE(test_inactive_slot_status_resolution) {
   // 1. Valid candidate ready for swap
   SlotInspectionResult ready{};

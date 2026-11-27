@@ -136,6 +136,10 @@ void EventDispatcher::dispatch_slot_swap_initiated(const OtaSlotSwapInitiatedEve
   this->emit(OpenHvacEventType::OTA_SLOT_SWAP_INITIATED, evt);
 }
 
+void EventDispatcher::dispatch_slot_swap_refused(const SlotSwapRefusedEvent &evt) {
+  this->emit(OpenHvacEventType::SLOT_SWAP_REFUSED, evt);
+}
+
 void EventDispatcher::dispatch_ota_rejected(const OtaRejectedEvent &evt) {
   OtaRejectedEvent live = evt;
   live.after_reboot = false;
@@ -208,6 +212,7 @@ template void EventDispatcher::emit<OtaTrialStartedEvent>(OpenHvacEventType, con
 template void EventDispatcher::emit<SafeRecoveryEnteredEvent>(OpenHvacEventType, const SafeRecoveryEnteredEvent &);
 template void EventDispatcher::emit<SafeRecoveryClearedEvent>(OpenHvacEventType, const SafeRecoveryClearedEvent &);
 template void EventDispatcher::emit<OtaSlotSwapInitiatedEvent>(OpenHvacEventType, const OtaSlotSwapInitiatedEvent &);
+template void EventDispatcher::emit<SlotSwapRefusedEvent>(OpenHvacEventType, const SlotSwapRefusedEvent &);
 template void EventDispatcher::emit<ProfileMismatchEvent>(OpenHvacEventType, const ProfileMismatchEvent &);
 template void EventDispatcher::emit<OtaRejectedEvent>(OpenHvacEventType, const OtaRejectedEvent &);
 template void EventDispatcher::emit<FirmwareChangedEvent>(OpenHvacEventType, const FirmwareChangedEvent &);

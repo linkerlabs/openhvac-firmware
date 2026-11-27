@@ -41,6 +41,8 @@ class EventDispatcher {
   void dispatch_safe_recovery_entered(const SafeRecoveryEnteredEvent &evt);
   void dispatch_safe_recovery_cleared(const SafeRecoveryClearedEvent &evt);
   void dispatch_slot_swap_initiated(const OtaSlotSwapInitiatedEvent &evt);
+  // Immediate (not latched): the user is waiting for the answer to a button / service call and nothing reboots.
+  void dispatch_slot_swap_refused(const SlotSwapRefusedEvent &evt);
   void dispatch_profile_mismatch(const ProfileMismatchEvent &evt);
   // Immediate (not latched): the device reboots right after an OTA is rejected, so there is nothing to wait for.
   // The payload always says after_reboot=false.

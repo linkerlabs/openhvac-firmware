@@ -30,6 +30,7 @@ enum class OpenHvacEventType : uint8_t {
   SAFE_RECOVERY_ENTERED,
   SAFE_RECOVERY_CLEARED,
   OTA_SLOT_SWAP_INITIATED,
+  SLOT_SWAP_REFUSED,
   POWER_FAULT_TRIGGERED,
   POWER_FAULT_CLEARED,
   BUS_DISCONNECTED,
@@ -48,6 +49,7 @@ inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
     case OpenHvacEventType::SAFE_RECOVERY_ENTERED:  return "safe_recovery_entered";
     case OpenHvacEventType::SAFE_RECOVERY_CLEARED:  return "safe_recovery_cleared";
     case OpenHvacEventType::OTA_SLOT_SWAP_INITIATED: return "ota_slot_swap_initiated";
+    case OpenHvacEventType::SLOT_SWAP_REFUSED:      return "slot_swap_refused";
     case OpenHvacEventType::POWER_FAULT_TRIGGERED:  return "power_fault_triggered";
     case OpenHvacEventType::POWER_FAULT_CLEARED:    return "power_fault_cleared";
     case OpenHvacEventType::BUS_DISCONNECTED:       return "bus_disconnected";
@@ -100,6 +102,7 @@ static constexpr const char *FROM_VERSION      = "from_version";
 static constexpr const char *FROM_COMMIT       = "from_commit";
 static constexpr const char *FROM_SHA          = "from_sha";
 static constexpr const char *BRAND             = "brand";
+static constexpr const char *WIFI_GATE         = "wifi_gate";
 }  // namespace event_keys
 
 // Wire default fallback strings, partition labels & diagnostic sentinels
@@ -242,11 +245,16 @@ struct WifiConnectedEvent {
 };
 
 /**
- * Emitted when the firmware achieves 30 seconds of stable, fault-free execution.
+ * Emitted when the running image is sealed VALID (end of the OTA probation).
+ * reason: "probation_passed" (30 s, connected) | "ota_started" (an update began while on trial; sealed first so the update
+ * can never strand the unverified image) | "router_absent" | "credentials_changed" (Wi-Fi gate at the 300 s ceiling).
+ * wifi_gate: the Wi-Fi gate verdict at the seal ("connected", "no_evidence", ...); see wifi_gate.h.
  */
 struct StabilityQualifiedEvent {
   uint32_t uptime_ms{0};
   FixedText<8> active_slot{event_defaults::SLOT_OTA_0};
+  FixedText<24> reason{"probation_passed"};
+  FixedText<24> wifi_gate{};
 };
 
 /**
@@ -304,6 +312,14 @@ struct OtaSlotSwapInitiatedEvent {
   const char *from_slot{event_defaults::SLOT_OTA_0};
   const char *target_slot{event_defaults::SLOT_OTA_1};
   const char *target_version{event_defaults::UNKNOWN};
+};
+
+/**
+ * Emitted when a user-requested slot swap (rollback_boot_slot) is refused and nothing was changed.
+ * reason: "trial_active" (the running image is still on OTA probation) | "inactive_slot_invalid" (pre-flight failed)
+ */
+struct SlotSwapRefusedEvent {
+  FixedText<24> reason{"trial_active"};
 };
 
 /**
@@ -423,6 +439,15 @@ template <size_t N>
 inline void populate_event_payload(const StabilityQualifiedEvent &e, StaticEventPayload<N> &data) {
   data.put(event_keys::SLOT, (!e.active_slot.empty()) ? e.active_slot.c_str() : event_defaults::SLOT_OTA_0);
   data.put(event_keys::UPTIME_S, e.uptime_ms / 1000);
+  data.put(event_keys::REASON, (!e.reason.empty()) ? e.reason.c_str() : "probation_passed");
+  if (!e.wifi_gate.empty()) {
+    data.put(event_keys::WIFI_GATE, e.wifi_gate.c_str());
+  }
+}
+
+template <size_t N>
+inline void populate_event_payload(const SlotSwapRefusedEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::REASON, (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN);
 }
 
 template <size_t N>
@@ -515,6 +540,14 @@ inline void populate_event_payload(const OtaRollbackEvent &e, std::map<std::stri
 inline void populate_event_payload(const StabilityQualifiedEvent &e, std::map<std::string, std::string> &data) {
   data[event_keys::SLOT] = (!e.active_slot.empty()) ? e.active_slot.c_str() : event_defaults::SLOT_OTA_0;
   data[event_keys::UPTIME_S] = std::to_string(e.uptime_ms / 1000);
+  data[event_keys::REASON] = (!e.reason.empty()) ? e.reason.c_str() : "probation_passed";
+  if (!e.wifi_gate.empty()) {
+    data[event_keys::WIFI_GATE] = e.wifi_gate.c_str();
+  }
+}
+
+inline void populate_event_payload(const SlotSwapRefusedEvent &e, std::map<std::string, std::string> &data) {
+  data[event_keys::REASON] = (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN;
 }
 
 inline void populate_event_payload(const ProfileMismatchEvent &e, std::map<std::string, std::string> &data) {

@@ -60,20 +60,8 @@ api:
         - lambda: 'id(core_system)->bus().reset_config();'
     - service: rollback_boot_slot
       then:
-        - lambda: |-
-            if (!id(core_system)->ota().is_swap_ready()) {
-              fputs("[ERROR] Slot swap rejected: Inactive slot failed pre-flight verification!\n", stdout);
-              fflush(stdout);
-              return;
-            }
-            fputs("[SYSTEM] User requested slot swap via API. Executing guarded switch...\n", stdout);
-            fflush(stdout);
-            id(core_system)->events().dispatch_slot_swap_initiated({
-                id(core_system)->ota().get_running_partition_name(),
-                id(core_system)->ota().get_inactive_slot_name().c_str(),
-                id(core_system)->ota().get_inactive_slot_version().c_str()
-            });
-            id(core_system)->ota().execute_safe_slot_swap();
+        # Refused (slot_swap_refused event) while the running image is on OTA probation or the other slot is unsafe.
+        - lambda: 'id(core_system)->request_slot_swap();'
     - service: set_verbose_debug
       variables:
         enable: bool

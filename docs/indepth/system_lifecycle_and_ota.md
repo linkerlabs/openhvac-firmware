@@ -3,6 +3,7 @@
 > `SystemLifecycle`, `OtaSlotManager`, `BootQualifier`, `PartitionInspector`, the RTC store and `SystemEvaluator`.
 > Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md). Partition layout: [`storage_and_partitions.md`](storage_and_partitions.md).
 > User-visible events: [`events_and_status_led.md`](events_and_status_led.md).
+> Build-time guards that protect the update and recovery paths of the USB-less dongle: [`build_guards.md`](build_guards.md).
 
 ---
 
@@ -15,7 +16,7 @@
 | **Domain Scope** | Boot supervision, OTA trial and rollback, crash-loop recovery, health verdicts |
 | **Mediator Accessors** | `core.lifecycle()`, `core.ota()` |
 | **Primary Consumers** | `OpenHVACCore`, `EventDispatcher` (callbacks), `TelemetryDispatcher` (`ota`, `system`, `live` slices), YAML services (`rollback_boot_slot`) |
-| **Tests** | `test_system_lifecycle.cpp` (11), `test_ota_rollback.cpp` (7), `test_ota_multi_boot.cpp` (8), `test_system_evaluator.cpp` (4) |
+| **Tests** | `test_system_lifecycle.cpp`, `test_ota_rollback.cpp`, `test_ota_multi_boot.cpp`, `test_ota_hardening.cpp` (Wi-Fi gate, seal on OTA start, swap refusal, rollback delivery), `test_system_evaluator.cpp` |
 
 ### 1.1 Architectural Purpose
 
@@ -64,15 +65,23 @@ classDiagram
     class OtaSlotManager {
         <<static helpers + instance inspector>>
         +arm_trial_rollback(addr)
-        +evaluate_trial_boot(unstable) bool
         +commit_stable_slot() bool
-        +detect_and_acknowledge_rollback()
+        +detect_rollback() RollbackDetectionResult
+        +is_running_image_on_trial() bool
+        +swap_refusal_reason() const char*
         +execute_safe_slot_swap() bool
+        +install_ota_guard(reject_sink, started_sink)
         +inspect_inactive_slot()
     }
     class BootQualifier {
         <<static>>
         +gather_metrics(...)
+        +register_ota_component(component, port)
+    }
+    class WifiGateObserver {
+        <<static evidence>>
+        +install()
+        +snapshot(connected) WifiGateEvidence
     }
     class PartitionInspector {
         <<static>>
@@ -92,6 +101,8 @@ classDiagram
         +evaluate(core) SystemVerdict
     }
     SystemLifecycle --> OtaSlotManager : trial and rollback
+    SystemLifecycle --> WifiGateObserver : probation Wi-Fi gate
+    BootQualifier --> WifiGateObserver
     SystemLifecycle --> SystemRtcStore
     OtaSlotManager --> SystemRtcStore
     OtaSlotManager --> BootQualifier
@@ -107,9 +118,11 @@ stateDiagram-v2
     BOOT_INIT --> TRIAL_QUALIFYING : image is new / pending verify / trial latch set
     BOOT_INIT --> COMMITTED_STABLE : normal boot of a committed image
     BOOT_INIT --> SAFE_RECOVERY : committed image, 3+ unstable reboots
-    BOOT_INIT --> ROLLBACK_TRIGGERED : trial with 2+ unstable reboots, or unacknowledged rollback found
-    TRIAL_QUALIFYING --> COMMITTED_STABLE : qualification passes
-    TRIAL_QUALIFYING --> ROLLBACK_TRIGGERED : critical failure, or 300 s without Wi-Fi
+    BOOT_INIT --> ROLLBACK_TRIGGERED : the bootloader rolled a trial back (RTC alert, or otadata shows a failed other slot)
+    TRIAL_QUALIFYING --> COMMITTED_STABLE : qualification passes (30 s connected, or Wi-Fi gate at 300 s)
+    TRIAL_QUALIFYING --> COMMITTED_STABLE : an OTA update starts (sealed first, reason ota_started)
+    TRIAL_QUALIFYING --> ROLLBACK_TRIGGERED : critical failure, or own SSID visible but unreachable at 300 s
+    TRIAL_QUALIFYING --> TRIAL_QUALIFYING : Wi-Fi gate has no evidence at 300 s (waits; a reset rolls back)
     COMMITTED_STABLE --> DEGRADED_OPERATION : hardware not safe
     DEGRADED_OPERATION --> COMMITTED_STABLE : hardware safe again
     SAFE_RECOVERY --> COMMITTED_STABLE : 30 s stable runtime with Wi-Fi proof
@@ -128,7 +141,7 @@ trial stays `TRIAL_QUALIFYING`, an unsafe board is `DEGRADED_OPERATION`, otherwi
 | `EXTENDED_PROBATION_MAX_MS` | 300 000 | Ceiling for waiting on Wi-Fi during probation |
 | `PROBATION_RETRY_INTERVAL_MS` | 5 000 | Re-evaluation throttle after the first 30 s |
 | `LOOP_SETTLE_MS` | 5 000 | Boot-burst loop jitter is discarded after this |
-| `UNSTABLE_BOOT_THRESHOLD` | 3 | Reboots before Safe Recovery on a committed image |
+| `UNSTABLE_BOOT_THRESHOLD` | 3 | Reboots before Safe Recovery on a committed image (not used for trials: see 3.8) |
 | `MAX_LOOP_DELTA_MS` | 250 | Scheduler starvation limit |
 | `MIN_FREE_DRAM` / `MIN_LARGEST_BLOCK` / `MIN_STACK_HEADROOM` | 25 600 B / 16 384 B / 1 024 B | Memory gates |
 
@@ -138,22 +151,28 @@ trial stays `TRIAL_QUALIFYING`, an unsafe board is `DEGRADED_OPERATION`, otherwi
 
 ### 3.1 Qualification Gates (`evaluate_boot_qualification`)
 
-Checked in this order; the first failure is reported. "Critical" failures condemn the slot immediately.
+Checked in this order; the first failure is reported. "Critical" failures condemn the slot immediately. The scorecard
+printed to the console shows five gates (OTA transport, loop scheduler, internal DRAM, task stack, Wi-Fi link).
 
 | # | Check | Failure reason | Critical |
 | :---: | :--- | :--- | :---: |
 | 1 | `uptime >= 30 s` | `UPTIME_SUBTHRESHOLD` | no |
-| 2 | `unstable_reboot_count < 2` | `UNSTABLE_REBOOT_LOOP` | yes |
-| 3 | historical free DRAM `>= 25 600` | `DRAM_STARVATION` | yes |
-| 4 | largest free block `>= 16 384` | `DRAM_FRAGMENTATION` | yes |
-| 5 | loopTask stack headroom `>= 1 024` | `STACK_HEADROOM_LOW` | yes |
-| 6 | max loop delta `< 250 ms` | `SCHEDULER_STARVATION` | yes |
-| 7 | ESPHome setup complete, no error status | `OTA_COMPONENT_FAILED` | yes |
-| 8 | Wi-Fi component healthy **and** proven (connected or associated once, no injected blackout) | `WIFI_COMPONENT_FAILED` | no |
+| 2 | historical free DRAM `>= 25 600` | `DRAM_STARVATION` | yes |
+| 3 | largest free block `>= 16 384` | `DRAM_FRAGMENTATION` | yes |
+| 4 | loopTask stack headroom `>= 1 024` | `STACK_HEADROOM_LOW` | yes |
+| 5 | max loop delta `< 250 ms` | `SCHEDULER_STARVATION` | yes |
+| 6 | **OTA transport**: the ESPHome native OTA component (port 3232) is registered, not marked failed, and application setup is complete (F-31) | `OTA_COMPONENT_FAILED` | yes |
+| 7 | **Wi-Fi link**: connected (or associated once, no injected blackout); at the 300 s ceiling the Wi-Fi gate decides (3.6) | `WIFI_COMPONENT_FAILED` (waiting) / `WIFI_CANNOT_ASSOCIATE` (own SSID visible but unreachable) | no / yes |
+
+**OTA transport (F-31).** The generated code hands the native OTA component to the core (`OpenHVACCore::set_ota_component`,
+called from `components/openhvac_core/__init__.py`, which also fails validation when `ota: - platform: esphome` is
+missing). `ESPHomeOTAComponent::setup()` creates, binds and listens on the server socket and calls `mark_failed()` on any
+failure (`ota_esphome.cpp`, `server_failed_`), so "registered, not failed, setup complete" means the update path is
+alive; the socket itself is not probed (a loopback connect would start an OTA handshake). The former test (ESPHome setup
+complete and no error LED) never looked at OTA and misfired on Wi-Fi or API outages, which also raise the error flag.
 
 A non-critical failure keeps the device in extended probation: it is re-evaluated every 5 s until it passes or the
-300 s ceiling is reached. At the ceiling without Wi-Fi proof the slot is condemned (`reset code 0xFE`, reason
-`wifi_timeout`) and the bootloader rolls back.
+300 s ceiling is reached; at the ceiling the Wi-Fi gate (3.6) commits, condemns, or keeps waiting.
 
 ### 3.2 Scenario Flows
 
@@ -180,14 +199,17 @@ sequenceDiagram
     LC->>EV: flash_stability_sealed
 ```
 
-**B. Router offline during probation**: gates 1-7 pass, gate 8 fails (non-critical). The device stays in
-`TRIAL_QUALIFYING`, retrying every 5 s. When Wi-Fi associates the slot is committed. If 300 s pass first, it rolls back.
+**B. Router offline during probation**: gates 1-6 pass, gate 7 waits (non-critical). The device stays in
+`TRIAL_QUALIFYING`, retrying every 5 s. When Wi-Fi associates the slot is committed. At 300 s the Wi-Fi gate (3.6) decides
+from what the radio saw: router absent or credentials changed commit, an unreachable own SSID rolls back, no evidence waits.
 
-**C. Crash during probation**: each warm restart of the same image increments `unstable_reboot_count`
-(a brownout reset increments `brownout_count` instead, because electrical dips must not look like software bugs).
-At the next boot, `evaluate_trial_boot()` sees a trial with 2 or more unstable reboots, increments `rollback_count`,
-sets `pending_alert`, clears the trial latch and reverts to the previous slot. After the rollback the surviving
-image reports it (`detect_and_acknowledge_rollback(image_is_new)`), `rollback` event fires, and the alert is cleared on delivery.
+**C. Reset during probation (strict rollback)**: the bootloader marks a `PENDING_VERIFY` image `ABORTED` on the very first
+reset of any kind (panic, watchdog, power cut, manual reset) and boots the previous slot, so a trial image never gets a
+second boot and there is no crash counter for trials (the former "2 unstable boots during trial" path was dead code and was
+removed; the scorecard line "x / 3 unstable reboots" with it, closing F-32). The surviving image detects the rollback in
+`detect_rollback(image_is_new)`: with an RTC alert (the trial image condemned itself and wrote its reason) the reason is that
+verdict, without one it is `reset_during_trial`. The `ota_rollback` event fires and the RTC alert is cleared only when the
+event was delivered (3.8).
 The otadata state "running VALID, other slot INVALID/ABORTED" is persistent (it stays true on every later boot until the next
 OTA), so it is accepted only when the RTC alert is pending **or** the firmware history says the running image is new
 (`accept_rollback_signal()`); without that gate every later boot re-reported the rollback (finding F-33, fixed).
@@ -197,9 +219,13 @@ OTA), so it is accepted only when the RTC alert is pending **or** the firmware h
 path stays open so a fixed image can be pushed. After 30 s of stable runtime with Wi-Fi proof the counter resets and the
 state returns to `COMMITTED_STABLE` (`safe_recovery_cleared` event).
 
-**E. Manual swap (`rollback_boot_slot` service)**: `is_swap_ready()` inspects the inactive slot first. If safe,
-`execute_safe_slot_swap()` arms the trial latch with the current slot as fallback, calls `esp_ota_set_boot_partition`,
-waits 200 ms and restarts. The swapped-to image then runs as a trial like any other.
+**E. Manual swap (`rollback_boot_slot` service)**: `OpenHVACCore::request_slot_swap()` first asks
+`swap_refusal_reason()` (3.7). If allowed, `execute_safe_slot_swap()` arms the trial latch with the current slot as
+fallback, calls `esp_ota_set_boot_partition`, waits 200 ms and restarts. The swapped-to image then runs as a trial like
+any other.
+
+**F. OTA started during the trial**: the running image is sealed first (3.7). **G. Swap during the trial**: refused (3.7).
+**H. Wi-Fi absent or changed at the 300 s ceiling**: see the Wi-Fi gate (3.6).
 
 ### 3.3 Inactive Slot Inspection (`PartitionInspector`)
 
@@ -234,7 +260,7 @@ Manual `rollback_boot_slot` is not the only way a new image becomes the boot tar
 what Home Assistant uses) and `web_server` OTA both call `esp_ota_set_boot_partition()` inside the backend `end()` and
 never consult the inspector. `OpenHVACCore::setup()` therefore registers a listener on ESPHome's global OTA callback
 (`ota::get_global_ota_callback()->add_global_state_listener`, enabled with `USE_OTA_STATE_LISTENER` from
-`components/openhvac_core/__init__.py`). On `OTA_COMPLETED`:
+`components/openhvac_core/__init__.py`). The same listener also handles `OTA_STARTED` (3.7). On `OTA_COMPLETED`:
 
 1. Re-inspect the slot that was just written with the **headers-only** inspection (`inspect_inactive_slot_after_ota()`).
    It does not call `esp_image_verify`: ESPHome's `IDFOTABackend::end()` calls `esp_ota_end()` (checksum / SHA,
@@ -341,7 +367,151 @@ Home Assistant during the trial carries the new tag and survives. This is self-h
 connects), stored in `PlatformSnapshot::history.last_change` for the `history` telemetry subpath, and printed in the boot banner
 as `Firmware Change` and `Other Slot` lines after `Active Boot Slot`.
 
-### 3.5 Verdicts (`SystemEvaluator`)
+### 3.6 Wi-Fi Gate of the Probation (`wifi_gate.h`)
+
+A device that cannot reach the network can never be updated again, but "no Wi-Fi at the ceiling" is not always the
+firmware's fault: the router may be off or the user may have changed the password. At the 300 s ceiling
+(`EXTENDED_PROBATION_MAX_MS`) the pure function `evaluate_wifi_gate(WifiGateEvidence)` decides from what the radio saw.
+A connection still commits as early as the other gates allow (30 s); the table below only matters when it is not connected.
+
+| What the radio saw | Verdict (`wifi_gate`) | Probation outcome |
+| :--- | :--- | :--- |
+| connected | `connected` | commit (the other gates must pass), seal reason `probation_passed` |
+| own SSID in the scan, last disconnect reason is a wrong-password class (`AUTH_FAIL` 202, `4WAY_HANDSHAKE_TIMEOUT` 15, `HANDSHAKE_TIMEOUT` 204) | `credentials_changed` | commit: the credentials are the same NVS credentials the old firmware used, so this is not the new firmware's fault |
+| own SSID in the scan, no connection, any other reason | `wifi_cannot_associate` | condemn: rollback, reason `wifi_cannot_associate` |
+| own SSID not in the scan, other APs visible | `router_absent` | commit: the radio works, the router is down |
+| no STA credentials (never provisioned), the setup hotspot (`wifi: ap:`) is up, OTA transport gate passes | `setup_ap_ok` | commit as early as the other gates allow (30 s): the image was uploaded through the hotspot, so the radio is proven. Seal reason `setup_ap_ok` |
+| no APs at all, driver not up, own SSID unknown, or no credentials and the hotspot is not up | `no_evidence` | stay on trial: no commit, no condemn; commits as soon as Wi-Fi works; a reset rolls back (strict rollback) |
+
+```mermaid
+flowchart TD
+    A[poll_runtime, trial, uptime >= 30 s] --> B{other gates pass?}
+    B -- no, critical --> R[condemn: rollback]
+    B -- yes --> C{Wi-Fi connected?}
+    C -- yes --> K[commit: probation_passed]
+    C -- no --> AP{no STA credentials, hotspot up, OTA gate ok?}
+    AP -- yes --> K4[commit: setup_ap_ok]
+    AP -- no --> D{uptime >= 300 s?}
+    D -- no --> W[wait, re-evaluate in 5 s]
+    D -- yes --> E{own SSID in the latest scan?}
+    E -- no, other APs seen --> K2[commit: router_absent]
+    E -- no APs / unknown --> W
+    E -- yes --> F{last disconnect = wrong password class?}
+    F -- yes --> K3[commit: credentials_changed]
+    F -- no --> R2[condemn: wifi_cannot_associate]
+```
+
+**Where the evidence comes from (checked in the 2026.10.2 sources).** The gate never starts a scan: ESPHome's
+`WIFI_EVENT_SCAN_DONE` handler (`wifi_component_esp_idf.cpp`) unconditionally consumes the driver's AP list and resets its own
+scan state, and a scan while it is connecting fails, so a foreign `esp_wifi_scan_start()` would corrupt its retry state
+machine. With `fast_connect: true` ESPHome scans after the fast attempts fail (and once after the captive portal starts), and
+the gate reads those results through the public `WiFiScanResultsListener` (`WifiGateObserver`, registered at setup; the
+Python side requests the listener slot and full, unfiltered results with `wifi.request_wifi_scan_results()` and
+`request_wifi_scan_results_listener()`). Disconnect reasons come from a second read-only handler on the IDF event
+`WIFI_EVENT_STA_DISCONNECTED` (it stores one byte; ESPHome's own handler is unaffected). The own SSID is
+`WiFiComponent::get_sta().get_ssid()`. "No credentials" is an empty STA SSID (`get_sta()` returns an empty `WiFiAP` when no station
+is configured or saved); "hotspot up" is `WiFiComponent::is_ap_active()` (`wifi_component.h`, true between `WIFI_EVENT_AP_START`
+and `WIFI_EVENT_AP_STOP`). Both are read live at every evaluation. The OTA transport flag in the evidence is gate 1 (set by the
+qualifier, not the observer).
+
+**Console cadence.** Evaluation stays every 5 s, but the scorecard is printed only when the failure reason or the Wi-Fi gate
+verdict differs from the last printed one, and at the final commit or condemn (`ScorecardThrottle`). Between, one line
+`[OTA] Probation waiting: <reason>, <n> s` at most every 60 s (`PROBATION_STATUS_INTERVAL_MS`).
+
+**Telemetry (`ota` subpath).** `trial_active`, `seal_reason`, and while (and after) the boot was a trial `wifi_gate`, `wifi_aps`,
+`wifi_own_ssid`, `wifi_last_reason`. The verdict and evidence are also on the console scorecard (Gate 5) and in the
+`flash_stability_sealed` event (`reason`, `wifi_gate`).
+
+### 3.7 OTA Started During the Trial, and Slot-Swap Refusal
+
+**OTA during the trial.** An update overwrites the other slot (the rollback target) and rewrites otadata, so a trial image must
+be sealed *before* it starts. `OtaSlotManager::install_ota_guard` registers the owner's `on_started` sink; on `OTA_STARTED`
+`OpenHVACCore` calls `SystemLifecycle::seal_trial_for_ota()`, which runs the normal commit path (`commit_stable_slot()`,
+`StabilityQualifiedEvent` with `reason: "ota_started"`, status LED, `on_image_committed()` recipe hook).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant HA as Home Assistant
+    participant OTA as ESPHome OTA (port 3232)
+    participant G as OTA state listener
+    participant LC as SystemLifecycle
+    participant IDF as ESP-IDF otadata
+    Note over LC: running image is PENDING_VERIFY (trial)
+    HA->>OTA: start update
+    OTA->>G: notify_state_(OTA_STARTED) (before backend begin)
+    G->>LC: seal_trial_for_ota()
+    LC->>IDF: esp_ota_mark_app_valid_cancel_rollback() (running entry VALID)
+    LC-->>HA: flash_stability_sealed {reason: ota_started}
+    OTA->>IDF: begin(): erase inactive otadata sector, write image
+    OTA->>IDF: end(): esp_ota_set_boot_partition(new) (new entry NEW)
+    OTA->>G: notify_state_(OTA_COMPLETED) (brand guard)
+    Note over IDF: [old VALID, new NEW]: a failed new image rolls back to the sealed old one
+```
+
+What was verified in the sources: `esp_ota_resume()` (the native backend, `USE_OTA_BLOCK_ERASE_AHEAD`) calls
+`esp_ota_invalidate_inactive_ota_data_slot()`, which erases the *inactive* otadata sector, and `esp_ota_set_boot_partition()` /
+`esp_rewrite_ota_data()` writes the new entry into that same sector. During a trial the inactive sector holds the previous
+VALID entry; after the update the trial image is left `PENDING_VERIFY` beside a `NEW` entry, and a reset aborts both, leaving
+the bootloader no valid entry ("no valid otadata: try the default / all partitions"). Sealing first makes the running entry
+`VALID`, so the layout after the update is `[old VALID, new NEW]`. Native OTA notifies `OTA_STARTED` synchronously **before**
+`backend_->begin()` (`ota_esphome.cpp`). `web_server` OTA notifies deferred (main loop) while its upload task already calls
+`begin()`; there ESPHome's own backend marks the app valid inside `begin()` (our `USE_OTA_ROLLBACK` define makes
+`ota_backend_esp_idf.cpp` do this) before it touches otadata, and the deferred listener then brings OpenHVAC's state, event and
+recipe hook in line. `commit_stable_slot()` refuses once `esp_ota_get_boot_partition()` no longer equals the running partition:
+`esp_ota_mark_app_valid_cancel_rollback()` marks the *active* otadata entry, which after an OTA is the new, unverified image.
+
+Stack budget (inside the OTA handler on the loop task, ~4.5 KB headroom): no local in the listener; the sink builds one
+`StabilityQualifiedEvent` (~50 B), the commit holds two 32-byte otadata entries, the recipe hook one NVS read of a recipe
+record (< 100 B). No `esp_image_verify`, no large buffer.
+
+**Slot swap during the trial.** `esp_ota_set_boot_partition()` writes the new entry into the OTHER otadata sector, which holds
+the previous VALID entry. `OpenHVACCore::request_slot_swap()` (the `rollback_boot_slot` service) therefore asks
+`swap_refusal_reason()` first: `trial_active` while `is_running_image_on_trial()` (RTC latch, or otadata `PENDING_VERIFY`/`NEW`),
+`inactive_slot_invalid` when the pre-flight inspection fails. A refusal prints a console error (`fputs`), dispatches the
+immediate `slot_swap_refused {reason}` event, changes nothing and returns false. `execute_safe_slot_swap()` repeats the trial
+check itself.
+
+```mermaid
+sequenceDiagram
+    participant HA as Home Assistant
+    participant C as OpenHVACCore
+    participant O as OtaSlotManager
+    HA->>C: rollback_boot_slot
+    C->>O: swap_refusal_reason()
+    alt running image on trial
+        O-->>C: "trial_active"
+        C-->>HA: slot_swap_refused {reason: trial_active}
+    else other slot unsafe
+        O-->>C: "inactive_slot_invalid"
+        C-->>HA: slot_swap_refused {reason: inactive_slot_invalid}
+    else allowed
+        C-->>HA: ota_slot_swap_initiated
+        C->>O: execute_safe_slot_swap() (arm latch, set boot partition, reboot)
+    end
+```
+
+### 3.8 Rollback Reasons and Event Delivery
+
+Reasons carried by `ota_rollback` (`reason`) and `fail_reason`:
+
+| Reason | Meaning |
+| :--- | :--- |
+| `reset_during_trial` | No RTC alert: the trial image was reset (power cut, crash, manual reset) and the bootloader rolled it back |
+| `wifi_cannot_associate` | At the 300 s ceiling the own SSID was visible but the station never connected (not a wrong-password reason) |
+| `ota_component_failed`, `scheduler_starvation`, `dram_starvation`, `dram_fragmentation`, `stack_headroom_low` | The trial image failed that gate and condemned itself |
+| `panic_crash`, `interrupt_watchdog`, `task_watchdog`, `other_watchdog`, `supply_brownout`, `bootloop_detected` | Silicon reset codes (< 0x100) kept for compatibility |
+
+The failure code in RTC RAM is either an `esp_reset_reason_t` (< `0x100`) or `0x100 + QualificationFailureReason`
+(`fail_code_for_qualification`); before, a qualification failure was stored as its bare enum value and could be read back as a
+silicon reset reason (a scheduler starvation showed as `interrupt_watchdog`).
+
+**Delivery.** `detect_rollback()` no longer clears the RTC `pending_alert`. The `ota_rollback` event is latched in the
+`EventDispatcher`; when it is flushed to the API client its ack callback calls `acknowledge_rollback_alert()`. A reboot (soft
+reset) before Home Assistant connects therefore finds the alert again and re-latches the event; only a power loss (RTC RAM is
+`RTC_NOINIT`) drops it.
+
+### 3.9 Verdicts (`SystemEvaluator`)
 
 Pure functions, evaluated on demand for telemetry:
 
@@ -393,10 +563,17 @@ static uint32_t SystemLifecycle::get_unstable_reboot_count();
 // Slot management
 bool OtaSlotManager::is_swap_ready() const;
 bool OtaSlotManager::execute_safe_slot_swap();
-static RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback();
+const char *OtaSlotManager::swap_refusal_reason() const;       // nullptr = allowed
+static bool OtaSlotManager::is_running_image_on_trial();
+static RollbackDetectionResult OtaSlotManager::detect_rollback(bool image_is_new);  // read-only
+bool SystemLifecycle::seal_trial_for_ota(uint32_t uptime_ms);   // OTA_STARTED: seal first (reason ota_started)
+bool OpenHVACCore::request_slot_swap();                          // refusal event, initiated event, swap
 
 // Pure, host-testable decisions
-bool should_trigger_trial_rollback(bool trial, bool pending_verify, uint32_t unstable);
+WifiGateVerdict evaluate_wifi_gate(const WifiGateEvidence &e);
+const char *rollback_reason_for_boot(bool rtc_alert_pending, uint32_t fail_code);
+const char *slot_swap_refusal_reason(bool running_image_on_trial, bool inactive_slot_safe);
+bool is_ota_transport_ready(bool registered, bool failed, bool setup_complete);
 QualificationFailureReason evaluate_boot_qualification(const BootQualificationMetrics &m);
 LifecycleState evaluate_lifecycle_state(LifecycleState cur, const OtaBootState &ota, bool hw_safe);
 ```
@@ -407,13 +584,8 @@ api:
   services:
     - service: rollback_boot_slot
       then:
-        - lambda: |-
-            if (!id(core_system)->ota().is_swap_ready()) { return; }
-            id(core_system)->events().dispatch_slot_swap_initiated({
-                id(core_system)->ota().get_running_partition_name(),
-                id(core_system)->ota().get_inactive_slot_name().c_str(),
-                id(core_system)->ota().get_inactive_slot_version().c_str()});
-            id(core_system)->ota().execute_safe_slot_swap();
+        # Refused (slot_swap_refused event) while the running image is on OTA probation or the other slot is unsafe.
+        - lambda: 'id(core_system)->request_slot_swap();'
 ```
 
 Fault injection for bench validation (`fault_injection:` YAML key, compiled out unless `OPENHVAC_FAULT_INJECTION`):
@@ -424,16 +596,18 @@ driven by `production/docs/rogue_firmware_and_ota_rollback_testing.md`.
 
 ## 6. Known Decoupling Opportunities & Future Improvements
 
-- **Rollback threshold is a bare `2`.** `should_trigger_trial_rollback` and `evaluate_boot_qualification` both hard-code
-  `>= 2`, while Safe Recovery uses the named `UNSTABLE_BOOT_THRESHOLD` (3). Add a named `TRIAL_ROLLBACK_THRESHOLD`.
+- **Rollback threshold is gone (F-10, F-32).** The "2 unstable boots during a trial" rule could never run under strict rollback
+  and was deleted; `UNSTABLE_BOOT_THRESHOLD` (3) now only drives Safe Recovery on a committed image.
 - **Counters are per power session.** `rollback_count` and `boot_count` reset on power loss because they live in
   `RTC_NOINIT`. If lifetime totals matter for fleet analytics, persist a rate-limited copy to NVS on rollback only.
-- **State is shared across two classes.** `SystemLifecycle::poll_runtime` writes `s_system_rtc` fields directly
-  (rollback count, alert, trial latch) in the 300 s ceiling path, duplicating what `OtaSlotManager` does for critical
-  failures. Route both through one `OtaSlotManager::condemn_trial(reason)`.
+- **State is shared across two classes (reduced).** The 300 s ceiling now goes through `process_trial_qualification` like every
+  other critical failure; the remaining direct `s_system_rtc` writes in `OtaSlotManager` could move behind one `condemn_trial(reason)`.
+- **A never-provisioned device on trial (closed by WP-OTA-1b).** With no Wi-Fi credentials and the setup hotspot up the gate
+  returns `setup_ap_ok` and the image commits. If the hotspot is not up (it is stopped by ESPHome after a timeout) the verdict
+  stays `no_evidence` and the trial waits; a reset rolls it back.
 - **Identity verdict does not verify the signature.** `signed` means "signature bytes present"; the factory jig verifies.
   See [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md).
-- **Naming.** The code and older material call this a "5-gate" model; there are eight ordered checks (§3.1).
+- **Naming.** The scorecard shows five gates (OTA transport, loop scheduler, DRAM, stack, Wi-Fi link); `evaluate_boot_qualification` has seven ordered checks (§3.1).
 - **Missing descriptor (F-08): fixed.** An image without an OpenHVAC descriptor is rejected, and the normal OTA paths
   are guarded by the OTA-completed listener (§3.3). Images from before the descriptor existed must be flashed over USB
   or the jig.

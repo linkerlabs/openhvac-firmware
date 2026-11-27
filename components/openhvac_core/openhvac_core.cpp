@@ -84,7 +84,10 @@ void OpenHVACCore::setup() {
   this->wire_subsystems();
   this->detect_firmware_change();
   this->ota_manager_.install_ota_guard(
-      [this](const OtaRejectedEvent &evt) { this->event_dispatcher_.dispatch_ota_rejected(evt); });
+      [this](const OtaRejectedEvent &evt) { this->event_dispatcher_.dispatch_ota_rejected(evt); },
+      // OTA_STARTED: an image still on probation is sealed VALID before the update touches flash (reason ota_started).
+      [this]() { this->lifecycle_.seal_trial_for_ota(millis() - this->lifecycle_.get_boot_time()); });
+  this->wifi_observer_installed_ = WifiGateObserver::install();
   this->dispatch_boot_verdicts();
 #endif
 }
@@ -97,6 +100,9 @@ void OpenHVACCore::loop() {
 #ifdef USE_ESP32
   uint32_t now = millis();
   FaultInjector::on_loop_tick(now, this->lifecycle_.is_safe_recovery());
+  if (!this->wifi_observer_installed_) {
+    this->wifi_observer_installed_ = WifiGateObserver::install();  // the default event loop may not exist in setup()
+  }
 
   // 1. Executive Hardware & Silicon Lifecycle Pacing
   this->power_monitor_.loop(now);
@@ -216,6 +222,34 @@ void OpenHVACCore::wire_subsystems() {
   this->event_dispatcher_.set_rollback_ack_callback([]() {
     OtaSlotManager::acknowledge_rollback_alert();
   });
+#endif
+}
+
+bool OpenHVACCore::request_slot_swap() {
+#ifdef USE_ESP32
+  const char *refusal = this->ota_manager_.swap_refusal_reason();
+  if (refusal != nullptr) {
+    char line[160];
+    snprintf(line, sizeof(line), "[ERROR] Slot swap refused (%s): %s\n", refusal,
+             strcmp(refusal, "trial_active") == 0
+                 ? "the running image is still on OTA probation; wait for the commit, then retry"
+                 : "the other slot failed its pre-flight verification");
+    fputs(line, stdout);
+    fflush(stdout);
+    SlotSwapRefusedEvent evt;
+    evt.reason = refusal;
+    this->event_dispatcher_.dispatch_slot_swap_refused(evt);
+    return false;
+  }
+  fputs("[SYSTEM] User requested slot swap via API. Executing guarded switch...\n", stdout);
+  fflush(stdout);
+  const std::string inactive_slot = this->ota_manager_.get_inactive_slot_name();
+  const std::string inactive_version = this->ota_manager_.get_inactive_slot_version();
+  this->event_dispatcher_.dispatch_slot_swap_initiated(
+      {this->ota_manager_.get_running_partition_name(), inactive_slot.c_str(), inactive_version.c_str()});
+  return this->ota_manager_.execute_safe_slot_swap();
+#else
+  return false;
 #endif
 }
 

@@ -166,6 +166,15 @@ struct OtaTelemetrySlice {
   bool rollback_pending{false};
   uint32_t uptime_s{0};
   bool official_build{false};
+  // OTA probation (WP-OTA-1). trial_active: the running image is on probation (updates and the revert button should be
+  // disabled by the client). seal_reason: how the image was sealed, once it was. wifi_gate*: the Wi-Fi gate verdict and the
+  // evidence behind it, present while (and after) the boot was an OTA trial.
+  bool trial_active{false};
+  const char *seal_reason{""};
+  const char *wifi_gate{""};
+  uint32_t wifi_aps{0};
+  bool wifi_own_ssid_seen{false};
+  uint32_t wifi_last_reason{0};
 
   static OtaTelemetrySlice capture(const PlatformSnapshot &snap, const SystemVerdict &v);
 
@@ -190,6 +199,16 @@ struct OtaTelemetrySlice {
     }
     w.put("official_build", this->official_build);
     w.put("rollback_pending", this->rollback_pending);
+    w.put("trial_active", this->trial_active);
+    if (this->seal_reason && this->seal_reason[0] != '\0') {
+      w.put("seal_reason", this->seal_reason);
+    }
+    if (this->wifi_gate && this->wifi_gate[0] != '\0') {
+      w.put("wifi_gate", this->wifi_gate);
+      w.put("wifi_aps", this->wifi_aps);
+      w.put("wifi_own_ssid", this->wifi_own_ssid_seen);
+      w.put("wifi_last_reason", this->wifi_last_reason);
+    }
     w.put("uptime_s", this->uptime_s);
   }
 };

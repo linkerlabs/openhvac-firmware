@@ -39,8 +39,10 @@
     "ota": {
       "keys": ["flash_status", "running_slot", "firmware_version", "commit", "trial_remaining_s",
                "fail_reason", "failed_slot", "failed_ver", "rollback_cnt", "official_build",
-               "rollback_pending", "uptime_s"],
-      "conditional": ["trial_remaining_s", "failed_slot", "failed_ver", "rollback_cnt"]
+               "rollback_pending", "trial_active", "seal_reason", "wifi_gate", "wifi_aps", "wifi_own_ssid",
+               "wifi_last_reason", "uptime_s"],
+      "conditional": ["trial_remaining_s", "failed_slot", "failed_ver", "rollback_cnt", "seal_reason", "wifi_gate",
+                      "wifi_aps", "wifi_own_ssid", "wifi_last_reason"]
     },
     "power": {
       "keys": ["power_status", "supply_voltage", "voltage_dip_mv", "peak_noise_mv", "power_fault",
@@ -75,7 +77,7 @@
         "keys": ["failed_slot", "failed_ver", "reverted_slot", "reason", "rollback_count"],
         "conditional": []
       },
-      "flash_stability_sealed": {"keys": ["slot", "uptime_s"], "conditional": []},
+      "flash_stability_sealed": {"keys": ["slot", "uptime_s", "reason", "wifi_gate"], "conditional": ["wifi_gate"]},
       "ota_trial_started": {"keys": ["slot", "version", "probation_s", "boot_count"], "conditional": []},
       "safe_recovery_entered": {
         "keys": ["slot", "unstable_boots", "reset_reason", "bus_suppressed"],
@@ -83,6 +85,7 @@
       },
       "safe_recovery_cleared": {"keys": ["slot", "uptime_s"], "conditional": []},
       "ota_slot_swap_initiated": {"keys": ["from_slot", "target_slot", "target_version"], "conditional": []},
+      "slot_swap_refused": {"keys": ["reason"], "conditional": []},
       "power_fault_triggered": {"keys": ["dip_mv", "supply_mv", "reason"], "conditional": ["reason"]},
       "power_fault_cleared": {"keys": ["dip_mv", "supply_mv", "reason"], "conditional": ["reason"]},
       "bus_disconnected": {"keys": ["polarity_inverted", "reason", "bus_status"], "conditional": ["bus_status"]},

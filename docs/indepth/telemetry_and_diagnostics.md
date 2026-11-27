@@ -221,7 +221,7 @@ Request/response only: `api.respond` with the subpath as the key. Every slice is
 | :--- | :--- | :---: | :--- |
 | `static` | Identity, firmware, board, boot count, build time | 640 B | Once per connection |
 | `live` | Power, bus and system health summary | 512 B | Periodic (1 s focused, 5 s eco) |
-| `ota` | Slot, trial countdown, rollback state | 512 B | During updates |
+| `ota` | Slot, trial countdown, rollback state, `trial_active`, seal reason, Wi-Fi gate verdict and evidence | 512 B | During updates |
 | `power` | Rail, dip, noise, calibration | 512 B | On demand |
 | `bus` | Bus verdict, baud, error counters | 512 B | On demand |
 | `system` | Boot/brownout counts, heap, RSSI, temperature | 512 B | On demand |

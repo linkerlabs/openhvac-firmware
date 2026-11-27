@@ -24,7 +24,9 @@
 | Binary descriptor | `hardware/openhvac_descriptor.*` | `test_ota_rollback` | Partial | Offset scan across chunk boundaries |
 | System lifecycle FSM | `lifecycle/system_lifecycle.cpp` | `test_system_lifecycle` (11) | Covered | `poll_runtime` extended-probation 300 s ceiling with ESP calls |
 | Boot qualification | `lifecycle/boot_qualifier.cpp` | `test_system_lifecycle` | Covered | `gather_metrics` from FreeRTOS |
-| OTA slot manager, partition inspector | `lifecycle/ota_slot_manager.cpp`, `partition_inspector.cpp` | `test_ota_rollback` (7), `test_ota_multi_boot` (8) | Covered (pure logic) | `execute_safe_slot_swap`, `esp_image_verify` path |
+| OTA slot manager, partition inspector | `lifecycle/ota_slot_manager.cpp`, `partition_inspector.cpp` | `test_ota_rollback`, `test_ota_multi_boot`, `test_ota_hardening` | Covered (pure logic) | `execute_safe_slot_swap`, `esp_image_verify` path, the OTA state listener itself (needs the device) |
+| Wi-Fi gate, OTA-start seal, swap refusal, rollback delivery (WP-OTA-1) | `lifecycle/wifi_gate.cpp`, `system_lifecycle.cpp`, `ota_slot_manager.cpp`, `events/` | `test_ota_hardening` | Covered (pure logic and host lifecycle) | scan listener / IDF disconnect handler (device only) |
+| Build guards (no-USB recovery paths) | `toolchain/build_guards.py` | `tests/test_build_guards.py` | Covered (good and bad fixtures) | `esphome config` merged-config check |
 | System evaluator | `lifecycle/system_evaluator.cpp` | `test_system_evaluator` (4) | Covered | |
 | Event dispatcher, latch, debouncer | `events/*` | `test_event_dispatcher` (17) | Covered | Live API transport |
 | HVAC recipe config | `hvac/hvac_config.cpp` | `test_hvac_config` (7) | Covered | NVS blob read/write on target |

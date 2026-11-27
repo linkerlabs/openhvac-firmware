@@ -1,6 +1,7 @@
 """ESPHome target YAML auto-composer."""
 
 from pathlib import Path
+from .build_guards import run_yaml_guards
 from .config import (
     BOARD_DIR,
     CONFIGS_DIR,
@@ -96,5 +97,8 @@ packages:
 
     with open(composed_file, "w", encoding="utf-8") as f:
         f.write(content)
+
+    # Fail fast: the Wi-Fi setup hotspot, captive portal and native OTA must survive the composition (no-USB device).
+    run_yaml_guards(brand, board)
 
     return composed_file

@@ -22,9 +22,9 @@ const char *qualification_failure_reason_to_str(QualificationFailureReason reaso
   switch (reason) {
     case QualificationFailureReason::NONE:                 return "Qualified Stable";
     case QualificationFailureReason::UPTIME_SUBTHRESHOLD:   return "Uptime < 30s";
-    case QualificationFailureReason::UNSTABLE_REBOOT_LOOP:  return "Crash Loop Detected";
     case QualificationFailureReason::OTA_COMPONENT_FAILED:  return "OTA Component Failed";
-    case QualificationFailureReason::WIFI_COMPONENT_FAILED: return "Wi-Fi Initialization Failed";
+    case QualificationFailureReason::WIFI_COMPONENT_FAILED: return "Wi-Fi Not Connected Yet";
+    case QualificationFailureReason::WIFI_CANNOT_ASSOCIATE: return "Wi-Fi Cannot Associate (own SSID visible)";
     case QualificationFailureReason::SCHEDULER_STARVATION:  return "Main Loop Starvation (Latency Exceeded)";
     case QualificationFailureReason::DRAM_STARVATION:       return "Low Internal DRAM Headroom";
     case QualificationFailureReason::DRAM_FRAGMENTATION:    return "Severe DRAM Fragmentation";
@@ -36,9 +36,6 @@ const char *qualification_failure_reason_to_str(QualificationFailureReason reaso
 QualificationFailureReason evaluate_boot_qualification(const BootQualificationMetrics &m) {
   if (m.uptime_ms < ota_constants::PROBATION_MS) {
     return QualificationFailureReason::UPTIME_SUBTHRESHOLD;
-  }
-  if (m.unstable_reboot_count >= 2) {
-    return QualificationFailureReason::UNSTABLE_REBOOT_LOOP;
   }
   // Silicon & Memory Integrity (Critical Fail-Fast)
   if (m.min_free_dram < ota_constants::MIN_FREE_DRAM) {
@@ -58,8 +55,21 @@ QualificationFailureReason evaluate_boot_qualification(const BootQualificationMe
   if (!m.ota_component_ready) {
     return QualificationFailureReason::OTA_COMPONENT_FAILED;
   }
-  // External Network Carrier (Tolerates temporary home router reboots via extended probation)
+  // External Network Carrier (Tolerates temporary home router reboots via extended probation).
+  // Before the ceiling only a connection commits. At the ceiling the Wi-Fi gate decides from what the radio saw.
   if (!m.wifi_component_ready) {
+    // Never provisioned, setup hotspot up, OTA transport healthy: the upload came through the hotspot, the radio is proven.
+    if (m.wifi_gate == WifiGateVerdict::SETUP_AP_OK) {
+      return QualificationFailureReason::NONE;
+    }
+    if (m.uptime_ms >= ota_constants::EXTENDED_PROBATION_MAX_MS) {
+      if (m.wifi_gate == WifiGateVerdict::CANNOT_ASSOCIATE) {
+        return QualificationFailureReason::WIFI_CANNOT_ASSOCIATE;
+      }
+      if (wifi_gate_allows_commit(m.wifi_gate)) {
+        return QualificationFailureReason::NONE;
+      }
+    }
     return QualificationFailureReason::WIFI_COMPONENT_FAILED;
   }
   return QualificationFailureReason::NONE;
@@ -71,7 +81,7 @@ bool is_boot_qualified(const BootQualificationMetrics &m) {
 
 bool is_critical_qualification_failure(QualificationFailureReason r) {
   switch (r) {
-    case QualificationFailureReason::UNSTABLE_REBOOT_LOOP:
+    case QualificationFailureReason::WIFI_CANNOT_ASSOCIATE:
     case QualificationFailureReason::OTA_COMPONENT_FAILED:
     case QualificationFailureReason::SCHEDULER_STARVATION:
     case QualificationFailureReason::DRAM_STARVATION:
@@ -83,23 +93,35 @@ bool is_critical_qualification_failure(QualificationFailureReason r) {
   }
 }
 
+bool is_ota_transport_ready(bool component_registered, bool component_failed, bool app_setup_complete) {
+  return component_registered && !component_failed && app_setup_complete;
+}
+
+const Component *BootQualifier::s_ota_component = nullptr;
+uint16_t BootQualifier::s_ota_port = 0;
+
+void BootQualifier::register_ota_component(const Component *component, uint16_t port) {
+  s_ota_component = component;
+  s_ota_port = port;
+}
+
 BootQualificationMetrics BootQualifier::gather_metrics(
     uint32_t uptime_ms,
-    uint32_t unstable_reboot_count,
     uint32_t max_loop_delta_ms,
     bool is_wifi_connected,
     uint16_t wifi_assoc_ms) {
   BootQualificationMetrics m{};
   m.uptime_ms = uptime_ms;
-  m.unstable_reboot_count = unstable_reboot_count;
   m.max_loop_delta_ms = max_loop_delta_ms;
 
   bool wifi_proven = (is_wifi_connected || (wifi_assoc_ms > 0)) && !FaultInjector::is_wifi_blackout_active();
 
 #ifdef USE_ESP32
-  // 1. ESPHome core infrastructure state
-  m.ota_component_ready = (esphome::App.is_setup_complete()) &&
-                          !(esphome::App.get_app_state() & STATUS_LED_ERROR);
+  // 1. ESPHome core infrastructure state. OTA transport: the native OTA component (port 3232) is registered, not marked
+  // failed (its listen socket is created in setup(); any failure there calls mark_failed()) and setup is complete. The
+  // former "no error LED" test is gone on purpose: ESPHome raises that flag for a Wi-Fi or API outage too, which says
+  // nothing about the OTA server.
+  m.ota_component_ready = is_ota_ready_now();
 #if defined(USE_WIFI)
   m.wifi_component_ready = (wifi::global_wifi_component != nullptr) &&
                            !wifi::global_wifi_component->is_failed() &&
@@ -123,7 +145,53 @@ BootQualificationMetrics BootQualifier::gather_metrics(
   m.stack_headroom_bytes = ota_constants::MIN_STACK_HEADROOM + 1024;
 #endif
 
+  // 4. Wi-Fi gate evidence (what ESPHome's scans and the disconnect event showed)
+  m.wifi_evidence = WifiGateObserver::snapshot(wifi_proven);
+  m.wifi_evidence.ota_transport_ok = m.ota_component_ready;
+  m.wifi_gate = evaluate_wifi_gate(m.wifi_evidence);
+
   return m;
+}
+
+bool BootQualifier::is_ota_ready_now() {
+#ifdef USE_ESP32
+  const Component *ota = s_ota_component;
+  return is_ota_transport_ready(ota != nullptr, ota != nullptr && ota->is_failed(), esphome::App.is_setup_complete());
+#else
+  return true;
+#endif
+}
+
+// ------------------------------------------------------------------------------
+// Scorecard throttle (extended probation evaluates every 5 s; the console must not repeat the same card)
+// ------------------------------------------------------------------------------
+ScorecardAction ScorecardThrottle::next(QualificationFailureReason failure, WifiGateVerdict gate, uint32_t uptime_ms) {
+  const bool final_outcome = failure == QualificationFailureReason::NONE || is_critical_qualification_failure(failure);
+  const bool changed = !this->has_printed_ || failure != this->last_failure_ || gate != this->last_gate_;
+  if (final_outcome || changed) {
+    this->has_printed_ = true;
+    this->last_failure_ = failure;
+    this->last_gate_ = gate;
+    this->last_status_ms_ = uptime_ms;
+    return ScorecardAction::FULL;
+  }
+  if (uptime_ms - this->last_status_ms_ >= ota_constants::PROBATION_STATUS_INTERVAL_MS) {
+    this->last_status_ms_ = uptime_ms;
+    return ScorecardAction::STATUS_LINE;
+  }
+  return ScorecardAction::NONE;
+}
+
+void ScorecardThrottle::reset() {
+  *this = ScorecardThrottle{};
+}
+
+void BootQualifier::log_probation_status(QualificationFailureReason failure, uint32_t uptime_ms) {
+  char buf[96];
+  snprintf(buf, sizeof(buf), "[OTA] Probation waiting: %s, %u s\n", qualification_failure_reason_to_str(failure),
+           static_cast<unsigned>(uptime_ms / 1000));
+  console_uart::write(buf);
+  fflush(stdout);
 }
 
 void BootQualifier::log_checkpoint(const BootQualificationMetrics &m, const char *running_slot) {
@@ -150,46 +218,55 @@ void BootQualifier::log_scorecard(const BootQualificationMetrics &m, Qualificati
   console_uart::write(buf);
   console_uart::write("================================================================================\n");
 
-  // Gate 1: Boot Stability
-  bool g1_pass = m.unstable_reboot_count < 2;
-  snprintf(buf, sizeof(buf), "  [Gate 1] Boot Stability    : %s (%u / %u unstable reboots)\n",
-           g1_pass ? "PASS" : "FAIL",
-           static_cast<unsigned>(m.unstable_reboot_count),
-           static_cast<unsigned>(ota_constants::UNSTABLE_BOOT_THRESHOLD));
+  // Gate 1: OTA Transport
+  bool g1_pass = m.ota_component_ready;
+  if (g1_pass) {
+    snprintf(buf, sizeof(buf), "  [Gate 1] OTA Transport     : PASS (OTA component registered, not failed, port %u)\n",
+             static_cast<unsigned>(s_ota_port));
+  } else {
+    snprintf(buf, sizeof(buf), "  [Gate 1] OTA Transport     : FAIL (OTA component missing, failed or setup incomplete)\n");
+  }
   console_uart::write(buf);
 
-  // Gate 2: OTA Transport
-  bool g2_pass = m.ota_component_ready;
-  snprintf(buf, sizeof(buf), "  [Gate 2] OTA Transport     : %s (%s)\n",
+  // Gate 2: Loop Scheduler
+  bool g2_pass = m.max_loop_delta_ms < ota_constants::MAX_LOOP_DELTA_MS;
+  snprintf(buf, sizeof(buf), "  [Gate 2] Loop Scheduler    : %s (Max latency: %ums %s %ums ceiling)\n",
            g2_pass ? "PASS" : "FAIL",
-           g2_pass ? "OTA server active, component in LOOP" : "OTA component failed/unready");
-  console_uart::write(buf);
-
-  // Gate 3: Loop Scheduler
-  bool g3_pass = m.max_loop_delta_ms < ota_constants::MAX_LOOP_DELTA_MS;
-  snprintf(buf, sizeof(buf), "  [Gate 3] Loop Scheduler    : %s (Max latency: %ums %s %ums ceiling)\n",
-           g3_pass ? "PASS" : "FAIL",
            static_cast<unsigned>(m.max_loop_delta_ms),
-           g3_pass ? "<" : ">=",
+           g2_pass ? "<" : ">=",
            static_cast<unsigned>(ota_constants::MAX_LOOP_DELTA_MS));
   console_uart::write(buf);
 
-  // Gate 4: Internal DRAM
-  bool g4_pass = (m.min_free_dram >= ota_constants::MIN_FREE_DRAM) &&
+  // Gate 3: Internal DRAM
+  bool g3_pass = (m.min_free_dram >= ota_constants::MIN_FREE_DRAM) &&
                  (m.largest_free_block >= ota_constants::MIN_LARGEST_BLOCK);
-  snprintf(buf, sizeof(buf), "  [Gate 4] Internal DRAM     : %s (Min free: %uKB, largest block: %uKB)\n",
-           g4_pass ? "PASS" : "FAIL",
+  snprintf(buf, sizeof(buf), "  [Gate 3] Internal DRAM     : %s (Min free: %uKB, largest block: %uKB)\n",
+           g3_pass ? "PASS" : "FAIL",
            static_cast<unsigned>(m.min_free_dram / 1024),
            static_cast<unsigned>(m.largest_free_block / 1024));
   console_uart::write(buf);
 
-  // Gate 5: Task Stack Margin
-  bool g5_pass = m.stack_headroom_bytes >= ota_constants::MIN_STACK_HEADROOM;
-  snprintf(buf, sizeof(buf), "  [Gate 5] Task Stack Margin : %s (loopTask headroom: %uB %s %uB limit)\n",
-           g5_pass ? "PASS" : "FAIL",
+  // Gate 4: Task Stack Margin
+  bool g4_pass = m.stack_headroom_bytes >= ota_constants::MIN_STACK_HEADROOM;
+  snprintf(buf, sizeof(buf), "  [Gate 4] Task Stack Margin : %s (loopTask headroom: %uB %s %uB limit)\n",
+           g4_pass ? "PASS" : "FAIL",
            static_cast<unsigned>(m.stack_headroom_bytes),
-           g5_pass ? ">=" : "<",
+           g4_pass ? ">=" : "<",
            static_cast<unsigned>(ota_constants::MIN_STACK_HEADROOM));
+  console_uart::write(buf);
+
+  // Gate 5: Wi-Fi link (connection, or the gate's verdict from the scan evidence at the probation ceiling)
+  const bool at_ceiling = m.uptime_ms >= ota_constants::EXTENDED_PROBATION_MAX_MS;
+  const char *g5_state = "WAIT";
+  if (m.wifi_component_ready || m.wifi_gate == WifiGateVerdict::SETUP_AP_OK ||
+      (at_ceiling && wifi_gate_allows_commit(m.wifi_gate))) {
+    g5_state = "PASS";
+  } else if (at_ceiling && m.wifi_gate == WifiGateVerdict::CANNOT_ASSOCIATE) {
+    g5_state = "FAIL";
+  }
+  snprintf(buf, sizeof(buf), "  [Gate 5] Wi-Fi Link        : %s (%s | APs seen: %u, own SSID seen: %s, last reason: %u)\n",
+           g5_state, wifi_gate_verdict_to_str(m.wifi_gate), static_cast<unsigned>(m.wifi_evidence.ap_count),
+           m.wifi_evidence.own_ssid_seen ? "yes" : "no", static_cast<unsigned>(m.wifi_evidence.last_reason));
   console_uart::write(buf);
 
   console_uart::write("--------------------------------------------------------------------------------\n");

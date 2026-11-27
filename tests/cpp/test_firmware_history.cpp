@@ -432,11 +432,13 @@ TEST_CASE(test_rollback_alert_is_not_reraised_after_acknowledgement) {
     baseline.poll_runtime(35000, true);
     OtaSlotManager::arm_trial_rollback(0x00010000u);  // an OTA of the bad image was flashed
   }
-  SystemLifecycle crash1;
-  crash1.init(token_bad);
-  SystemLifecycle crash2;
-  crash2.init(token_bad);  // second unstable boot of the trial: rollback
-  CHECK(crash2.is_ota_rolled_back());
+  SystemLifecycle trial;
+  trial.init(token_bad);
+  BootQualificationMetrics starved{};  // the trial image fails a critical gate and condemns itself (RTC alert)
+  starved.uptime_ms = ota_constants::PROBATION_MS;
+  starved.ota_component_ready = true;
+  starved.wifi_component_ready = true;
+  CHECK(is_critical_qualification_failure(OtaSlotManager::process_trial_qualification(starved)));
 
   // The bootloader runs the good image again: the RTC alert is pending, so the rollback is reported once.
   SystemLifecycle after_rollback;

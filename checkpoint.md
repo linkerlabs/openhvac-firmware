@@ -99,6 +99,34 @@ Full spec was in the session scratchpad (`wp_history_spec.md`, may be gone). Sum
 - Board test: OTA onto/from, forced rollback then 2 reboots (expect exactly one `firmware_changed kind=rollback`), Hisense<->Mitsubishi
   (expect `brand_switch` at boot and `recipe_cleared` ~30 s later only if a recipe was saved).
 
+## WP-OTA-1 (OTA hardening) - DONE, pending board test (2026-11-28)
+Spec: `docs/indepth/system_lifecycle_and_ota.md` §3.6 to §3.8, `docs/indepth/build_guards.md`; findings F-31, F-32, F-10 closed, F-34 to F-37 added.
+- **OTA during a trial seals first.** `OTA_STARTED` listener -> `SystemLifecycle::seal_trial_for_ota()` (seal reason `ota_started`, normal commit path:
+  `flash_stability_sealed`, LED, `on_image_committed`). `commit_stable_slot()` refuses when otadata already points at another image.
+  Found in the sources: ESPHome's own backend already marks valid in `begin()` (our `USE_OTA_ROLLBACK` define); web_server OTA notifies `OTA_STARTED` deferred.
+- **`rollback_boot_slot` refused during a trial**: `slot_swap_refused {reason: trial_active | inactive_slot_invalid}`, console error, no flash write (`OpenHVACCore::request_slot_swap`).
+- **Strict rollback cleanup**: `evaluate_trial_boot` / `should_trigger_trial_rollback` / gate `UNSTABLE_REBOOT_LOOP` and the "x / 3 unstable reboots" scorecard line deleted
+  (Safe Recovery on a committed image keeps `UNSTABLE_BOOT_THRESHOLD`). Rollback without an RTC alert = `reset_during_trial`. Qualification failure codes moved to `0x100 + reason`.
+- **Wi-Fi gate at the 300 s ceiling** (`wifi_gate.h`, table-tested): connected / `credentials_changed` / `router_absent` commit, `wifi_cannot_associate` condemns, `no_evidence` waits.
+  Evidence from ESPHome's scan results listener (no own scans) and the IDF `STA_DISCONNECTED` event. Telemetry `ota`: `trial_active, seal_reason, wifi_gate, wifi_aps, wifi_own_ssid, wifi_last_reason`.
+- **OTA transport gate (F-31)**: the native OTA component is handed to the core by the generated code; not failed + setup complete. Build fails without `ota: - platform: esphome`.
+- **`ota_rollback` survives a reboot until delivered**: the RTC alert is cleared by the dispatcher ack, not at detection.
+- **Build guards** (`toolchain/build_guards.py`): `wifi: ap:`, `captive_portal:`, esphome OTA (+port 3232), NVS partition `0x9000/0x5000`, rollback sdkconfig, task WDT panic, no downgrade protection, `USE_OTA_ROLLBACK`.
+- **WP-OTA-1b (follow-up):** (a) no credentials + setup hotspot up (`WiFiComponent::is_ap_active()`) + OTA gate ok -> Wi-Fi gate verdict `setup_ap_ok`, commit at 30 s (hotspot down: `no_evidence`, stays on trial). (b) Scorecard printed only when the failure reason / Wi-Fi gate verdict changes and at the final commit/condemn; between, one `[OTA] Probation waiting: <reason>, <n> s` line per 60 s (evaluation still every 5 s; F-30 repetition part closed, ring overflow at commit still open).
+- HA handoff proposal: session scratchpad `ha_ota_trial_handoff.md` (HA repo not edited).
+- Open: `-fstack-usage` check, release gate and log-interceptor buffer shrink from the OTA hardening list are not part of this package.
+
+### WP-OTA-1 board test plan (two OTAs minimum: onto the new firmware, and one from it)
+1. OTA onto the new firmware, then one OTA from it: no crash, trial event readable, probation commits (scorecard shows Gate 1 OTA Transport PASS with port 3232, Gate 5 `connected`).
+2. OTA started during the 30 s trial: expect console line "sealed VALID first (seal reason ota_started)", `flash_stability_sealed reason=ota_started`, then the new image boots and commits normally.
+3. Revert button (`rollback_boot_slot`) during a trial: refused, console `[ERROR] Slot swap refused (trial_active)`, event `slot_swap_refused`, device keeps running. After the commit the same button swaps.
+4. Power cut during a trial: the device boots the previous image, `ota_rollback` with `reason=reset_during_trial`; with a soft reset (restart button on the old image before HA connects) the event is still delivered after HA reconnects, exactly once.
+5. Router off during a trial: at 300 s the image commits with seal reason `router_absent` (telemetry `ota`: `wifi_gate=router_absent`, `wifi_aps` > 0, `wifi_own_ssid=false`).
+6. If feasible: change the router password while the old image runs, OTA the new one: expect `credentials_changed` at 300 s (own SSID visible, last reason AUTH_FAIL / handshake timeout), or a fault-injected `wifi_cannot_associate` rollback.
+7. OTA a device that has NO Wi-Fi credentials (erase NVS credentials, upload through the setup hotspot): the trial commits at about 30 s with seal reason `setup_ap_ok` (telemetry `wifi_gate=setup_ap_ok`).
+8. Router off for several minutes during a trial: the console stays quiet (one full scorecard, then one `[OTA] Probation waiting` line per minute), not a banner every 5 s.
+9. Confirm `build_production.py --test` and both compiles before the commit; the build prints no guard failure.
+
 ## Next steps, in order
 1. DONE: WP-HIST + 3 fixes reviewed and merged (guard reads headers only; latched events own strings via FixedText).
 2. Tests + both compiles; owner board test: two OTAs (onto and from), no panic; `openhvac.perf` markers in single-digit

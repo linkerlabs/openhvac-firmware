@@ -2,11 +2,16 @@ import importlib.resources
 from pathlib import Path
 import esphome.codegen as cg
 import esphome.config_validation as cv
+import esphome.final_validate as fv
 import esphome.loader as loader
 from esphome.core import CORE
 from esphome.components import climate
 from esphome.components.logger import request_log_listener
-from esphome.const import CONF_ID
+from esphome.const import (
+    CONF_ID,
+    CONF_PLATFORM,
+    CONF_PORT,
+)
 
 # Enable recursive file discovery for openhvac_core so ESPHome automatically
 # packages and compiles all headers and sources in modules/ and nested subpackages.
@@ -98,6 +103,22 @@ CONFIG_SCHEMA = cv.Schema(
 ).extend(cv.COMPONENT_SCHEMA)
 
 
+def _final_validate(config):
+    """The dongle has no USB: native OTA (port 3232) is its only update path, so the build must fail without it."""
+    full_config = fv.full_config.get()
+    ota_entries = full_config.get("ota") or []
+    if not any(isinstance(entry, dict) and entry.get(CONF_PLATFORM) == "esphome" for entry in ota_entries):
+        raise cv.Invalid(
+            "openhvac_core requires 'ota: - platform: esphome' (port 3232). The device has no USB port, so a "
+            "firmware without native OTA could never be updated again and would need the factory jig. "
+            "Restore the 'ota:' block of yaml/services/common.yaml."
+        )
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = _final_validate
+
+
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
@@ -123,6 +144,20 @@ async def to_code(config):
         # descriptor-less image is reverted before the reboot. Defines USE_OTA_STATE_LISTENER.
         from esphome.components import ota as esphome_ota
         esphome_ota.request_ota_state_listeners()
+
+        # Wi-Fi gate of the OTA probation: read ESPHome's own scan results (full, unfiltered, one listener slot) instead of
+        # scanning ourselves, which would corrupt the wifi component's retry state machine.
+        from esphome.components import wifi as esphome_wifi
+        esphome_wifi.request_wifi_scan_results()
+        esphome_wifi.request_wifi_scan_results_listener()
+
+        # OTA transport gate of the probation: hand the native OTA component to the core so the probation can prove the
+        # update path is alive (registered, not failed) before it seals an image.
+        for ota_entry in CORE.config.get("ota") or []:
+            if isinstance(ota_entry, dict) and ota_entry.get(CONF_PLATFORM) == "esphome":
+                ota_var = await cg.get_variable(ota_entry[CONF_ID])
+                cg.add(var.set_ota_component(ota_var, ota_entry.get(CONF_PORT, 3232)))
+                break
 
         # Kernel sandbox: intercept and block rogue reconfigurations of console UART0 & system GPIOs
         # All operations on designated HVAC UARTs (UART1 / UART2, GPIO16/17) remain 100% permitted.

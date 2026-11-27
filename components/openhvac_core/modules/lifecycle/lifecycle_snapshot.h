@@ -35,6 +35,11 @@ struct LifecycleSnapshot {
   const char *failed_slot{""};
   const char *failed_ver{""};
   const char *rollback_reason{""};
+  const char *seal_reason{""};     // "probation_passed" | "ota_started" | "router_absent" | "credentials_changed" | ""
+  const char *wifi_gate{""};       // Wi-Fi gate verdict while the boot is an OTA trial; "" otherwise
+  uint16_t wifi_aps{0};            // APs the latest scan listed
+  bool wifi_own_ssid_seen{false};  // the latest scan listed the configured SSID
+  uint8_t wifi_last_reason{0};     // last Wi-Fi disconnect reason code
 
   // Loop profile
   uint32_t loop_ms{0};

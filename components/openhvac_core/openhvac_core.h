@@ -60,6 +60,16 @@ class OpenHVACCore : public Component {
   // 3. Platform snapshot: the only place that knows every module. Built on the stack on demand.
   PlatformSnapshot snapshot() const;
 
+  // 4. Generated-code and service entry points
+  // The ESPHome native OTA component (port 3232), passed by the generated code (see __init__.py). The probation's OTA
+  // transport gate checks that it exists and is not failed.
+  void set_ota_component(Component *component, uint16_t port) {
+    BootQualifier::register_ota_component(component, port);
+  }
+  // rollback_boot_slot service: pre-flight, refusal event (trial_active / inactive_slot_invalid), initiated event, swap.
+  // Returns false when refused or failed; on success the device reboots and this does not return.
+  bool request_slot_swap();
+
  private:
   // Phase-driven lifecycle orchestrators
   void load_firmware_history();
@@ -99,6 +109,7 @@ class OpenHVACCore : public Component {
   bool image_is_new_{true};          // the history has not handled this image yet (see is_new_image_since_last_boot)
   FirmwareChange boot_change_{};
   bool recipe_cleared_{false};       // this boot's image commit erased a saved recipe of another brand
+  bool wifi_observer_installed_{false};  // Wi-Fi gate evidence subscriptions (retried from loop() until in place)
   uint32_t wifi_connected_ms_{0};
   bool other_slot_scan_done_{false};
 };

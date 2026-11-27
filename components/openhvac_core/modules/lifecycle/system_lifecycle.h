@@ -4,6 +4,7 @@
 #include <string>
 #include "ota_slot_manager.h"
 #include "lifecycle_snapshot.h"
+#include "wifi_gate.h"
 #include "system_rtc_store.h"
 #include <esp_system.h>
 #include "../../openhvac_config.h"
@@ -146,6 +147,18 @@ class SystemLifecycle {
   OtaRollbackEvent get_rollback_event(const char *running_slot) const;
   uint16_t get_trial_remaining_s(uint32_t now_ms = 0) const;
 
+  // An OTA update is about to overwrite the other slot (OTA_STARTED, before any flash write): if this image is still on
+  // probation, seal it VALID now (reason "ota_started") through the same path as a normal commit (stability callback ->
+  // event, status LED, recipe hook). Returns true if it sealed. Called inside ESPHome's OTA handler: stack budget in
+  // ota_slot_manager.cpp (OtaCompletedGuard).
+  bool seal_trial_for_ota(uint32_t uptime_ms);
+
+  // How the image was sealed: "probation_passed", "ota_started", "router_absent" or "credentials_changed"; "" while on trial.
+  const char *get_seal_reason() const { return this->seal_reason_; }
+  // Wi-Fi gate (see wifi_gate.h): the verdict and evidence of the latest probation evaluation. Live while on trial.
+  WifiGateVerdict get_wifi_gate_verdict() const { return this->wifi_verdict_; }
+  const WifiGateEvidence &get_wifi_gate_evidence() const { return this->wifi_evidence_; }
+
   // Plain value copy for telemetry / banner consumers (includes the RTC-backed counters and running slot)
   LifecycleSnapshot snapshot() const;
 
@@ -163,6 +176,10 @@ class SystemLifecycle {
   bool loop_settled_{false};
   bool probation_checkpoint_logged_{false};
   uint32_t last_probation_eval_ms_{0};
+  const char *seal_reason_{""};
+  WifiGateVerdict wifi_verdict_{WifiGateVerdict::NO_EVIDENCE};
+  WifiGateEvidence wifi_evidence_{};
+  bool wifi_connected_last_{false};
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
   StabilityQualifiedCallback stability_callback_{nullptr};
   SafeRecoveryClearedCallback recovery_cleared_callback_{nullptr};

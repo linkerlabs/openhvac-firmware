@@ -26,9 +26,22 @@ struct RollbackDetectionResult {
   bool is_pending{false};
 };
 
-// Pure decision functions for rollback triggers and silicon reset cause
-bool should_trigger_trial_rollback(bool is_trial_active, bool is_pending_verify, uint32_t unstable_reboot_count);
+// Rollback reasons. The failure code kept in RTC RAM (OtaSlotManager::record_fail_reset_code) is either an
+// esp_reset_reason_t (< 0x100) or FAIL_CODE_QUALIFICATION_BASE + QualificationFailureReason, so a qualification failure can
+// never be mistaken for a silicon reset reason.
+static constexpr uint32_t FAIL_CODE_QUALIFICATION_BASE = 0x100;
+uint32_t fail_code_for_qualification(QualificationFailureReason reason);
 const char *reset_reason_to_rollback_cause(uint32_t reset_code);
+
+// Why this boot is a rollback. With an RTC alert the failing trial image wrote its own verdict (fail_code). Without one the
+// RTC was lost or never written: the image was reset while on trial (power cut, crash, manual reset) and the bootloader
+// rolled it back on that first reset, so the only honest reason is "reset_during_trial".
+const char *rollback_reason_for_boot(bool rtc_alert_pending, uint32_t fail_code);
+
+// Pure: may the user swap the boot slot now? nullptr = allowed, else the refusal reason ("trial_active" while the running
+// image is still on probation: esp_ota_set_boot_partition() would overwrite the last VALID otadata entry;
+// "inactive_slot_invalid" when the other slot failed its pre-flight inspection).
+const char *slot_swap_refusal_reason(bool running_image_on_trial, bool inactive_slot_safe);
 
 // Pure decision: is a rollback signal real news for this boot?
 //  - rtc_pending: the RTC alert set by a failed trial (cleared once Home Assistant received the event).
@@ -81,11 +94,18 @@ class OtaSlotManager {
   // OTA_COMPLETED the freshly written slot is inspected; a descriptor-less / invalid image gets the boot
   // partition reverted to the running slot before the reboot, and the sink is invoked with the ota_rejected payload.
   // No-op unless built for ESP32 with USE_OTA_STATE_LISTENER. Call once, after boot wiring.
+  // `on_started` (optional) is invoked on OTA_STARTED, before the backend touches flash: the owner seals a trial image
+  // there (see SystemLifecycle::seal_trial_for_ota). It runs inside ESPHome's OTA handler on the loop task.
   using OtaRejectSink = std::function<void(const OtaRejectedEvent &)>;
-  void install_ota_guard(OtaRejectSink sink);
+  using OtaStartedSink = std::function<void()>;
+  void install_ota_guard(OtaRejectSink sink, OtaStartedSink on_started = nullptr);
   const std::string &brand() const { return this->brand_; }
 
-  // Executes a guarded boot slot swap with RTC trial latch and graceful reboot
+  // Why a slot swap is not allowed right now (nullptr = allowed); see slot_swap_refusal_reason(). Inspects the other slot.
+  const char *swap_refusal_reason() const;
+
+  // Executes a guarded boot slot swap with RTC trial latch and graceful reboot. Refused (false, console error, no flash
+  // write) while the running image is on trial or when the other slot is not safe to boot.
   bool execute_safe_slot_swap();
 
   // Hand-over notes to the next boot (RTC RAM). The boot after a manual swap reports "revert", and the boot after a
@@ -106,19 +126,27 @@ class OtaSlotManager {
   static void arm_trial_rollback(uint32_t fallback_address);
   static void cancel_trial_rollback();
   static bool is_trial_active();
+  // True while the running image is still on probation: RTC trial latch, or otadata says PENDING_VERIFY / NEW.
+  static bool is_running_image_on_trial();
   static uint32_t get_fallback_address();
   static void record_fail_reset_code(uint32_t reset_code);
   static uint32_t get_fail_reset_code();
-  static bool evaluate_trial_boot(uint32_t unstable_reboot_count);
+  // Marks the running image VALID (cancels the bootloader rollback) and clears the trial latch. Refuses (false) when
+  // otadata already points at another image: esp_ota_mark_app_valid_cancel_rollback() marks the ACTIVE otadata entry, which
+  // after an OTA or swap is the new, unverified image.
   static bool commit_stable_slot();
   // image_is_new: the firmware history says the running image has not been handled yet (see accept_rollback_signal).
-  static RollbackDetectionResult detect_and_acknowledge_rollback(bool image_is_new = true);
+  // Read-only: the RTC alert stays set until the event reached Home Assistant (EventDispatcher rollback ack callback ->
+  // acknowledge_rollback_alert()), so a reboot before the connection does not lose it.
+  static RollbackDetectionResult detect_rollback(bool image_is_new = true);
   static uint32_t get_rollback_count();
   static bool is_rollback_pending();
   static void acknowledge_rollback_alert();
 
-  // Evaluates the 5-gate qualification, logs the scorecard, then commits (pass) or condemns (critical fail) the slot
+  // Evaluates the 5-gate qualification, logs the scorecard, then commits (pass) or condemns (critical fail) the slot.
+  // A condemned slot records fail_code_for_qualification(reason) so the rolled-back image can name the cause.
   static QualificationFailureReason process_trial_qualification(const BootQualificationMetrics &m);
+  static void reset_scorecard_throttle();  // tests
 
  private:
 #if defined(OPENHVAC_BRAND)

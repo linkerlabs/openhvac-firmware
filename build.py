@@ -17,6 +17,7 @@ from pathlib import Path
 
 from toolchain.artifacts import stage_brand_artifacts
 from toolchain.binary_inspector import DescriptorGuardError
+from toolchain.build_guards import BuildGuardError
 from toolchain.binary_inspector import print_binary_info
 from toolchain.boards import (
     get_available_boards,
@@ -301,6 +302,11 @@ Examples:
             except RecipeError as exc:
                 log_error(f"Invalid HVAC recipe data: {exc}")
                 return 1
+            except BuildGuardError as exc:
+                log_error(f"Build guard failed while composing '{target}':
+{exc}")
+                tracker.set_failed(f"Build guard failed on {target}")
+                return 1
             log_info(f"Executing '{args.action}' on {config_path.name}...")
             ret = run_esphome_command(args.action, config_path, tag=args.tag, force_docker=args.docker)
             if ret != 0:
@@ -340,6 +346,11 @@ Examples:
                 except DescriptorGuardError as e:
                     log_error(f"Descriptor guard failed for '{target}': {e}")
                     tracker.set_failed(f"Descriptor guard failed on {target}")
+                    return 1
+                except BuildGuardError as e:
+                    log_error(f"Build guard failed for '{target}':
+{e}")
+                    tracker.set_failed(f"Build guard failed on {target}")
                     return 1
                 except Exception as e:
                     log_warn(f"Artifact staging or memory analysis skipped: {e}")

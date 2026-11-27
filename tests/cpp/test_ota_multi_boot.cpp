@@ -13,8 +13,31 @@ TEST_CASE(test_reset_reason_to_rollback_cause) {
   CHECK_EQ(std::string(reset_reason_to_rollback_cause(6)), "task_watchdog");
   CHECK_EQ(std::string(reset_reason_to_rollback_cause(7)), "other_watchdog");
   CHECK_EQ(std::string(reset_reason_to_rollback_cause(9)), "supply_brownout");
-  CHECK_EQ(std::string(reset_reason_to_rollback_cause(0xFE)), "wifi_timeout");
   CHECK_EQ(std::string(reset_reason_to_rollback_cause(1)), "bootloop_detected");
+  // Qualification failures live in their own code range: a scheduler starvation is never reported as a watchdog
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(
+               fail_code_for_qualification(QualificationFailureReason::WIFI_CANNOT_ASSOCIATE))),
+           "wifi_cannot_associate");
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(
+               fail_code_for_qualification(QualificationFailureReason::SCHEDULER_STARVATION))),
+           "scheduler_starvation");
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(
+               fail_code_for_qualification(QualificationFailureReason::DRAM_STARVATION))),
+           "dram_starvation");
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(
+               fail_code_for_qualification(QualificationFailureReason::OTA_COMPONENT_FAILED))),
+           "ota_component_failed");
+}
+
+TEST_CASE(test_rollback_reason_without_rtc_alert_is_reset_during_trial) {
+  // No RTC alert: the trial image never wrote a verdict (power cut, crash, reset). The bootloader rolled back on the
+  // first reset, so the reason is a fact, not a guess.
+  CHECK_EQ(std::string(rollback_reason_for_boot(false, 0)), "reset_during_trial");
+  CHECK_EQ(std::string(rollback_reason_for_boot(false, 4)), "reset_during_trial");  // a stale code is ignored
+  CHECK_EQ(std::string(rollback_reason_for_boot(true, 4)), "panic_crash");
+  CHECK_EQ(std::string(rollback_reason_for_boot(
+               true, fail_code_for_qualification(QualificationFailureReason::WIFI_CANNOT_ASSOCIATE))),
+           "wifi_cannot_associate");
 }
 
 TEST_CASE(test_rtc_latch_memory_mutators) {
@@ -45,109 +68,93 @@ TEST_CASE(test_rtc_latch_memory_mutators) {
   CHECK_EQ(std::string(reset_reason_to_rollback_cause(OtaSlotManager::get_fail_reset_code())), "task_watchdog");
 }
 
-TEST_CASE(test_multi_boot_scenario_crashloop_and_rollback) {
-  // Reset simulated silicon state
+static BootQualificationMetrics healthy_metrics_at(uint32_t uptime_ms) {
+  BootQualificationMetrics m{};
+  m.uptime_ms = uptime_ms;
+  m.ota_component_ready = true;
+  m.wifi_component_ready = true;
+  m.max_loop_delta_ms = 10;
+  m.min_free_dram = ota_constants::MIN_FREE_DRAM + 1000;
+  m.largest_free_block = ota_constants::MIN_LARGEST_BLOCK + 1000;
+  m.stack_headroom_bytes = ota_constants::MIN_STACK_HEADROOM + 500;
+  return m;
+}
+
+TEST_CASE(test_multi_boot_scenario_condemned_trial_and_rollback) {
   test::reset_test_rtc();
 
   const uint32_t token_ota0 = 0x1000u;
   const uint32_t token_ota1 = 0x2000u;
 
-  // =========================================================================
-  // BOOT 1: Baseline running slot ota_0 (v1.0.0, stable)
-  // =========================================================================
+  // BOOT 1: baseline running slot ota_0 (v1.0.0, stable), then an OTA flashes ota_1 and arms the trial
   {
     SystemLifecycle boot1;
     boot1.init(token_ota0);
     CHECK_EQ(SystemLifecycle::get_boot_count(), 1u);
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
     CHECK_EQ(boot1.get_state(), LifecycleState::COMMITTED_STABLE);
-
-    // Runs healthy past 30s threshold
     boot1.poll_runtime(35000, true);
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
-    CHECK_EQ(boot1.get_state(), LifecycleState::COMMITTED_STABLE);
-
-    // OTA update flashed: arm trial rollback to ota_0 (0x10000)
     OtaSlotManager::arm_trial_rollback(0x00010000u);
     CHECK(OtaSlotManager::is_trial_active());
   }
 
-  // =========================================================================
-  // BOOT 2: Maiden Flight on ota_1 (v1.1.0) — Transient Crash 1 at t=3s
-  // =========================================================================
+  // BOOT 2: maiden flight on ota_1; a gate fails at 30 s and the image condemns itself (RTC alert + reason code)
   {
     SystemLifecycle boot2;
     boot2.init(token_ota1);
-    CHECK_EQ(SystemLifecycle::get_boot_count(), 1u);
-    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
     CHECK_EQ(boot2.get_state(), LifecycleState::TRIAL_QUALIFYING);
     CHECK(boot2.is_ota_trial());
     CHECK_FALSE(boot2.is_ota_rolled_back());
 
-    // Crashes at t=3000ms (unstable_reboot_count remains 1)
-    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
-    CHECK(OtaSlotManager::is_trial_active());
+    BootQualificationMetrics starved = healthy_metrics_at(ota_constants::PROBATION_MS);
+    starved.max_loop_delta_ms = ota_constants::MAX_LOOP_DELTA_MS;
+    CHECK(OtaSlotManager::process_trial_qualification(starved) == QualificationFailureReason::SCHEDULER_STARVATION);
+    CHECK_FALSE(OtaSlotManager::is_trial_active());  // latch cleared
+    CHECK(OtaSlotManager::is_rollback_pending());
   }
 
-  // =========================================================================
-  // BOOT 3: 2nd Consecutive Crash on ota_1 — CRASH LOOP! Rollback Triggered!
-  // =========================================================================
+  // BOOT 3: the bootloader runs ota_0 again; the rollback is reported with the trial image's own reason
   {
     SystemLifecycle boot3;
-    boot3.init(token_ota1);
-    CHECK_EQ(SystemLifecycle::get_boot_count(), 2u);
-    // 2nd unstable boot during active trial triggers rollback!
+    boot3.init(token_ota0);
+    CHECK_EQ(SystemLifecycle::get_boot_count(), 1u);
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);  // token diversity: clean slate
     CHECK_EQ(boot3.get_state(), LifecycleState::ROLLBACK_TRIGGERED);
     CHECK(boot3.is_ota_rolled_back());
-    CHECK_FALSE(OtaSlotManager::is_trial_active());  // Latch cleared
-    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 2u);
+    CHECK_FALSE(boot3.is_ota_trial());
+    CHECK_EQ(boot3.get_rollback_reason(), "scheduler_starvation");
 
-    // Telemetry slice evaluation reflects the rollback verdict
-    FlashVerdict v = evaluate_flash_verdict(
-        boot3.is_ota_rolled_back(),
-        boot3.is_ota_trial(),
-        boot3.is_boot_marked_stable(),
-        false, 0, 0
-    );
+    FlashVerdict v = evaluate_flash_verdict(boot3.is_ota_rolled_back(), boot3.is_ota_trial(),
+                                            boot3.is_boot_marked_stable(), false, 0, 0, "scheduler_starvation");
     CHECK_EQ(std::string(v.status), "rolled_back");
-    CHECK_EQ(std::string(v.fail_reason), "ota_rollback_triggered");
+    CHECK_EQ(std::string(v.fail_reason), "scheduler_starvation");
 
-    // Concrete silicon failure reason propagation
-    FlashVerdict v_concrete = evaluate_flash_verdict(
-        boot3.is_ota_rolled_back(),
-        boot3.is_ota_trial(),
-        boot3.is_boot_marked_stable(),
-        false, 0, 0,
-        "panic_crash"
-    );
-    CHECK_EQ(std::string(v_concrete.status), "rolled_back");
-    CHECK_EQ(std::string(v_concrete.fail_reason), "panic_crash");
-  }
-
-  // =========================================================================
-  // BOOT 4: Healed Recovery Session on ota_0 (Token Diversity Clean Slate)
-  // =========================================================================
-  {
+    // Home Assistant connects and acknowledges the alert; the next boot is clean
+    OtaSlotManager::acknowledge_rollback_alert();
     SystemLifecycle boot4;
     boot4.init(token_ota0);
-    CHECK_EQ(SystemLifecycle::get_boot_count(), 1u);
-    // Token diversity naturally resets unstable_reboot_count = 1 on Golden Baseline!
-    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
-    // Detects and acknowledges the previous rollback event cleanly
-    CHECK_EQ(boot4.get_state(), LifecycleState::ROLLBACK_TRIGGERED);
-    CHECK(boot4.is_ota_rolled_back());
-    CHECK_FALSE(boot4.is_ota_trial());
-
-    // Telemetry/Home Assistant client connects and acknowledges the rollback alert
-    OtaSlotManager::acknowledge_rollback_alert();
-
-    // Subsequent normal warm reboot after acknowledgment sits cleanly in COMMITTED_STABLE
-    SystemLifecycle boot5;
-    boot5.init(token_ota0);
-    CHECK_EQ(boot5.get_state(), LifecycleState::COMMITTED_STABLE);
-    CHECK_FALSE(boot5.is_ota_trial());
-    CHECK_FALSE(boot5.is_ota_rolled_back());
+    CHECK_EQ(boot4.get_state(), LifecycleState::COMMITTED_STABLE);
+    CHECK_FALSE(boot4.is_ota_rolled_back());
   }
+}
+
+TEST_CASE(test_trial_image_has_no_crash_counter_rollback) {
+  // Strict rollback: the bootloader rolls a PENDING_VERIFY image back on its first reset, so a trial image never boots a
+  // second time and the lifecycle keeps no "unstable boots during trial" rollback of its own. If a second boot of the same
+  // image is ever seen (host simulation), the lifecycle must not invent a rollback from a counter.
+  test::reset_test_rtc();
+  OtaSlotManager::arm_trial_rollback(0x00010000u);
+  SystemLifecycle first;
+  first.init(0x2000u);
+  CHECK_EQ(first.get_state(), LifecycleState::TRIAL_QUALIFYING);
+  SystemLifecycle second;
+  second.init(0x2000u);
+  CHECK_EQ(SystemLifecycle::get_boot_count(), 2u);
+  CHECK_EQ(second.get_state(), LifecycleState::TRIAL_QUALIFYING);
+  CHECK_FALSE(second.is_ota_rolled_back());
+  CHECK_FALSE(OtaSlotManager::is_rollback_pending());
+  test::reset_test_rtc();
 }
 
 TEST_CASE(test_multi_boot_scenario_happy_path_qualification) {
@@ -335,10 +342,11 @@ TEST_CASE(test_ota_fresh_image_token_sanitizes_stale_rtc_counters) {
     SystemLifecycle trial_crash_boot;
     trial_crash_boot.init(0x22222222u);  // Token is still 0x22222222
 
-    // Token match -> unstable reboot counter increments to 2!
+    // Token match -> warm restart counters move, but there is no trial rollback from a counter (strict rollback is the
+    // bootloader's job and happens before this code could run a second time).
     CHECK_EQ(SystemLifecycle::get_boot_count(), 2u);
-    CHECK_EQ(trial_crash_boot.get_state(), LifecycleState::ROLLBACK_TRIGGERED);
-    CHECK(trial_crash_boot.is_ota_rolled_back());
+    CHECK_EQ(trial_crash_boot.get_state(), LifecycleState::TRIAL_QUALIFYING);
+    CHECK_FALSE(trial_crash_boot.is_ota_rolled_back());
   }
 
   // Clean up
