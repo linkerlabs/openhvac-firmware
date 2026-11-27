@@ -85,10 +85,9 @@ bool deserialize_recipe_record(const HvacRecipeRecord &rec, size_t record_len, u
   tmp.values.poll_ms = clamp_poll_interval(rec.poll_ms, 1000);
 
   if (rec.recipe_ver == 1) {
-    // Legacy record: baud/parity/stop were usually the 9600 8N1 defaults written by the old
-    // save path, so honour the inversion bits only.
-    if (tmp.values.inv_rx) tmp.mask |= RECIPE_OVR_INV_RX;
-    if (tmp.values.inv_tx) tmp.mask |= RECIPE_OVR_INV_TX;
+    // Legacy v1 records carry no brand tag, so they cannot be proven to belong to this brand. Brand switching is
+    // supported, so a v1 record must never be applied (it could invert the UART of a different brand). Dropped.
+    return false;
   } else if (rec.recipe_ver == CURRENT_RECIPE_VER) {
     if (static_cast<uint8_t>(rec.flags >> HVAC_FLAG_BRAND_SHIFT) != brand_tag) {
       return false;  // A recipe must never leak across a brand switch

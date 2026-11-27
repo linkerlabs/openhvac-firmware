@@ -3,11 +3,11 @@
 #include <cstdint>
 #include <cstddef>
 #include <string>
+#include "../platform_snapshot.h"
 
 namespace esphome {
 namespace openhvac_core {
 
-class OpenHVACCore;
 enum class BusState : uint8_t;
 
 struct FlashVerdict {
@@ -59,14 +59,7 @@ struct SystemVerdict {
    * Evaluates all local silicon, bootloader, bus, and power conditions
    * to produce an authoritative runtime verdict.
    */
-  static SystemVerdict evaluate(const OpenHVACCore &core);
-};
-
-class SystemEvaluator {
- public:
-  static SystemVerdict get_verdict(const OpenHVACCore &core) {
-    return SystemVerdict::evaluate(core);
-  }
+  static SystemVerdict evaluate(const PlatformSnapshot &snap);
 };
 
 }  // namespace openhvac_core

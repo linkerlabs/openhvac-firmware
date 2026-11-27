@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include "ota_slot_manager.h"
+#include "lifecycle_snapshot.h"
 #include "system_rtc_store.h"
 #include <esp_system.h>
 #include "../../openhvac_config.h"
@@ -79,7 +80,7 @@ class SystemLifecycle {
   // Early boot supervisor: starts the boot clock, initializes diagnostics and decodes the reset reason.
   void setup();
 
-  // Records the radio mode decided by the boot window (ProvisioningGuard, called by OpenHVACCore).
+  // Records the radio mode decided by the boot window (ProvisioningGuard, called by the platform core).
   void set_radio_mode(RadioMode mode) { this->radio_mode_ = mode; }
 
   // Initializes RTC memory, decodes reset reason, and tracks consecutive boots
@@ -142,6 +143,9 @@ class SystemLifecycle {
   // String pointers reference this object's storage (valid for its lifetime).
   OtaRollbackEvent get_rollback_event(const char *running_slot) const;
   uint16_t get_trial_remaining_s(uint32_t now_ms = 0) const;
+
+  // Plain value copy for telemetry / banner consumers (includes the RTC-backed counters and running slot)
+  LifecycleSnapshot snapshot() const;
 
  private:
   LifecycleState state_{LifecycleState::BOOT_INIT};

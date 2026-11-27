@@ -80,7 +80,8 @@
       "power_fault_cleared": {"keys": ["dip_mv", "supply_mv", "reason"], "conditional": ["reason"]},
       "bus_disconnected": {"keys": ["polarity_inverted", "reason", "bus_status"], "conditional": ["bus_status"]},
       "bus_connected": {"keys": ["polarity_inverted", "reason", "bus_status"], "conditional": ["bus_status"]},
-      "profile_mismatch": {"keys": ["expected", "detected"], "conditional": []}
+      "profile_mismatch": {"keys": ["expected", "detected"], "conditional": []},
+      "ota_rejected": {"keys": ["reason", "found_brand", "running_brand"], "conditional": []}
     }
   }
 }

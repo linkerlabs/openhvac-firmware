@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include "board_descriptor.h"
+#include "identity_snapshot.h"
 #include "../../openhvac_config.h"
 
 namespace esphome {
@@ -47,6 +48,9 @@ class HardwareIdentity {
   const char *get_auth_sig() const { return this->auth_sig_; }            // first 8 signature bytes as hex, or ""
   const char *get_source_label() const;                                    // "factory_data", "eFuse (locked)", ...
   std::string get_auth_sig_short() const;
+
+  // Plain value copy for telemetry / banner consumers
+  IdentitySnapshot snapshot() const;
 
  private:
   // Telemetry carries only a signature prefix: the full 128 hex chars would overflow the 640 B static slice.

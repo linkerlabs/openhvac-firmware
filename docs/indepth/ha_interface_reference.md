@@ -57,7 +57,8 @@ Fields in brackets are omitted when empty or unavailable. Writer budgets: `stati
 Fired as `esphome.openhvac_event` with `mac` and `event` plus per-event fields; full catalogue, delivery policy (latched or
 debounced) and payloads in [`events_and_status_led.md`](events_and_status_led.md) §2.2:
 `ota_rollback`, `flash_stability_sealed`, `ota_trial_started`, `safe_recovery_entered`, `safe_recovery_cleared`,
-`ota_slot_swap_initiated`, `power_fault_triggered`, `power_fault_cleared`, `bus_connected`, `bus_disconnected`, `profile_mismatch`.
+`ota_slot_swap_initiated`, `power_fault_triggered`, `power_fault_cleared`, `bus_connected`, `bus_disconnected`, `profile_mismatch`,
+`ota_rejected`.
 
 ---
 
@@ -93,7 +94,7 @@ Normally populated by `yaml/services/core.yaml` from build substitutions.
 | `id` | required | Component id (`core_system`) |
 | `climate_id` | none | Climate entity whose state is formatted into the diagnostic stream |
 | `firmware_version` | `unknown` | `OPENHVAC_FIRMWARE_VERSION` |
-| `brand` | `unknown` | `OPENHVAC_BRAND` (also used for OTA brand compatibility) |
+| `brand` | `unknown` | `OPENHVAC_BRAND` (informational; OTA never rejects a different brand) |
 | `board_name` | `openhvac` | `OPENHVAC_BOARD_NAME` and the compiled-profile fallback |
 | `board_rev` (alias `board_version`) | `1.0` | `OPENHVAC_BOARD_REV` |
 | `hvac_integration` | `generic` | `OPENHVAC_HVAC_INTEGRATION` (banner and `static` slice) |

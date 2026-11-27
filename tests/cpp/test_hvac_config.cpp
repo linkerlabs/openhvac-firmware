@@ -208,28 +208,19 @@ TEST_CASE(test_deserialize_rejections) {
   CHECK_EQ(static_cast<uint32_t>(out.mask), 0x18u);
 }
 
-TEST_CASE(test_deserialize_v1_honours_inversion_only) {
+TEST_CASE(test_deserialize_v1_is_never_applied) {
+  // v1 records carry no brand tag, so they could leak across a brand switch: always ignored
   HvacRecipeRecord rec{};
   rec.magic = RECIPE_MAGIC;
   rec.recipe_ver = 1;
   rec.poll_ms = 1000;
-  rec.baud = 9600;  // written by the old bug
+  rec.baud = 9600;
   rec.flags = HVAC_FLAG_INV_RX | HVAC_FLAG_INV_TX;
   snprintf(rec.recipe, sizeof(rec.recipe), "hisense_inv");
 
-  HvacProtocolConfig base = mitsubishi_base();
   HvacRecipeOverride out;
-  CHECK(deserialize_recipe_record(rec, sizeof(rec), hvac_brand_tag("anything"), out));
-  CHECK_EQ(static_cast<uint32_t>(out.mask), 0x18u);
-  HvacProtocolConfig eff = merge_recipe(base, out);
-  CHECK_EQ(eff.baud, 2400u);  // v1 baud ignored
-  CHECK_EQ(eff.parity, 1u);
-  CHECK_EQ(eff.inv_rx, 1u);
-  CHECK_EQ(eff.inv_tx, 1u);
-
-  // v1 record without inversion bits == no record
-  rec.flags = 0;
   CHECK_FALSE(deserialize_recipe_record(rec, sizeof(rec), hvac_brand_tag("anything"), out));
+  CHECK_FALSE(deserialize_recipe_record(rec, sizeof(rec), 0, out));
 }
 
 TEST_CASE(test_hvac_recipe_name_capped_in_record) {

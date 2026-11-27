@@ -119,6 +119,11 @@ async def to_code(config):
         # partitions unvalidated, preserving native ESP-IDF otadata probation.
         cg.add_define("USE_OTA_ROLLBACK")
 
+        # OTA brand guard: listen for OTA_COMPLETED from native (port 3232) and web_server OTA so a wrong-brand or
+        # descriptor-less image is reverted before the reboot. Defines USE_OTA_STATE_LISTENER.
+        from esphome.components import ota as esphome_ota
+        esphome_ota.request_ota_state_listeners()
+
         # Kernel sandbox: intercept and block rogue reconfigurations of console UART0 & system GPIOs
         # All operations on designated HVAC UARTs (UART1 / UART2, GPIO16/17) remain 100% permitted.
         cg.add_build_flag("-Wl,--wrap=uart_param_config")

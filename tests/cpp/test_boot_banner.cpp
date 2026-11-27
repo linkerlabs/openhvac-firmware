@@ -1,0 +1,261 @@
+#include "framework/test_framework.h"
+#include "test_board_helpers.h"
+#include "diag_server_mock.h"
+#include "modules/telemetry/boot_banner.h"
+#include "modules/utils/system_info.h"
+#include "modules/platform_snapshot.h"
+#include "modules/hardware/hardware_identity.h"
+#include "modules/power/power_monitor.h"
+#include "modules/hvac/bus_monitor.h"
+#include "modules/lifecycle/system_lifecycle.h"
+
+#include <cstdio>
+#include <string>
+
+#ifdef _WIN32
+#include <io.h>
+#define OH_DUP _dup
+#define OH_DUP2 _dup2
+#define OH_CLOSE _close
+#define OH_FILENO _fileno
+#else
+#include <unistd.h>
+#define OH_DUP dup
+#define OH_DUP2 dup2
+#define OH_CLOSE close
+#define OH_FILENO fileno
+#endif
+
+using namespace esphome::openhvac_core;
+
+namespace {
+
+class FixedNetwork : public system_info::INetworkStatusProvider {
+ public:
+  system_info::NetworkStatus get_network_status() const override {
+    system_info::NetworkStatus s;
+    s.ip = "192.168.1.50";
+    s.ssid = "TestNet";
+    s.rssi = -55;
+    s.connected = true;
+    return s;
+  }
+};
+
+// Everything the banner is allowed to see, built from fixed inputs.
+struct BannerFixture {
+  FixedNetwork net;
+  HardwareIdentity identity;
+  PowerMonitor power;
+  BusMonitor bus;
+  SystemLifecycle lifecycle;
+
+  BannerFixture() {
+    system_info::set_network_status_provider(&net);
+    IdentityInputs in;
+    in.factory_valid = true;
+    in.factory = test_make_factory_block(1, 0, true);
+    identity.resolve(in);
+    power.init(identity.get_profile());
+    lifecycle.record_wifi_connected(1234, -55);
+    UartErrorCounters errs;
+    errs.framing = 1;
+    errs.parity = 2;
+    errs.fifo_overflow = 3;
+    errs.break_detect = 4;
+    bus.set_error_counters_for_test(errs);
+  }
+
+  // Same assembly the core performs; the banner only ever sees this value.
+  PlatformSnapshot snap() const {
+    PlatformSnapshot s;
+    s.power = power.snapshot();
+    s.bus = bus.snapshot();
+    s.lifecycle = lifecycle.snapshot();
+    s.identity = identity.snapshot();
+    s.health.wifi_rssi = -55;
+    return s;
+  }
+
+  ~BannerFixture() { system_info::set_network_status_provider(nullptr); }
+};
+
+// Runs fn with stdout redirected into a temp file and returns what was written.
+template <typename F>
+std::string capture_stdout(F fn) {
+  std::fflush(stdout);
+  int saved = OH_DUP(OH_FILENO(stdout));
+  std::FILE *tmp = std::tmpfile();
+  OH_DUP2(OH_FILENO(tmp), OH_FILENO(stdout));
+  fn();
+  std::fflush(stdout);
+  OH_DUP2(saved, OH_FILENO(stdout));
+  OH_CLOSE(saved);
+  std::string out;
+  std::rewind(tmp);
+  char buf[512];
+  size_t n;
+  while ((n = std::fread(buf, 1, sizeof(buf), tmp)) > 0) {
+    out.append(buf, n);
+  }
+  std::fclose(tmp);
+  return out;
+}
+
+bool contains(const std::string &hay, const std::string &needle) {
+  return hay.find(needle) != std::string::npos;
+}
+
+std::string tcp_dump(BannerFixture &f) {
+  DiagServer diag;
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump(f.snap(), &diag);
+  return openhvac_test::get_diag_sent_text();
+}
+
+}  // namespace
+
+TEST_CASE(test_banner_boot_token_is_stable_for_jig) {
+  BannerFixture f;
+  const std::string out = tcp_dump(f);
+
+  // The factory jig parses this line verbatim: field order and formats must not drift.
+  const std::string expected_prefix =
+      "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0 variant=0 batch=2026-W12 efuse_crc=0x0000 signed=1 reset=";
+  CHECK(contains(out, expected_prefix));
+  CHECK(contains(out, " slot=ota_0 sha=00000000 flash_kb=4096\r\n\r\n"));
+}
+
+TEST_CASE(test_banner_tcp_kv_lines_and_crlf) {
+  BannerFixture f;
+  const std::string out = tcp_dump(f);
+
+  // ASCII art header, CRLF-normalised for the TCP client
+  CHECK(out.rfind("\r\n========", 0) == 0);
+  CHECK(contains(out, "| |  | | |__) | |__  |  \\| | | |__| |\\ \\ / / _ \\| |     \r\n"));
+
+  // No bare line feed anywhere on TCP
+  for (size_t i = 0; i < out.size(); i++) {
+    if (out[i] == '\n') {
+      CHECK(i > 0 && out[i - 1] == '\r');
+    }
+  }
+
+  const std::string ver = std::string("v") + system_info::get_firmware_version() + " (" + system_info::get_brand() + ")";
+  CHECK(contains(out, " Firmware Version : " + ver + "\r\n"));
+  CHECK(contains(out, " IP Address       : 192.168.1.50\r\n"));
+  CHECK(contains(out, " Diagnostic Link  : Active TCP Stream [Port 8888]\r\n"));
+  CHECK(contains(out, " Hardware Variant : Rev 1.0 [OH-ESP32-R10] (ADC: GPIO33 | Divider: 2.00)\r\n"));
+  CHECK(contains(out, " Silicon Identity : factory_data [CRC: 0x0000] | Batch: 2026-W12 | Variant: 0\r\n"));
+  CHECK(contains(out, " Signature        : 5a5a5a5a5a5a5a5a... [signature present, not verified on device]\r\n"));
+  CHECK(contains(out, " Hardware Divider : Ratio=2.00x (from board profile)\r\n"));
+  CHECK(contains(out, " Build Timestamp  : "));
+  CHECK(contains(out, " Active Boot Slot : ota_0\r\n"));
+  CHECK(contains(out, " Device Base MAC  : AA:BB:CC:DD:EE:FF\r\n"));
+  CHECK(contains(out, " Radio Status     : Enabled (Normal Operation)\r\n"));
+  CHECK(contains(out, " Boot Cycle Count : "));
+  CHECK(contains(out, " HVAC Bus Comms   : WAITING / TIMEOUT (0 ms response)\r\n"));
+  CHECK(contains(out, " Network Link     : Associated in 1234 ms | Initial RSSI: -55 dBm\r\n"));
+  CHECK(contains(out, " HVAC UART Bus    : Port 1 (TX=GPIO17 | RX=GPIO16)\r\n"));
+  CHECK(contains(out, " Status Indicator : LED=GPIO2\r\n"));
+  CHECK(contains(out, " Rail Monitor ADC : ADC=GPIO33\r\n"));
+  CHECK(contains(out, " Factory Diag Port: TX=GPIO1 | RX=GPIO3 (115200 baud)\r\n"));
+  CHECK(contains(out, "========================================================\r\n"));
+  CHECK_FALSE(contains(out, "NOTICE"));
+}
+
+TEST_CASE(test_banner_uart_sink_prefixes_and_flushes) {
+  BannerFixture f;
+  const std::string out = capture_stdout([&]() { BootBanner::dump(f.snap(), nullptr); });
+
+  CHECK(contains(out, "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0 variant=0 batch=2026-W12"));
+  CHECK(contains(out, "[I][openhvac.banner]: IP Address       : 192.168.1.50\r\n"));
+  CHECK(contains(out, "[I][openhvac.banner]: Diagnostic Link  : Local Console [UART0 @ 115200]\r\n"));
+  CHECK(contains(out, "[I][openhvac.banner]: Signature        : 5a5a5a5a5a5a5a5a... [signature present, not verified on device]\r\n"));
+  CHECK(contains(out, "[I][openhvac.banner]: --------------------------------------------------------\r\n"));
+  CHECK(contains(out, "[I][openhvac.banner]: ========================================================\r\n"));
+}
+
+TEST_CASE(test_banner_unknown_revision_and_conflict_notices) {
+  BannerFixture f;
+  IdentityInputs in;
+  in.efuse_valid = true;
+  in.efuse = test_make_efuse(9, 9);
+  in.factory_valid = true;
+  in.factory = test_make_factory_block(1, 0, false);
+  f.identity.resolve(in);
+  CHECK(f.identity.is_unknown_revision());
+  CHECK(f.identity.has_revision_conflict());
+
+  const std::string out = tcp_dump(f);
+  const std::string stars(70, '*');
+  CHECK(contains(out, "\r\n" + stars + "\r\n*** NOTICE: UNKNOWN HARDWARE REVISION (Rev 9.9)\r\n"
+                       "*** Running on the newest known profile (Rev "));
+  CHECK(contains(out, "*** NOTICE: REVISION CONFLICT between eFuse and factory_data.\r\n"
+                       "*** eFuse wins: running as Rev 9.9. Nothing is rewritten.\r\n" + stars + "\r\n\r\n"));
+}
+
+TEST_CASE(test_banner_wifi_online_token_and_box) {
+  BannerFixture f;
+  DiagServer diag;
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump_wifi_connected(f.snap(), &diag);
+  const std::string out = openhvac_test::get_diag_sent_text();
+
+  CHECK(out.rfind("\r\n[OPENHVAC:WIFI_ONLINE] ip=192.168.1.50 rssi=-55 ssid=\"TestNet\" assoc_ms=1234 rail_dip_mv=0 port=8888\r\n", 0) == 0);
+  CHECK(contains(out, " >>> OPENHVAC NETWORK LINK ESTABLISHED <<<\r\n"));
+  CHECK(contains(out, " Assigned IPv4    : 192.168.1.50\r\n"));
+  CHECK(contains(out, " Connected SSID   : TestNet (RSSI: -55 dBm)\r\n"));
+  CHECK(contains(out, " Assoc Latency    : 1234 ms\r\n"));
+  CHECK(contains(out, " Out-of-Band Diag : Active TCP Stream [Port 8888]\r\n"));
+  CHECK(contains(out, " Connect Command  : python build.py --sniff 192.168.1.50\r\n"));
+  CHECK(out.size() >= 2 && out.substr(out.size() - 2) == "\r\n");
+
+  const std::string uart = capture_stdout([&]() { BootBanner::dump_wifi_connected(f.snap(), nullptr); });
+  CHECK(uart.rfind("\r\n[OPENHVAC:WIFI_ONLINE] ip=192.168.1.50", 0) == 0);
+  CHECK(contains(uart, " >>> OPENHVAC NETWORK LINK ESTABLISHED <<<\n"));
+  CHECK(contains(uart, " Assoc Latency    : 1234 ms\n"));
+}
+
+TEST_CASE(test_banner_hvac_online_token_and_box) {
+  BannerFixture f;
+  DiagServer diag;
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump_hvac_connected(f.snap(), &diag);
+  const std::string out = openhvac_test::get_diag_sent_text();
+
+  const std::string token = std::string("\r\n[OPENHVAC:HVAC_ONLINE] brand=") + system_info::get_brand() +
+                            " port=1 tx_pin=GPIO17 rx_pin=GPIO16 latency_ms=0\r\n";
+  CHECK(out.rfind(token, 0) == 0);
+  CHECK(contains(out, " >>> OPENHVAC HVAC BUS LINK ESTABLISHED <<<\r\n"));
+  CHECK(contains(out, " UART Physical    : Port 1 (TX=GPIO17 | RX=GPIO16)\r\n"));
+  CHECK(contains(out, " Response Latency : 0 ms\r\n"));
+  CHECK(contains(out, " Level Shifter    : VERIFIED OK\r\n"));
+
+  const std::string uart = capture_stdout([&]() { BootBanner::dump_hvac_connected(f.snap(), nullptr); });
+  CHECK(uart.rfind(token, 0) == 0);
+  CHECK(contains(uart, " Level Shifter    : VERIFIED OK\n"));
+}
+
+TEST_CASE(test_banner_health_compact_line_is_stable) {
+  SystemHealthTelemetry h{};
+  h.heap = MetricSnapshot<uint32_t>::single(100 * 1024);
+  h.max_block = MetricSnapshot<uint32_t>::single(50 * 1024);
+  h.rail = MetricSnapshot<float>::single(3.30f);
+  h.loop = MetricSnapshot<uint32_t>::single(7);
+  h.rssi = MetricSnapshot<int8_t>::single(-60);
+  h.lifetime_min_heap = 90 * 1024;
+  h.lifetime_max_loop = 21;
+  h.voltage_dip_mv = 12;
+  h.uptime_sec = 45;
+  h.framing_errors = 1;
+  h.parity_errors = 2;
+  h.fifo_overflows = 3;
+  h.break_detects = 4;
+
+  char buf[256];
+  BootBanner::format_compact_health(h, buf, sizeof(buf));
+  CHECK_EQ(std::string(buf),
+           "[SYS-HEALTH] up=45s | heap=100.0KB(min:90.0K) | maxblk=50.0K | loop=7ms(max:21ms) | "
+           "rail=3.30V(dip:+12dmV) | wifi=-60dBm | uart_err=10");
+}

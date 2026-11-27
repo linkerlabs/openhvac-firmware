@@ -368,6 +368,33 @@ void SystemLifecycle::record_wifi_connected(uint16_t assoc_ms, int8_t rssi) {
   this->wifi_boot_.initial_rssi = rssi;
 }
 
+LifecycleSnapshot SystemLifecycle::snapshot() const {
+  LifecycleSnapshot s;
+  s.reset_reason = this->get_reset_reason();
+  s.reset_code = this->get_reset_reason_code();
+  s.boot_count = get_boot_count();
+  s.brownout_count = get_brownout_count();
+  s.unstable_reboots = get_unstable_reboot_count();
+  s.prev_uptime_s = get_prev_uptime_sec();
+  s.wifi_assoc_ms = this->get_wifi_assoc_ms();
+  s.initial_rssi = this->get_initial_rssi();
+  s.no_radio = this->is_no_radio_mode();
+  s.recovery_override = this->is_recovery_override();
+  s.ota_trial = this->is_ota_trial();
+  s.ota_rolled_back = this->is_ota_rolled_back();
+  s.boot_stable = this->is_boot_marked_stable();
+  s.rollback_pending = OtaSlotManager::is_rollback_pending();
+  s.trial_remaining_s = this->get_trial_remaining_s();
+  s.rollback_count = OtaSlotManager::get_rollback_count();
+  s.running_slot = OtaSlotManager::get_running_partition_name();
+  s.failed_slot = this->failed_slot_.c_str();
+  s.failed_ver = this->failed_ver_.c_str();
+  s.rollback_reason = this->rollback_reason_.c_str();
+  s.loop_ms = this->get_loop_time_ms();
+  s.max_loop_ms = this->get_max_loop_time_ms();
+  return s;
+}
+
 uint16_t SystemLifecycle::get_trial_remaining_s(uint32_t now_ms) const {
   if (!this->ota_state_.is_trial || this->ota_state_.is_stable) {
     return 0;

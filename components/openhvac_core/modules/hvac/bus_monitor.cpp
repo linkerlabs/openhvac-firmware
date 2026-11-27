@@ -167,6 +167,25 @@ const char *bus_state_to_key(BusState state) {
   }
 }
 
+BusSnapshot BusMonitor::snapshot() const {
+  BusSnapshot s;
+  s.state = this->state_;
+  s.hvac_online = this->is_hvac_online();
+  s.polarity_fault = this->is_polarity_fault();
+  s.latency_ms = this->get_response_latency_ms();
+  s.framing_errors = this->get_framing_errors();
+  s.parity_errors = this->get_parity_errors();
+  s.fifo_overflows = this->get_fifo_overflows();
+  s.break_detects = this->get_break_detects();
+  s.recipe_id = this->get_recipe_id().c_str();
+  s.recipe_src = this->get_recipe_source();
+  s.recipe_ovr = this->get_recipe_override_mask();
+  s.uart_cfg = this->get_uart_cfg_flags();
+  s.baud = this->get_effective_baud();
+  s.uart_port = static_cast<int8_t>(this->get_uart_port());
+  return s;
+}
+
 BusLinkEvent BusMonitor::get_link_event() const {
   bool is_conn = (this->state_ == BusState::SYNCED_ACTIVE);
   bool pol_inv = (this->state_ == BusState::POLARITY_INVERTED);

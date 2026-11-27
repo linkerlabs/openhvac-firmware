@@ -11,7 +11,11 @@
 #include <esp_partition.h>
 #include <esp_system.h>
 #include <esp_err.h>
+#include "esphome/core/defines.h"
 #include "esphome/core/hal.h"
+#ifdef USE_OTA_STATE_LISTENER
+#include "esphome/components/ota/ota_backend.h"
+#endif
 #endif
 
 namespace esphome {
@@ -47,6 +51,16 @@ const char *reset_reason_to_rollback_cause(uint32_t reset_code) {
   }
 }
 
+OtaGuardDecision decide_ota_guard(const SlotInspectionResult &inspection, bool boot_points_at_inactive_slot) {
+  OtaGuardDecision d;
+  if (!boot_points_at_inactive_slot || inspection.is_safe_to_boot) {
+    return d;
+  }
+  d.revert = true;
+  d.reason = inspection.reject_code.empty() ? REJECT_CODE_INVALID_IMAGE : inspection.reject_code.c_str();
+  return d;
+}
+
 // ==============================================================================
 // 3. Partition Inspection & Safe Swap Execution
 // ==============================================================================
@@ -56,16 +70,110 @@ SlotInspectionResult OtaSlotManager::inspect_inactive_slot() const {
   if (this->last_inspection_ms_ != 0 && (now - this->last_inspection_ms_ < 10000)) {
     return this->cached_inspection_;
   }
-  this->cached_inspection_ = PartitionInspector::inspect_inactive_slot(this->brand_);
+  this->cached_inspection_ = PartitionInspector::inspect_inactive_slot();
   this->last_inspection_ms_ = now;
   return this->cached_inspection_;
 #else
-  return PartitionInspector::inspect_inactive_slot(this->brand_);
+  return PartitionInspector::inspect_inactive_slot();
+#endif
+}
+
+SlotInspectionResult OtaSlotManager::inspect_inactive_slot_uncached() const {
+#ifdef USE_ESP32
+  this->cached_inspection_ = PartitionInspector::inspect_inactive_slot();
+  this->last_inspection_ms_ = millis();
+  if (this->last_inspection_ms_ == 0) {
+    this->last_inspection_ms_ = 1;  // 0 means "never inspected"
+  }
+  return this->cached_inspection_;
+#else
+  return PartitionInspector::inspect_inactive_slot();
 #endif
 }
 
 bool OtaSlotManager::is_swap_ready() const {
   return this->inspect_inactive_slot().is_safe_to_boot;
+}
+
+// ==============================================================================
+// 3b. OTA-completed guard (normal update paths)
+// ==============================================================================
+// ESPHome's native OTA (port 3232, used by Home Assistant) and web_server OTA both call esp_ota_set_boot_partition()
+// inside the backend end() and never ask the PartitionInspector. This listener closes that gap.
+//  - native OTA: notify_state_(OTA_COMPLETED) runs synchronously on the main loop after end(), before delay(100) and
+//    App.safe_reboot() (esphome/ota/ota_esphome.cpp).
+//  - web_server OTA: notify_state_deferred_(OTA_COMPLETED) defers to the main loop; the reboot is a separate
+//    set_timeout(100) and the scheduler drains the defer queue first (core/scheduler.cpp process_defer_queue_).
+#if defined(USE_ESP32) && defined(USE_OTA_STATE_LISTENER)
+namespace {
+
+class OtaCompletedGuard final : public ::esphome::ota::OTAGlobalStateListener {
+ public:
+  OtaCompletedGuard(const OtaSlotManager *manager, OtaSlotManager::OtaRejectSink sink)
+      : manager_(manager), sink_(std::move(sink)) {}
+
+  void on_ota_global_state(::esphome::ota::OTAState state, float progress, uint8_t error,
+                           ::esphome::ota::OTAComponent *component) override {
+    if (state != ::esphome::ota::OTA_COMPLETED) {
+      return;
+    }
+    // Bounded work on the loop task: esp_image_verify (SHA-256 over the image) plus a 4 KB descriptor read.
+    const SlotInspectionResult inspection = this->manager_->inspect_inactive_slot_uncached();
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    const esp_partition_t *boot = esp_ota_get_boot_partition();
+    const bool boot_points_at_inactive = running != nullptr && boot != nullptr && boot != running &&
+                                         strcmp(boot->label, inspection.inactive_slot.c_str()) == 0;
+    const OtaGuardDecision decision = decide_ota_guard(inspection, boot_points_at_inactive);
+    if (!decision.revert) {
+      return;
+    }
+
+    const esp_err_t revert_err = esp_ota_set_boot_partition(running);
+
+    // Make the rejected image unbootable so a later trial rollback can never fall back onto it.
+    const esp_partition_t *rejected =
+        esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, inspection.inactive_slot.c_str());
+    if (rejected != nullptr) {
+      esp_partition_erase_range(rejected, 0, 4096);
+    }
+
+    char line[200];
+    snprintf(line, sizeof(line), "[OTA] REJECTED %s image (found '%s', running '%s'); boot partition %s %s\n",
+             decision.reason, inspection.found_brand.empty() ? "none" : inspection.found_brand.c_str(),
+             this->manager_->brand().c_str(), revert_err == ESP_OK ? "reverted to" : "REVERT FAILED, still",
+             running != nullptr ? running->label : "?");
+    fputs(line, stdout);
+    fflush(stdout);
+
+    if (this->sink_) {
+      OtaRejectedEvent evt;
+      evt.reason = decision.reason;
+      evt.found_brand = inspection.found_brand.empty() ? "none" : inspection.found_brand.c_str();
+      evt.running_brand = this->manager_->brand().c_str();
+      this->sink_(evt);
+    }
+  }
+
+ private:
+  const OtaSlotManager *manager_;
+  OtaSlotManager::OtaRejectSink sink_;
+};
+
+}  // namespace
+#endif
+
+void OtaSlotManager::install_ota_guard(OtaRejectSink sink) {
+#if defined(USE_ESP32) && defined(USE_OTA_STATE_LISTENER)
+  if (this->ota_guard_installed_) {
+    return;
+  }
+  this->ota_guard_installed_ = true;
+  // Lives for the life of the process, like ESPHome's own global OTA listeners.
+  ::esphome::ota::get_global_ota_callback()->add_global_state_listener(
+      new OtaCompletedGuard(this, std::move(sink)));  // NOLINT(cppcoreguidelines-owning-memory)
+#else
+  (void) sink;
+#endif
 }
 
 bool OtaSlotManager::execute_safe_slot_swap() {

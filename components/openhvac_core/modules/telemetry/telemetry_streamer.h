@@ -7,13 +7,13 @@
 #include "flight_log_buffer.h"
 #include "diag_orchestrator.h"
 #include "boot_banner.h"
-#include "../utils/metric_recorder.h"
+#include "../platform_snapshot.h"
+#include "../utils/system_health.h"
 #include "esphome/components/climate/climate.h"
 
 namespace esphome {
 namespace openhvac_core {
 
-class OpenHVACCore;
 class DiagServer;
 
 class TelemetryStreamer {
@@ -27,7 +27,8 @@ class TelemetryStreamer {
 
   DiagOrchestrator &orchestrator() { return this->orchestrator_; }
   const DiagOrchestrator &orchestrator() const { return this->orchestrator_; }
-  void on_diag_connect(const OpenHVACCore &core);
+  // Replays the boot banner (built from the given snapshot) to a newly connected diagnostic client
+  void on_diag_connect(const PlatformSnapshot &snap);
 
   // Single gate for all live writes to the diagnostic client (nullptr during boot-log replay or with no client)
   DiagServer *live_diag() { return this->orchestrator_.live_stream(); }
@@ -43,8 +44,11 @@ class TelemetryStreamer {
   void log_uart_frame(const char *direction, const uint8_t *data, size_t len);
   void on_bus_frame(uint32_t timestamp_ms, const char *direction, const uint8_t *data, size_t len);
 
-  // Periodic telemetry loop (Health telemetry on timeouts::PERIODIC_HEALTH_DUMP_MS)
-  void loop(uint32_t now, OpenHVACCore &core);
+  // Cooperative tick: paced boot-log replay and hold-queue drain only
+  void loop();
+
+  // One committed 10 s health window (cadence owned by the core): flight log record + health block egress
+  void on_health(uint32_t now, const SystemHealthTelemetry &health);
 
  private:
   DiagnosticTagFilter tag_filter_;
@@ -53,14 +57,6 @@ class TelemetryStreamer {
   climate::Climate *climate_{nullptr};
   bool verbose_debug_{false};
   bool in_log_callback_{false};
-  uint32_t last_health_dump_ms_{0};
-  uint32_t last_sample_ms_{0};
-
-  // Streaming windowed statistical accumulators
-  WindowedMetric<uint32_t> heap_window_{};
-  WindowedMetric<uint32_t> max_block_window_{};
-  WindowedMetric<uint8_t> frag_window_{};
-  WindowedMetric<int8_t> rssi_window_{};
 };
 
 }  // namespace openhvac_core

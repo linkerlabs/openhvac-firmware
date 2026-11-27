@@ -162,5 +162,17 @@ float PowerMonitor::get_divider() const {
   return this->hw_ ? this->hw_->divider_ratio : this->fallback_divider_;
 }
 
+PowerSnapshot PowerMonitor::snapshot() const {
+  PowerSnapshot s;
+  s.voltage_v = this->get_last_voltage();
+  s.divider = this->get_divider();
+  s.cold_mv = this->get_cold_voltage_mv();
+  s.post_rf_mv = this->get_post_rf_voltage_mv();
+  s.max_dip_mv = this->get_max_dip_mv();
+  s.noise_mv = this->get_noise_spread_mv();
+  s.fault = this->is_fault();
+  return s;
+}
+
 }  // namespace openhvac_core
 }  // namespace esphome

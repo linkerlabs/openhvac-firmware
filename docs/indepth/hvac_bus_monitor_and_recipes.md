@@ -178,8 +178,7 @@ A recipe is a model-specific **override** of the brand's compiled UART profile. 
   the whole call otherwise. Only inversion overrides (mask bits 3-4) are supported; baud/parity/stop overrides
   (`UART_FORMAT`, `recipe_caps` bit1) are not implemented yet. It merges, applies live, then persists one record.
 - **`reset_config()`** erases the record and applies the **compiled base** live.
-- **Load (`setup()`).** Brand tag mismatch -> record ignored. v1 record -> only the inversion bits are honoured (its
-  baud/parity/stop were the old 9600 8N1 defaults); with neither inversion bit set it counts as no record.
+- **Load (`setup()`).** Brand tag mismatch -> record ignored. v1 record (no brand tag) -> ignored, so it can never leak across a brand switch.
 - **Faults.** `POLARITY_INVERTED` / `polarity_reversed` come from break-detect errors only, so an inverted recipe on a
   healthy bus reports `synced`.
 

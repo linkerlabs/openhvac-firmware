@@ -41,15 +41,18 @@ stateDiagram-v2
     }
     state STATION {
         [*] --> Limited
-        Limited : only /, /index.html, /config.json, /wifisave
+        Limited : only GET /, /index.html, /config.json and POST /wifisave
     }
 ```
 
 | Route | Method | Result |
 | :--- | :--- | :--- |
 | `/config.json` | GET | MAC, name, connection state, IP, SSID, RSSI and the scan list (SSIDs escaped, auth flag) |
-| `/wifisave?ssid=...&psk=...` | GET | Defers `save_wifi_sta()` to the main loop and returns a "Connecting" page |
+| `/wifisave` (form body `ssid`, `psk`) | POST | Bounds-checks the credentials (SSID 1-32 bytes, PSK at most 64, else 400), defers `save_wifi_sta()` to the main loop and returns a "Connecting" page |
+| `/wifisave` | GET | Never saves. Served the portal page in AP mode (captive-portal probe), not handled in station mode |
 | anything else | GET | The portal page (AP mode), or only `/` and `/index.html` in station mode |
+
+The route decision is a pure function (`decide_portal_route` in `components/captive_portal/portal_logic.h`) so it is host-tested. On ESP-IDF, `AsyncWebServerRequest::arg()` reads the url-encoded POST body first (`web_server_idf.cpp`: `request_post_handler` stores the body, `search_query_sources` searches it before the URL query), and bodies over `CONFIG_HTTPD_MAX_REQ_HDR_LEN` (1024 bytes) are refused before they are read.
 
 Station mode keeps the page reachable on port 80 so a configured device can still be re-pointed to another network.
 
@@ -76,10 +79,19 @@ Station mode keeps the page reachable on port 80 so a configured device can stil
 
 ## 5. Known Gaps
 
-- **Credentials travel in a GET query string** (`/wifisave?ssid=...&psk=...`). That matches upstream ESPHome and the AP is
-  a local, short-lived network, but a POST would keep the passphrase out of URLs and logs.
+Fixed in the pre-release hardening pass (F-21):
+
+- **Credentials no longer travel in the URL.** The form posts `application/x-www-form-urlencoded` to `/wifisave`;
+  `GET /wifisave` never saves. Browser history, proxies and HTTP logs no longer see the passphrase.
+- **Host tests exist** (`tests/cpp/test_captive_portal.cpp`): route gate (POST only for `/wifisave`, station-mode gate
+  unchanged), credential bounds and JSON escaping of `"`, `\` and control characters. `/config.json` now escapes the
+  device name and the connected SSID as well, not only the scan results.
+- **The packer minifier is a string-aware scanner**, not regexes. `//`, `/*` and `<!--` inside JS strings, template
+  literals and URLs survive (`tests/test_pack_portal.py`). JS regex literals are still not recognised; keep them out of
+  the page.
+
+Remaining:
+
 - **The password is logged** via `LOG_SECRET`, which masks it unless secret logging is enabled in the build.
-- **No tests.** The route logic is thin, but a host test for the `/config.json` escaping and the AP/station URL gate
-  would protect the page contract; the packer's minifier (regex-based) especially needs a round-trip test.
-- **Packer minifier is regex-based.** Comment stripping and whitespace collapse can corrupt JavaScript that contains
-  `//` or `<!--` inside strings. Keep such literals out of the page, or switch to a parser-based minifier.
+- **The portal is plain HTTP** on an open (or locally shared) AP, so the POST body is still readable by anyone on the
+  same Wi-Fi segment. This is inherent to a captive portal; POST only removes the URL and log exposure.

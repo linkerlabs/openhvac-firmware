@@ -1,6 +1,5 @@
 #include "system_evaluator.h"
 #include "../hvac/bus_monitor.h"
-#include "../../openhvac_core.h"
 #include "../utils/system_info.h"
 
 #ifdef USE_ESP32
@@ -72,40 +71,34 @@ bool evaluate_hardware_safe(bool power_fault) {
   return !power_fault;
 }
 
-SystemVerdict SystemVerdict::evaluate(const OpenHVACCore &core) {
+SystemVerdict SystemVerdict::evaluate(const PlatformSnapshot &snap) {
   SystemVerdict v;
 
-  v.running_slot = core.ota().get_running_partition_name();
+  v.running_slot = snap.lifecycle.running_slot;
   v.app_version = system_info::get_firmware_version();
   snprintf(v.commit, sizeof(v.commit), "%s", system_info::get_git_commit());
 
   // 1. Evaluate Flash & Rollback Status (100% RAM-backed via SystemLifecycle)
   FlashVerdict fv = evaluate_flash_verdict(
-      core.lifecycle().is_ota_rolled_back(),
-      core.lifecycle().is_ota_trial(),
-      core.lifecycle().is_boot_marked_stable(),
-      core.power().is_fault(),
-      SystemLifecycle::get_brownout_count(),
-      core.lifecycle().get_reset_reason_code(),
-      core.lifecycle().get_rollback_reason().c_str()
+      snap.lifecycle.ota_rolled_back,
+      snap.lifecycle.ota_trial,
+      snap.lifecycle.boot_stable,
+      snap.power.fault,
+      snap.lifecycle.brownout_count,
+      snap.lifecycle.reset_code,
+      snap.lifecycle.rollback_reason
   );
   v.flash_status = fv.status;
   v.fail_reason = fv.fail_reason;
 
   // 2. Evaluate Bus Link State
-  v.bus_status = evaluate_bus_verdict(core.bus().get_state());
+  v.bus_status = evaluate_bus_verdict(snap.bus.state);
 
   // 3. Evaluate Power Integrity State
-  v.power_status = evaluate_power_verdict(
-      core.power().is_fault(),
-      core.power().get_max_dip_mv()
-  );
+  v.power_status = evaluate_power_verdict(snap.power.fault, snap.power.max_dip_mv);
 
   // 4. Evaluate Identity Status (signature presence only; never verified on device)
-  v.identity_status = evaluate_identity_verdict(
-      core.identity().is_unknown_revision(),
-      core.identity().is_hardware_signed()
-  );
+  v.identity_status = evaluate_identity_verdict(snap.identity.unknown_revision, snap.identity.has_signature);
 
   return v;
 }

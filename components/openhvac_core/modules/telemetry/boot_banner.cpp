@@ -1,5 +1,4 @@
 #include "boot_banner.h"
-#include "../../openhvac_core.h"
 #include "../../openhvac_config.h"
 #include "diag_server.h"
 #include "../utils/system_info.h"
@@ -10,6 +9,7 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <cinttypes>
 #include <cmath>
 #include "esphome/core/log.h"
@@ -18,9 +18,6 @@
 #ifdef USE_ESP32
 #include <esp_system.h>
 #include <esp_flash.h>
-#include <esp_heap_caps.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
 #endif
 
 namespace esphome {
@@ -32,58 +29,105 @@ static const char SEP_DOUBLE[] = "==============================================
 static const char SEP_SINGLE[] = "--------------------------------------------------------";
 static const char SEP_STAR[]   = "**********************************************************************";
 
-void BootBanner::dump(const OpenHVACCore &core, DiagServer *tcp_stream) {
-  const bool is_tcp = (tcp_stream != nullptr);
+// ==============================================================================
+// BannerSink: the single output path of the banner (UART0 console or TCP diagnostic client)
+// ==============================================================================
 
-  auto emit_raw = [tcp_stream, is_tcp](const char *str) {
-    if (is_tcp) {
-      std::string s(str);
-      size_t pos = 0;
-      while ((pos = s.find('\n', pos)) != std::string::npos) {
-        if (pos == 0 || s[pos - 1] != '\r') {
-          s.insert(pos, "\r");
-          pos += 2;
-        } else {
-          pos++;
-        }
+void BannerSink::raw(const char *text) {
+  if (text == nullptr) {
+    return;
+  }
+  if (this->tcp_ == nullptr) {
+    fputs(text, stdout);
+    fflush(stdout);
+    return;
+  }
+
+  // TCP clients get CRLF: every bare '\n' becomes "\r\n" (no temporary copy of the text)
+  const char *seg = text;
+  for (const char *p = text; *p != '\0'; p++) {
+    if (*p == '\n' && (p == text || p[-1] != '\r')) {
+      if (p > seg) {
+        this->tcp_->send(reinterpret_cast<const uint8_t *>(seg), static_cast<size_t>(p - seg));
       }
-      tcp_stream->send(s.c_str());
-    } else {
-      fputs(str, stdout);
-      fflush(stdout);
+      this->tcp_->send("\r\n");
+      seg = p + 1;
     }
-  };
+  }
+  if (*seg != '\0') {
+    this->tcp_->send(seg);
+  }
+}
 
-  auto emit_kv = [tcp_stream, is_tcp](const char *key, const char *fmt, ...) __attribute__((format(printf, 3, 4))) {
-    char val[256];
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf(val, sizeof(val), fmt, args);
-    va_end(args);
+void BannerSink::kv(const char *key, const char *fmt, ...) {
+  char val[256];
+  va_list args;
+  va_start(args, fmt);
+  vsnprintf(val, sizeof(val), fmt, args);
+  va_end(args);
 
-    if (is_tcp) {
-      tcp_stream->send_line(key, val);
-    } else {
-      char line[320];
-      snprintf(line, sizeof(line), "[I][%s]: %-17s: %s\r\n", TAG, key, val);
-      fputs(line, stdout);
-      fflush(stdout);
-    }
-  };
+  if (this->tcp_ != nullptr) {
+    this->tcp_->send_line(key, val);
+  } else {
+    char text[320];
+    snprintf(text, sizeof(text), "[I][%s]: %-17s: %s\r\n", TAG, key, val);
+    fputs(text, stdout);
+    fflush(stdout);
+  }
+}
 
-  auto emit_sep = [tcp_stream, is_tcp](const char *sep) {
-    if (is_tcp) {
-      tcp_stream->send(sep);
-      tcp_stream->send("\r\n");
-    } else {
-      char line[128];
-      snprintf(line, sizeof(line), "[I][%s]: %s\r\n", TAG, sep);
-      fputs(line, stdout);
-      fflush(stdout);
-    }
-  };
+void BannerSink::sep(const char *rule) {
+  if (this->tcp_ != nullptr) {
+    this->tcp_->send(rule);
+    this->tcp_->send("\r\n");
+  } else {
+    char text[128];
+    snprintf(text, sizeof(text), "[I][%s]: %s\r\n", TAG, rule);
+    fputs(text, stdout);
+    fflush(stdout);
+  }
+}
 
-  emit_raw("\n"
+void BannerSink::line(const char *text) {
+  if (this->tcp_ != nullptr) {
+    this->tcp_->send(text);
+    this->tcp_->send("\r\n");
+  } else {
+    fputs(text, stdout);
+    fputs("\n", stdout);
+    fflush(stdout);
+  }
+}
+
+void BannerSink::linef(const char *fmt, ...) {
+  char buf[128];
+  va_list args;
+  va_start(args, fmt);
+  vsnprintf(buf, sizeof(buf), fmt, args);
+  va_end(args);
+  this->line(buf);
+}
+
+// "*** NOTICE" block: separators go out whole; only the short dynamic text is formatted (well under 256 bytes).
+static void emit_notice(BannerSink &out, const char *text) {
+  out.raw("\n");
+  out.raw(SEP_STAR);
+  out.raw("\n");
+  out.raw(text);
+  out.raw(SEP_STAR);
+  out.raw("\n\n");
+}
+
+// ==============================================================================
+// Boot banner
+// ==============================================================================
+
+void BootBanner::dump(const PlatformSnapshot &snap, DiagServer *tcp_stream) {
+  BannerSink out(tcp_stream);
+  const IdentitySnapshot &id = snap.identity;
+  const LifecycleSnapshot &lc = snap.lifecycle;
+
+  out.raw("\n"
 R"(========================================================
   ____  _____  ______ _   _   _    ___     ___    ____  
  / __ \|  __ \|  ____| \ | | | |  | \ \   / / \  / ___| 
@@ -102,14 +146,14 @@ R"(========================================================
   snprintf(boot_token, sizeof(boot_token),
            "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=%u batch=%s efuse_crc=0x%04X signed=%u reset=%s slot=%s sha=%s flash_kb=%u\r\n\r\n",
            get_mac_address_pretty().c_str(),
-           core.identity().rev_major(),
-           core.identity().rev_minor(),
-           core.identity().get_hw_variant(),
-           core.identity().get_mfg_batch(),
-           core.identity().get_identity_crc(),
-           core.identity().is_hardware_signed() ? 1 : 0,
-           reset_reason_str(core.lifecycle().get_reset_reason_code()),
-           core.ota().get_running_partition_name(),
+           id.rev_major,
+           id.rev_minor,
+           id.hw_variant,
+           id.mfg_batch,
+           id.crc,
+           id.has_signature ? 1 : 0,
+           reset_reason_str(lc.reset_code),
+           lc.running_slot,
            system_info::get_short_sha().c_str(),
 #ifdef USE_ESP32
            static_cast<unsigned int>(flash_size / 1024)
@@ -117,251 +161,170 @@ R"(========================================================
            4096
 #endif
   );
-  emit_raw(boot_token);
+  out.raw(boot_token);
 
-  emit_kv("Firmware Version", "v%s (%s)", system_info::get_firmware_version(), system_info::get_brand());
-  emit_kv("Build Tracking", "%s", system_info::get_build_summary().c_str());
-  emit_kv("IP Address", "%s", system_info::get_ip_address().c_str());
-  if (is_tcp) {
-    emit_kv("Diagnostic Link", "Active TCP Stream [Port %u]", tcp_stream->get_port());
+  out.kv("Firmware Version", "v%s (%s)", system_info::get_firmware_version(), system_info::get_brand());
+  out.kv("Build Tracking", "%s", system_info::get_build_summary().c_str());
+  out.kv("IP Address", "%s", system_info::get_ip_address().c_str());
+  if (out.is_tcp()) {
+    out.kv("Diagnostic Link", "Active TCP Stream [Port %u]", tcp_stream->get_port());
   } else {
-    emit_kv("Diagnostic Link", "%s", "Local Console [UART0 @ 115200]");
+    out.kv("Diagnostic Link", "%s", "Local Console [UART0 @ 115200]");
   }
-  emit_kv("HVAC Integration", "%s", system_info::get_hvac_lib_summary().c_str());
+  out.kv("HVAC Integration", "%s", system_info::get_hvac_lib_summary().c_str());
 
-  const BoardProfile *hw = core.identity().get_profile();
+  const BoardProfile *hw = id.profile;
 
-  // Notices: separators go out via fputs; only the short dynamic lines are formatted (well under 256 bytes).
-  if (core.identity().is_unknown_revision()) {
+  if (id.unknown_revision) {
     char notice[160];
     snprintf(notice, sizeof(notice),
              "*** NOTICE: UNKNOWN HARDWARE REVISION (Rev %s)\n"
              "*** Running on the newest known profile (Rev %s). Update firmware.\n",
-             core.identity().get_board_rev(), core.identity().get_newest_known_rev());
-    emit_raw("\n");
-    emit_raw(SEP_STAR);
-    emit_raw("\n");
-    emit_raw(notice);
-    emit_raw(SEP_STAR);
-    emit_raw("\n\n");
+             id.board_rev, id.newest_known_rev);
+    emit_notice(out, notice);
   }
 
-  if (core.identity().has_revision_conflict()) {
+  if (id.rev_conflict) {
     char notice[160];
     snprintf(notice, sizeof(notice),
              "*** NOTICE: REVISION CONFLICT between eFuse and factory_data.\n"
              "*** eFuse wins: running as Rev %s. Nothing is rewritten.\n",
-             core.identity().get_board_rev());
-    emit_raw("\n");
-    emit_raw(SEP_STAR);
-    emit_raw("\n");
-    emit_raw(notice);
-    emit_raw(SEP_STAR);
-    emit_raw("\n\n");
+             id.board_rev);
+    emit_notice(out, notice);
   }
 
   if (hw != nullptr) {
-    emit_kv("Hardware Variant", "%s [%s] (ADC: GPIO%u | Divider: %.2f)",
-            hw->rev_name, hw->hw_sku, hw->adc_pin, hw->divider_ratio);
-    emit_kv("Power Topology", "%s (Acceptance: %.1fV - %.1fV | Current: %.2fV)",
-            hw->power_target_name, hw->min_operating_v, hw->max_operating_v, core.power().get_last_voltage());
+    out.kv("Hardware Variant", "%s [%s] (ADC: GPIO%u | Divider: %.2f)",
+           hw->rev_name, hw->hw_sku, hw->adc_pin, hw->divider_ratio);
+    out.kv("Power Topology", "%s (Acceptance: %.1fV - %.1fV | Current: %.2fV)",
+           hw->power_target_name, hw->min_operating_v, hw->max_operating_v, snap.power.voltage_v);
   }
 
-  emit_kv("Silicon Identity", "%s [CRC: 0x%04X] | Batch: %s | Variant: %u",
-          core.identity().get_source_label(), core.identity().get_identity_crc(),
-          core.identity().get_mfg_batch(), core.identity().get_hw_variant());
-  emit_kv("Signature", "%s", core.identity().get_auth_sig_short().c_str());
-  emit_kv("Hardware Divider", "Ratio=%.2fx (from board profile)",
-          core.power().get_divider());
-  emit_kv("Build Timestamp", "%s", __DATE__ " " __TIME__);
-  emit_kv("Active Boot Slot", "%s", core.ota().get_running_partition_name());
+  out.kv("Silicon Identity", "%s [CRC: 0x%04X] | Batch: %s | Variant: %u",
+         id.source_label, id.crc, id.mfg_batch, id.hw_variant);
+  if (id.has_signature) {
+    out.kv("Signature", "%s... [signature present, not verified on device]", id.auth_sig);
+  } else {
+    out.kv("Signature", "%s", "[No signature present]");
+  }
+  out.kv("Hardware Divider", "Ratio=%.2fx (from board profile)", snap.power.divider);
+  out.kv("Build Timestamp", "%s", __DATE__ " " __TIME__);
+  out.kv("Active Boot Slot", "%s", lc.running_slot);
   {
     std::string short_sha = system_info::get_short_sha();
     std::string full_sha = system_info::get_elf_sha256();
     if (!full_sha.empty() && full_sha.length() > 8) {
-      emit_kv("Firmware Build SHA", "%s (%s...)", short_sha.c_str(), full_sha.substr(0, 16).c_str());
+      out.kv("Firmware Build SHA", "%s (%s...)", short_sha.c_str(), full_sha.substr(0, 16).c_str());
     } else {
-      emit_kv("Firmware Build SHA", "%s", short_sha.c_str());
+      out.kv("Firmware Build SHA", "%s", short_sha.c_str());
     }
   }
 #ifdef USE_ESP32
-  emit_kv("ESP-IDF Core", "%s", esp_get_idf_version());
-  emit_kv("Flash Silicon", "%u MB (%u KB)", static_cast<unsigned int>(flash_size / (1024 * 1024)), static_cast<unsigned int>(flash_size / 1024));
+  out.kv("ESP-IDF Core", "%s", esp_get_idf_version());
+  out.kv("Flash Silicon", "%u MB (%u KB)", static_cast<unsigned int>(flash_size / (1024 * 1024)), static_cast<unsigned int>(flash_size / 1024));
 #endif
-  emit_kv("Device Base MAC", "%s", get_mac_address_pretty().c_str());
-  if (core.lifecycle().is_no_radio_mode()) {
-    emit_kv("Radio Status", "%s", "DISABLED (Factory Calibration Window - Zero RF)");
-  } else if (core.lifecycle().is_recovery_override()) {
-    emit_kv("Radio Status", "%s", "FORCED ON (3-Reboot Recovery Failsafe Active)");
+  out.kv("Device Base MAC", "%s", get_mac_address_pretty().c_str());
+  if (lc.no_radio) {
+    out.kv("Radio Status", "%s", "DISABLED (Factory Calibration Window - Zero RF)");
+  } else if (lc.recovery_override) {
+    out.kv("Radio Status", "%s", "FORCED ON (3-Reboot Recovery Failsafe Active)");
   } else {
-    emit_kv("Radio Status", "%s", "Enabled (Normal Operation)");
+    out.kv("Radio Status", "%s", "Enabled (Normal Operation)");
   }
-  emit_sep(SEP_SINGLE);
-  emit_kv("Reset Reason", "%s", reset_reason_str(core.lifecycle().get_reset_reason_code()));
+  out.sep(SEP_SINGLE);
+  out.kv("Reset Reason", "%s", reset_reason_str(lc.reset_code));
   {
-    uint32_t raw_unstable = SystemLifecycle::get_unstable_reboot_count();
-    uint32_t prior_unstable = (raw_unstable > 0) ? (raw_unstable - 1) : 0;
-    emit_kv("Boot Cycle Count", "%u (Brownouts: %" PRIu32 " | Unstable: %" PRIu32 " | Prev Uptime: %u sec)",
-            static_cast<unsigned int>(SystemLifecycle::get_boot_count()),
-            SystemLifecycle::get_brownout_count(),
-            prior_unstable,
-            static_cast<unsigned int>(SystemLifecycle::get_prev_uptime_sec()));
+    uint32_t prior_unstable = (lc.unstable_reboots > 0) ? (lc.unstable_reboots - 1) : 0;
+    out.kv("Boot Cycle Count", "%u (Brownouts: %" PRIu32 " | Unstable: %" PRIu32 " | Prev Uptime: %u sec)",
+           static_cast<unsigned int>(lc.boot_count),
+           lc.brownout_count,
+           prior_unstable,
+           static_cast<unsigned int>(lc.prev_uptime_s));
   }
-  emit_kv("Power Rail Sag", "Cold: %u mV | Post-RF: %u mV (Dip: %d mV)",
-          static_cast<unsigned int>(core.power().get_cold_voltage_mv()),
-          static_cast<unsigned int>(core.power().get_post_rf_voltage_mv()),
-          static_cast<int>(core.power().get_max_dip_mv()));
-  emit_kv("HVAC Bus Comms", "%s (%u ms response)",
-          core.bus().is_hvac_online() ? "ONLINE (Active)" : "WAITING / TIMEOUT",
-          static_cast<unsigned int>(core.bus().get_response_latency_ms()));
-  emit_kv("Network Link", "Associated in %u ms | Initial RSSI: %d dBm",
-          static_cast<unsigned int>(core.lifecycle().get_wifi_assoc_ms()),
-          static_cast<int>(core.lifecycle().get_initial_rssi()));
+  out.kv("Power Rail Sag", "Cold: %u mV | Post-RF: %u mV (Dip: %d mV)",
+         static_cast<unsigned int>(snap.power.cold_mv),
+         static_cast<unsigned int>(snap.power.post_rf_mv),
+         static_cast<int>(snap.power.max_dip_mv));
+  out.kv("HVAC Bus Comms", "%s (%u ms response)",
+         snap.bus.hvac_online ? "ONLINE (Active)" : "WAITING / TIMEOUT",
+         static_cast<unsigned int>(snap.bus.latency_ms));
+  out.kv("Network Link", "Associated in %u ms | Initial RSSI: %d dBm",
+         static_cast<unsigned int>(lc.wifi_assoc_ms),
+         static_cast<int>(lc.initial_rssi));
 #ifdef USE_ESP32
-  uint32_t free_heap = esp_get_free_heap_size();
-  uint32_t min_heap = esp_get_minimum_free_heap_size();
-  uint32_t max_block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-  uint32_t stack_free = uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t);
-  emit_kv("System Memory", "Free: %.1f KB | Min Watermark: %.1f KB | Max Block: %.1f KB",
-          free_heap / 1024.0f, min_heap / 1024.0f, max_block / 1024.0f);
-  emit_kv("Task Stack", "Loop Task Headroom: %u bytes free", static_cast<unsigned int>(stack_free));
+  out.kv("System Memory", "Free: %.1f KB | Min Watermark: %.1f KB | Max Block: %.1f KB",
+         snap.health.free_heap / 1024.0f, snap.health.min_free_heap / 1024.0f, snap.health.max_block / 1024.0f);
+  out.kv("Task Stack", "Loop Task Headroom: %u bytes free", static_cast<unsigned int>(snap.health.task_stack_free));
 #endif
-  emit_sep(SEP_SINGLE);
-  emit_kv("HVAC UART Bus", "Port %d (TX=GPIO%u | RX=GPIO%u)",
-          static_cast<int>(core.bus().get_uart_port()), OPENHVAC_PIN_HVAC_TX, OPENHVAC_PIN_HVAC_RX);
-  emit_kv("Status Indicator", "LED=GPIO%u", OPENHVAC_PIN_STATUS_LED);
+  out.sep(SEP_SINGLE);
+  out.kv("HVAC UART Bus", "Port %d (TX=GPIO%u | RX=GPIO%u)",
+         static_cast<int>(snap.bus.uart_port), OPENHVAC_PIN_HVAC_TX, OPENHVAC_PIN_HVAC_RX);
+  out.kv("Status Indicator", "LED=GPIO%u", OPENHVAC_PIN_STATUS_LED);
   if (hw != nullptr) {
-    emit_kv("Rail Monitor ADC", "ADC=GPIO%u", hw->adc_pin);
+    out.kv("Rail Monitor ADC", "ADC=GPIO%u", hw->adc_pin);
   }
-  emit_kv("Factory Diag Port", "TX=GPIO%u | RX=GPIO%u (115200 baud)",
-          OPENHVAC_PIN_DIAG_TX, OPENHVAC_PIN_DIAG_RX);
-  emit_sep(SEP_DOUBLE);
+  out.kv("Factory Diag Port", "TX=GPIO%u | RX=GPIO%u (115200 baud)",
+         OPENHVAC_PIN_DIAG_TX, OPENHVAC_PIN_DIAG_RX);
+  out.sep(SEP_DOUBLE);
 }
 
-void BootBanner::dump_wifi_connected(const OpenHVACCore &core, DiagServer *tcp_stream) {
-  const bool is_tcp = (tcp_stream != nullptr);
+void BootBanner::dump_wifi_connected(const PlatformSnapshot &snap, DiagServer *tcp_stream) {
+  BannerSink out(tcp_stream);
+
+  const std::string ip = system_info::get_ip_address();
+  const std::string ssid = system_info::get_wifi_ssid();
 
   char machine_token[buffers::MACHINE_TOKEN_LEN];
   snprintf(machine_token, sizeof(machine_token),
            "\r\n[OPENHVAC:WIFI_ONLINE] ip=%s rssi=%d ssid=\"%s\" assoc_ms=%u rail_dip_mv=%d port=%u\r\n",
-           system_info::get_ip_address().c_str(),
-           system_info::get_wifi_rssi(),
-           system_info::get_wifi_ssid().c_str(),
-           static_cast<unsigned int>(core.lifecycle().get_wifi_assoc_ms()),
-           static_cast<int>(core.power().get_max_dip_mv()),
+           ip.c_str(),
+           static_cast<int>(snap.health.wifi_rssi),
+           ssid.c_str(),
+           static_cast<unsigned int>(snap.lifecycle.wifi_assoc_ms),
+           static_cast<int>(snap.power.max_dip_mv),
            ports::DIAG_SERVER);
+  out.raw(machine_token);
 
-  if (is_tcp) {
-    tcp_stream->send(machine_token);
-  } else {
-    fputs(machine_token, stdout);
-  }
-
-  auto emit_line = [tcp_stream, is_tcp](const char *str) {
-    if (is_tcp) {
-      tcp_stream->send(str);
-      tcp_stream->send("\r\n");
-    } else {
-      fputs(str, stdout);
-      fputs("\n", stdout);
-    }
-  };
-
-  auto emit_fmt = [tcp_stream, is_tcp](const char *fmt, ...) __attribute__((format(printf, 2, 3))) {
-    char buf[128];
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, args);
-    va_end(args);
-    if (is_tcp) {
-      tcp_stream->send(buf);
-      tcp_stream->send("\r\n");
-    } else {
-      fputs(buf, stdout);
-      fputs("\n", stdout);
-    }
-  };
-
-  emit_line(SEP_DOUBLE);
-  emit_line(" >>> OPENHVAC NETWORK LINK ESTABLISHED <<<");
-  emit_line(SEP_SINGLE);
-  emit_fmt(" Assigned IPv4    : %s", system_info::get_ip_address().c_str());
-  emit_fmt(" Connected SSID   : %s (RSSI: %d dBm)", system_info::get_wifi_ssid().c_str(), system_info::get_wifi_rssi());
-  emit_fmt(" Assoc Latency    : %u ms", static_cast<unsigned int>(core.lifecycle().get_wifi_assoc_ms()));
-  emit_fmt(" Power Rail Sag   : Cold: %u mV | Post-RF: %u mV (Dip: %d mV)",
-           static_cast<unsigned int>(core.power().get_cold_voltage_mv()),
-           static_cast<unsigned int>(core.power().get_post_rf_voltage_mv()),
-           static_cast<int>(core.power().get_max_dip_mv()));
-  emit_fmt(" Out-of-Band Diag : Active TCP Stream [Port %u]", ports::DIAG_SERVER);
-  emit_fmt(" Connect Command  : python build.py --sniff %s", system_info::get_ip_address().c_str());
-  emit_line(SEP_DOUBLE);
-  if (!is_tcp) {
-    fputs("\n", stdout);
-    fflush(stdout);
-  } else {
-    tcp_stream->send("\r\n");
-  }
+  out.line(SEP_DOUBLE);
+  out.line(" >>> OPENHVAC NETWORK LINK ESTABLISHED <<<");
+  out.line(SEP_SINGLE);
+  out.linef(" Assigned IPv4    : %s", ip.c_str());
+  out.linef(" Connected SSID   : %s (RSSI: %d dBm)", ssid.c_str(), static_cast<int>(snap.health.wifi_rssi));
+  out.linef(" Assoc Latency    : %u ms", static_cast<unsigned int>(snap.lifecycle.wifi_assoc_ms));
+  out.linef(" Power Rail Sag   : Cold: %u mV | Post-RF: %u mV (Dip: %d mV)",
+            static_cast<unsigned int>(snap.power.cold_mv),
+            static_cast<unsigned int>(snap.power.post_rf_mv),
+            static_cast<int>(snap.power.max_dip_mv));
+  out.linef(" Out-of-Band Diag : Active TCP Stream [Port %u]", ports::DIAG_SERVER);
+  out.linef(" Connect Command  : python build.py --sniff %s", ip.c_str());
+  out.line(SEP_DOUBLE);
+  out.line("");
 }
 
-void BootBanner::dump_hvac_connected(const OpenHVACCore &core, DiagServer *tcp_stream) {
-  const bool is_tcp = (tcp_stream != nullptr);
+void BootBanner::dump_hvac_connected(const PlatformSnapshot &snap, DiagServer *tcp_stream) {
+  BannerSink out(tcp_stream);
 
   char machine_token[buffers::MACHINE_TOKEN_LEN];
   snprintf(machine_token, sizeof(machine_token),
            "\r\n[OPENHVAC:HVAC_ONLINE] brand=%s port=%d tx_pin=GPIO%u rx_pin=GPIO%u latency_ms=%u\r\n",
            system_info::get_brand(),
-           static_cast<int>(core.bus().get_uart_port()),
+           static_cast<int>(snap.bus.uart_port),
            OPENHVAC_PIN_HVAC_TX,
            OPENHVAC_PIN_HVAC_RX,
-           static_cast<unsigned int>(core.bus().get_response_latency_ms()));
+           static_cast<unsigned int>(snap.bus.latency_ms));
+  out.raw(machine_token);
 
-  if (is_tcp) {
-    tcp_stream->send(machine_token);
-  } else {
-    fputs(machine_token, stdout);
-  }
-
-  auto emit_line = [tcp_stream, is_tcp](const char *str) {
-    if (is_tcp) {
-      tcp_stream->send(str);
-      tcp_stream->send("\r\n");
-    } else {
-      fputs(str, stdout);
-      fputs("\n", stdout);
-    }
-  };
-
-  auto emit_fmt = [tcp_stream, is_tcp](const char *fmt, ...) __attribute__((format(printf, 2, 3))) {
-    char buf[128];
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, args);
-    va_end(args);
-    if (is_tcp) {
-      tcp_stream->send(buf);
-      tcp_stream->send("\r\n");
-    } else {
-      fputs(buf, stdout);
-      fputs("\n", stdout);
-    }
-  };
-
-  emit_line(SEP_DOUBLE);
-  emit_line(" >>> OPENHVAC HVAC BUS LINK ESTABLISHED <<<");
-  emit_line(SEP_SINGLE);
-  emit_fmt(" Brand Target     : %s", system_info::get_brand());
-  emit_fmt(" HVAC Integration : %s", system_info::get_hvac_lib_summary().c_str());
-  emit_fmt(" UART Physical    : Port %d (TX=GPIO%u | RX=GPIO%u)",
-           static_cast<int>(core.bus().get_uart_port()), OPENHVAC_PIN_HVAC_TX, OPENHVAC_PIN_HVAC_RX);
-  emit_fmt(" Response Latency : %u ms", static_cast<unsigned int>(core.bus().get_response_latency_ms()));
-  emit_line(" Level Shifter    : VERIFIED OK");
-  emit_line(SEP_DOUBLE);
-  if (!is_tcp) {
-    fputs("\n", stdout);
-    fflush(stdout);
-  } else {
-    tcp_stream->send("\r\n");
-  }
+  out.line(SEP_DOUBLE);
+  out.line(" >>> OPENHVAC HVAC BUS LINK ESTABLISHED <<<");
+  out.line(SEP_SINGLE);
+  out.linef(" Brand Target     : %s", system_info::get_brand());
+  out.linef(" HVAC Integration : %s", system_info::get_hvac_lib_summary().c_str());
+  out.linef(" UART Physical    : Port %d (TX=GPIO%u | RX=GPIO%u)",
+            static_cast<int>(snap.bus.uart_port), OPENHVAC_PIN_HVAC_TX, OPENHVAC_PIN_HVAC_RX);
+  out.linef(" Response Latency : %u ms", static_cast<unsigned int>(snap.bus.latency_ms));
+  out.line(" Level Shifter    : VERIFIED OK");
+  out.line(SEP_DOUBLE);
+  out.line("");
 }
 
 void BootBanner::format_compact_health(const SystemHealthTelemetry &health, char *dest, size_t max_len) {
@@ -506,38 +469,6 @@ void BootBanner::dump_health_telemetry(const SystemHealthTelemetry &health, Diag
   emit_line(line);
 
   emit_line("└────────────────────────────────────────────────────────────────────────────────────────");
-}
-
-void BootBanner::dump_health_telemetry(const OpenHVACCore &core, DiagServer *tcp_stream, bool emit_log) {
-  SystemHealthTelemetry health{};
-#ifdef USE_ESP32
-  uint32_t free_heap = esp_get_free_heap_size();
-  uint32_t max_block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-  health.heap = MetricSnapshot<uint32_t>::single(free_heap);
-  health.max_block = MetricSnapshot<uint32_t>::single(max_block);
-  if (free_heap > 0 && max_block <= free_heap) {
-    uint8_t frag = static_cast<uint8_t>((1.0f - (static_cast<float>(max_block) / static_cast<float>(free_heap))) * 100.0f);
-    health.frag = MetricSnapshot<uint8_t>::single(frag);
-  }
-  health.lifetime_min_heap = esp_get_minimum_free_heap_size();
-  health.task_stack_free = uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t);
-#endif
-  health.rail = MetricSnapshot<float>::single(core.power().get_last_voltage());
-  health.loop = MetricSnapshot<uint32_t>::single(core.lifecycle().get_loop_time_ms());
-  health.lifetime_max_loop = core.lifecycle().get_max_loop_time_ms();
-  health.voltage_dip_mv = core.power().get_max_dip_mv();
-  health.core_temp_c = system_info::get_internal_temp_c();
-  int8_t rssi = system_info::get_wifi_rssi();
-  if (rssi != 0) {
-    health.rssi = MetricSnapshot<int8_t>::single(rssi);
-  }
-  health.uptime_sec = static_cast<uint32_t>(millis() / 1000);
-  health.framing_errors = core.bus().get_framing_errors();
-  health.parity_errors = core.bus().get_parity_errors();
-  health.fifo_overflows = core.bus().get_fifo_overflows();
-  health.break_detects = core.bus().get_break_detects();
-
-  dump_health_telemetry(health, tcp_stream, emit_log);
 }
 
 }  // namespace openhvac_core

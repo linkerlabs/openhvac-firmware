@@ -42,6 +42,8 @@ class EventDispatcher {
   void dispatch_safe_recovery_cleared(const SafeRecoveryClearedEvent &evt);
   void dispatch_slot_swap_initiated(const OtaSlotSwapInitiatedEvent &evt);
   void dispatch_profile_mismatch(const ProfileMismatchEvent &evt);
+  // Immediate (not latched): the device reboots right after an OTA is rejected, so there is nothing to wait for.
+  void dispatch_ota_rejected(const OtaRejectedEvent &evt);
   void dispatch_power_fault(const PowerFaultEvent &evt, uint32_t now = 0);
   void dispatch_bus_link(const BusLinkEvent &evt, uint32_t now = 0);
 

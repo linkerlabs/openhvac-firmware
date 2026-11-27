@@ -92,6 +92,12 @@ int DiagServer::send_chunk_nonblocking(const uint8_t *data, size_t len) {
   return static_cast<int>(accepted);
 }
 
+void DiagServer::send_line(const char *key, const char *val) {
+  char line[320];
+  snprintf(line, sizeof(line), " %-17s: %s\r\n", key, val);
+  this->send(line);
+}
+
 void DiagServer::kick_watchdog(uint32_t now) {
   (void)now;
   ::openhvac_test::g_diag_watchdog_kicks++;

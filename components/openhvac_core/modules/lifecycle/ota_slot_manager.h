@@ -3,6 +3,8 @@
 #include <string>
 #include <cstdint>
 #include <cstddef>
+#include <functional>
+#include "../events/openhvac_events.h"
 #include "system_rtc_store.h"
 #include "partition_inspector.h"
 #include "boot_qualifier.h"
@@ -27,6 +29,16 @@ struct RollbackDetectionResult {
 bool should_trigger_trial_rollback(bool is_trial_active, bool is_pending_verify, uint32_t unstable_reboot_count);
 const char *reset_reason_to_rollback_cause(uint32_t reset_code);
 
+// Pure decision for the OTA-completed guard: should the boot partition be reverted to the running slot?
+//  - boot_points_at_inactive_slot: otadata selects the slot the inspection looked at (an image was just activated).
+//    If it does not (e.g. a partition-table or bootloader OTA), there is nothing to revert.
+//  - an unsafe inspection (no descriptor, invalid image; never the HVAC brand) reverts, with its reject code as the reason.
+struct OtaGuardDecision {
+  bool revert{false};
+  const char *reason{""};
+};
+OtaGuardDecision decide_ota_guard(const SlotInspectionResult &inspection, bool boot_points_at_inactive_slot);
+
 class OtaSlotManager {
  public:
   OtaSlotManager() = default;
@@ -34,8 +46,20 @@ class OtaSlotManager {
   // Runs full structural and cryptographic inspection on the inactive partition
   SlotInspectionResult inspect_inactive_slot() const;
 
+  // Same inspection, bypassing the 10 s cache. Used right after an OTA wrote the slot, where a cached verdict from
+  // before the write would be stale.
+  SlotInspectionResult inspect_inactive_slot_uncached() const;
+
   // Checks whether the inactive slot is valid, compatible, and safe to boot
   bool is_swap_ready() const;
+
+  // Registers a listener on ESPHome's global OTA state callback (native OTA on port 3232 and web_server OTA). On
+  // OTA_COMPLETED the freshly written slot is inspected; a descriptor-less / invalid image gets the boot
+  // partition reverted to the running slot before the reboot, and the sink is invoked with the ota_rejected payload.
+  // No-op unless built for ESP32 with USE_OTA_STATE_LISTENER. Call once, after boot wiring.
+  using OtaRejectSink = std::function<void(const OtaRejectedEvent &)>;
+  void install_ota_guard(OtaRejectSink sink);
+  const std::string &brand() const { return this->brand_; }
 
   // Executes a guarded boot slot swap with RTC trial latch and graceful reboot
   bool execute_safe_slot_swap();
@@ -70,6 +94,7 @@ class OtaSlotManager {
 #else
   std::string brand_{"unknown"};
 #endif
+  bool ota_guard_installed_{false};
   mutable uint32_t last_inspection_ms_{0};
   mutable SlotInspectionResult cached_inspection_{};
 };

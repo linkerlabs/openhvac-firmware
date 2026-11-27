@@ -50,6 +50,10 @@ def get_test_sources() -> list[str]:
         "tests/cpp/test_power_monitor.cpp",
         "tests/cpp/test_status_led.cpp",
         "tests/cpp/test_diag_orchestrator.cpp",
+        "tests/cpp/test_boot_banner.cpp",
+        "tests/cpp/test_platform_snapshot.cpp",
+        "tests/cpp/test_captive_portal.cpp",
+        "tests/cpp/test_partition_inspector.cpp",
         "components/openhvac_core/modules/hardware/board_profile.cpp",
         "components/openhvac_core/modules/hardware/board_descriptor.cpp",
         "components/openhvac_core/modules/hardware/hardware_identity.cpp",
@@ -66,10 +70,12 @@ def get_test_sources() -> list[str]:
         "components/openhvac_core/modules/telemetry/diagnostic_tag_filter.cpp",
         "components/openhvac_core/modules/telemetry/telemetry_dispatcher.cpp",
         "components/openhvac_core/modules/telemetry/diag_orchestrator.cpp",
+        "components/openhvac_core/modules/telemetry/boot_banner.cpp",
         "components/openhvac_core/modules/hvac/bus_monitor.cpp",
         "components/openhvac_core/modules/hvac/hvac_config.cpp",
         "components/openhvac_core/modules/hvac/uart_sandbox.cpp",
         "components/openhvac_core/modules/utils/system_info.cpp",
+        "components/openhvac_core/modules/utils/system_health.cpp",
         "tests/cpp/stubs/diag_server_mock.cpp",
     ]
     return sources

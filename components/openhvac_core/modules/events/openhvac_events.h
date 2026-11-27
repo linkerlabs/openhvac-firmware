@@ -35,6 +35,7 @@ enum class OpenHvacEventType : uint8_t {
   BUS_DISCONNECTED,
   BUS_CONNECTED,
   PROFILE_MISMATCH,
+  OTA_REJECTED,
 };
 
 inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
@@ -50,6 +51,7 @@ inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
     case OpenHvacEventType::BUS_DISCONNECTED:       return "bus_disconnected";
     case OpenHvacEventType::BUS_CONNECTED:          return "bus_connected";
     case OpenHvacEventType::PROFILE_MISMATCH:       return "profile_mismatch";
+    case OpenHvacEventType::OTA_REJECTED:           return "ota_rejected";
     default:                                        return "unknown";
   }
 }
@@ -85,6 +87,8 @@ static constexpr const char *BUS_SUPPRESSED    = "bus_suppressed";
 static constexpr const char *FROM_SLOT         = "from_slot";
 static constexpr const char *TARGET_SLOT       = "target_slot";
 static constexpr const char *TARGET_VERSION    = "target_version";
+static constexpr const char *FOUND_BRAND       = "found_brand";
+static constexpr const char *RUNNING_BRAND     = "running_brand";
 }  // namespace event_keys
 
 // Wire default fallback strings, partition labels & diagnostic sentinels
@@ -263,6 +267,17 @@ struct OtaSlotSwapInitiatedEvent {
   const char *target_version{event_defaults::UNKNOWN};
 };
 
+/**
+ * Emitted when a freshly written OTA image is refused (not an OpenHVAC image: no descriptor, wrong project or corrupt)
+ * and the boot partition is reverted to the running slot before the reboot. A different HVAC brand is NOT a rejection.
+ * reason: "no_descriptor" | "invalid_image"; found_brand is informational
+ */
+struct OtaRejectedEvent {
+  const char *reason{event_defaults::UNKNOWN};
+  const char *found_brand{event_defaults::UNKNOWN};
+  const char *running_brand{event_defaults::UNKNOWN};
+};
+
 // ==============================================================================
 // 3. Domain Event Payload Serializers (Wire Formatter)
 // ==============================================================================
@@ -383,6 +398,13 @@ inline void populate_event_payload(const SafeRecoveryClearedEvent &e, StaticEven
 }
 
 template <size_t N>
+inline void populate_event_payload(const OtaRejectedEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::REASON, (e.reason && e.reason[0]) ? e.reason : event_defaults::UNKNOWN);
+  data.put(event_keys::FOUND_BRAND, (e.found_brand && e.found_brand[0]) ? e.found_brand : event_defaults::UNKNOWN);
+  data.put(event_keys::RUNNING_BRAND, (e.running_brand && e.running_brand[0]) ? e.running_brand : event_defaults::UNKNOWN);
+}
+
+template <size_t N>
 inline void populate_event_payload(const OtaSlotSwapInitiatedEvent &e, StaticEventPayload<N> &data) {
   data.put(event_keys::FROM_SLOT, (e.from_slot && e.from_slot[0]) ? e.from_slot : event_defaults::SLOT_OTA_0);
   data.put(event_keys::TARGET_SLOT, (e.target_slot && e.target_slot[0]) ? e.target_slot : event_defaults::SLOT_OTA_1);
@@ -440,6 +462,12 @@ inline void populate_event_payload(const SafeRecoveryEnteredEvent &e, std::map<s
 inline void populate_event_payload(const SafeRecoveryClearedEvent &e, std::map<std::string, std::string> &data) {
   data[event_keys::SLOT] = (e.slot && e.slot[0]) ? e.slot : event_defaults::SLOT_OTA_0;
   data[event_keys::UPTIME_S] = std::to_string(e.uptime_s);
+}
+
+inline void populate_event_payload(const OtaRejectedEvent &e, std::map<std::string, std::string> &data) {
+  data[event_keys::REASON] = (e.reason && e.reason[0]) ? e.reason : event_defaults::UNKNOWN;
+  data[event_keys::FOUND_BRAND] = (e.found_brand && e.found_brand[0]) ? e.found_brand : event_defaults::UNKNOWN;
+  data[event_keys::RUNNING_BRAND] = (e.running_brand && e.running_brand[0]) ? e.running_brand : event_defaults::UNKNOWN;
 }
 
 inline void populate_event_payload(const OtaSlotSwapInitiatedEvent &e, std::map<std::string, std::string> &data) {

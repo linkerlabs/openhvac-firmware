@@ -89,17 +89,24 @@ class TestBoardProfiles(unittest.TestCase):
 
         # Subsystem accessor pattern in core.yaml and C++ coordinator
         self.assertIn("id(core_system)->power().get_last_voltage()", core_yaml)
-        self.assertIn("core.power().is_fault()", core_subsystem_sources)
-        self.assertIn("core.bus().get_state()", core_subsystem_sources)
-        self.assertIn("identity().is_unknown_revision()", core_subsystem_sources)
+        # Telemetry and verdicts read plain snapshots; only the core builds them from the modules
+        self.assertIn("snap.power.fault", core_subsystem_sources)
+        self.assertIn("snap.bus.state", core_subsystem_sources)
+        self.assertIn("snap.identity.unknown_revision", core_subsystem_sources)
+        self.assertIn("this->power_monitor_.snapshot()", core_cpp)
+        self.assertIn("this->bus_monitor_.snapshot()", core_cpp)
+        self.assertIn("this->lifecycle_.snapshot()", core_cpp)
+        self.assertIn("this->identity_.snapshot()", core_cpp)
+        self.assertIn("this->health_.snapshot()", core_cpp)
 
         # On-demand telemetry action in common.yaml and C++ dispatcher
         self.assertIn("service: request_telemetry", common_yaml)
         self.assertIn("supports_response: optional", common_yaml)
         self.assertIn("api.respond:", common_yaml)
         self.assertIn("openhvac_core::TelemetryDispatcher::populate_response", common_yaml)
-        self.assertIn("SystemLifecycle::get_boot_count()", core_subsystem_sources)
-        self.assertIn("bus().get_framing_errors()", core_subsystem_sources)
+        self.assertIn("snap.lifecycle.boot_count", core_subsystem_sources)
+        self.assertIn("snap.bus.framing_errors", core_subsystem_sources)
+        self.assertIn("id(core_system)->snapshot()", common_yaml)
 
     def test_modules_directory_structure(self):
         """Verify that openhvac_core separates root coordinator from modules/ subcomponents."""

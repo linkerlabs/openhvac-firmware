@@ -38,7 +38,7 @@ graph TD
 
     subgraph Pure["Pure / static helpers"]
         SBX["UartSandbox (linker wrappers)"]
-        EVAL["SystemEvaluator (verdicts)"]
+        EVAL["SystemVerdict::evaluate (verdicts from PlatformSnapshot)"]
         DISP["TelemetryDispatcher (JSON slices)"]
         FAULT["FaultInjector (bench only)"]
     end
@@ -119,7 +119,7 @@ stable runtime with network proof of life. Details: [`system_lifecycle_and_ota.m
 | :--- | :--- | :--- | :--- |
 | Silicon identity and provisioning | `resolve_board_descriptor`, `HardwareIdentity`, `FactoryData`, `ProvisioningGuard`, `FactoryCalibration`, descriptor, HAL | [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md) | `test_factory_structs`, `test_factory_calibration` |
 | Power | `PowerMonitor`, `DcSignalFilter`, `TransientValleyDetector`, `AnalogNoiseAnalyzer` | [`power_monitoring.md`](power_monitoring.md) | `test_power_monitor` |
-| Lifecycle and OTA | `SystemLifecycle`, `OtaSlotManager`, `BootQualifier`, `PartitionInspector`, `SystemEvaluator` | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) | `test_system_lifecycle`, `test_ota_rollback`, `test_ota_multi_boot`, `test_system_evaluator` |
+| Lifecycle and OTA | `SystemLifecycle`, `OtaSlotManager`, `BootQualifier`, `PartitionInspector`, `SystemVerdict` | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) | `test_system_lifecycle`, `test_ota_rollback`, `test_ota_multi_boot`, `test_system_evaluator` |
 | HVAC bus and recipes | `BusMonitor`, `HvacConfigManager` | [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) | `test_bus_monitor`, `test_hvac_config` |
 | Peripheral protection | `UartSandbox` | [`uart_sandbox.md`](uart_sandbox.md) | `test_uart_sandbox` |
 | Observability | `TelemetryStreamer`, `DiagServer`, `DiagOrchestrator`, `FlightLogBuffer`, `DiagnosticTagFilter`, `BootBanner`, `TelemetryDispatcher` | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) | `test_diag_orchestrator`, `test_flight_log_buffer`, `test_diagnostic_tag_filter`, `test_telemetry_dispatcher` |

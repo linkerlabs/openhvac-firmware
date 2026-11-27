@@ -1,8 +1,6 @@
 #include "telemetry_streamer.h"
-#include "telemetry_dispatcher.h"
 #include "diag_server.h"
 #include "boot_banner.h"
-#include "../../openhvac_core.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -12,13 +10,6 @@
 #include "esphome/components/climate/climate_mode.h"
 #include "esphome/components/logger/logger.h"
 #include "esphome/components/network/util.h"
-
-#ifdef USE_ESP32
-#include <esp_system.h>
-#include <esp_heap_caps.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
-#endif
 
 namespace esphome {
 namespace openhvac_core {
@@ -45,9 +36,9 @@ void TelemetryStreamer::setup(DiagServer *diag) {
 #endif
 }
 
-void TelemetryStreamer::on_diag_connect(const OpenHVACCore &core) {
-  this->orchestrator_.on_client_connected([&core](DiagServer &stream) {
-    BootBanner::dump(core, &stream);
+void TelemetryStreamer::on_diag_connect(const PlatformSnapshot &snap) {
+  this->orchestrator_.on_client_connected([&snap](DiagServer &stream) {
+    BootBanner::dump(snap, &stream);
   });
 }
 
@@ -182,66 +173,21 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
   }
 }
 
-void TelemetryStreamer::loop(uint32_t now, OpenHVACCore &core) {
-  // 0. Poll diagnostic stream orchestrator (paced boot log replay & hold queue drain)
+void TelemetryStreamer::loop() {
+  // Poll diagnostic stream orchestrator (paced boot log replay & hold queue drain)
   this->orchestrator_.loop();
+}
 
-#ifdef USE_ESP32
-  // 1. High-frequency memory & RF sampling (every 250ms)
-  if (now - this->last_sample_ms_ >= 250) {
-    this->last_sample_ms_ = now;
-    uint32_t free_h = esp_get_free_heap_size();
-    uint32_t max_b = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-    uint8_t frag = 0;
-    if (free_h > 0 && max_b <= free_h) {
-      frag = static_cast<uint8_t>((1.0f - (static_cast<float>(max_b) / static_cast<float>(free_h))) * 100.0f);
-    }
-    int8_t rssi = system_info::get_wifi_rssi();
-
-    this->heap_window_.record(free_h);
-    this->max_block_window_.record(max_b);
-    this->frag_window_.record(frag);
-    if (rssi != 0) {
-      this->rssi_window_.record(rssi);
-    }
+void TelemetryStreamer::on_health(uint32_t now, const SystemHealthTelemetry &health) {
+  // Record stripped minimal single-line telemetry into the 35s boot capture
+  if (!this->flight_log_.is_boot_frozen()) {
+    char hbuf[256];
+    BootBanner::format_compact_health(health, hbuf, sizeof(hbuf));
+    this->flight_log_.record(now, "openhvac.health", hbuf, strlen(hbuf));
   }
-#endif
 
-  // 2. Periodic Health Telemetry Flight Block Egress
-  if (now - this->last_health_dump_ms_ >= timeouts::PERIODIC_HEALTH_DUMP_MS) {
-    this->last_health_dump_ms_ = now;
-
-    SystemHealthTelemetry health{};
-    health.heap = this->heap_window_.commit_window();
-    health.max_block = this->max_block_window_.commit_window();
-    health.frag = this->frag_window_.commit_window();
-    health.rssi = this->rssi_window_.commit_window();
-    health.loop = core.lifecycle().commit_loop_window();
-    health.rail = core.power().commit_voltage_window();
-
-#ifdef USE_ESP32
-    health.lifetime_min_heap = esp_get_minimum_free_heap_size();
-    health.task_stack_free = uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t);
-#endif
-    health.lifetime_max_loop = core.lifecycle().get_max_loop_time_ms();
-    health.voltage_dip_mv = core.power().get_max_dip_mv();
-    health.core_temp_c = system_info::get_internal_temp_c();
-    health.uptime_sec = now / 1000;
-    health.framing_errors = core.bus().get_framing_errors();
-    health.parity_errors = core.bus().get_parity_errors();
-    health.fifo_overflows = core.bus().get_fifo_overflows();
-    health.break_detects = core.bus().get_break_detects();
-
-    // Record stripped minimal single-line telemetry into the 35s boot capture
-    if (!this->flight_log_.is_boot_frozen()) {
-      char hbuf[256];
-      BootBanner::format_compact_health(health, hbuf, sizeof(hbuf));
-      this->flight_log_.record(now, "openhvac.health", hbuf, strlen(hbuf));
-    }
-
-    // UART/ESP_LOG output is unconditional; only the TCP copy is gated (nullptr while replay holds the semaphore)
-    BootBanner::dump_health_telemetry(health, this->live_diag(), true);
-  }
+  // UART/ESP_LOG output is unconditional; only the TCP copy is gated (nullptr while replay holds the semaphore)
+  BootBanner::dump_health_telemetry(health, this->live_diag(), true);
 }
 
 }  // namespace openhvac_core

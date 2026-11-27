@@ -6,6 +6,7 @@
 #include "esphome/core/hal.h"
 #include "../../openhvac_config.h"
 #include "hvac_config.h"
+#include "bus_snapshot.h"
 #include "../events/openhvac_events.h"
 
 #ifdef USE_ESP32
@@ -129,6 +130,9 @@ class BusMonitor {
   uint16_t get_response_latency_ms() const { return this->stats_.response_latency_ms; }
   uint8_t get_sync_byte() const { return this->stats_.sync_byte; }
   void set_sync_byte(uint8_t byte) { this->stats_.sync_byte = byte; }
+
+  // Plain value copy for telemetry / banner consumers
+  BusSnapshot snapshot() const;
 
   BusState get_state() const { return this->state_; }
   const char *get_state_name() const { return bus_state_to_string(this->state_); }

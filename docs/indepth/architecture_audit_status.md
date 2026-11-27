@@ -47,7 +47,7 @@ Legend: severity **H** (can brick or mislead operators), **M** (correctness or s
 | F-05 | L | Bus | `BusState::PROTOCOL_MISMATCH` is unreachable: `set_protocol_mismatch()` has no caller | [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) §6 |
 | F-06 | L | Docs | `AGENTS.md` and `rev1_0.yaml` comments call the HVAC UART "UART2"; code and sandbox use `UART_NUM_1`. `AGENTS.md` also mentions an `openhvac_nvs:` block; board identity now comes from substitutions | [`uart_sandbox.md`](uart_sandbox.md) §1.1 |
 | F-07 | L | Identity | **Resolved:** `BoardResolver`, its mutable statics and `force_variant` deleted | hardware doc |
-| F-08 | M | OTA | An inactive slot with no OpenHVAC descriptor is accepted as a generic legacy binary, so brand lineage is not enforced for it | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) §3.3, §6 |
+| F-08 | M | OTA | **Resolved:** an image with no OpenHVAC descriptor is rejected, and native / `web_server` OTA are guarded by an OTA-completed listener that reverts the boot partition for a non-OpenHVAC (no descriptor) or corrupt image; brand switching is supported and never rejected and fires `ota_rejected` (host-tested; hardware compile pending) | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) §3.3, §6 |
 | F-09 | L | OTA | Inspection (`esp_image_verify`, 4 KB stack buffer) runs on the loop task whenever the 10 s cache expires and something polls it | same §6 |
 | F-10 | L | OTA | Rollback threshold is a bare `2` in two places while Safe Recovery uses the named constant `3` | same §6 |
 | F-11 | L | OTA | `LifecycleState::{PROVISIONING_CHECK, WIFI_CONNECTING, HVAC_DISCOVERY}` are never assigned | same §6 |
@@ -60,9 +60,13 @@ Legend: severity **H** (can brick or mislead operators), **M** (correctness or s
 | F-18 | L | Telemetry | Gated log/status lines during boot-log replay are counted, not replayed | same §2.3, §6 |
 | F-19 | L | Telemetry | Boot capture is RAM-only; `FlightLogBuffer` still formats timestamps with `float` | same §6 |
 | F-20 | L | UART | Redirect counters are not exposed in any telemetry slice; protected pin lists are hard-coded in the sandbox | [`uart_sandbox.md`](uart_sandbox.md) §6 |
-| F-21 | M | Portal | `/wifisave` carries credentials in a GET query string; no tests; regex minifier can corrupt scripts | [`captive_portal.md`](captive_portal.md) §5 |
+| F-21 | M | Portal | **Fixed (2026-11-27, WP-REL):** `/wifisave` is POST-only (GET never saves), SSID/PSK length-checked, `/config.json` escapes all strings, string-aware minifier; host tests `test_captive_portal.cpp` and `test_pack_portal.py` | [`captive_portal.md`](captive_portal.md) §5 |
 | F-22 | L | Storage | Legacy `--nvs` generator output is not read by the firmware; 60 KB `reserved` partition unused; generator docstring stale | [`storage_and_partitions.md`](storage_and_partitions.md) §6 |
-| F-23 | L | Tests | No host tests for `HardwareIdentity`/`BoardResolver` resolution, `ProvisioningGuard`, `BootBanner`, `TelemetryStreamer`, `DiagServer` sockets, captive portal | [`test_coverage_matrix.md`](test_coverage_matrix.md) |
+| F-23 | L | Tests | **Partial (2026-11-27):** identity resolution is now covered (`test_board_descriptor.cpp`) and WP5 adds a `BootBanner` test. Still no host tests for `ProvisioningGuard`, `TelemetryStreamer`, `DiagServer` sockets, captive portal | [`test_coverage_matrix.md`](test_coverage_matrix.md) |
+| F-24 | M | Telemetry | 9 files under `modules/` include `openhvac_core.h` / take `const OpenHVACCore &` (banner, dispatcher, streamer, evaluator) and call ~55 getters, so any module change ripples into telemetry. **Fixed (2026-11-27, WP5):** modules expose `snapshot()`; telemetry, banner and verdicts read one `PlatformSnapshot` built by `OpenHVACCore::snapshot()`; no file under `modules/` references the core. Remaining minor coupling: the banner calls `system_info` (IP, SSID, MAC, SHA) directly, and the dispatcher/evaluator include `bus_monitor.h` for the `BusState` enum | §5 below |
+| F-25 | L | Telemetry | `boot_banner.cpp` (~540 lines, the largest file) duplicates its output code for UART and TCP. **Fixed (2026-11-27, WP5):** one `BannerSink` (UART `fputs` / TCP CRLF) with `kv()`, `sep()`, `line()`; jig tokens pinned by `tests/cpp/test_boot_banner.cpp` | §5 below |
+| F-26 | L | Layout | `modules/` is not split along the platform / HVAC boundary. `modules/hardware/` holds 17 files with overlapping names (`board_profile`, `board_descriptor`, `openhvac_descriptor`, `factory_calibration`); some is likely pre-WP4 leftover. Audit for dead code, merge, then move into `platform/` and `hvac/` | §5 below (WP7) |
+| F-27 | M | Build | `components/openhvac_core/__init__.py` monkey-patches ESPHome internals (`loader.ComponentManifest.__init__` and `.resources`). An ESPHome upgrade can break it silently; contained for now by pinning ESPHome to 2026.10.2. Replace with a supported mechanism, or add a test that fails loudly on upgrade | §5 below (WP7) |
 
 ---
 
@@ -98,7 +102,37 @@ firmware driving it high applies only to revisions that declare a pin.)
 
 ---
 
-## 5. Process
+## 5. Refactor Roadmap (work packages)
+
+The 2026-11 cleanup is split into work packages (WP). Each one is specified, implemented in an isolated worktree,
+reviewed, tested (`build_production.py --test` plus full Mitsubishi and Hisense builds), board-tested, then committed
+on its own so every risky change has its own commit. Status as of **2026-11-27**:
+
+| WP | Scope | Status |
+| :---: | :--- | :--- |
+| WP0 | Pin ESPHome (2026.10.2) and CI on push (Python tests, C++ tests, `-a config` per brand) | Done; the workflow files (`.github/workflows/ci.yml`, `release.yml`) are not committed yet, so the workflow pin test fails until they are |
+| WP1a | Firmware recipes: compiled brand UART is always the base, `apply_hvac_recipe`, old polarity/config services removed | Done (`3ec79f6`) |
+| WP1b | Toolchain: `data/recipes/<brand>/<MODEL>.yaml`, validation, recipes + base UART in `channels.json` | Done (`3ec79f6`) |
+| WP2 | `contract/ha_contract.json` with a test against `common.yaml` and the C++ | Done |
+| WP3 / WP3b | Dead-code and API cleanup; sandbox pins from board macros; duplicated bus-loop branch removed | Done (`39fe824`) |
+| WP4 | Board identity rewrite: pure resolver, eFuse wins, else `factory_data`, else halt; `signed` / `unsigned` / `unknown_revision` | Done (`39fe824`), board-tested |
+| — | Official build = production pipeline **and** clean tree | Done (`c71e371`) |
+| WP5 | Telemetry, banner and verdicts read a `PlatformSnapshot`; `SystemHealthSampler`; banner output sink (F-24, F-25) | Done, uncommitted; needs a board test |
+| WP-REL | Pre-release hardening: captive portal Wi-Fi form as POST + tests (F-21); OTA brand guard on the normal OTA paths, reject images without a descriptor (F-08) | Done, uncommitted; needs a board test |
+| WP7 | Structural cleanup **after the tester release**: audit and merge `modules/hardware/` (F-26), move into `platform/` + `hvac/` folders, replace or guard the `__init__.py` monkey-patch (F-27) | Not started |
+| WP6 | Trim the docs | After release |
+
+**Freeze rule:** after WP5 lands, the code is frozen for the first testers (late December 2026). WP6 and WP7 change
+structure but not behaviour, so they wait until tester bug reports have settled.
+
+**Open follow-ups in the HA integration (`ha-openhvac`):**
+- `identity_source` value 2 means `factory_data` (normal production), not "Bench Prototype"; fix the decoder label.
+- The `identity_status` label must cover `signed` / `unsigned` / `unknown_revision` and never say "Genuine".
+- The `hardware_profile_mismatch` repair text must say "update the firmware" (a newer board revision is a warning, not a hardware fault).
+
+---
+
+## 6. Process
 
 - New findings: add a row with the next free `F-nn`, the severity, and a link to the section of the spec where the detail lives.
 - Closing: set the status here with the date and the commit, and delete the matching bullet from the spec's §6 in the same change.

@@ -8,13 +8,12 @@
 #include "../../openhvac_config.h"
 #include "../hvac/hvac_config.h"
 #include "../utils/system_info.h"
+#include "../platform_snapshot.h"
 #include "../lifecycle/system_evaluator.h"
 #include "../utils/bounded_json_writer.h"
 
 namespace esphome {
 namespace openhvac_core {
-
-class OpenHVACCore;
 
 /// Converts compiler __DATE__ ("Mmm dd yyyy") and __TIME__ ("hh:mm:ss")
 /// into a Unix epoch timestamp at compile time with zero runtime or cache overhead.
@@ -81,8 +80,7 @@ struct StaticTelemetrySlice {
   uint32_t boot_count{0};
   uint32_t build_time{0};
 
-  static StaticTelemetrySlice capture(const OpenHVACCore &core);
-  static StaticTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
+  static StaticTelemetrySlice capture(const PlatformSnapshot &snap, const SystemVerdict &v);
 
   template <typename W>
   void serialize(W &w) const {
@@ -153,8 +151,7 @@ struct LiveTelemetrySlice {
   int8_t wifi_rssi{-127};
   uint32_t uptime_s{0};
 
-  static LiveTelemetrySlice capture(const OpenHVACCore &core);
-  static LiveTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
+  static LiveTelemetrySlice capture(const PlatformSnapshot &snap, const SystemVerdict &v);
 
   template <typename W>
   void serialize(W &w) const {
@@ -208,8 +205,7 @@ struct OtaTelemetrySlice {
   uint32_t uptime_s{0};
   bool official_build{false};
 
-  static OtaTelemetrySlice capture(const OpenHVACCore &core);
-  static OtaTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
+  static OtaTelemetrySlice capture(const PlatformSnapshot &snap, const SystemVerdict &v);
 
   template <typename W>
   void serialize(W &w) const {
@@ -247,8 +243,7 @@ struct PowerTelemetrySlice {
   uint16_t v_post_rf_mv{0};
   float adc_divider{2.0f};
 
-  static PowerTelemetrySlice capture(const OpenHVACCore &core);
-  static PowerTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
+  static PowerTelemetrySlice capture(const PlatformSnapshot &snap, const SystemVerdict &v);
 
   template <typename W>
   void serialize(W &w) const {
@@ -282,8 +277,7 @@ struct BusTelemetrySlice {
   uint32_t fifo_overflows{0};
   uint32_t break_detects{0};
 
-  static BusTelemetrySlice capture(const OpenHVACCore &core);
-  static BusTelemetrySlice capture(const OpenHVACCore &core, const SystemVerdict &v);
+  static BusTelemetrySlice capture(const PlatformSnapshot &snap, const SystemVerdict &v);
 
   template <typename W>
   void serialize(W &w) const {
@@ -319,7 +313,7 @@ struct SystemTelemetrySlice {
   int8_t wifi_rssi{-127};
   uint32_t uptime_s{0};
 
-  static SystemTelemetrySlice capture(const OpenHVACCore &core);
+  static SystemTelemetrySlice capture(const PlatformSnapshot &snap);
 
   template <typename W>
   void serialize(W &w) const {
@@ -367,41 +361,42 @@ class TelemetryDispatcher {
    * - Zero Monolithic Bloat: The anti-pattern "all" composite is eliminated.
    */
   template <typename T>
-  static void populate_response(T &root, const OpenHVACCore &core, const std::string &subpath) {
+  static void populate_response(T &root, const PlatformSnapshot &snap, const std::string &subpath) {
+    const SystemVerdict verdict = SystemVerdict::evaluate(snap);
     if (subpath == "static") {
       auto w = make_bounded_writer<640>(root, "static");
-      StaticTelemetrySlice::capture(core).serialize(w);
+      StaticTelemetrySlice::capture(snap, verdict).serialize(w);
       return;
     }
 
     if (subpath == "live") {
       // 640B = ESPHome SerializationBuffer stack limit; the recipe keys pushed live past 512B.
       auto w = make_bounded_writer<640>(root, "live");
-      LiveTelemetrySlice::capture(core).serialize(w);
+      LiveTelemetrySlice::capture(snap, verdict).serialize(w);
       return;
     }
 
     if (subpath == "ota") {
       auto w = make_bounded_writer<512>(root, "ota");
-      OtaTelemetrySlice::capture(core).serialize(w);
+      OtaTelemetrySlice::capture(snap, verdict).serialize(w);
       return;
     }
 
     if (subpath == "power") {
       auto w = make_bounded_writer<512>(root, "power");
-      PowerTelemetrySlice::capture(core).serialize(w);
+      PowerTelemetrySlice::capture(snap, verdict).serialize(w);
       return;
     }
 
     if (subpath == "bus") {
       auto w = make_bounded_writer<512>(root, "bus");
-      BusTelemetrySlice::capture(core).serialize(w);
+      BusTelemetrySlice::capture(snap, verdict).serialize(w);
       return;
     }
 
     if (subpath == "system") {
       auto w = make_bounded_writer<512>(root, "system");
-      SystemTelemetrySlice::capture(core).serialize(w);
+      SystemTelemetrySlice::capture(snap).serialize(w);
       return;
     }
 

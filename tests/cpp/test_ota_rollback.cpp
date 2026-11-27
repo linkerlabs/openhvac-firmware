@@ -119,35 +119,25 @@ TEST_CASE(test_find_descriptor_in_buffer_sliding_window) {
   CHECK(find_descriptor_in_buffer(nullptr, sizeof(buffer)) == nullptr);
 }
 
-TEST_CASE(test_cross_brand_compatibility_rules) {
-  // 1. Exact brand matching
-  CHECK(is_brand_compatible("mitsubishi", "mitsubishi"));
-  CHECK(is_brand_compatible("daikin", "daikin"));
-  CHECK(is_brand_compatible("hisense", "hisense"));
+TEST_CASE(test_cross_brand_switch_is_accepted) {
+  // Universal multi-brand dongle: a different-brand OpenHVAC image is inspected as safe and swap-ready.
+  const char *pairs[][2] = {{"daikin", "mitsubishi"}, {"mitsubishi", "daikin"}, {"carrier", "hisense"}};
+  for (const auto &pair : pairs) {
+    OpenHvacBinaryDescriptor desc{};
+    snprintf(desc.brand, sizeof(desc.brand), "%s", pair[0]);
+    std::string found;
+    CHECK(evaluate_descriptor_verdict(&desc, &found) == DescriptorVerdict::OK);
+    CHECK_EQ(found, std::string(pair[0]));
 
-  // 2. Cross-brand mismatches (Must strictly reject to prevent protocol damage)
-  CHECK_FALSE(is_brand_compatible("daikin", "mitsubishi"));
-  CHECK_FALSE(is_brand_compatible("mitsubishi", "daikin"));
-  CHECK_FALSE(is_brand_compatible("carrier", "hisense"));
-
-  // 3. Null / empty edge cases
-  CHECK_FALSE(is_brand_compatible(nullptr, "mitsubishi"));
-  CHECK_FALSE(is_brand_compatible("", "mitsubishi"));
-
-  // 4. Unbound running brand (allows flashing generic or newly provisioned units)
-  CHECK(is_brand_compatible("mitsubishi", ""));
-  CHECK(is_brand_compatible("mitsubishi", "unknown"));
-
-  // 5. Backward-compatible canonical prefix heuristic
-  CHECK(is_brand_compatible("openhvac-mitsubishi", "mitsubishi"));
-  CHECK(is_brand_compatible("openhvac-daikin", "daikin"));
-  CHECK_FALSE(is_brand_compatible("openhvac-daikin", "mitsubishi"));
-
-  // 6. Substring false-friends must STRICTLY FAIL (security hardening)
-  CHECK_FALSE(is_brand_compatible("mitsubishi-daikin", "daikin"));
-  CHECK_FALSE(is_brand_compatible("carrier-daikin", "daikin"));
-  CHECK_FALSE(is_brand_compatible("not_daikin", "daikin"));
-  CHECK_FALSE(is_brand_compatible("daikin_extra", "daikin"));
+    // What PartitionInspector produces for that verdict: safe, so rollback_boot_slot's is_swap_ready() passes
+    SlotInspectionResult res{};
+    res.found_brand = found;
+    res.is_safe_to_boot = true;
+    CHECK_EQ(resolve_inactive_slot_status(res), "Ready for Swap");
+    CHECK_FALSE(decide_ota_guard(res, true).revert);
+  }
+  // Non-OpenHVAC images are still rejected
+  CHECK(evaluate_descriptor_verdict(nullptr) == DescriptorVerdict::NO_DESCRIPTOR);
 }
 
 TEST_CASE(test_project_compatibility_rules) {
@@ -208,11 +198,10 @@ TEST_CASE(test_inactive_slot_status_resolution) {
   condemned.rejection_reason = "Partition previously rejected/aborted by system";
   CHECK_EQ(resolve_inactive_slot_status(condemned), "Partition previously rejected/aborted by system");
 
-  // 4. Brand mismatch rejection
-  SlotInspectionResult mismatch{};
-  mismatch.brand_compatible = false;
-  mismatch.rejection_reason = "Brand mismatch: target slot does not match current brand (mitsubishi)";
-  CHECK_EQ(resolve_inactive_slot_status(mismatch), "Brand mismatch: target slot does not match current brand (mitsubishi)");
+  // 4. Non-OpenHVAC image rejection reason is surfaced
+  SlotInspectionResult no_desc{};
+  no_desc.rejection_reason = "No OpenHVAC descriptor";
+  CHECK_EQ(resolve_inactive_slot_status(no_desc), "No OpenHVAC descriptor");
 
   // 5. Default fallback
   SlotInspectionResult fallback{};

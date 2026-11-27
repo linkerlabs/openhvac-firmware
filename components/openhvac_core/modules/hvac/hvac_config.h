@@ -120,7 +120,7 @@ HvacRecipeRecord serialize_recipe_record(const HvacRecipeOverride &ovr, const Hv
 
 // Returns true when the record yields an active override for `brand_tag`.
 // Brand mismatch, bad magic/version, or no effective override => false and `out` untouched.
-// v1 records honour inversion bits only.
+// v1 records (no brand tag) are never applied.
 bool deserialize_recipe_record(const HvacRecipeRecord &rec, size_t record_len, uint8_t brand_tag,
                                HvacRecipeOverride &out);
 

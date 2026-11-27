@@ -1,28 +1,18 @@
 #include "telemetry_dispatcher.h"
 #include "../hardware/openhvac_descriptor.h"
+#include "../hvac/bus_monitor.h"
 #include "../utils/openhvac_math.h"
-#include "../../openhvac_core.h"
 #include "../utils/system_info.h"
-#include "../lifecycle/system_lifecycle.h"
-#include "../lifecycle/ota_slot_manager.h"
 #include <cstdio>
 #include <cmath>
-
-#ifdef USE_ESP32
-#include <esp_system.h>
-#include <esp_heap_caps.h>
-#endif
 
 namespace esphome {
 namespace openhvac_core {
 
-// 1. Static Invariant Identity Slice
-StaticTelemetrySlice StaticTelemetrySlice::capture(const OpenHVACCore &core) {
-  SystemVerdict v = SystemVerdict::evaluate(core);
-  return capture(core, v);
-}
+// All slices are pure functions of a PlatformSnapshot (and the pre-evaluated SystemVerdict where one applies).
 
-StaticTelemetrySlice StaticTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
+// 1. Static Invariant Identity Slice
+StaticTelemetrySlice StaticTelemetrySlice::capture(const PlatformSnapshot &snap, const SystemVerdict &v) {
   StaticTelemetrySlice slice;
   slice.brand = system_info::get_brand();
   slice.firmware_version = v.app_version;
@@ -32,173 +22,137 @@ StaticTelemetrySlice StaticTelemetrySlice::capture(const OpenHVACCore &core, con
   slice.hvac_lib_version = system_info::get_hvac_lib_version();
   slice.recipe_caps = RECIPE_CAP_LAYERED;
   slice.contract_version = HA_CONTRACT_VERSION;
-  slice.board_name = core.identity().get_board_name();
-  slice.board_rev = core.identity().get_board_rev();
-  slice.hw_sku = static_cast<uint8_t>(core.identity().get_hw_sku_enum());
+  slice.board_name = snap.identity.board_name;
+  slice.board_rev = snap.identity.board_rev;
+  slice.hw_sku = snap.identity.hw_sku;
   slice.identity_status = v.identity_status;
-  slice.auth_sig = core.identity().get_auth_sig();
-  slice.identity_source = static_cast<uint8_t>(core.identity().get_identity_source_enum());
-  slice.rev_conflict = core.identity().has_revision_conflict();
-  slice.mfg_batch = core.identity().get_mfg_batch();
-  slice.adc_divider = core.power().get_divider();
-  slice.v_cold_mv = core.power().get_cold_voltage_mv();
-  slice.v_post_rf_mv = core.power().get_post_rf_voltage_mv();
-  slice.reset_reason = core.lifecycle().get_reset_reason();
-  slice.boot_count = SystemLifecycle::get_boot_count();
+  slice.auth_sig = snap.identity.auth_sig;
+  slice.identity_source = snap.identity.source;
+  slice.rev_conflict = snap.identity.rev_conflict;
+  slice.mfg_batch = snap.identity.mfg_batch;
+  slice.adc_divider = snap.power.divider;
+  slice.v_cold_mv = snap.power.cold_mv;
+  slice.v_post_rf_mv = snap.power.post_rf_mv;
+  slice.reset_reason = snap.lifecycle.reset_reason;
+  slice.boot_count = snap.lifecycle.boot_count;
   slice.build_time = parse_build_epoch(__DATE__, __TIME__);
   return slice;
 }
 
 // 2. Real-Time Operational Telemetry Slice
-LiveTelemetrySlice LiveTelemetrySlice::capture(const OpenHVACCore &core) {
-  SystemVerdict v = SystemVerdict::evaluate(core);
-  return capture(core, v);
-}
-
-LiveTelemetrySlice LiveTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
+LiveTelemetrySlice LiveTelemetrySlice::capture(const PlatformSnapshot &snap, const SystemVerdict &v) {
   LiveTelemetrySlice slice;
   // Power Domain
-  slice.supply_voltage = math::round_2dp(core.power().get_last_voltage());
-  slice.voltage_dip_mv = static_cast<int32_t>(core.power().get_max_dip_mv());
-  slice.peak_noise_mv = core.power().get_noise_spread_mv();
+  slice.supply_voltage = math::round_2dp(snap.power.voltage_v);
+  slice.voltage_dip_mv = static_cast<int32_t>(snap.power.max_dip_mv);
+  slice.peak_noise_mv = snap.power.noise_mv;
   slice.power_status = v.power_status;
-  slice.power_fault = core.power().is_fault();
+  slice.power_fault = snap.power.fault;
 
   // HVAC Bus Domain
   slice.bus_status = v.bus_status;
-  slice.cable_disconnected = (core.bus().get_state() == BusState::CABLE_DISCONNECTED);
-  slice.polarity_reversed = core.bus().is_polarity_fault();  // break-detect only; configured inversion is not a fault
-  slice.hvac_online = core.bus().is_hvac_online();
-  slice.latency_ms = core.bus().get_response_latency_ms();
-  slice.framing_errors = core.bus().get_framing_errors();
-  slice.parity_errors = core.bus().get_parity_errors();
-  slice.recipe = core.bus().get_recipe_id().c_str();
-  slice.recipe_src = core.bus().get_recipe_source();
-  slice.recipe_ovr = core.bus().get_recipe_override_mask();
-  slice.uart_cfg = core.bus().get_uart_cfg_flags();
-  slice.baud = core.bus().get_effective_baud();
-  slice.official_build = is_official_build(G_OPENHVAC_DESCRIPTOR);
+  slice.cable_disconnected = (snap.bus.state == BusState::CABLE_DISCONNECTED);
+  slice.polarity_reversed = snap.bus.polarity_fault;  // break-detect only; configured inversion is not a fault
+  slice.hvac_online = snap.bus.hvac_online;
+  slice.latency_ms = snap.bus.latency_ms;
+  slice.framing_errors = snap.bus.framing_errors;
+  slice.parity_errors = snap.bus.parity_errors;
+  slice.recipe = snap.bus.recipe_id;
+  slice.recipe_src = snap.bus.recipe_src;
+  slice.recipe_ovr = snap.bus.recipe_ovr;
+  slice.uart_cfg = snap.bus.uart_cfg;
+  slice.baud = snap.bus.baud;
 
   // System Domain
-#ifdef USE_ESP32
-  uint32_t free_h = esp_get_free_heap_size();
-  uint32_t min_h = esp_get_minimum_free_heap_size();
-  uint32_t max_b = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-  slice.free_heap_kb = math::round_1dp(free_h / 1024.0f);
-  slice.min_heap_kb = math::round_1dp(min_h / 1024.0f);
-  slice.free_block_kb = math::round_1dp(max_b / 1024.0f);
-  if (free_h > 0 && max_b <= free_h) {
-    slice.heap_frag_pct = static_cast<uint8_t>((1.0f - (static_cast<float>(max_b) / static_cast<float>(free_h))) * 100.0f);
+  if (snap.health.free_heap > 0) {
+    slice.free_heap_kb = math::round_1dp(snap.health.free_heap / 1024.0f);
+    slice.min_heap_kb = math::round_1dp(snap.health.min_free_heap / 1024.0f);
+    slice.free_block_kb = math::round_1dp(snap.health.max_block / 1024.0f);
+    slice.heap_frag_pct = snap.health.frag_pct;
   }
-#endif
-  slice.internal_temp_c = system_info::get_internal_temp_c();
-  slice.wifi_rssi = system_info::get_wifi_rssi();
-  slice.uptime_s = static_cast<uint32_t>(millis() / 1000);
+  slice.internal_temp_c = snap.health.core_temp_c;
+  slice.wifi_rssi = snap.health.wifi_rssi;
+  slice.uptime_s = snap.health.uptime_s;
   slice.official_build = is_official_build(G_OPENHVAC_DESCRIPTOR);
 
   return slice;
 }
 
 // 3. Dual-OTA Partition & Boot Probation Lifecycle Slice
-OtaTelemetrySlice OtaTelemetrySlice::capture(const OpenHVACCore &core) {
-  SystemVerdict v = SystemVerdict::evaluate(core);
-  return capture(core, v);
-}
-
-OtaTelemetrySlice OtaTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
+OtaTelemetrySlice OtaTelemetrySlice::capture(const PlatformSnapshot &snap, const SystemVerdict &v) {
   OtaTelemetrySlice slice;
   slice.flash_status = v.flash_status;
   slice.running_slot = v.running_slot;
   slice.firmware_version = v.app_version;
   snprintf(slice.commit, sizeof(slice.commit), "%s", v.commit);
-  slice.trial_remaining_s = core.lifecycle().get_trial_remaining_s();
+  slice.trial_remaining_s = snap.lifecycle.trial_remaining_s;
   slice.fail_reason = v.fail_reason;
-  slice.failed_slot = core.lifecycle().get_failed_slot().c_str();
-  slice.failed_ver = core.lifecycle().get_failed_ver().c_str();
-  slice.rollback_count = OtaSlotManager::get_rollback_count();
-  slice.rollback_pending = OtaSlotManager::is_rollback_pending();
-  slice.uptime_s = static_cast<uint32_t>(millis() / 1000);
+  slice.failed_slot = snap.lifecycle.failed_slot;
+  slice.failed_ver = snap.lifecycle.failed_ver;
+  slice.rollback_count = snap.lifecycle.rollback_count;
+  slice.rollback_pending = snap.lifecycle.rollback_pending;
+  slice.uptime_s = snap.health.uptime_s;
   slice.official_build = is_official_build(G_OPENHVAC_DESCRIPTOR);
   return slice;
 }
 
 // 4. Granular Power Diagnostic Slice
-PowerTelemetrySlice PowerTelemetrySlice::capture(const OpenHVACCore &core) {
-  SystemVerdict v = SystemVerdict::evaluate(core);
-  return capture(core, v);
-}
-
-PowerTelemetrySlice PowerTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
-  float v_supply = math::round_2dp(core.power().get_last_voltage());
+PowerTelemetrySlice PowerTelemetrySlice::capture(const PlatformSnapshot &snap, const SystemVerdict &v) {
   return {
       v.power_status,
-      v_supply,
-      static_cast<int32_t>(core.power().get_max_dip_mv()),
-      core.power().get_noise_spread_mv(),
-      core.power().is_fault(),
-      core.power().get_cold_voltage_mv(),
-      core.power().get_post_rf_voltage_mv(),
-      core.power().get_divider(),
+      math::round_2dp(snap.power.voltage_v),
+      static_cast<int32_t>(snap.power.max_dip_mv),
+      snap.power.noise_mv,
+      snap.power.fault,
+      snap.power.cold_mv,
+      snap.power.post_rf_mv,
+      snap.power.divider,
   };
 }
 
 // 5. Granular Physical HVAC Bus Diagnostic Slice
-BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core) {
-  SystemVerdict v = SystemVerdict::evaluate(core);
-  return capture(core, v);
-}
-
-BusTelemetrySlice BusTelemetrySlice::capture(const OpenHVACCore &core, const SystemVerdict &v) {
+BusTelemetrySlice BusTelemetrySlice::capture(const PlatformSnapshot &snap, const SystemVerdict &v) {
   return {
       v.bus_status,
-      core.bus().get_recipe_id().c_str(),
-      core.bus().get_recipe_source(),
-      core.bus().get_recipe_override_mask(),
-      core.bus().get_uart_cfg_flags(),
-      core.bus().get_effective_baud(),
-      core.bus().get_state() == BusState::CABLE_DISCONNECTED,
-      core.bus().is_polarity_fault(),
-      core.bus().is_hvac_online(),
-      core.bus().get_response_latency_ms(),
-      core.bus().get_framing_errors(),
-      core.bus().get_parity_errors(),
-      core.bus().get_fifo_overflows(),
-      core.bus().get_break_detects(),
+      snap.bus.recipe_id,
+      snap.bus.recipe_src,
+      snap.bus.recipe_ovr,
+      snap.bus.uart_cfg,
+      snap.bus.baud,
+      snap.bus.state == BusState::CABLE_DISCONNECTED,
+      snap.bus.polarity_fault,
+      snap.bus.hvac_online,
+      snap.bus.latency_ms,
+      snap.bus.framing_errors,
+      snap.bus.parity_errors,
+      snap.bus.fifo_overflows,
+      snap.bus.break_detects,
   };
 }
 
 // 6. Granular System Lifecycle & Headroom Slice
-SystemTelemetrySlice SystemTelemetrySlice::capture(const OpenHVACCore &core) {
+SystemTelemetrySlice SystemTelemetrySlice::capture(const PlatformSnapshot &snap) {
   float free_heap = 0.0f;
   float min_heap = 0.0f;
   float free_block = 0.0f;
-  uint8_t frag_pct = 0;
-  float internal_temp = system_info::get_internal_temp_c();
-  int8_t rssi = system_info::get_wifi_rssi();
-#ifdef USE_ESP32
-  uint32_t free_h = esp_get_free_heap_size();
-  uint32_t min_h = esp_get_minimum_free_heap_size();
-  uint32_t max_b = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-  free_heap = math::round_1dp(free_h / 1024.0f);
-  min_heap = math::round_1dp(min_h / 1024.0f);
-  free_block = math::round_1dp(max_b / 1024.0f);
-  if (free_h > 0 && max_b <= free_h) {
-    frag_pct = static_cast<uint8_t>((1.0f - (static_cast<float>(max_b) / static_cast<float>(free_h))) * 100.0f);
+  if (snap.health.free_heap > 0) {
+    free_heap = math::round_1dp(snap.health.free_heap / 1024.0f);
+    min_heap = math::round_1dp(snap.health.min_free_heap / 1024.0f);
+    free_block = math::round_1dp(snap.health.max_block / 1024.0f);
   }
-#endif
   return {
-      SystemLifecycle::get_boot_count(),
-      SystemLifecycle::get_brownout_count(),
-      SystemLifecycle::get_unstable_reboot_count(),
-      core.lifecycle().get_reset_reason(),
-      core.identity().is_unknown_revision(),
+      snap.lifecycle.boot_count,
+      snap.lifecycle.brownout_count,
+      snap.lifecycle.unstable_reboots,
+      snap.lifecycle.reset_reason,
+      snap.identity.unknown_revision,
       free_heap,
       min_heap,
       free_block,
-      frag_pct,
-      internal_temp,
-      rssi,
-      static_cast<uint32_t>(millis() / 1000),
+      snap.health.frag_pct,
+      snap.health.core_temp_c,
+      snap.health.wifi_rssi,
+      snap.health.uptime_s,
   };
 }
 

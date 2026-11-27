@@ -373,31 +373,23 @@ TEST_CASE(test_bus_recipe_brand_mismatch_is_ignored) {
   CHECK_EQ(other.get_effective_baud(), 9600u);
 }
 
-TEST_CASE(test_bus_recipe_v1_record_inversion_only) {
+TEST_CASE(test_bus_recipe_v1_record_is_ignored) {
+  // v1 records have no brand tag; they must never be applied (could leak across a brand switch)
   MemStore store;
   store.has = true;
   store.rec.magic = RECIPE_MAGIC;
   store.rec.recipe_ver = 1;
   store.rec.poll_ms = 1000;
-  store.rec.baud = 9600;  // the old bug's 9600 8N1
+  store.rec.baud = 9600;
   store.rec.flags = HVAC_FLAG_INV_RX | HVAC_FLAG_INV_TX;
   snprintf(store.rec.recipe, sizeof(store.rec.recipe), "legacy");
 
   BusMonitor bus;
   setup_mitsubishi(bus, store);
-  CHECK(bus.load_recipe());
-  CHECK_EQ(bus.get_effective_baud(), 2400u);
-  CHECK_EQ(bus.get_config().parity, 1u);
-  CHECK_EQ(bus.get_config().inv_rx, 1u);
-  CHECK_EQ(bus.get_config().inv_tx, 1u);
-  CHECK_EQ(static_cast<uint32_t>(bus.get_recipe_override_mask()), 0x18u);
-
-  // v1 record with no inversion bits is the same as no record
-  store.rec.flags = 0;
-  BusMonitor bus2;
-  setup_mitsubishi(bus2, store);
-  CHECK_FALSE(bus2.load_recipe());
-  CHECK_EQ(std::string(bus2.get_recipe_source()), "compiled");
+  CHECK_FALSE(bus.load_recipe());
+  CHECK_EQ(std::string(bus.get_recipe_source()), "compiled");
+  CHECK_EQ(bus.get_config().inv_rx, 0u);
+  CHECK_EQ(bus.get_config().inv_tx, 0u);
 }
 
 TEST_CASE(test_bus_recipe_reset_returns_to_base) {

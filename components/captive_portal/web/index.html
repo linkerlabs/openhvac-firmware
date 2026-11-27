@@ -623,7 +623,7 @@
         <div class="networks-list" id="networks-container"></div>
 
         <!-- WiFi Form -->
-        <form action="/wifisave" method="GET" id="wifi-form" onsubmit="return onWifiSubmit()">
+        <form action="/wifisave" method="POST" enctype="application/x-www-form-urlencoded" id="wifi-form" onsubmit="return onWifiSubmit()">
           <div class="form-group">
             <label for="ssid">Network Name (SSID)</label>
             <div class="input-wrapper">

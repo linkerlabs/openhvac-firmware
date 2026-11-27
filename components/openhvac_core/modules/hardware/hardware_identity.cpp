@@ -37,6 +37,28 @@ const char *HardwareIdentity::get_source_label() const {
   }
 }
 
+IdentitySnapshot HardwareIdentity::snapshot() const {
+  IdentitySnapshot s;
+  s.board_name = this->get_board_name();
+  s.board_rev = this->board_rev_;
+  s.newest_known_rev = this->newest_rev_;
+  s.mfg_batch = this->mfg_batch_;
+  s.auth_sig = this->auth_sig_;
+  s.source_label = this->get_source_label();
+  s.profile = this->get_profile();
+  s.crc = this->get_identity_crc();
+  s.rev_major = this->rev_major();
+  s.rev_minor = this->rev_minor();
+  s.hw_variant = this->get_hw_variant();
+  s.hw_sku = static_cast<uint8_t>(this->get_hw_sku_enum());
+  s.source = static_cast<uint8_t>(this->get_identity_source_enum());
+  s.has_signature = this->is_hardware_signed();
+  s.unknown_revision = this->is_unknown_revision();
+  s.rev_conflict = this->has_revision_conflict();
+  s.provisioned = this->is_provisioned();
+  return s;
+}
+
 std::string HardwareIdentity::get_auth_sig_short() const {
   if (!this->desc_.has_signature) {
     return "[No signature present]";

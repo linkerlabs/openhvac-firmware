@@ -21,6 +21,10 @@ on:
           - mitsubishi
           - panasonic
 
+env:
+  # Must match DEFAULT_ESPHOME_TAG in toolchain/config.py
+  ESPHOME_IMAGE: ghcr.io/esphome/esphome:2026.10.2
+
 permissions:
   contents: write
 
@@ -43,7 +47,7 @@ jobs:
 
       - name: Pull ESPHome Container
         run: |
-          docker pull ghcr.io/esphome/esphome:stable
+          docker pull ${{ env.ESPHOME_IMAGE }}
 
       - name: Build Firmware Targets (${{ inputs.brand }})
         run: |

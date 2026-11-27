@@ -36,10 +36,16 @@ void CaptivePortal::handle_config(AsyncWebServerRequest *request) {
     rssi = wifi::global_wifi_component->wifi_rssi();
   }
 
+  // Device name and the connected SSID are user controlled, so they are escaped like the scan results below.
+  char escaped_name[64 * PORTAL_JSON_MAX_EXPANSION + 1];
+  char escaped_conn_ssid[32 * PORTAL_JSON_MAX_EXPANSION + 1];
+  json_escape_into(escaped_name, sizeof(escaped_name), App.get_name().c_str());
+  json_escape_into(escaped_conn_ssid, sizeof(escaped_conn_ssid), this->connected_ssid_.c_str());
+
   stream->printf(R"({"mac":"%s","name":"%s","connected":%s,"ip":"%s","ssid":"%s","rssi":%d,"aps":[{})",
-                 mac_str, App.get_name().c_str(),
+                 mac_str, escaped_name,
                  connected ? "true" : "false",
-                 sta_ip.c_str(), this->connected_ssid_.c_str(), (int)rssi);
+                 sta_ip.c_str(), escaped_conn_ssid, (int)rssi);
 
   // An SSID can contain a " or \ that would break the JSON, so escape it before writing it out. An SSID is at most
   // 32 bytes (IEEE 802.11), so this is large enough that nothing is ever dropped. Reused for every scan result.
@@ -63,8 +69,17 @@ void CaptivePortal::handle_config(AsyncWebServerRequest *request) {
 }
 
 void CaptivePortal::handle_wifisave(AsyncWebServerRequest *request) {
-  const auto &ssid = request->arg("ssid");
-  const auto &psk = request->arg("psk");
+  // Only reachable through POST /wifisave (see decide_portal_route). On ESP-IDF AsyncWebServerRequest::arg() reads the
+  // url-encoded POST body first (web_server_idf.cpp request_post_handler + search_query_sources), and the body is
+  // capped at CONFIG_HTTPD_MAX_REQ_HDR_LEN (1024 bytes) before it is read, so no extra body parsing is needed here.
+  const std::string ssid = request->arg("ssid");
+  const std::string psk = request->arg("psk");
+  if (!credentials_within_bounds(ssid, psk)) {
+    ESP_LOGW(TAG, "Rejected WiFi settings: SSID must be 1-%u bytes and password at most %u bytes",
+             (unsigned) PORTAL_MAX_SSID_LEN, (unsigned) PORTAL_MAX_PSK_LEN);
+    request->send(400, ESPHOME_F("text/plain"), ESPHOME_F("Invalid SSID or password length"));
+    return;
+  }
   ESP_LOGI(TAG,
            "Requested WiFi Settings Change:\n"
            "  SSID='%s'\n"
@@ -148,21 +163,18 @@ void CaptivePortal::start() {
 }
 
 void CaptivePortal::handleRequest(AsyncWebServerRequest *req) {
-#ifdef USE_ESP32
-  char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
-  StringRef url = req->url_to(url_buf);
-#else
-  const auto &url = req->url();
-#endif
-  if (url == ESPHOME_F("/config.json")) {
-    this->handle_config(req);
-    return;
-  } else if (url == ESPHOME_F("/wifisave")) {
-    this->handle_wifisave(req);
-    return;
+  switch (this->route_for(req)) {
+    case PortalRoute::CONFIG:
+      this->handle_config(req);
+      return;
+    case PortalRoute::WIFISAVE:
+      this->handle_wifisave(req);
+      return;
+    default:
+      break;
   }
 
-  // All other GET requests get the portal page
+  // All other GET requests (including GET /wifisave, which never saves) get the portal page
   auto *response = req->beginResponse(200, ESPHOME_F("text/html"), INDEX_GZ, sizeof(INDEX_GZ));
 #ifdef USE_CAPTIVE_PORTAL_GZIP
   response->addHeader(ESPHOME_F("Content-Encoding"), ESPHOME_F("gzip"));

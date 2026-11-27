@@ -15,21 +15,54 @@
 namespace esphome {
 namespace openhvac_core {
 
-bool is_brand_compatible(const char *image_brand, const std::string &running_brand) {
-  if (image_brand == nullptr) return false;
-  if (running_brand.empty() || running_brand == "unknown") return true;
-
-  std::string img_str(image_brand);
-  if (img_str.rfind("openhvac-", 0) == 0) {
-    img_str = img_str.substr(9);
+std::string normalize_brand(const char *brand, size_t max_len) {
+  std::string out;
+  if (brand == nullptr) return out;
+  size_t len = 0;
+  while (len < max_len && brand[len] != '\0') {
+    len++;
   }
-
-  std::string run_str = running_brand;
-  if (run_str.rfind("openhvac-", 0) == 0) {
-    run_str = run_str.substr(9);
+  size_t begin = 0;
+  while (begin < len && brand[begin] == ' ') begin++;
+  while (len > begin && brand[len - 1] == ' ') len--;
+  for (size_t i = begin; i < len; i++) {
+    char c = brand[i];
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    out.push_back(c);
   }
+  if (out.rfind("openhvac-", 0) == 0) {
+    out.erase(0, 9);
+  }
+  return out;
+}
 
-  return img_str == run_str;
+const char *descriptor_verdict_code(DescriptorVerdict verdict) {
+  switch (verdict) {
+    case DescriptorVerdict::OK:             return "";
+    case DescriptorVerdict::NO_DESCRIPTOR:  return REJECT_CODE_NO_DESCRIPTOR;
+  }
+  return "";
+}
+
+DescriptorVerdict evaluate_descriptor_verdict(const OpenHvacBinaryDescriptor *desc, std::string *found_brand_out) {
+  if (found_brand_out != nullptr) {
+    found_brand_out->clear();
+  }
+  if (desc == nullptr) {
+    return DescriptorVerdict::NO_DESCRIPTOR;
+  }
+  // The brand field is a fixed 16-byte array that may be NUL padded and is not guaranteed to be terminated.
+  char brand_buf[sizeof(desc->brand) + 1];
+  memcpy(brand_buf, desc->brand, sizeof(desc->brand));
+  brand_buf[sizeof(desc->brand)] = '\0';
+  if (found_brand_out != nullptr) {
+    size_t len = strlen(brand_buf);
+    size_t begin = 0;
+    while (begin < len && brand_buf[begin] == ' ') begin++;
+    while (len > begin && brand_buf[len - 1] == ' ') len--;
+    found_brand_out->assign(brand_buf + begin, len - begin);
+  }
+  return DescriptorVerdict::OK;
 }
 
 bool is_project_compatible(const std::string &project_name) {
@@ -48,16 +81,13 @@ std::string resolve_inactive_slot_status(const SlotInspectionResult &res) {
   if (res.is_condemned) {
     return res.rejection_reason.empty() ? "Condemned (Bootloop / Fault)" : res.rejection_reason;
   }
-  if (!res.brand_compatible && !res.rejection_reason.empty()) {
-    return res.rejection_reason;
-  }
   if (!res.rejection_reason.empty()) {
     return res.rejection_reason;
   }
   return "Invalid / Incompatible";
 }
 
-SlotInspectionResult PartitionInspector::inspect_inactive_slot(const std::string &running_brand) {
+SlotInspectionResult PartitionInspector::inspect_inactive_slot() {
 #ifndef USE_ESP32
   SlotInspectionResult res;
   res.rejection_reason = "Host environment (physical flash partition unavailable)";
@@ -92,6 +122,7 @@ SlotInspectionResult PartitionInspector::inspect_inactive_slot(const std::string
   if (esp_ota_get_state_partition(next, &ota_state) == ESP_OK) {
     if (ota_state == ESP_OTA_IMG_INVALID || ota_state == ESP_OTA_IMG_ABORTED) {
       res.is_condemned = true;
+      res.reject_code = REJECT_CODE_INVALID_IMAGE;
       res.rejection_reason = "Partition previously rejected/aborted by system";
       return res;
     }
@@ -112,6 +143,7 @@ SlotInspectionResult PartitionInspector::inspect_inactive_slot(const std::string
     snprintf(buf, sizeof(buf), "Image validation failed: %s (empty/corrupted flash)",
              esp_err_to_name(verify_err));
     res.rejection_reason = buf;
+    res.reject_code = REJECT_CODE_INVALID_IMAGE;
     return res;
   }
 
@@ -120,6 +152,7 @@ SlotInspectionResult PartitionInspector::inspect_inactive_slot(const std::string
   esp_err_t desc_err = esp_ota_get_partition_description(next, &app_desc);
   if (desc_err != ESP_OK) {
     res.rejection_reason = "Failed to extract ESP-IDF app descriptor";
+    res.reject_code = REJECT_CODE_INVALID_IMAGE;
     return res;
   }
 
@@ -137,9 +170,10 @@ SlotInspectionResult PartitionInspector::inspect_inactive_slot(const std::string
   sha_hex[16] = '\0';
   res.short_sha = sha_hex;
 
-  // 4. Validate brand and project lineage
+  // 4. Validate project lineage (the HVAC brand is deliberately not checked)
   if (!is_project_compatible(res.project_name)) {
     res.rejection_reason = "Incompatible firmware lineage / project mismatch";
+    res.reject_code = REJECT_CODE_INVALID_IMAGE;
     return res;
   }
 
@@ -172,26 +206,18 @@ SlotInspectionResult PartitionInspector::inspect_inactive_slot(const std::string
     }
   }
 
+  // An image without an OpenHVAC descriptor is rejected: it cannot prove which HVAC protocol it speaks.
+  // Recovery for non-OpenHVAC images is USB / jig only.
+  const DescriptorVerdict verdict =
+      evaluate_descriptor_verdict(descriptor_found ? &found_desc : nullptr, &res.found_brand);
   if (descriptor_found) {
     res.is_official = is_official_build(found_desc);
-    char brand_buf[sizeof(found_desc.brand) + 1];
-    memcpy(brand_buf, found_desc.brand, sizeof(found_desc.brand));
-    brand_buf[sizeof(found_desc.brand)] = '\0';
-
-    if (!is_brand_compatible(brand_buf, running_brand)) {
-      res.brand_compatible = false;
-      char err[128];
-      snprintf(err, sizeof(err), "Incompatible HVAC protocol brand (Found: %s, Running: %s)",
-               brand_buf, running_brand.c_str());
-      res.rejection_reason = err;
-      return res;
-    }
-    res.brand_compatible = true;
-  } else {
-    // Legacy / generic binary fallback
-    res.brand_compatible = true;
   }
-
+  if (verdict == DescriptorVerdict::NO_DESCRIPTOR) {
+    res.reject_code = REJECT_CODE_NO_DESCRIPTOR;
+    res.rejection_reason = "No OpenHVAC descriptor";
+    return res;
+  }
   res.is_safe_to_boot = true;
   return res;
 #endif

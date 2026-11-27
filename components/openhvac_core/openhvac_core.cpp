@@ -6,6 +6,7 @@
 #include "modules/hardware/factory_calibration.h"
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/lifecycle/system_evaluator.h"
+#include "modules/utils/system_health.h"
 #include "modules/utils/system_info.h"
 #include "modules/power/power_monitor.h"
 #include "modules/hvac/bus_monitor.h"
@@ -37,6 +38,8 @@ void OpenHVACCore::setup() {
   FaultInjector::on_setup_stage();
   this->bootstrap_hardware();
   this->wire_subsystems();
+  this->ota_manager_.install_ota_guard(
+      [this](const OtaRejectedEvent &evt) { this->event_dispatcher_.dispatch_ota_rejected(evt); });
   this->dispatch_boot_verdicts();
 #endif
 }
@@ -62,7 +65,9 @@ void OpenHVACCore::loop() {
   }
 
   // 4. Observability & Periodic Health Telemetry
-  this->telemetry_.loop(now, *this);
+  this->telemetry_.loop();
+  this->health_.loop(now);
+  this->tick_health_telemetry(now);
 
   // 5. Asynchronous Event Dispatcher
   this->event_dispatcher_.dispatch_power_fault(this->power_monitor_.as_event(), now);
@@ -124,7 +129,7 @@ void OpenHVACCore::wire_subsystems() {
 
   // 2. HVAC Online Latched Confirmation: banner & bus link dispatch
   this->bus_monitor_.set_hvac_online_callback([this](const HvacOnlineEvent &) {
-    BootBanner::dump_hvac_connected(*this, this->telemetry_.live_diag());
+    BootBanner::dump_hvac_connected(this->snapshot(), this->telemetry_.live_diag());
     this->event_dispatcher_.dispatch_bus_link({true, false, event_defaults::HVAC_ONLINE});
   });
 
@@ -132,7 +137,7 @@ void OpenHVACCore::wire_subsystems() {
 
   // 3. Out-of-band Diagnostic Server on-connect snapshot
   this->diag_server_.set_on_connect([this](DiagServer &stream) {
-    this->telemetry_.on_diag_connect(*this);
+    this->telemetry_.on_diag_connect(this->snapshot());
   });
 
   // 4. Observability: Climate State & Driver Logger Interceptors
@@ -187,7 +192,48 @@ void OpenHVACCore::dispatch_boot_verdicts() {
   }
 
   // Announce Unified Diagnostic & Identity Banner
-  BootBanner::dump(*this, nullptr);
+  BootBanner::dump(this->snapshot(), nullptr);
+}
+
+// Every timeouts::PERIODIC_HEALTH_DUMP_MS: commit the sampler / loop / rail windows and hand the
+// result to the streamer. The streamer never reaches into the modules itself.
+void OpenHVACCore::tick_health_telemetry(uint32_t now) {
+#ifdef USE_ESP32
+  if (now - this->last_health_ms_ < timeouts::PERIODIC_HEALTH_DUMP_MS) {
+    return;
+  }
+  this->last_health_ms_ = now;
+
+  const PlatformSnapshot snap = this->snapshot();
+  SystemHealthTelemetry health{};
+  this->health_.commit_windows(health);
+  health.loop = this->lifecycle_.commit_loop_window();
+  health.rail = this->power_monitor_.commit_voltage_window();
+  health.lifetime_min_heap = snap.health.min_free_heap;
+  health.task_stack_free = snap.health.task_stack_free;
+  health.lifetime_max_loop = snap.lifecycle.max_loop_ms;
+  health.voltage_dip_mv = snap.power.max_dip_mv;
+  health.core_temp_c = snap.health.core_temp_c;
+  health.uptime_sec = now / 1000;
+  health.framing_errors = snap.bus.framing_errors;
+  health.parity_errors = snap.bus.parity_errors;
+  health.fifo_overflows = snap.bus.fifo_overflows;
+  health.break_detects = snap.bus.break_detects;
+
+  this->telemetry_.on_health(now, health);
+#else
+  (void) now;
+#endif
+}
+
+PlatformSnapshot OpenHVACCore::snapshot() const {
+  PlatformSnapshot s;
+  s.power = this->power_monitor_.snapshot();
+  s.bus = this->bus_monitor_.snapshot();
+  s.lifecycle = this->lifecycle_.snapshot();
+  s.identity = this->identity_.snapshot();
+  s.health = this->health_.snapshot();
+  return s;
 }
 
 // ==============================================================================
@@ -209,7 +255,7 @@ void OpenHVACCore::handle_wifi_association(uint32_t now) {
   this->diag_server_.init(ports::DIAG_SERVER);
 
   // Announce Wi-Fi connection marker on UART0 console
-  BootBanner::dump_wifi_connected(*this, nullptr);
+  BootBanner::dump_wifi_connected(this->snapshot(), nullptr);
 #endif
 }
 

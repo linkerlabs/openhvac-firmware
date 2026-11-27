@@ -95,6 +95,7 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | `profile_mismatch` | latched | `expected`, `detected` | Boot verdicts |
 | `safe_recovery_cleared` | immediate | `slot`, `uptime_s` | Recovery cleared callback |
 | `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` | `rollback_boot_slot` service |
+| `ota_rejected` | immediate | `reason` (`no_descriptor`, `invalid_image`), `found_brand`, `running_brand` (informational; a different brand is never a rejection) | OTA-completed guard in `OtaSlotManager` |
 | `power_fault_triggered` / `power_fault_cleared` | debounced (2 s) | `dip_mv`, `supply_mv`, `reason` | `PowerMonitor::as_event()` every tick |
 | `bus_connected` / `bus_disconnected` | debounced (1 s) | `polarity_inverted`, `reason`, `bus_status` | `BusMonitor` link callback, and the latched HVAC-online confirmation |
 

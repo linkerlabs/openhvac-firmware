@@ -76,7 +76,7 @@ classDiagram
     }
     class PartitionInspector {
         <<static>>
-        +inspect_inactive_slot(brand)
+        +inspect_inactive_slot()
     }
     class SystemRtcStore {
         <<RTC_NOINIT, 44 B>>
@@ -209,10 +209,44 @@ waits 200 ms and restarts. The swapped-to image then runs as a trial like any ot
 4. Read the ESP-IDF app descriptor (version, date, project name, ELF SHA).
 5. Project name must be the canonical or the legacy OpenHVAC project name.
 6. Look for the OpenHVAC descriptor: first at the fixed offset `0x120`, then by scanning up to the first 1 MB.
-   If found, `is_official` is set and the brand must match the running brand (an `openhvac-` prefix is ignored; an
-   `unknown` running brand accepts anything). **If no descriptor is found, the image is accepted as a generic
-   legacy binary.**
+   The verdict is the pure function `evaluate_descriptor_verdict(descriptor_or_null, found_brand_out)`:
+   - **No descriptor: rejected** (`is_safe_to_boot=false`, reason `No OpenHVAC descriptor`, code `no_descriptor`).
+     Recovery for non-OpenHVAC images is USB or the factory jig only.
+   - Descriptor present: accepted, whatever the HVAC brand. OpenHVAC is a universal multi-brand dongle, so a
+     different-brand image (for example Mitsubishi firmware on a board that ran Hisense) is safe to boot and switching
+     brand is a supported operation over every path. `is_official` is set and `found_brand` records the trimmed brand
+     text (the 16-byte field is trimmed of space padding and never read past its 16 bytes) for logs and events only.
 7. All checks passed: `is_safe_to_boot`.
+
+Structural failures (steps 2 to 5) carry the code `invalid_image`. Only non-OpenHVAC images (no descriptor, wrong
+project name) and corrupt images are rejected; the brand never is. A recipe stored under another brand is ignored
+after a switch (see `hvac_bus_monitor_and_recipes.md`).
+
+#### Guard on the normal update paths (`OtaSlotManager::install_ota_guard`)
+
+Manual `rollback_boot_slot` is not the only way a new image becomes the boot target. ESPHome's native OTA (port 3232,
+what Home Assistant uses) and `web_server` OTA both call `esp_ota_set_boot_partition()` inside the backend `end()` and
+never consult the inspector. `OpenHVACCore::setup()` therefore registers a listener on ESPHome's global OTA callback
+(`ota::get_global_ota_callback()->add_global_state_listener`, enabled with `USE_OTA_STATE_LISTENER` from
+`components/openhvac_core/__init__.py`). On `OTA_COMPLETED`:
+
+1. Re-inspect the slot that was just written, bypassing the 10 s cache.
+2. If otadata now selects that slot and the inspection is not safe (`decide_ota_guard`), call
+   `esp_ota_set_boot_partition(running)`, erase the first 4 KB of the rejected slot so a later trial rollback cannot
+   fall back onto it, print one `fputs` line and dispatch the immediate `ota_rejected` event
+   (`reason` is `no_descriptor` or `invalid_image`; `found_brand`, `running_brand` are informational).
+3. Partition-table or bootloader OTAs leave otadata pointing at the running slot, so they are never reverted.
+
+Timing, from the 2026.10.2 sources: native OTA calls `notify_state_(OTA_COMPLETED)` synchronously on the main loop
+after `backend_->end()` and before `delay(100)` and `App.safe_reboot()` (`esphome/ota/ota_esphome.cpp`). `web_server`
+OTA calls `notify_state_deferred_(OTA_COMPLETED)` and schedules the reboot with `set_timeout(100)`
+(`web_server/ota/ota_web_server.cpp`); the scheduler drains the defer queue before timers, so the listener runs first.
+Cost: `esp_image_verify` over a roughly 1 MB image plus a 4 KB descriptor read, estimated at 100 to 300 ms (not
+measured on hardware), once per OTA, on the loop task.
+
+Limits: the OTA client already received a success response, so the device simply comes back on the old firmware;
+`ota_rejected` is the signal. The event is sent best effort before the reboot and is lost if the API client is not
+connected.
 
 `resolve_inactive_slot_status()` turns the result into `Ready for Swap`, `Empty / Unwritten`, `Condemned ...` or the
 specific rejection text.
@@ -319,7 +353,9 @@ driven by `production/docs/rogue_firmware_and_ota_rollback_testing.md`.
 - **Identity verdict does not verify the signature.** `signed` means "signature bytes present"; the factory jig verifies.
   See [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md).
 - **Naming.** The code and older material call this a "5-gate" model; there are eight ordered checks (§3.1).
-- **Missing descriptor is accepted.** A slot image without an OpenHVAC descriptor passes inspection as "legacy/generic". If cross-brand
-  protection must be airtight, require the descriptor for non-legacy builds.
+- **Missing descriptor (F-08): fixed.** An image without an OpenHVAC descriptor is rejected, and the normal OTA paths
+  are guarded by the OTA-completed listener (§3.3). Images from before the descriptor existed must be flashed over USB
+  or the jig.
 - **Inspection cost on the main loop.** The cache lasts 10 s, but each refresh still runs `esp_image_verify` and a 4 KB scan
   on the loop task. Refresh on demand (before a swap) and on a slot-change signal instead of on a polling timer.
+  The OTA-completed guard adds one uncached inspection per update.

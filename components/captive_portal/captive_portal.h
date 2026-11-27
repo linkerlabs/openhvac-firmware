@@ -13,6 +13,7 @@
 #include "esphome/core/preferences.h"
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "esphome/components/wifi/wifi_component.h"
+#include "portal_logic.h"
 
 namespace esphome::captive_portal {
 
@@ -49,23 +50,26 @@ class CaptivePortal final : public AsyncWebHandler, public Component, public wif
     this->connected_ssid_ = ssid.str();
   }
 
-  bool canHandle(AsyncWebServerRequest *request) const override {
-    if (request->method() != HTTP_GET) {
-      return false;
+  // Route decision lives in portal_logic.h (host-tested). POST is accepted for /wifisave only; GET /wifisave never
+  // saves credentials.
+  PortalRoute route_for(AsyncWebServerRequest *request) const {
+    PortalMethod method = PortalMethod::OTHER;
+    if (request->method() == HTTP_GET) {
+      method = PortalMethod::GET;
+    } else if (request->method() == HTTP_POST) {
+      method = PortalMethod::POST;
     }
-    if (this->active_) {
-      // In AP mode, handle all GET requests for captive portal detection
-      return true;
-    }
-    // In Station mode (connected to Wi-Fi), handle root, portal, and config
 #if defined(USE_ESP32)
     char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
     StringRef url = request->url_to(url_buf);
+    return decide_portal_route(method, url.c_str(), this->active_);
 #else
-    const auto &url = request->url();
+    return decide_portal_route(method, request->url().c_str(), this->active_);
 #endif
-    return url == ESPHOME_F("/") || url == ESPHOME_F("/index.html") ||
-           url == ESPHOME_F("/config.json") || url == ESPHOME_F("/wifisave");
+  }
+
+  bool canHandle(AsyncWebServerRequest *request) const override {
+    return this->route_for(request) != PortalRoute::NONE;
   }
 
   void handle_config(AsyncWebServerRequest *request);

@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  # Must match DEFAULT_ESPHOME_TAG in toolchain/config.py
+  ESPHOME_IMAGE: ghcr.io/esphome/esphome:2026.10.2
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m unittest discover -v tests
+
+  cpp-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: docker pull ${{ env.ESPHOME_IMAGE }}
+      - run: python -c "import sys; from toolchain.test_runner_cpp import run_cpp_unit_tests; sys.exit(run_cpp_unit_tests())"
+
+  config-check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        brand: [daikin, hisense, midea, mitsubishi, panasonic]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: docker pull ${{ env.ESPHOME_IMAGE }}
+      - run: python build.py --brand ${{ matrix.brand }} -a config --docker

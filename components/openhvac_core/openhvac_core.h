@@ -14,6 +14,8 @@
 #include "modules/hardware/hardware_identity.h"
 #include "modules/events/event_dispatcher.h"
 #include "modules/hardware/status_led_manager.h"
+#include "modules/platform_snapshot.h"
+#include "modules/utils/system_health.h"
 
 #include "openhvac_build_info.h"
 
@@ -49,12 +51,18 @@ class OpenHVACCore : public Component {
   const EventDispatcher &events() const { return this->event_dispatcher_; }
   StatusLedManager &led() { return this->status_led_; }
   const StatusLedManager &led() const { return this->status_led_; }
+  SystemHealthSampler &health() { return this->health_; }
+  const SystemHealthSampler &health() const { return this->health_; }
+
+  // 3. Platform snapshot: the only place that knows every module. Built on the stack on demand.
+  PlatformSnapshot snapshot() const;
 
  private:
   // Phase-driven lifecycle orchestrators
   void bootstrap_hardware();
   void wire_subsystems();
   void dispatch_boot_verdicts();
+  void tick_health_telemetry(uint32_t now);
 
   // Tick task handlers & state predicates
   void handle_wifi_association(uint32_t now);
@@ -72,6 +80,8 @@ class OpenHVACCore : public Component {
   SystemLifecycle lifecycle_{};
   EventDispatcher event_dispatcher_{};
   StatusLedManager status_led_{};
+  SystemHealthSampler health_{};
+  uint32_t last_health_ms_{0};
   bool wifi_rf_sampled_{false};
 };
 

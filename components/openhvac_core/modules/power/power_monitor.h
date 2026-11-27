@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <type_traits>
 #include "power_constants.h"
+#include "power_snapshot.h"
 #include "dc_signal_filter.h"
 #include "transient_valley_detector.h"
 #include "analog_noise_analyzer.h"
@@ -61,6 +62,9 @@ class PowerMonitor {
   bool is_fault() const;
   const char *get_target_name() const;
   float get_divider() const;
+
+  // Plain value copy for telemetry / banner consumers
+  PowerSnapshot snapshot() const;
 
   PowerFaultEvent as_event() const {
     return {

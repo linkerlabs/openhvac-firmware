@@ -115,6 +115,10 @@ void EventDispatcher::dispatch_slot_swap_initiated(const OtaSlotSwapInitiatedEve
   this->emit(OpenHvacEventType::OTA_SLOT_SWAP_INITIATED, evt);
 }
 
+void EventDispatcher::dispatch_ota_rejected(const OtaRejectedEvent &evt) {
+  this->emit(OpenHvacEventType::OTA_REJECTED, evt);
+}
+
 void EventDispatcher::dispatch_profile_mismatch(const ProfileMismatchEvent &evt) {
   this->mismatch_latch_.set(evt);
   if (this->is_api_connected()) {
@@ -159,6 +163,7 @@ template void EventDispatcher::emit<SafeRecoveryEnteredEvent>(OpenHvacEventType,
 template void EventDispatcher::emit<SafeRecoveryClearedEvent>(OpenHvacEventType, const SafeRecoveryClearedEvent &);
 template void EventDispatcher::emit<OtaSlotSwapInitiatedEvent>(OpenHvacEventType, const OtaSlotSwapInitiatedEvent &);
 template void EventDispatcher::emit<ProfileMismatchEvent>(OpenHvacEventType, const ProfileMismatchEvent &);
+template void EventDispatcher::emit<OtaRejectedEvent>(OpenHvacEventType, const OtaRejectedEvent &);
 template void EventDispatcher::emit<PowerFaultEvent>(OpenHvacEventType, const PowerFaultEvent &);
 template void EventDispatcher::emit<BusLinkEvent>(OpenHvacEventType, const BusLinkEvent &);
 

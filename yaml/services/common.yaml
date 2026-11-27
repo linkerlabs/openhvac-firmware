@@ -34,7 +34,7 @@ api:
       then:
         - api.respond:
             data: !lambda |-
-              openhvac_core::TelemetryDispatcher::populate_response(root, *id(core_system), subpath);
+              openhvac_core::TelemetryDispatcher::populate_response(root, id(core_system)->snapshot(), subpath);
     # Layered HVAC recipe: model-specific override on top of the brand's compiled UART profile.
     # overrides: bit0 baud, bit1 parity, bit2 stop_bits, bit3 inv_rx, bit4 inv_tx.
     # Only inversion (bits 3-4) is supported; the whole call is rejected otherwise.
