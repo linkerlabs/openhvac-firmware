@@ -175,6 +175,12 @@ def _parse_pin(val: str | None, default: int) -> int:
     return int(digits) if digits else default
 
 
+def resolve_official_flag(pipeline_flag: str, dirty: bool) -> int:
+    """A build is official only when the production pipeline asked for it AND the tree is clean."""
+    requested = pipeline_flag.strip().lower() in ("1", "true", "yes")
+    return 1 if requested and not dirty else 0
+
+
 def sync_build_info_header(board: str | None = None) -> Path:
     """
     Generates transient components/openhvac_core/build_info.h.
@@ -200,7 +206,7 @@ def sync_build_info_header(board: str | None = None) -> Path:
         pass
 
     header_path = REPO_ROOT / "components" / "openhvac_core" / "build_info.h"
-    official_flag = 1 if os.environ.get("OPENHVAC_OFFICIAL_BUILD", "").lower() in ("1", "true", "yes") else 0
+    official_flag = resolve_official_flag(os.environ.get("OPENHVAC_OFFICIAL_BUILD", ""), dirty_flag)
     content = f"""// Auto-generated build tracking header - DO NOT EDIT MANUALLY
 #pragma once
 
