@@ -30,6 +30,13 @@ struct RollbackDetectionResult {
 bool should_trigger_trial_rollback(bool is_trial_active, bool is_pending_verify, uint32_t unstable_reboot_count);
 const char *reset_reason_to_rollback_cause(uint32_t reset_code);
 
+// Pure decision: is a rollback signal real news for this boot?
+//  - rtc_pending: the RTC alert set by a failed trial (cleared once Home Assistant received the event).
+//  - other_slot_failed: otadata says the running image is VALID and the other slot is INVALID / ABORTED. That is
+//    persistent state: it stays true on EVERY later boot until the next OTA, so on its own it proves nothing about
+//    this boot. It counts only when the firmware history says the running image is new (stored SHA != running SHA).
+bool accept_rollback_signal(bool rtc_pending, bool image_is_new, bool other_slot_failed);
+
 // Pure decision for the OTA-completed guard: should the boot partition be reverted to the running slot?
 //  - boot_points_at_inactive_slot: otadata selects the slot the inspection looked at (an image was just activated).
 //    If it does not (e.g. a partition-table or bootloader OTA), there is nothing to revert.
@@ -62,7 +69,9 @@ class OtaSlotManager {
   // What the other slot holds, without inspecting: status PENDING until the first inspection has run.
   OtherSlotInfo get_other_slot_info() const;
   bool is_other_slot_inspected() const { return this->inspected_; }
-  // Identity of the image in the other slot (inspects now if still pending). False if it holds no OpenHVAC image.
+  // Identity of the image in the other slot, read from its headers only (no esp_image_verify, no SHA over the image).
+  // Used synchronously in setup, only when the firmware history says this image is new. Not kept as the boot's
+  // inspection (that is the full one, ~30 s after Wi-Fi). False if the slot holds no OpenHVAC image.
   bool read_other_slot_identity(FirmwareIdentity &out) const;
 
   // Checks whether the inactive slot is valid, compatible, and safe to boot
@@ -102,7 +111,8 @@ class OtaSlotManager {
   static uint32_t get_fail_reset_code();
   static bool evaluate_trial_boot(uint32_t unstable_reboot_count);
   static bool commit_stable_slot();
-  static RollbackDetectionResult detect_and_acknowledge_rollback();
+  // image_is_new: the firmware history says the running image has not been handled yet (see accept_rollback_signal).
+  static RollbackDetectionResult detect_and_acknowledge_rollback(bool image_is_new = true);
   static uint32_t get_rollback_count();
   static bool is_rollback_pending();
   static void acknowledge_rollback_alert();

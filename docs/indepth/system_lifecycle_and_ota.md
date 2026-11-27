@@ -187,7 +187,10 @@ sequenceDiagram
 (a brownout reset increments `brownout_count` instead, because electrical dips must not look like software bugs).
 At the next boot, `evaluate_trial_boot()` sees a trial with 2 or more unstable reboots, increments `rollback_count`,
 sets `pending_alert`, clears the trial latch and reverts to the previous slot. After the rollback the surviving
-image reports it (`detect_and_acknowledge_rollback()`), `rollback` event fires, and the alert is cleared on delivery.
+image reports it (`detect_and_acknowledge_rollback(image_is_new)`), `rollback` event fires, and the alert is cleared on delivery.
+The otadata state "running VALID, other slot INVALID/ABORTED" is persistent (it stays true on every later boot until the next
+OTA), so it is accepted only when the RTC alert is pending **or** the firmware history says the running image is new
+(`accept_rollback_signal()`); without that gate every later boot re-reported the rollback (finding F-33, fixed).
 
 **D. Crash loop on a committed image**: 3 or more unstable reboots with no trial. State becomes `SAFE_RECOVERY`:
 `OpenHVACCore` skips the bus monitor and diagnostic server, Wi-Fi is forced on (`RECOVERY_OVERRIDE`), and the OTA
@@ -269,14 +272,15 @@ The inactive slot only changes through an OTA, and an OTA reboots, so `OtaSlotMa
 | Caller | When | Cost |
 | :--- | :--- | :--- |
 | `OpenHVACCore::tick_other_slot_inspection` | one shot, 30 s after Wi-Fi association (`OTHER_SLOT_SCAN_DELAY_MS`) | one full inspection on the loop task |
-| `detect_firmware_change` | at boot, only when there is no history record (once in a device's life, see 3.5) | one full inspection in `setup()` |
+| `detect_firmware_change` | at boot, only when the running image is new to the history (see 3.5) | headers only (app descriptor + 80-byte OpenHVAC descriptor), a few hundred bytes of stack, no `esp_image_verify` |
 | `is_swap_ready()`, `execute_safe_slot_swap()`, slot getters | when the user asks; they inspect now if still pending | one full inspection if not done yet |
 | OTA-completed guard | after an OTA | headers-only, never cached |
 
 Until the first inspection the other slot reports `pending`. The result is exposed as `OtherSlotInfo` (fixed char arrays:
 slot label, status `pending | bootable | empty | invalid | condemned`, and brand, version, commit, build time, official flag
 when an OpenHVAC descriptor was read) through `PlatformSnapshot::history` into the `history` telemetry subpath and the boot
-banner. A condemned slot is reported without brand details because the inspection stops at the condemned check.
+banner. A condemned slot is still reported with its brand details (its headers are read; it is just never safe to boot): after a
+rollback it holds the image that failed, and `firmware_changed kind=rollback` names it in `from_*`.
 
 ### 3.4 RTC Store Semantics
 
@@ -296,31 +300,42 @@ OTA guard, consumed once at the next boot to re-send `ota_rejected` with `after_
 
 OpenHVAC is a universal multi-brand dongle, so after every firmware change Home Assistant needs to know what changed.
 
-**NVS record.** Namespace `fw_history`, key `last_boot`: an 83-byte packed `FirmwareHistoryRecord` (`magic 'F'`, `record_ver 2`,
-`brand[16]`, `version[24]`, `commit[16]`, `sha[17]`, `build_time u32`, CRC-32 over the preceding bytes). `sha` is the image build SHA:
-the first 8 bytes of `esp_app_desc_t::app_elf_sha256` as 16 lowercase hex chars (the value the banner prints as "Firmware Build SHA";
-every `-dirty` desk build has the same commit, so the SHA is what tells builds apart). A version-1 record (66 bytes, no SHA) still loads
-with an unknown (empty) SHA and is rewritten once. A record with a wrong length, magic, version or CRC counts as "no record". It is read in `OpenHVACCore::detect_firmware_change()` (after `wire_subsystems`, before
-the boot banner) and the running identity is written **only if it differs** from the record (brand, version, commit or build SHA), so a
-normal reboot never touches flash. The running identity comes from the build macros and `system_info::get_build_epoch()`.
+**One NVS value.** Namespace `fw_history`, key `last_sha`, a native `u64` (`nvs_set_u64` / `nvs_get_u64`): the first 8 bytes of the
+running image's `esp_app_desc_t::app_elf_sha256` (the same SHA as `FirmwareIdentity::sha`, 16 lowercase hex chars; the banner prints
+it as "Firmware Build SHA"). It means only "which image did I already handle?", so a one-shot event is not repeated. There is no
+record, no version byte and no CRC; never add record versioning. Everything else ("from" brand, version, commit, SHA, build time)
+comes from the **other OTA slot**, which always holds the previous firmware: after an OTA it is the old image, after a bootloader
+rollback it is the image that failed, after `rollback_boot_slot` it is the image the user left. The other slot is read with headers
+only (`OtaSlotManager::read_other_slot_identity`, app descriptor + the 80-byte descriptor at 0x120, a few hundred bytes of stack) and
+**only when the stored SHA differs from the running SHA or the key does not exist**; a normal reboot reads one NVS key and nothing else.
+The key is read first in `OpenHVACCore::setup()` (`load_firmware_history()`, because the lifecycle needs the verdict during its own
+setup), classified in `detect_firmware_change()` (after `wire_subsystems`, before the boot banner), and written only when it differs,
+so a normal reboot never touches flash.
 
 **Classification** (`classify_firmware_change`, pure and table-tested in `tests/cpp/test_firmware_history.cpp`), first match wins:
 
 | # | Rule | Kind | `from` |
 | :-: | :--- | :--- | :--- |
-| 1 | the lifecycle detected a rollback | `rollback` | the record (the image that failed) |
-| 2 | RTC `revert_pending` (manual `rollback_boot_slot`) | `revert` | the record (the image the user left) |
-| 3 | no record, other slot holds an OpenHVAC image | rules 4 to 7 against the other slot | other slot |
-| 3 | no record, no image in the other slot | `first_install` | none |
-| 4 | brand differs (normalized: lower case, `openhvac-` stripped) | `brand_switch` (wins even if the version also differs) | record |
-| 5 | SemVer greater / lower (full SemVer 2.0 precedence, `v` prefix and build metadata ignored) | `update` / `downgrade` | record |
-| 6 | same version (or not SemVer), and (different commit **or** both SHAs known and different) | `rebuild` | record |
-| 7 | identical (equal SHA whenever both SHAs are known; an unknown SHA never counts as different) | `none` (no event) | none |
+| 1 | stored SHA == running SHA (already handled) | `none` (no event; rollback / revert flags are NOT reported again) | none |
+| 2 | the lifecycle detected a rollback | `rollback` | other slot (the image that failed) |
+| 3 | RTC `revert_pending` (manual `rollback_boot_slot`) | `revert` | other slot (the image the user left) |
+| 4 | other slot holds no OpenHVAC image (fresh device, empty or foreign slot) | `first_install` | none |
+| 5 | brand differs (normalized: lower case, `openhvac-` stripped) | `brand_switch` (wins even if the version also differs) | other slot |
+| 6 | SemVer greater / lower (full SemVer 2.0 precedence, `v` prefix and build metadata ignored) | `update` / `downgrade` | other slot |
+| 7 | same version (or not SemVer), and (different commit **or** different SHA) | `rebuild` | other slot |
+| 8 | identical | `none` (no event) | none |
+
+Rule 1 is the dedupe. "No key but the other slot holds a valid image" (a board that ran older firmware) is rules 5 to 8 against that
+slot. The SHA is always known for the running image and for any OpenHVAC image in the other slot, so there is no "unknown SHA" case.
 
 `0.1.0-alpha.6 < 0.1.0-alpha.10 < 0.1.0-beta < 0.1.0`. Versions that do not parse as SemVer fall through to the commit check.
 
-**Brand switch cleanup.** The one call site is `OpenHVACCore::detect_firmware_change()`:
-`change.recipe_cleared = this->bus_monitor_.forget_recipe_of_previous_brand();` (see `hvac_bus_monitor_and_recipes.md`).
+**Brand switch cleanup.** The history does not touch the saved recipe. The new brand runs its trial on the compiled base (a recipe
+of another brand is never applied: brand tag mismatch). When the image is committed (probation passed), the one call site
+`OpenHVACCore::on_image_committed()` (the lifecycle's stability callback) runs `bus_monitor_.erase_recipe_of_other_brand()`: a record
+whose brand tag differs from the running brand is erased and the separate `recipe_cleared` event is latched; a recipe applied from
+Home Assistant during the trial carries the new tag and survives. This is self-healing and independent of the history kind (see
+`hvac_bus_monitor_and_recipes.md`).
 
 **Reporting.** The change is announced by the latched `firmware_changed` event (once per boot, held until Home Assistant
 connects), stored in `PlatformSnapshot::history.last_change` for the `history` telemetry subpath, and printed in the boot banner

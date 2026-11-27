@@ -40,7 +40,7 @@ telemetry fetch after every boot and makes identity correct the moment the board
 | `recipe_caps`, `contract_version` | capability gating |
 | `recipe`, `recipe_src`, `recipe_ovr`, `uart_cfg`, `baud` | the active connection recipe at boot |
 | `reset_reason`, `boot_count` | why/how often it booted |
-| `kind`, `from_brand`, `from_version`, `from_commit`, `recipe_cleared` | **optional merge** with `firmware_changed` (1.3 of the earlier handoff) |
+| `kind`, `from_brand`, `from_version`, `from_commit`, `from_sha` | **optional merge** with `firmware_changed` (1.3 of the earlier handoff); `recipe_cleared` is its own event now |
 
 Proposal: merge `firmware_changed` into `device_boot` (one event, `kind` always present, `none` when nothing changed). HA is
 simpler with one boot event. If keeping both is easier for the firmware, HA will handle both; the same data must still

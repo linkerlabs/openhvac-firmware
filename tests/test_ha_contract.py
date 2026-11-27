@@ -214,7 +214,8 @@ class TestHaContract(unittest.TestCase):
         for struct, (keys, _cond) in parse_event_payloads(events_h).items():
             capacity = special.get(struct, default)
             self.assertLessEqual(2 + len(keys), capacity, f"{struct}: {2 + len(keys)} entries exceed payload capacity {capacity}")
-        self.assertEqual(special.get("FirmwareChangedEvent"), 9)
+        # firmware_changed fits the default capacity (8): recipe_cleared is its own event now
+        self.assertIsNone(special.get("FirmwareChangedEvent"))
 
     def test_firmware_changed_and_history_carry_the_build_sha(self):
         self.assertIn("from_sha", self.contract["events"]["types"]["firmware_changed"]["keys"])

@@ -178,12 +178,17 @@ A recipe is a model-specific **override** of the brand's compiled UART profile. 
   the whole call otherwise. Only inversion overrides (mask bits 3-4) are supported; baud/parity/stop overrides
   (`UART_FORMAT`, `recipe_caps` bit1) are not implemented yet. It merges, applies live, then persists one record.
 - **`reset_config()`** erases the record and applies the **compiled base** live.
-- **Load (`setup()`).** Brand tag mismatch -> record ignored. v1 record (no brand tag) -> ignored, so it can never leak across a brand switch.
-- **Brand switch.** A recipe belongs to the brand it was saved under. When the firmware-history check detects a
-  `brand_switch` at boot, `forget_recipe_of_previous_brand()` (one call site, `OpenHVACCore::detect_firmware_change`) erases the
-  stored record (namespace `hvac_cfg`, key `recipe`) and falls back to the compiled base; it returns whether a record existed,
-  which becomes `recipe_cleared` in the `firmware_changed` event and the `history` telemetry. Ignoring it by brand tag
-  (above) stays as a safety net. Host test: `test_forget_recipe_of_previous_brand`.
+- **Load (`setup()`).** Wrong size, magic, version or brand tag -> record not applied (no legacy formats).
+- **Brand switch.** A recipe belongs to the brand it was saved under (the CRC-8 brand tag; the host test
+  `test_every_brand_slug_has_a_distinct_recipe_tag` and `tests/test_brand_tags.py` guard against two brands sharing a tag).
+  The trial boot of the new brand does **not** erase anything: the foreign record is simply never applied, so the new brand runs on
+  the compiled base. At the probation commit (the lifecycle's stability callback, one call site:
+  `OpenHVACCore::on_image_committed()`), `erase_recipe_of_other_brand()` erases the record (namespace `hvac_cfg`, key `recipe`) if
+  and only if it exists and does not belong to the running brand; it returns whether it erased, and then the `recipe_cleared`
+  event (`brand`, `reason: brand_switch`) is latched and the `history` telemetry key `recipe_cleared` is true for this boot. A
+  recipe applied from Home Assistant during the 30 s trial carries the new brand's tag and survives. No history kind is involved,
+  so the cleanup is self-healing. Host tests: `test_erase_recipe_of_other_brand_only_erases_a_foreign_record`,
+  `test_recipe_applied_during_the_trial_survives_the_commit`.
 - **Faults.** `POLARITY_INVERTED` / `polarity_reversed` come from break-detect errors only, so an inverted recipe on a
   healthy bus reports `synced`.
 

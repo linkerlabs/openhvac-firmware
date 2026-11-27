@@ -271,8 +271,8 @@ TEST_CASE(test_banner_shows_firmware_change_and_other_slot_lines) {
   // A detected update and an inspected other slot
   PlatformSnapshot snap = f.snap();
   FirmwareIdentity before = make_firmware_identity("hisense", "0.1.0-alpha.5", "abc1234", 0, "cab92a4b00000000");
-  snap.history.last_change = classify_firmware_change(&before, make_firmware_identity("hisense", "0.1.0-alpha.6", "c71e371", 0),
-                                                      nullptr, false, false);
+  snap.history.last_change = classify_firmware_change(
+      nullptr, make_firmware_identity("hisense", "0.1.0-alpha.6", "c71e371", 0, "50b7150d00000000"), &before, false, false);
   SlotInspectionResult other;
   other.inactive_slot = "ota_1";
   other.is_safe_to_boot = true;

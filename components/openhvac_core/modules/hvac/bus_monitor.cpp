@@ -101,12 +101,14 @@ void BusMonitor::reset_config() {
   this->apply_live();
 }
 
-bool BusMonitor::forget_recipe_of_previous_brand() {
+bool BusMonitor::erase_recipe_of_other_brand() {
   HvacRecipeRecord rec{};
   size_t len = 0;
-  const bool had_record = this->store().read(rec, len);
-  this->reset_config();  // erases the record (namespace hvac_cfg, key recipe) and applies the compiled base live
-  return had_record;
+  if (!this->store().read(rec, len) || !recipe_record_is_foreign(rec, len, this->brand_tag_)) {
+    return false;  // nothing saved, or the saved recipe belongs to this brand (e.g. applied from HA during the trial)
+  }
+  // Mismatched records were never applied (load_recipe), so the running profile is already the compiled base.
+  return this->store().erase();
 }
 
 void BusMonitor::poll() {

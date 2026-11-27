@@ -88,6 +88,17 @@ Full spec was in the session scratchpad (`wp_history_spec.md`, may be gone). Sum
 - OTA-related changes are only "board-tested" after two OTAs: one ONTO the new firmware and one FROM it.
 - (Add both to `architecture_audit_status.md` §6 Process when the fix lands.)
 
+## WP-HIST-2 (history simplification) - DONE, pending board test
+- NVS `fw_history/last_sha` (u64, first 8 bytes of `app_elf_sha256`) replaces the 83-byte `last_boot` blob (record, CRC, V1 loader deleted;
+  an old `last_boot` key on a bench board is simply ignored). All "from" details come from the other slot's headers (read only when the stored
+  SHA differs / no key). Classification rule 1: stored == running -> `none`.
+- Fixes the rollback-repeat bug (F-33): persistent otadata rollback state is accepted only with the RTC alert or a new image.
+- Recipe: not erased on the trial boot; erased at the probation commit if its brand tag mismatches (`OpenHVACCore::on_image_committed`),
+  new latched event `recipe_cleared {brand, reason}`; `recipe_cleared` removed from `firmware_changed`, kept (bool) in `history` telemetry.
+- Condemned slots now report their headers (the failed image after a rollback is named in `from_*`).
+- Board test: OTA onto/from, forced rollback then 2 reboots (expect exactly one `firmware_changed kind=rollback`), Hisense<->Mitsubishi
+  (expect `brand_switch` at boot and `recipe_cleared` ~30 s later only if a recipe was saved).
+
 ## Next steps, in order
 1. DONE: WP-HIST + 3 fixes reviewed and merged (guard reads headers only; latched events own strings via FixedText).
 2. Tests + both compiles; owner board test: two OTAs (onto and from), no panic; `openhvac.perf` markers in single-digit

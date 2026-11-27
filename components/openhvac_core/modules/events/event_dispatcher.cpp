@@ -85,6 +85,13 @@ void EventDispatcher::on_client_connected() {
 #endif
   });
 
+  this->recipe_cleared_latch_.flush([this](const RecipeClearedEvent &e) {
+    this->emit(OpenHvacEventType::RECIPE_CLEARED, e);
+#ifdef USE_ESP32
+    ESP_LOGI(TAG, "Dispatched pending recipe cleared event to Home Assistant (brand: %s)", e.brand.c_str());
+#endif
+  });
+
   this->ota_rejected_latch_.flush([this](const OtaRejectedEvent &e) {
     this->emit(OpenHvacEventType::OTA_REJECTED, e);
 #ifdef USE_ESP32
@@ -151,6 +158,13 @@ void EventDispatcher::dispatch_firmware_changed(const FirmwareChangedEvent &evt)
   }
 }
 
+void EventDispatcher::dispatch_recipe_cleared(const RecipeClearedEvent &evt) {
+  this->recipe_cleared_latch_.set(evt);
+  if (this->is_api_connected()) {
+    this->on_client_connected();
+  }
+}
+
 void EventDispatcher::dispatch_profile_mismatch(const ProfileMismatchEvent &evt) {
   this->mismatch_latch_.set(evt);
   if (this->is_api_connected()) {
@@ -197,6 +211,7 @@ template void EventDispatcher::emit<OtaSlotSwapInitiatedEvent>(OpenHvacEventType
 template void EventDispatcher::emit<ProfileMismatchEvent>(OpenHvacEventType, const ProfileMismatchEvent &);
 template void EventDispatcher::emit<OtaRejectedEvent>(OpenHvacEventType, const OtaRejectedEvent &);
 template void EventDispatcher::emit<FirmwareChangedEvent>(OpenHvacEventType, const FirmwareChangedEvent &);
+template void EventDispatcher::emit<RecipeClearedEvent>(OpenHvacEventType, const RecipeClearedEvent &);
 template void EventDispatcher::emit<PowerFaultEvent>(OpenHvacEventType, const PowerFaultEvent &);
 template void EventDispatcher::emit<BusLinkEvent>(OpenHvacEventType, const BusLinkEvent &);
 
@@ -208,6 +223,7 @@ void EventDispatcher::reset() {
   this->mismatch_latch_.reset();
   this->firmware_changed_latch_.reset();
   this->ota_rejected_latch_.reset();
+  this->recipe_cleared_latch_.reset();
   this->power_fault_debouncer_.reset();
   this->bus_link_debouncer_.reset();
   this->sink_ = nullptr;

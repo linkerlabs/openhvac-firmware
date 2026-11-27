@@ -38,16 +38,6 @@ void copy_text(char *dst, size_t capacity, const char *src) {
   dst[n] = '\0';
 }
 
-// Copy of a fixed-size field that may lack a terminator: reads at most src_capacity bytes.
-static void copy_field(char *dst, size_t capacity, const char *src, size_t src_capacity) {
-  size_t n = 0;
-  while (n + 1 < capacity && n < src_capacity && src[n] != '\0') {
-    dst[n] = src[n];
-    n++;
-  }
-  dst[n] = '\0';
-}
-
 FirmwareIdentity make_firmware_identity(const char *brand, const char *version, const char *commit,
                                         uint32_t build_time, const char *sha) {
   FirmwareIdentity id;
@@ -63,17 +53,36 @@ static bool is_same_brand(const FirmwareIdentity &a, const FirmwareIdentity &b) 
   return normalize_brand(a.brand, sizeof(a.brand)) == normalize_brand(b.brand, sizeof(b.brand));
 }
 
-bool is_same_firmware(const FirmwareIdentity &a, const FirmwareIdentity &b) {
-  return is_same_brand(a, b) && strcmp(a.version, b.version) == 0 && strcmp(a.commit, b.commit) == 0;
-}
+static bool sha_differs(const FirmwareIdentity &a, const FirmwareIdentity &b) { return strcmp(a.sha, b.sha) != 0; }
 
-// Two build SHAs disagree only when both are known: an unknown SHA (v1 record, unreadable image) proves nothing.
-static bool sha_differs(const FirmwareIdentity &a, const FirmwareIdentity &b) {
-  return a.has_sha() && b.has_sha() && strcmp(a.sha, b.sha) != 0;
-}
-
-bool is_same_image(const FirmwareIdentity &a, const FirmwareIdentity &b) {
-  return is_same_firmware(a, b) && !sha_differs(a, b);
+bool sha_hex_to_stamp(const char *sha_hex, uint64_t &out) {
+  if (sha_hex == nullptr) {
+    return false;
+  }
+  uint64_t value = 0;
+  size_t n = 0;
+  for (; sha_hex[n] != '\0'; n++) {
+    const char c = sha_hex[n];
+    uint32_t digit;
+    if (c >= '0' && c <= '9') {
+      digit = static_cast<uint32_t>(c - '0');
+    } else if (c >= 'a' && c <= 'f') {
+      digit = static_cast<uint32_t>(c - 'a' + 10);
+    } else if (c >= 'A' && c <= 'F') {
+      digit = static_cast<uint32_t>(c - 'A' + 10);
+    } else {
+      return false;
+    }
+    if (n >= 16) {
+      return false;
+    }
+    value = (value << 4) | digit;
+  }
+  if (n != 16) {
+    return false;
+  }
+  out = value;
+  return true;
 }
 
 // ==============================================================================
@@ -269,14 +278,14 @@ static FirmwareChange make_change(FirmwareChangeKind kind, const FirmwareIdentit
   return change;
 }
 
-// Rules 4-7: how does the running image differ from the one that ran before it?
+// Rules 5-8: how does the running image differ from the one that ran before it?
 static FirmwareChange compare_images(const FirmwareIdentity &before, const FirmwareIdentity &running) {
-  // Rule 4: a different HVAC brand is the most important change, even if the version moved as well.
+  // Rule 5: a different HVAC brand is the most important change, even if the version moved as well.
   if (!is_same_brand(before, running)) {
     return make_change(FirmwareChangeKind::BRAND_SWITCH, &before);
   }
 
-  // Rule 5: same brand, so the version decides. Versions that are not SemVer fall through to the commit check.
+  // Rule 6: same brand, so the version decides. Versions that are not SemVer fall through to the build check.
   SemVer before_ver;
   SemVer running_ver;
   if (parse_semver(before.version, before_ver) && parse_semver(running.version, running_ver)) {
@@ -285,36 +294,46 @@ static FirmwareChange compare_images(const FirmwareIdentity &before, const Firmw
     if (order < 0) return make_change(FirmwareChangeKind::DOWNGRADE, &before);
   }
 
-  // Rule 6: same version, different build (typical for development builds): another commit, or the same commit
-  // (every "-dirty" desk build) with a different image build SHA. An unknown SHA never counts as different.
+  // Rule 7: same version, different build (typical for development builds): another commit, or the same commit
+  // (every "-dirty" desk build) with a different image build SHA.
   if (strcmp(before.commit, running.commit) != 0 || sha_differs(before, running)) {
     return make_change(FirmwareChangeKind::REBUILD, &before);
   }
 
-  // Rule 7: nothing changed (brand, version, commit and, when both are known, SHA all equal).
+  // Rule 8: nothing changed (brand, version, commit and SHA all equal).
   return make_change(FirmwareChangeKind::NONE, nullptr);
 }
 
-FirmwareChange classify_firmware_change(const FirmwareIdentity *previous, const FirmwareIdentity &running,
-                                        const FirmwareIdentity *other_slot, bool rolled_back, bool manual_revert) {
-  const FirmwareIdentity *before = (previous != nullptr && !previous->is_empty()) ? previous : nullptr;
+bool is_new_image_since_last_boot(const uint64_t *stored_stamp, const FirmwareIdentity &running) {
+  uint64_t running_stamp = 0;
+  if (stored_stamp == nullptr || !sha_hex_to_stamp(running.sha, running_stamp)) {
+    return true;  // no key, or an image whose SHA cannot be read: cannot prove it was handled
+  }
+  return *stored_stamp != running_stamp;
+}
 
-  // Rule 1: the bootloader fell back from an image that failed its trial. The record still names that image.
+FirmwareChange classify_firmware_change(const uint64_t *stored_stamp, const FirmwareIdentity &running,
+                                        const FirmwareIdentity *other_slot, bool rolled_back, bool manual_revert) {
+  // Rule 1: this exact image already ran last time. Nothing to report, and a rollback/revert flag from persistent
+  // state must not fire again.
+  if (!is_new_image_since_last_boot(stored_stamp, running)) {
+    return make_change(FirmwareChangeKind::NONE, nullptr);
+  }
+
+  const FirmwareIdentity *before = (other_slot != nullptr && !other_slot->is_empty()) ? other_slot : nullptr;
+
+  // Rule 2: the bootloader fell back from an image that failed its trial; that image still sits in the other slot.
   if (rolled_back) {
     return make_change(FirmwareChangeKind::ROLLBACK, before);
   }
 
-  // Rule 2: the user asked for the other slot (rollback_boot_slot). The record names the image they left.
+  // Rule 3: the user asked for the other slot (rollback_boot_slot); the image they left is in the other slot.
   if (manual_revert) {
     return make_change(FirmwareChangeKind::REVERT, before);
   }
 
-  // Rule 3: no record yet. A board that ran older firmware still has that image in the other slot, so compare with it
-  // instead of reporting a false first install.
+  // Rule 4: nothing known ran before (fresh device, or the other slot is empty / not an OpenHVAC image).
   if (before == nullptr) {
-    if (other_slot != nullptr && !other_slot->is_empty()) {
-      return compare_images(*other_slot, running);
-    }
     return make_change(FirmwareChangeKind::FIRST_INSTALL, nullptr);
   }
 
@@ -396,9 +415,6 @@ FirmwareChangedEvent build_firmware_changed_event(const FirmwareChange &change, 
     evt.from_commit = change.from.commit;
     evt.from_sha = change.from.sha;
   }
-  // recipe_cleared travels only with a brand switch: it is the only change that erases a recipe.
-  evt.is_brand_switch = (change.kind == FirmwareChangeKind::BRAND_SWITCH);
-  evt.recipe_cleared = change.recipe_cleared;
   return evt;
 }
 
@@ -431,106 +447,41 @@ void format_other_slot_summary(const OtherSlotInfo &info, char *buf, size_t cap)
 }
 
 // ==============================================================================
-// 3. NVS record
+// 3. The NVS stamp
 // ==============================================================================
-
-uint32_t crc32_ieee(const uint8_t *data, size_t len) {
-  uint32_t crc = 0xFFFFFFFFu;
-  for (size_t i = 0; i < len; i++) {
-    crc ^= data[i];
-    for (int bit = 0; bit < 8; bit++) {
-      crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-    }
-  }
-  return ~crc;
-}
-
-static uint32_t record_crc(const FirmwareHistoryRecord &rec) {
-  return crc32_ieee(reinterpret_cast<const uint8_t *>(&rec), offsetof(FirmwareHistoryRecord, crc));
-}
-
-FirmwareHistoryRecord serialize_history_record(const FirmwareIdentity &identity) {
-  FirmwareHistoryRecord rec;
-  memset(&rec, 0, sizeof(rec));
-  rec.magic = HISTORY_RECORD_MAGIC;
-  rec.record_ver = HISTORY_RECORD_VER;
-  copy_text(rec.brand, sizeof(rec.brand), identity.brand);
-  copy_text(rec.version, sizeof(rec.version), identity.version);
-  copy_text(rec.commit, sizeof(rec.commit), identity.commit);
-  copy_text(rec.sha, sizeof(rec.sha), identity.sha);
-  rec.build_time = identity.build_time;
-  rec.crc = record_crc(rec);
-  return rec;
-}
-
-bool deserialize_history_record(const FirmwareHistoryRecord &rec, size_t record_len, FirmwareIdentity &out) {
-  FirmwareIdentity id;
-  if (record_len == HISTORY_RECORD_V1_LEN) {
-    // Version 1: the same fields without the SHA, which stays empty (unknown).
-    FirmwareHistoryRecordV1 v1;
-    memcpy(&v1, &rec, sizeof(v1));
-    if (v1.magic != HISTORY_RECORD_MAGIC || v1.record_ver != 1) return false;
-    if (v1.crc != crc32_ieee(reinterpret_cast<const uint8_t *>(&v1), offsetof(FirmwareHistoryRecordV1, crc))) {
-      return false;
-    }
-    copy_field(id.brand, sizeof(id.brand), v1.brand, sizeof(v1.brand));
-    copy_field(id.version, sizeof(id.version), v1.version, sizeof(v1.version));
-    copy_field(id.commit, sizeof(id.commit), v1.commit, sizeof(v1.commit));
-    id.build_time = v1.build_time;
-    out = id;
-    return true;
-  }
-  if (record_len != sizeof(FirmwareHistoryRecord)) return false;
-  if (rec.magic != HISTORY_RECORD_MAGIC || rec.record_ver != HISTORY_RECORD_VER) return false;
-  if (rec.crc != record_crc(rec)) return false;
-
-  // The CRC passed, but never trust a string without a terminator: read each field only up to its own size.
-  copy_field(id.brand, sizeof(id.brand), rec.brand, sizeof(rec.brand));
-  copy_field(id.version, sizeof(id.version), rec.version, sizeof(rec.version));
-  copy_field(id.commit, sizeof(id.commit), rec.commit, sizeof(rec.commit));
-  copy_field(id.sha, sizeof(id.sha), rec.sha, sizeof(rec.sha));
-  id.build_time = rec.build_time;
-  out = id;
-  return true;
-}
 
 namespace {
 
 class NvsFirmwareHistoryStore : public FirmwareHistoryStore {
  public:
-  bool read(FirmwareHistoryRecord &rec, size_t &len) override {
+  bool read(uint64_t &stamp) override {
 #ifdef USE_ESP32
     nvs_handle_t handle;
     if (nvs_open(FirmwareHistory::NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
       return false;
     }
-    size_t stored_size = 0;
-    esp_err_t err = nvs_get_blob(handle, FirmwareHistory::KEY_LAST_BOOT, nullptr, &stored_size);
-    // Current (v2) and version-1 records are both accepted; deserialize_history_record() tells them apart by length.
-    if (err != ESP_OK || (stored_size != sizeof(rec) && stored_size != HISTORY_RECORD_V1_LEN)) {
-      nvs_close(handle);
+    uint64_t value = 0;
+    const esp_err_t err = nvs_get_u64(handle, FirmwareHistory::KEY_LAST_SHA, &value);
+    nvs_close(handle);
+    if (err != ESP_OK) {
       return false;
     }
-    memset(&rec, 0, sizeof(rec));
-    len = stored_size;
-    err = nvs_get_blob(handle, FirmwareHistory::KEY_LAST_BOOT, &rec, &len);
-    nvs_close(handle);
-    return err == ESP_OK;
+    stamp = value;
+    return true;
 #else
-    (void) rec;
-    (void) len;
+    (void) stamp;
     return false;
 #endif
   }
 
-  bool write(const FirmwareHistoryRecord &rec) override {
+  bool write(uint64_t stamp) override {
 #ifdef USE_ESP32
     nvs_handle_t handle;
     if (nvs_open(FirmwareHistory::NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {
       ESP_LOGE(TAG, "Failed to open NVS namespace '%s' for writing", FirmwareHistory::NAMESPACE);
       return false;
     }
-    esp_err_t err = nvs_set_blob(handle, FirmwareHistory::KEY_LAST_BOOT, &rec, sizeof(rec));
+    esp_err_t err = nvs_set_u64(handle, FirmwareHistory::KEY_LAST_SHA, stamp);
     if (err == ESP_OK) {
       err = nvs_commit(handle);
     }
@@ -540,7 +491,7 @@ class NvsFirmwareHistoryStore : public FirmwareHistoryStore {
     }
     return err == ESP_OK;
 #else
-    (void) rec;
+    (void) stamp;
     return false;
 #endif
   }
@@ -553,22 +504,18 @@ FirmwareHistoryStore &FirmwareHistory::nvs_store() {
   return store;
 }
 
-bool FirmwareHistory::load_previous(FirmwareIdentity &out) {
-  FirmwareHistoryRecord rec{};
-  size_t len = 0;
-  if (!this->store().read(rec, len)) {
-    return false;
-  }
-  return deserialize_history_record(rec, len, out);
-}
+bool FirmwareHistory::load_last_stamp(uint64_t &out) { return this->store().read(out); }
 
-bool FirmwareHistory::remember_running(const FirmwareIdentity &running, const FirmwareIdentity *previous) {
+bool FirmwareHistory::remember_running(const FirmwareIdentity &running, const uint64_t *stored) {
+  uint64_t running_stamp = 0;
+  if (!sha_hex_to_stamp(running.sha, running_stamp)) {
+    return false;  // an image without a readable SHA cannot be remembered
+  }
   // Why: a normal reboot runs the same image, and flash writes are a finite resource.
-  // A version-1 record has no SHA, so one write upgrades it; an unchanged image never writes again.
-  if (previous != nullptr && is_same_image(*previous, running) && strcmp(previous->sha, running.sha) == 0) {
+  if (stored != nullptr && *stored == running_stamp) {
     return false;
   }
-  return this->store().write(serialize_history_record(running));
+  return this->store().write(running_stamp);
 }
 
 }  // namespace openhvac_core

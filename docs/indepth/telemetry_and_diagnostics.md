@@ -225,7 +225,7 @@ Request/response only: `api.respond` with the subpath as the key. Every slice is
 | `power` | Rail, dip, noise, calibration | 512 B | On demand |
 | `bus` | Bus verdict, baud, error counters | 512 B | On demand |
 | `system` | Boot/brownout counts, heap, RSSI, temperature | 512 B | On demand |
-| `history` | Other-slot image (slot, status, brand, version, commit, build time, official) and the firmware change detected at this boot (`last_change`, `changed_from_*`, `recipe_cleared`); about 380 B worst case | 512 B | On demand |
+| `history` | Other-slot image (slot, status, brand, version, commit, build time, official) and the firmware change detected at this boot (`last_change`, `changed_from_*`, `recipe_cleared` = this boot's commit-time erase); about 380 B worst case | 512 B | On demand |
 
 An unknown subpath returns `{"error": "unknown_subpath", "requested": ...}` and logs a warning. There is
 deliberately **no** composite `all` slice.

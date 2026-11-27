@@ -182,8 +182,7 @@ HistoryTelemetrySlice HistoryTelemetrySlice::capture(const PlatformSnapshot &sna
     copy_text(slice.changed_from_commit, sizeof(slice.changed_from_commit), change.from.commit);
     copy_text(slice.changed_from_sha, sizeof(slice.changed_from_sha), change.from.sha);
   }
-  slice.is_brand_switch = (change.kind == FirmwareChangeKind::BRAND_SWITCH);
-  slice.recipe_cleared = change.recipe_cleared;
+  slice.recipe_cleared = snap.history.recipe_cleared;
   return slice;
 }
 

@@ -118,11 +118,18 @@ HvacProtocolConfig merge_recipe(const HvacProtocolConfig &base, const HvacRecipe
 HvacRecipeRecord serialize_recipe_record(const HvacRecipeOverride &ovr, const HvacProtocolConfig &base,
                                          uint8_t brand_tag);
 
+// The CRC-8 brand tag the record was saved under (bits 24..31 of `flags`).
+inline uint8_t recipe_record_brand_tag(const HvacRecipeRecord &rec) {
+  return static_cast<uint8_t>(rec.flags >> HVAC_FLAG_BRAND_SHIFT);
+}
+
 // Returns true when the record yields an active override for `brand_tag`.
-// Brand mismatch, bad magic/version, or no effective override => false and `out` untouched.
-// v1 records (no brand tag) are never applied.
+// Wrong size, bad magic/version, brand mismatch, or no effective override => false and `out` untouched.
 bool deserialize_recipe_record(const HvacRecipeRecord &rec, size_t record_len, uint8_t brand_tag,
                                HvacRecipeOverride &out);
+
+// True when a stored record can never apply to `brand_tag` (wrong size, magic, version or brand tag): safe to erase.
+bool recipe_record_is_foreign(const HvacRecipeRecord &rec, size_t record_len, uint8_t brand_tag);
 
 // Storage seam so the persistence flow is testable on the host.
 class HvacRecipeStore {

@@ -50,6 +50,8 @@ class EventDispatcher {
   void dispatch_ota_rejected_after_reboot(const OtaRejectedEvent &evt);
   // Firmware change detected at this boot. Latched until Home Assistant connects (at most one per boot).
   void dispatch_firmware_changed(const FirmwareChangedEvent &evt);
+  // A saved recipe of another brand was erased at the image commit. Latched until Home Assistant connects.
+  void dispatch_recipe_cleared(const RecipeClearedEvent &evt);
   void dispatch_power_fault(const PowerFaultEvent &evt, uint32_t now = 0);
   void dispatch_bus_link(const BusLinkEvent &evt, uint32_t now = 0);
 
@@ -61,11 +63,12 @@ class EventDispatcher {
   bool has_pending_profile_mismatch() const { return this->mismatch_latch_.is_pending(); }
   bool has_pending_firmware_changed() const { return this->firmware_changed_latch_.is_pending(); }
   bool has_pending_ota_rejected() const { return this->ota_rejected_latch_.is_pending(); }
+  bool has_pending_recipe_cleared() const { return this->recipe_cleared_latch_.is_pending(); }
   bool has_pending_boot_alerts() const {
     return this->has_pending_rollback() || this->has_pending_stability() ||
            this->has_pending_trial_started() || this->has_pending_safe_recovery() ||
            this->has_pending_profile_mismatch() || this->has_pending_firmware_changed() ||
-           this->has_pending_ota_rejected();
+           this->has_pending_ota_rejected() || this->has_pending_recipe_cleared();
   }
   bool has_pending_power_fault() const { return this->power_fault_debouncer_.is_pending(); }
   bool has_pending_bus_link() const { return this->bus_link_debouncer_.is_pending(); }
@@ -80,6 +83,7 @@ class EventDispatcher {
   const ProfileMismatchEvent &get_pending_profile_mismatch() const { return this->mismatch_latch_.get(); }
   const FirmwareChangedEvent &get_pending_firmware_changed() const { return this->firmware_changed_latch_.get(); }
   const OtaRejectedEvent &get_pending_ota_rejected() const { return this->ota_rejected_latch_.get(); }
+  const RecipeClearedEvent &get_pending_recipe_cleared() const { return this->recipe_cleared_latch_.get(); }
 
  private:
   template <typename T>
@@ -99,6 +103,7 @@ class EventDispatcher {
   ConnectionLatch<ProfileMismatchEvent>    mismatch_latch_{};
   ConnectionLatch<FirmwareChangedEvent>    firmware_changed_latch_{};
   ConnectionLatch<OtaRejectedEvent>        ota_rejected_latch_{};  // only the after-reboot re-send is latched
+  ConnectionLatch<RecipeClearedEvent>      recipe_cleared_latch_{};
 
   // Modular per-topic egress rate-limiters & debouncers for recurring telemetry
   EgressDebouncer<PowerFaultEvent>         power_fault_debouncer_{timeouts::POWER_FAULT_DEBOUNCE_MS};

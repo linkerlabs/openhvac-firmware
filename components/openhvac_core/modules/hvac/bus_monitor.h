@@ -93,9 +93,10 @@ class BusMonitor {
                     uint8_t stop_bits, bool inv_rx, bool inv_tx);
   // Erases the record and applies the compiled base live.
   void reset_config();
-  // A different HVAC brand is now running, so its saved recipe belonged to the old brand: erase it and fall back to
-  // the compiled base. Returns true if a saved record existed. Called once, from the firmware-change check at boot.
-  bool forget_recipe_of_previous_brand();
+  // Erases a saved recipe that belongs to another brand (its brand tag differs from this brand's). A recipe saved for
+  // this brand is kept. Returns true if a record was erased. The running profile is not touched: a foreign record is
+  // never applied. Called once, when the image is committed (see OpenHVACCore::on_image_committed).
+  bool erase_recipe_of_other_brand();
 
   // Telemetry accessors
   const HvacProtocolConfig &get_config() const { return this->effective_; }  // effective profile

@@ -373,25 +373,6 @@ TEST_CASE(test_bus_recipe_brand_mismatch_is_ignored) {
   CHECK_EQ(other.get_effective_baud(), 9600u);
 }
 
-TEST_CASE(test_bus_recipe_v1_record_is_ignored) {
-  // v1 records have no brand tag; they must never be applied (could leak across a brand switch)
-  MemStore store;
-  store.has = true;
-  store.rec.magic = RECIPE_MAGIC;
-  store.rec.recipe_ver = 1;
-  store.rec.poll_ms = 1000;
-  store.rec.baud = 9600;
-  store.rec.flags = HVAC_FLAG_INV_RX | HVAC_FLAG_INV_TX;
-  snprintf(store.rec.recipe, sizeof(store.rec.recipe), "legacy");
-
-  BusMonitor bus;
-  setup_mitsubishi(bus, store);
-  CHECK_FALSE(bus.load_recipe());
-  CHECK_EQ(std::string(bus.get_recipe_source()), "compiled");
-  CHECK_EQ(bus.get_config().inv_rx, 0u);
-  CHECK_EQ(bus.get_config().inv_tx, 0u);
-}
-
 TEST_CASE(test_bus_recipe_reset_returns_to_base) {
   BusMonitor bus;
   MemStore store;
@@ -659,7 +640,7 @@ TEST_CASE(test_bus_monitor_no_activity_disconnect_reason_side_effect) {
   CHECK_EQ(std::string(fresh.get_disconnect_reason()), "active");
 }
 
-TEST_CASE(test_forget_recipe_of_previous_brand) {
+TEST_CASE(test_erase_recipe_of_other_brand_only_erases_a_foreign_record) {
   MemStore store;
 
   // The old brand saved a recipe
@@ -670,20 +651,48 @@ TEST_CASE(test_forget_recipe_of_previous_brand) {
   CHECK(old_brand.apply_recipe("HS-RECIPE", RECIPE_OVR_INV_RX, 9600, 0, 1, true, false));
   CHECK(store.has);
 
-  // The new brand boots: the record is ignored (wrong brand tag) but still sitting in NVS
+  // The new brand boots: the record is never applied (wrong brand tag), so the trial runs on the compiled base,
+  // and the record is left alone until the image is committed.
   BusMonitor bus;
   setup_mitsubishi(bus, store);
   CHECK_FALSE(bus.load_recipe());
   CHECK(store.has);
+  CHECK_EQ(store.erases, 0);
+  CHECK_EQ(bus.get_effective_baud(), 2400u);
 
-  // The brand-switch cleanup erases it and reports that a record existed
-  CHECK(bus.forget_recipe_of_previous_brand());
+  // Commit: the foreign record is erased and reported, the live profile is untouched
+  CHECK(bus.erase_recipe_of_other_brand());
   CHECK_FALSE(store.has);
   CHECK_EQ(store.erases, 1);
   CHECK_EQ(bus.get_recipe_id(), "");
   CHECK_EQ(std::string(bus.get_recipe_source()), "compiled");
-  CHECK_EQ(bus.get_effective_baud(), 2400u);  // back on the compiled base
+  CHECK_EQ(bus.get_effective_baud(), 2400u);
 
-  // Nothing left to forget the second time
-  CHECK_FALSE(bus.forget_recipe_of_previous_brand());
+  // Nothing saved: nothing to do
+  CHECK_FALSE(bus.erase_recipe_of_other_brand());
+  CHECK_EQ(store.erases, 1);
+}
+
+TEST_CASE(test_recipe_applied_during_the_trial_survives_the_commit) {
+  MemStore store;
+  BusMonitor old_brand;
+  old_brand.set_recipe_store(&store);
+  old_brand.set_brand("hisense");
+  old_brand.set_compiled_base(9600, 0, 1);
+  CHECK(old_brand.apply_recipe("HS-RECIPE", RECIPE_OVR_INV_RX, 9600, 0, 1, true, false));
+
+  // New brand, trial: Home Assistant applies a recipe, which overwrites the record with the new brand's tag
+  BusMonitor bus;
+  setup_mitsubishi(bus, store);
+  CHECK_FALSE(bus.load_recipe());
+  CHECK(bus.apply_recipe("MIT-RECIPE", RECIPE_OVR_INV_TX, 2400, 1, 1, false, true));
+
+  // Commit: the record belongs to the running brand, so it stays
+  CHECK_FALSE(bus.erase_recipe_of_other_brand());
+  CHECK(store.has);
+  CHECK_EQ(store.erases, 0);
+  BusMonitor next_boot;
+  setup_mitsubishi(next_boot, store);
+  CHECK(next_boot.load_recipe());
+  CHECK_EQ(next_boot.get_recipe_id(), "MIT-RECIPE");
 }

@@ -53,6 +53,10 @@ const char *reset_reason_to_rollback_cause(uint32_t reset_code) {
   }
 }
 
+bool accept_rollback_signal(bool rtc_pending, bool image_is_new, bool other_slot_failed) {
+  return rtc_pending || (image_is_new && other_slot_failed);
+}
+
 OtaGuardDecision decide_ota_guard(const SlotInspectionResult &inspection, bool boot_points_at_inactive_slot) {
   OtaGuardDecision d;
   if (!boot_points_at_inactive_slot || inspection.is_safe_to_boot) {
@@ -97,8 +101,12 @@ OtherSlotInfo OtaSlotManager::get_other_slot_info() const {
 }
 
 bool OtaSlotManager::read_other_slot_identity(FirmwareIdentity &out) const {
-  this->inspect_inactive_slot();  // inspects now if this is the first look
-  const OtherSlotInfo info = this->get_other_slot_info();
+  // Stack: one SlotInspectionResult (a dozen std::string members, ~400 B) plus the inspector's own frame (an 80-byte
+  // descriptor); the app descriptor and image metadata live in one short-lived heap block. Same budget as the
+  // OTA-completed guard, and this runs in setup() on the 8 KB loop task, so it is well inside the limit.
+  const SlotInspectionResult inspection =
+      (this->inspector_ != nullptr) ? this->inspector_() : PartitionInspector::inspect_inactive_slot_headers_only();
+  const OtherSlotInfo info = other_slot_info_from_inspection(inspection, get_running_partition_name());
   if (!info.has_image) {
     return false;
   }
@@ -391,8 +399,9 @@ void OtaSlotManager::acknowledge_rollback_alert() {
   }
 }
 
-RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback() {
+RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback(bool image_is_new) {
 #ifndef USE_ESP32
+  (void) image_is_new;  // host builds have no otadata: the RTC alert is the only signal
   RollbackDetectionResult res;
   if (is_rollback_pending()) {
     res.has_rolled_back = true;
@@ -414,8 +423,9 @@ RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback() {
     return res;
   }
 
-  // Check if otadata or RTC indicates a previous infant rollback
-  if (is_rollback_pending() || ota_state == ESP_OTA_IMG_VALID) {
+  // The RTC alert (set by a failed trial) is always news. The otadata state is persistent (running VALID, other slot
+  // INVALID / ABORTED stays true on every later boot until the next OTA), so it counts only for a new image.
+  {
     const esp_partition_t *failed_part = nullptr;
     if (strcmp(running->label, "ota_0") == 0) {
       failed_part = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr);
@@ -426,7 +436,9 @@ RollbackDetectionResult OtaSlotManager::detect_and_acknowledge_rollback() {
     if (failed_part != nullptr) {
       esp_ota_img_states_t failed_state;
       if (esp_ota_get_state_partition(failed_part, &failed_state) == ESP_OK) {
-        if (failed_state == ESP_OTA_IMG_INVALID || failed_state == ESP_OTA_IMG_ABORTED || is_rollback_pending()) {
+        const bool other_slot_failed =
+            ota_state == ESP_OTA_IMG_VALID && (failed_state == ESP_OTA_IMG_INVALID || failed_state == ESP_OTA_IMG_ABORTED);
+        if (accept_rollback_signal(is_rollback_pending(), image_is_new, other_slot_failed)) {
           res.has_rolled_back = true;
           res.failed_slot = failed_part->label;
           res.is_pending = is_rollback_pending();

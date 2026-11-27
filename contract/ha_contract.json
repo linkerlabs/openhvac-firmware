@@ -64,8 +64,7 @@
                "prev_official", "last_change", "changed_from_brand", "changed_from_version",
                "changed_from_commit", "changed_from_sha", "recipe_cleared"],
       "conditional": ["prev_brand", "prev_version", "prev_commit", "prev_sha", "prev_built", "prev_official",
-                      "changed_from_brand", "changed_from_version", "changed_from_commit", "changed_from_sha",
-                      "recipe_cleared"]
+                      "changed_from_brand", "changed_from_version", "changed_from_commit", "changed_from_sha"]
     }
   },
   "events": {
@@ -91,9 +90,10 @@
       "profile_mismatch": {"keys": ["expected", "detected"], "conditional": []},
       "ota_rejected": {"keys": ["reason", "found_brand", "running_brand", "after_reboot"], "conditional": []},
       "firmware_changed": {
-        "keys": ["kind", "from_brand", "from_version", "from_commit", "from_sha", "slot", "recipe_cleared"],
-        "conditional": ["from_brand", "from_version", "from_commit", "from_sha", "recipe_cleared"]
-      }
+        "keys": ["kind", "from_brand", "from_version", "from_commit", "from_sha", "slot"],
+        "conditional": ["from_brand", "from_version", "from_commit", "from_sha"]
+      },
+      "recipe_cleared": {"keys": ["brand", "reason"], "conditional": []}
     }
   }
 }

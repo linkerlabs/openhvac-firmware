@@ -79,6 +79,7 @@ void OpenHVACCore::setup() {
   }
   FaultInjector::init();
   FaultInjector::on_setup_stage();
+  this->load_firmware_history();  // first: the lifecycle needs the verdict to dedupe a rollback
   this->bootstrap_hardware();
   this->wire_subsystems();
   this->detect_firmware_change();
@@ -137,7 +138,7 @@ void OpenHVACCore::bootstrap_hardware() {
   anchor_openhvac_descriptor();
 
   // 2. Silicon Lifecycle (RTC reset reason, reboot counters) then Failsafe Boot Window (BOOT-pin hold)
-  this->lifecycle_.setup();
+  this->lifecycle_.setup(this->image_is_new_);
   this->lifecycle_.set_radio_mode(
       ProvisioningGuard::evaluate_boot_window(OPENHVAC_PIN_STATUS_LED, RadioMode::NORMAL_WIFI));
 
@@ -200,6 +201,7 @@ void OpenHVACCore::wire_subsystems() {
   this->lifecycle_.set_stability_callback([this](const StabilityQualifiedEvent &e) {
     this->status_led_.set_ota_trial(false);
     this->event_dispatcher_.dispatch_stability_sealed(e);
+    this->on_image_committed();
   });
 
   this->lifecycle_.set_recovery_cleared_callback([this](const char *slot, uint32_t uptime_s) {
@@ -217,45 +219,59 @@ void OpenHVACCore::wire_subsystems() {
 #endif
 }
 
-// How long after Wi-Fi association the other slot is inspected. Why: the inspection reads the whole image
-// (SHA-256) on the loop task, so it waits until boot-critical work is done; only the boot with no history
-// record inspects earlier, in detect_firmware_change().
+// How long after Wi-Fi association the other slot is inspected. Why: the full inspection reads the whole image
+// (SHA-256) on the loop task, so it waits until boot-critical work is done. The synchronous read in setup() is
+// different: headers only, and only when the running image is new to the history.
 static constexpr uint32_t OTHER_SLOT_SCAN_DELAY_MS = 30000;
 
-// Compares the running firmware with the one that booted last time, applies the brand-switch cleanup, and
-// remembers the running firmware. The result is announced later, in dispatch_boot_verdicts().
-void OpenHVACCore::detect_firmware_change() {
-  const FirmwareIdentity running = running_firmware_identity();
+// Reads the one NVS value ("which image did I already handle?") and decides, before anything else runs, whether the
+// running image is new. The lifecycle needs that verdict during its own setup to dedupe a persistent rollback state.
+void OpenHVACCore::load_firmware_history() {
+  this->running_image_ = running_firmware_identity();
+  this->has_stored_stamp_ = this->firmware_history_.load_last_stamp(this->stored_stamp_);
+  this->image_is_new_ =
+      is_new_image_since_last_boot(this->has_stored_stamp_ ? &this->stored_stamp_ : nullptr, this->running_image_);
+}
 
-  FirmwareIdentity previous;
-  const bool has_previous = this->firmware_history_.load_previous(previous);
+// Classifies how the running firmware differs from the one that ran before it, then remembers the running image.
+// All "from" details come from the other OTA slot, which always holds the previous firmware. The result is announced
+// later, in dispatch_boot_verdicts(). The saved recipe is NOT touched here: see on_image_committed().
+void OpenHVACCore::detect_firmware_change() {
+  const uint64_t *stored = this->has_stored_stamp_ ? &this->stored_stamp_ : nullptr;
 
   // Why: a user-requested slot swap leaves a note in RTC RAM; consuming it makes only this boot report "revert".
   const bool manual_revert = OtaSlotManager::consume_manual_revert();
 
-  // Why: a device from before this feature has no record, but the other slot still holds what ran before.
+  // Only an image the history has not handled needs the other slot (headers only, a few hundred bytes of stack).
   FirmwareIdentity other_slot_image;
   bool has_other_slot_image = false;
-  if (!has_previous) {
+  if (this->image_is_new_) {
     has_other_slot_image = this->ota_manager_.read_other_slot_identity(other_slot_image);
   }
 
-  FirmwareChange change = classify_firmware_change(has_previous ? &previous : nullptr, running,
-                                                   has_other_slot_image ? &other_slot_image : nullptr,
-                                                   this->lifecycle_.is_ota_rolled_back(), manual_revert);
+  this->boot_change_ = classify_firmware_change(stored, this->running_image_,
+                                                has_other_slot_image ? &other_slot_image : nullptr,
+                                                this->lifecycle_.is_ota_rolled_back(), manual_revert);
 
-  // A different HVAC brand is now running. Its saved recipe belonged to the old brand,
-  // so erase it rather than merely ignoring it.
-  if (change.kind == FirmwareChangeKind::BRAND_SWITCH) {
-    change.recipe_cleared = this->bus_monitor_.forget_recipe_of_previous_brand();  // true if a record existed
-  }
-
-  // Why only now: the write happens after classification, and only if this firmware differs from the record.
-  this->firmware_history_.remember_running(running, has_previous ? &previous : nullptr);
-  this->boot_change_ = change;
+  // Why only now: the write happens after classification, and only if this image differs from the stored one.
+  this->firmware_history_.remember_running(this->running_image_, stored);
 }
 
-// Inspects the other slot once, ~30 s after Wi-Fi is up, unless a swap or the no-history check already did.
+// The image passed its probation and is sealed valid. The one place a saved recipe of another brand is erased: after a
+// brand switch the new brand ran its trial on the compiled base (a recipe of the old brand is never applied), and a
+// recipe applied from Home Assistant during the trial carries the new brand tag and survives.
+void OpenHVACCore::on_image_committed() {
+  if (!this->bus_monitor_.erase_recipe_of_other_brand()) {
+    return;
+  }
+  this->recipe_cleared_ = true;
+  RecipeClearedEvent evt;
+  evt.brand = system_info::get_brand();
+  evt.reason = "brand_switch";
+  this->event_dispatcher_.dispatch_recipe_cleared(evt);
+}
+
+// Runs the full inspection of the other slot once, ~30 s after Wi-Fi is up, unless a slot swap already did.
 void OpenHVACCore::tick_other_slot_inspection(uint32_t now) {
 #ifdef USE_ESP32
   if (this->other_slot_scan_done_ || !this->wifi_rf_sampled_) {
@@ -366,6 +382,7 @@ PlatformSnapshot OpenHVACCore::snapshot() const {
   s.health = this->health_.snapshot();
   s.history.other_slot = this->ota_manager_.get_other_slot_info();
   s.history.last_change = this->boot_change_;
+  s.history.recipe_cleared = this->recipe_cleared_;
   return s;
 }
 

@@ -78,7 +78,9 @@ class SystemLifecycle {
   SystemLifecycle() = default;
 
   // Early boot supervisor: starts the boot clock, initializes diagnostics and decodes the reset reason.
-  void setup();
+  // image_is_new: the firmware history says the running image has not been handled yet (stored SHA != running SHA).
+  // The persistent otadata rollback state is accepted only then; see OtaSlotManager::accept_rollback_signal().
+  void setup(bool image_is_new = true);
 
   // Records the radio mode decided by the boot window (ProvisioningGuard, called by the platform core).
   void set_radio_mode(RadioMode mode) { this->radio_mode_ = mode; }
@@ -86,7 +88,7 @@ class SystemLifecycle {
   // Initializes RTC memory, decodes reset reason, and tracks consecutive boots
   // Initializes boot diagnostics, RTC sanity checks, and rollback latch inspection.
   // Optional current_token parameter allows Clean Dependency Injection for test scenarios.
-  void init(uint32_t current_token = get_running_firmware_token());
+  void init(uint32_t current_token = get_running_firmware_token(), bool image_is_new = true);
 
   // Cooperative main loop tick: profiles loop execution and qualifies boot slot stability (> 30s)
   void loop(uint32_t now, bool is_hardware_safe = true, bool is_wifi_connected = true);

@@ -96,7 +96,8 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | `safe_recovery_cleared` | immediate | `slot`, `uptime_s` | Recovery cleared callback |
 | `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` | `rollback_boot_slot` service |
 | `ota_rejected` | immediate, and latched after the reboot | `reason` (`no_descriptor`, `invalid_image`), `found_brand`, `running_brand` (informational; a different brand is never a rejection), `after_reboot` (`false` live, `true` for the re-send) | OTA-completed guard in `OtaSlotManager`; the re-send comes from `OpenHVACCore::dispatch_boot_verdicts` |
-| `firmware_changed` | latched | `kind` (`first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`), `slot`, `from_brand`, `from_version`, `from_commit`, `from_sha` (both absent for `first_install`; 16 hex chars of the image build SHA, empty if unknown), `recipe_cleared` (`brand_switch` only); `none` emits nothing | `OpenHVACCore::detect_firmware_change` / `dispatch_boot_verdicts` |
+| `firmware_changed` | latched | `kind` (`first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`), `slot`, `from_brand`, `from_version`, `from_commit`, `from_sha` (all four `from_*` absent for `first_install`, `rollback` / `revert` without a readable other slot; `from_sha` is 16 hex chars of the image build SHA); `none` emits nothing | `OpenHVACCore::detect_firmware_change` / `dispatch_boot_verdicts` |
+| `recipe_cleared` | latched | `brand` (the running brand), `reason` (`brand_switch`) | `OpenHVACCore::on_image_committed`, at the probation commit, only when a saved recipe of another brand was erased |
 | `power_fault_triggered` / `power_fault_cleared` | debounced (2 s) | `dip_mv`, `supply_mv`, `reason` | `PowerMonitor::as_event()` every tick |
 | `bus_connected` / `bus_disconnected` | debounced (1 s) | `polarity_inverted`, `reason`, `bus_status` | `BusMonitor` link callback, and the latched HVAC-online confirmation |
 
@@ -126,7 +127,9 @@ flowchart TD
   (via the injected `set_rollback_ack_callback`, wired to `OtaSlotManager::acknowledge_rollback_alert()` in
   `OpenHVACCore::wire_subsystems()`) when delivered.
 - **`firmware_changed`** is latched like the others and emitted at most once per boot, after the first Home Assistant API
-  connection. Its 8 entries (`mac`, `event`, `kind`, three `from_*`, `slot`, `recipe_cleared`) exactly fill the static payload.
+  connection. Its 8 entries (`mac`, `event`, `kind`, four `from_*`, `slot`) exactly fill the default static payload.
+- **`recipe_cleared`** is its own event (4 entries: `mac`, `event`, `brand`, `reason`), sent when the image commit erases a saved recipe
+  that belongs to another brand. It can arrive about 30 s after `firmware_changed kind=brand_switch`, never earlier.
 - **`ota_rejected` after the reboot.** The live event is usually lost because the device reboots right after a rejection. The
   guard therefore also leaves a note in RTC RAM (`reason`, `found_brand`); the next boot consumes it once and latches the same
   event with `after_reboot: true`. Home Assistant should show one notification per rejection and dedupe the pair.

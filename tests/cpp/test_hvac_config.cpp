@@ -208,19 +208,51 @@ TEST_CASE(test_deserialize_rejections) {
   CHECK_EQ(static_cast<uint32_t>(out.mask), 0x18u);
 }
 
-TEST_CASE(test_deserialize_v1_is_never_applied) {
-  // v1 records carry no brand tag, so they could leak across a brand switch: always ignored
-  HvacRecipeRecord rec{};
-  rec.magic = RECIPE_MAGIC;
-  rec.recipe_ver = 1;
-  rec.poll_ms = 1000;
-  rec.baud = 9600;
-  rec.flags = HVAC_FLAG_INV_RX | HVAC_FLAG_INV_TX;
-  snprintf(rec.recipe, sizeof(rec.recipe), "hisense_inv");
-
+TEST_CASE(test_deserialize_wrong_size_or_version_is_never_applied) {
+  // Only the current 32-byte v2 record is ever applied. There are no legacy formats.
+  HvacProtocolConfig base = mitsubishi_base();
+  const uint8_t tag = hvac_brand_tag("mitsubishi");
+  HvacRecipeRecord rec = serialize_recipe_record(inversion_override("r"), base, tag);
   HvacRecipeOverride out;
-  CHECK_FALSE(deserialize_recipe_record(rec, sizeof(rec), hvac_brand_tag("anything"), out));
-  CHECK_FALSE(deserialize_recipe_record(rec, sizeof(rec), 0, out));
+  CHECK(deserialize_recipe_record(rec, sizeof(rec), tag, out));
+  CHECK_FALSE(deserialize_recipe_record(rec, sizeof(rec) - 1, tag, out));
+  CHECK_FALSE(deserialize_recipe_record(rec, sizeof(rec) + 1, tag, out));
+  rec.recipe_ver = 1;
+  CHECK_FALSE(deserialize_recipe_record(rec, sizeof(rec), tag, out));
+}
+
+TEST_CASE(test_recipe_record_is_foreign_table) {
+  HvacProtocolConfig base = mitsubishi_base();
+  const uint8_t tag = hvac_brand_tag("mitsubishi");
+  const HvacRecipeRecord own = serialize_recipe_record(inversion_override("r"), base, tag);
+  CHECK_FALSE(recipe_record_is_foreign(own, sizeof(own), tag));
+  CHECK(recipe_record_is_foreign(own, sizeof(own), hvac_brand_tag("hisense")));  // another brand's tag
+  CHECK(recipe_record_is_foreign(own, sizeof(own) - 1, tag));                    // wrong size
+  HvacRecipeRecord bad = own;
+  bad.magic = 0;
+  CHECK(recipe_record_is_foreign(bad, sizeof(bad), tag));
+  bad = own;
+  bad.recipe_ver = 1;
+  CHECK(recipe_record_is_foreign(bad, sizeof(bad), tag));
+  // A record of this brand with no effective override is inert, not foreign
+  bad = own;
+  bad.flags &= ~HVAC_FLAG_OVR_MASK;
+  CHECK_FALSE(recipe_record_is_foreign(bad, sizeof(bad), tag));
+}
+
+TEST_CASE(test_every_brand_slug_has_a_distinct_recipe_tag) {
+  // CRC-8 collision guard: two brands with the same tag would let one brand's recipe apply to the other.
+  // Keep this list equal to yaml/brands/*.yaml (tests/test_brand_tags.py checks that).
+  const char *const kKnownBrands[] = {"daikin", "hisense", "midea", "mitsubishi", "panasonic"};
+  const size_t n = sizeof(kKnownBrands) / sizeof(kKnownBrands[0]);
+  for (size_t i = 0; i < n; i++) {
+    for (size_t j = i + 1; j < n; j++) {
+      if (hvac_brand_tag(kKnownBrands[i]) == hvac_brand_tag(kKnownBrands[j])) {
+        printf("[brand tag] collision: %s and %s\n", kKnownBrands[i], kKnownBrands[j]);
+      }
+      CHECK(hvac_brand_tag(kKnownBrands[i]) != hvac_brand_tag(kKnownBrands[j]));
+    }
+  }
 }
 
 TEST_CASE(test_hvac_recipe_name_capped_in_record) {

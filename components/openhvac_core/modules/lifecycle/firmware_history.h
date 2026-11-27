@@ -15,7 +15,11 @@ struct FirmwareChangedEvent;
 // Three small, separately testable pieces live here:
 //   1. FirmwareIdentity + SemVer compare        (pure value types and functions)
 //   2. classify_firmware_change()               (pure decision table, one rule per line)
-//   3. FirmwareHistoryRecord + FirmwareHistory  (the NVS record of the last booted firmware)
+//   3. FirmwareHistory                          (one NVS u64: which image did this device already handle?)
+//
+// Design: the OTHER OTA slot always holds the previous firmware, so every "from" detail is read from that slot's headers.
+// NVS only remembers the SHA stamp of the image that last ran, so a one-shot event (update, rollback, ...) is reported
+// once and never repeated on later boots. There is no record, no version byte, no CRC: never add record versioning.
 // ==============================================================================
 
 constexpr size_t FW_BRAND_LEN = 16;
@@ -28,7 +32,7 @@ struct FirmwareIdentity {
   char brand[FW_BRAND_LEN]{};
   char version[FW_VERSION_LEN]{};
   char commit[FW_COMMIT_LEN]{};
-  char sha[FW_SHA_LEN]{};  // image build SHA, empty when unknown (e.g. a version-1 NVS record)
+  char sha[FW_SHA_LEN]{};  // image build SHA (first 8 bytes of app_elf_sha256), always set for a real image
   uint32_t build_time{0};  // unix seconds, 0 when unknown
 
   bool is_empty() const { return this->brand[0] == '\0'; }
@@ -41,11 +45,9 @@ void copy_text(char *dst, size_t capacity, const char *src);
 FirmwareIdentity make_firmware_identity(const char *brand, const char *version, const char *commit,
                                         uint32_t build_time, const char *sha = nullptr);
 
-// Same brand (normalized), version and commit. build_time and sha are deliberately ignored (see is_same_image).
-bool is_same_firmware(const FirmwareIdentity &a, const FirmwareIdentity &b);
-
-// is_same_firmware() and, when both build SHAs are known, an equal SHA. An unknown SHA never makes images differ.
-bool is_same_image(const FirmwareIdentity &a, const FirmwareIdentity &b);
+// The SHA stamp: the first 8 bytes of the image's app_elf_sha256 as one number (the 16 hex chars of FirmwareIdentity::sha).
+// False (out untouched) unless `sha_hex` is exactly 16 hex digits.
+bool sha_hex_to_stamp(const char *sha_hex, uint64_t &out);
 
 // ------------------------------------------------------------------------------
 // 1. Semantic versioning (SemVer 2.0 precedence, no heap)
@@ -87,18 +89,24 @@ struct FirmwareChange {
   FirmwareChangeKind kind{FirmwareChangeKind::NONE};
   FirmwareIdentity from{};   // the firmware that ran before; meaningful only when has_from
   bool has_from{false};      // false for NONE and FIRST_INSTALL
-  bool recipe_cleared{false};  // BRAND_SWITCH only: the old brand's saved recipe was erased
 };
 
+// Is the running image one this device has not handled yet? (no stored stamp, or a different one)
+// The one question both the lifecycle (rollback dedupe) and the classifier ask.
+bool is_new_image_since_last_boot(const uint64_t *stored_stamp, const FirmwareIdentity &running);
+
+// `stored_stamp` is the NVS value (nullptr = the key does not exist). `other_slot` is the OpenHVAC image in the other OTA
+// slot (nullptr = empty or foreign). Read the other slot only when is_new_image_since_last_boot() is true.
 // Rule order, first match wins:
-//   1. rolled_back                 -> ROLLBACK     (from = the image that failed its trial)
-//   2. manual_revert               -> REVERT       (from = the image the user left)
-//   3. no previous record          -> compare with the other slot (rules 4-7) if it holds an image, else FIRST_INSTALL
-//   4. brand differs               -> BRAND_SWITCH (wins even if the version differs too)
-//   5. SemVer greater / lower      -> UPDATE / DOWNGRADE
-//   6. same version, and (other commit OR both build SHAs known and different) -> REBUILD
-//   7. identical (equal SHA whenever both SHAs are known)                       -> NONE
-FirmwareChange classify_firmware_change(const FirmwareIdentity *previous, const FirmwareIdentity &running,
+//   1. stored stamp == running stamp  -> NONE          (already handled: rollback/revert are NOT reported again)
+//   2. rolled_back                    -> ROLLBACK      (from = the failed image in the other slot)
+//   3. manual_revert                  -> REVERT        (from = the image the user left, in the other slot)
+//   4. no other-slot image            -> FIRST_INSTALL (nothing known that ran before)
+//   5. brand differs                  -> BRAND_SWITCH  (wins even if the version differs too)
+//   6. SemVer greater / lower         -> UPDATE / DOWNGRADE
+//   7. same version, and (other commit OR other SHA) -> REBUILD
+//   8. identical                      -> NONE
+FirmwareChange classify_firmware_change(const uint64_t *stored_stamp, const FirmwareIdentity &running,
                                         const FirmwareIdentity *other_slot, bool rolled_back, bool manual_revert);
 
 // ------------------------------------------------------------------------------
@@ -136,6 +144,7 @@ OtherSlotInfo other_slot_info_pending(const char *running_label);
 struct FirmwareHistorySnapshot {
   OtherSlotInfo other_slot{};
   FirmwareChange last_change{};  // the change detected at this boot (kind NONE when nothing changed)
+  bool recipe_cleared{false};    // this boot's commit erased a saved recipe of another brand
 };
 
 // The firmware that is running now: brand, version, commit and build time from the build's own macros.
@@ -151,69 +160,33 @@ void format_firmware_change_summary(const FirmwareChange &change, char *buf, siz
 void format_other_slot_summary(const OtherSlotInfo &info, char *buf, size_t cap);
 
 // ------------------------------------------------------------------------------
-// 3. NVS record of the last booted firmware
+// 3. The one NVS value: the SHA stamp of the image that last ran
 // ------------------------------------------------------------------------------
-
-constexpr uint8_t HISTORY_RECORD_MAGIC = 0x46;  // 'F'
-constexpr uint8_t HISTORY_RECORD_VER = 2;  // 2 adds the build SHA; version-1 records still load (SHA unknown)
-
-struct __attribute__((packed)) FirmwareHistoryRecord {
-  uint8_t magic;
-  uint8_t record_ver;
-  char brand[FW_BRAND_LEN];
-  char version[FW_VERSION_LEN];
-  char commit[FW_COMMIT_LEN];
-  char sha[FW_SHA_LEN];
-  uint32_t build_time;
-  uint32_t crc;  // CRC-32 of every byte before this field
-};
-static_assert(sizeof(FirmwareHistoryRecord) == 83, "FirmwareHistoryRecord layout is part of the on-flash format");
-
-// The version-1 layout (no SHA). Only read, never written.
-struct __attribute__((packed)) FirmwareHistoryRecordV1 {
-  uint8_t magic;
-  uint8_t record_ver;
-  char brand[FW_BRAND_LEN];
-  char version[FW_VERSION_LEN];
-  char commit[FW_COMMIT_LEN];
-  uint32_t build_time;
-  uint32_t crc;
-};
-static_assert(sizeof(FirmwareHistoryRecordV1) == 66, "version-1 record layout is on-flash format");
-constexpr size_t HISTORY_RECORD_V1_LEN = sizeof(FirmwareHistoryRecordV1);
-
-uint32_t crc32_ieee(const uint8_t *data, size_t len);
-
-FirmwareHistoryRecord serialize_history_record(const FirmwareIdentity &identity);
-
-// A version-1 record (record_len == HISTORY_RECORD_V1_LEN, bytes at the start of `rec`) loads with an empty SHA.
-// False (and `out` untouched) for a wrong length, magic, version or CRC. Strings are always NUL-terminated in `out`.
-bool deserialize_history_record(const FirmwareHistoryRecord &rec, size_t record_len, FirmwareIdentity &out);
 
 // Storage seam so the flow is testable on the host.
 class FirmwareHistoryStore {
  public:
   virtual ~FirmwareHistoryStore() = default;
-  virtual bool read(FirmwareHistoryRecord &rec, size_t &len) = 0;
-  virtual bool write(const FirmwareHistoryRecord &rec) = 0;
+  virtual bool read(uint64_t &stamp) = 0;  // false when the key does not exist
+  virtual bool write(uint64_t stamp) = 0;
 };
 
 class FirmwareHistory {
  public:
   static constexpr const char *NAMESPACE = "fw_history";
-  static constexpr const char *KEY_LAST_BOOT = "last_boot";
+  static constexpr const char *KEY_LAST_SHA = "last_sha";  // nvs_set_u64 / nvs_get_u64
 
-  // NVS-backed store (namespace "fw_history", key "last_boot"); no-op on host builds.
+  // NVS-backed store (namespace "fw_history", key "last_sha"); no-op on host builds.
   static FirmwareHistoryStore &nvs_store();
 
   void set_store(FirmwareHistoryStore *store) { this->store_ = store; }
 
-  // The firmware that booted last time. False when there is no valid record (fresh device or corrupt data).
-  bool load_previous(FirmwareIdentity &out);
+  // The stamp stored by the last handled image. False when the key does not exist (fresh device).
+  bool load_last_stamp(uint64_t &out);
 
-  // Stores the running firmware as "last booted". Writes only when it differs from `previous`
-  // (nullptr = no previous record), so a normal reboot never touches flash. Returns true if it wrote.
-  bool remember_running(const FirmwareIdentity &running, const FirmwareIdentity *previous);
+  // Stores the running image's stamp. Writes only when it differs from `stored` (nullptr = no key), so a normal reboot
+  // never touches flash. Returns true if it wrote.
+  bool remember_running(const FirmwareIdentity &running, const uint64_t *stored);
 
  private:
   FirmwareHistoryStore &store() { return this->store_ != nullptr ? *this->store_ : nvs_store(); }

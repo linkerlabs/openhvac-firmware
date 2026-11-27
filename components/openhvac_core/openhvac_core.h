@@ -62,9 +62,11 @@ class OpenHVACCore : public Component {
 
  private:
   // Phase-driven lifecycle orchestrators
+  void load_firmware_history();
   void bootstrap_hardware();
   void wire_subsystems();
   void detect_firmware_change();
+  void on_image_committed();
   void dispatch_boot_verdicts();
   void tick_other_slot_inspection(uint32_t now);
   void tick_health_telemetry(uint32_t now);
@@ -91,7 +93,12 @@ class OpenHVACCore : public Component {
 
   // Firmware history (what ran before this image, and what the other slot holds)
   FirmwareHistory firmware_history_{};
+  FirmwareIdentity running_image_{};
+  uint64_t stored_stamp_{0};         // NVS fw_history/last_sha; meaningful only when has_stored_stamp_
+  bool has_stored_stamp_{false};
+  bool image_is_new_{true};          // the history has not handled this image yet (see is_new_image_since_last_boot)
   FirmwareChange boot_change_{};
+  bool recipe_cleared_{false};       // this boot's image commit erased a saved recipe of another brand
   uint32_t wifi_connected_ms_{0};
   bool other_slot_scan_done_{false};
 };

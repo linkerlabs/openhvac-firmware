@@ -37,6 +37,7 @@ enum class OpenHvacEventType : uint8_t {
   PROFILE_MISMATCH,
   OTA_REJECTED,
   FIRMWARE_CHANGED,
+  RECIPE_CLEARED,
 };
 
 inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
@@ -54,6 +55,7 @@ inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
     case OpenHvacEventType::PROFILE_MISMATCH:       return "profile_mismatch";
     case OpenHvacEventType::OTA_REJECTED:           return "ota_rejected";
     case OpenHvacEventType::FIRMWARE_CHANGED:       return "firmware_changed";
+    case OpenHvacEventType::RECIPE_CLEARED:         return "recipe_cleared";
     default:                                        return "unknown";
   }
 }
@@ -97,7 +99,7 @@ static constexpr const char *FROM_BRAND        = "from_brand";
 static constexpr const char *FROM_VERSION      = "from_version";
 static constexpr const char *FROM_COMMIT       = "from_commit";
 static constexpr const char *FROM_SHA          = "from_sha";
-static constexpr const char *RECIPE_CLEARED    = "recipe_cleared";
+static constexpr const char *BRAND             = "brand";
 }  // namespace event_keys
 
 // Wire default fallback strings, partition labels & diagnostic sentinels
@@ -335,14 +337,16 @@ struct FirmwareChangedEvent {
   FixedText<17> from_sha{};  // 16 hex chars
   FixedText<8> slot{event_defaults::SLOT_OTA_0};
   bool has_from{false};
-  bool is_brand_switch{false};   // recipe_cleared is reported only for a brand switch
-  bool recipe_cleared{false};
 };
+// Worst case: mac, event, kind, from_brand, from_version, from_commit, from_sha, slot = 8 entries (the default capacity).
 
-// Worst case: mac, event, kind, from_brand, from_version, from_commit, from_sha, slot, recipe_cleared = 9 entries.
-template <>
-struct EventPayloadCapacity<FirmwareChangedEvent> {
-  static constexpr size_t value = 9;
+/**
+ * Emitted once, when the running image is committed (probation passed) and a saved HVAC recipe that belonged to another
+ * brand was erased. Latched until Home Assistant connects. reason is always "brand_switch" today.
+ */
+struct RecipeClearedEvent {
+  FixedText<16> brand{event_defaults::UNKNOWN};  // the brand that is running now
+  FixedText<16> reason{"brand_switch"};
 };
 
 // ==============================================================================
@@ -492,9 +496,12 @@ inline void populate_event_payload(const FirmwareChangedEvent &e, StaticEventPay
     data.put(event_keys::FROM_SHA, e.from_sha.c_str());
   }
   data.put(event_keys::SLOT, e.slot.c_str());
-  if (e.is_brand_switch) {
-    data.put(event_keys::RECIPE_CLEARED, e.recipe_cleared ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE);
-  }
+}
+
+template <size_t N>
+inline void populate_event_payload(const RecipeClearedEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::BRAND, (!e.brand.empty()) ? e.brand.c_str() : event_defaults::UNKNOWN);
+  data.put(event_keys::REASON, (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN);
 }
 
 inline void populate_event_payload(const OtaRollbackEvent &e, std::map<std::string, std::string> &data) {
@@ -572,9 +579,11 @@ inline void populate_event_payload(const FirmwareChangedEvent &e, std::map<std::
     data[event_keys::FROM_SHA] = e.from_sha.c_str();
   }
   data[event_keys::SLOT] = e.slot.c_str();
-  if (e.is_brand_switch) {
-    data[event_keys::RECIPE_CLEARED] = e.recipe_cleared ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE;
-  }
+}
+
+inline void populate_event_payload(const RecipeClearedEvent &e, std::map<std::string, std::string> &data) {
+  data[event_keys::BRAND] = (!e.brand.empty()) ? e.brand.c_str() : event_defaults::UNKNOWN;
+  data[event_keys::REASON] = (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN;
 }
 
 // ==============================================================================

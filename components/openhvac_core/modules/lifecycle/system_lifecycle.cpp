@@ -31,10 +31,12 @@ void reset_system_rtc() {
   s_system_rtc = {};
 }
 
-void SystemLifecycle::setup() {
+void SystemLifecycle::setup(bool image_is_new) {
   this->boot_time_ = millis();
 #ifdef USE_ESP32
-  this->init();
+  this->init(get_running_firmware_token(), image_is_new);
+#else
+  (void) image_is_new;
 #endif
 }
 
@@ -94,7 +96,7 @@ const char *SystemLifecycle::get_state_name() const {
   return lifecycle_state_to_string(this->state_);
 }
 
-void SystemLifecycle::init(uint32_t current_token) {
+void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
   this->ota_state_ = {};
   this->wifi_boot_ = {};
   this->rollback_count_ = 0;
@@ -207,7 +209,7 @@ void SystemLifecycle::init(uint32_t current_token) {
     this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
   } else {
     // 3. Inspect NVS and otadata for an unacknowledged rollback from a previous crash
-    RollbackDetectionResult rb = OtaSlotManager::detect_and_acknowledge_rollback();
+    RollbackDetectionResult rb = OtaSlotManager::detect_and_acknowledge_rollback(image_is_new);
     this->rollback_count_ = OtaSlotManager::get_rollback_count();
     if (rb.has_rolled_back) {
       this->ota_state_.is_rolled_back = true;

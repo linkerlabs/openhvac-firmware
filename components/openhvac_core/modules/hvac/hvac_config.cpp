@@ -75,29 +75,20 @@ HvacRecipeRecord serialize_recipe_record(const HvacRecipeOverride &ovr, const Hv
 
 bool deserialize_recipe_record(const HvacRecipeRecord &rec, size_t record_len, uint8_t brand_tag,
                                HvacRecipeOverride &out) {
-  if (record_len < 12 || rec.magic != RECIPE_MAGIC) {
+  if (record_len != sizeof(HvacRecipeRecord) || rec.magic != RECIPE_MAGIC || rec.recipe_ver != CURRENT_RECIPE_VER) {
     return false;
+  }
+  if (recipe_record_brand_tag(rec) != brand_tag) {
+    return false;  // A recipe must never leak across a brand switch
   }
 
   HvacRecipeOverride tmp;
   tmp.values.unpack_flags(rec.flags);
   tmp.values.baud = clamp_hvac_baud(rec.baud, 9600);
   tmp.values.poll_ms = clamp_poll_interval(rec.poll_ms, 1000);
-
-  if (rec.recipe_ver == 1) {
-    // Legacy v1 records carry no brand tag, so they cannot be proven to belong to this brand. Brand switching is
-    // supported, so a v1 record must never be applied (it could invert the UART of a different brand). Dropped.
-    return false;
-  } else if (rec.recipe_ver == CURRENT_RECIPE_VER) {
-    if (static_cast<uint8_t>(rec.flags >> HVAC_FLAG_BRAND_SHIFT) != brand_tag) {
-      return false;  // A recipe must never leak across a brand switch
-    }
-    // Format overrides (unsupported for now) are ignored; only inversion is honoured.
-    tmp.mask = static_cast<uint8_t>(static_cast<uint8_t>((rec.flags >> HVAC_FLAG_OVR_SHIFT) & RECIPE_OVR_ALL) &
-                                    static_cast<uint8_t>(~RECIPE_OVR_FORMAT_MASK));
-  } else {
-    return false;
-  }
+  // Format overrides (unsupported for now) are ignored; only inversion is honoured.
+  tmp.mask = static_cast<uint8_t>(static_cast<uint8_t>((rec.flags >> HVAC_FLAG_OVR_SHIFT) & RECIPE_OVR_ALL) &
+                                  static_cast<uint8_t>(~RECIPE_OVR_FORMAT_MASK));
   if (tmp.mask == 0) {
     return false;
   }
@@ -108,6 +99,13 @@ bool deserialize_recipe_record(const HvacRecipeRecord &rec, size_t record_len, u
   tmp.recipe = bounded_name;
   out = tmp;
   return true;
+}
+
+bool recipe_record_is_foreign(const HvacRecipeRecord &rec, size_t record_len, uint8_t brand_tag) {
+  // Anything that deserialize_recipe_record() could never apply to this brand because of its identity (size, magic,
+  // version, brand tag) is foreign. A record of this brand with no effective override is not foreign: it is just inert.
+  return record_len != sizeof(HvacRecipeRecord) || rec.magic != RECIPE_MAGIC || rec.recipe_ver != CURRENT_RECIPE_VER ||
+         recipe_record_brand_tag(rec) != brand_tag;
 }
 
 namespace {

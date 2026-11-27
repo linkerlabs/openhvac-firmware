@@ -319,8 +319,7 @@ struct HistoryTelemetrySlice {
   char changed_from_version[FW_VERSION_LEN]{};
   char changed_from_commit[FW_COMMIT_LEN]{};
   char changed_from_sha[FW_SHA_LEN]{};
-  bool is_brand_switch{false};
-  bool recipe_cleared{false};
+  bool recipe_cleared{false};  // this boot's image commit erased a saved recipe of another brand
 
   static HistoryTelemetrySlice capture(const PlatformSnapshot &snap);
 
@@ -343,9 +342,7 @@ struct HistoryTelemetrySlice {
       w.put("changed_from_commit", this->changed_from_commit);
       w.put("changed_from_sha", this->changed_from_sha);
     }
-    if (this->is_brand_switch) {
-      w.put("recipe_cleared", this->recipe_cleared);
-    }
+    w.put("recipe_cleared", this->recipe_cleared);
   }
 };
 

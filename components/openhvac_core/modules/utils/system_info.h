@@ -70,7 +70,7 @@ float get_internal_temp_c();
 // Compiled metadata accessors
 const char *get_firmware_version();
 // Unix seconds of the build, from the compiler's __DATE__ / __TIME__. The one build-time source for telemetry,
-// the firmware history record and the boot banner.
+// the firmware history and the boot banner.
 uint32_t get_build_epoch();
 const char *get_brand();
 const char *get_git_commit();

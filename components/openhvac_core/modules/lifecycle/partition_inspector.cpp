@@ -140,14 +140,14 @@ SlotInspectionResult PartitionInspector::inspect_slot(bool verify_image) {
   }
   res.inactive_slot = next->label;
 
-  // 1. Check if partition state was previously condemned
+  // 1. Check if partition state was previously condemned. A condemned slot is never safe to boot, but its headers are
+  //    still read below: after a rollback it holds the image that failed, and the firmware history reports what it was.
   esp_ota_img_states_t ota_state;
   if (esp_ota_get_state_partition(next, &ota_state) == ESP_OK) {
     if (ota_state == ESP_OTA_IMG_INVALID || ota_state == ESP_OTA_IMG_ABORTED) {
       res.is_condemned = true;
       res.reject_code = REJECT_CODE_INVALID_IMAGE;
       res.rejection_reason = "Partition previously rejected/aborted by system";
-      return res;
     }
   }
 
@@ -160,7 +160,7 @@ SlotInspectionResult PartitionInspector::inspect_slot(bool verify_image) {
 
   // 2. Full flash segment and SHA-256 cryptographic verification. Skipped right after an OTA: esp_ota_end() has already
   //    validated the whole image before ESPHome activated it, and this path runs inside the OTA callback.
-  if (verify_image) {
+  if (verify_image && !res.is_condemned) {
     esp_partition_pos_t part_pos;
     part_pos.offset = next->address;
     part_pos.size = next->size;
@@ -184,7 +184,9 @@ SlotInspectionResult PartitionInspector::inspect_slot(bool verify_image) {
   esp_app_desc_t &app_desc = scratch->app_desc;
   esp_err_t desc_err = esp_ota_get_partition_description(next, &app_desc);
   if (desc_err != ESP_OK) {
-    res.rejection_reason = "Failed to extract ESP-IDF app descriptor";
+    if (!res.is_condemned) {
+      res.rejection_reason = "Failed to extract ESP-IDF app descriptor";
+    }
     res.reject_code = REJECT_CODE_INVALID_IMAGE;
     return res;
   }
@@ -205,7 +207,9 @@ SlotInspectionResult PartitionInspector::inspect_slot(bool verify_image) {
 
   // 4. Validate project lineage (the HVAC brand is deliberately not checked)
   if (!is_project_compatible(res.project_name)) {
-    res.rejection_reason = "Incompatible firmware lineage / project mismatch";
+    if (!res.is_condemned) {
+      res.rejection_reason = "Incompatible firmware lineage / project mismatch";
+    }
     res.reject_code = REJECT_CODE_INVALID_IMAGE;
     return res;
   }
@@ -238,10 +242,12 @@ SlotInspectionResult PartitionInspector::inspect_slot(bool verify_image) {
   }
   if (verdict == DescriptorVerdict::NO_DESCRIPTOR) {
     res.reject_code = REJECT_CODE_NO_DESCRIPTOR;
-    res.rejection_reason = "No OpenHVAC descriptor";
+    if (!res.is_condemned) {
+      res.rejection_reason = "No OpenHVAC descriptor";
+    }
     return res;
   }
-  res.is_safe_to_boot = true;
+  res.is_safe_to_boot = !res.is_condemned;
   return res;
 #endif
 }

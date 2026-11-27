@@ -18,9 +18,37 @@ using namespace esphome::openhvac_core;
 
 namespace {
 
+// A deterministic 16-hex-digit SHA derived from the identity text, so two different identities never share a SHA and
+// the same identity always does (the real build SHA is unrelated to brand/version/commit, this is only a test double).
+std::string sha_for(const char *brand, const char *version, const char *commit) {
+  uint64_t h = 1469598103934665603ull;  // FNV-1a
+  for (const char *part : {brand, version, commit}) {
+    for (const char *c = part; c != nullptr && *c != '\0'; ++c) {
+      h = (h ^ static_cast<uint8_t>(*c)) * 1099511628211ull;
+    }
+    h = (h ^ 0x7Cu) * 1099511628211ull;
+  }
+  char buf[17];
+  snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(h));
+  return buf;
+}
+
 FirmwareIdentity fw(const char *brand, const char *version, const char *commit, uint32_t built = 0,
                     const char *sha = nullptr) {
-  return make_firmware_identity(brand, version, commit, built, sha);
+  const std::string derived = sha_for(brand, version, commit);
+  return make_firmware_identity(brand, version, commit, built, sha != nullptr ? sha : derived.c_str());
+}
+
+uint64_t stamp_of(const FirmwareIdentity &id) {
+  uint64_t stamp = 0;
+  CHECK(sha_hex_to_stamp(id.sha, stamp));
+  return stamp;
+}
+
+// How `running` differs from `before`, where `before` is what the other slot holds and the stored stamp is stale.
+FirmwareChange change_from(const FirmwareIdentity &before, const FirmwareIdentity &running) {
+  const uint64_t stale = stamp_of(running) ^ 0x1u;
+  return classify_firmware_change(&stale, running, &before, false, false);
 }
 
 // Parsed comparison of two version strings: <0, 0, >0 (test fails if either does not parse).
@@ -34,18 +62,15 @@ int cmp(const char *a, const char *b) {
 class MemHistoryStore : public FirmwareHistoryStore {
  public:
   bool has{false};
-  FirmwareHistoryRecord rec{};
-  size_t stored_len{sizeof(FirmwareHistoryRecord)};  // HISTORY_RECORD_V1_LEN when a version-1 record is planted
+  uint64_t stamp{0};
   int writes{0};
-  bool read(FirmwareHistoryRecord &out, size_t &len) override {
+  bool read(uint64_t &out) override {
     if (!has) return false;
-    memset(&out, 0, sizeof(out));
-    memcpy(&out, &rec, stored_len);
-    len = stored_len;
+    out = stamp;
     return true;
   }
-  bool write(const FirmwareHistoryRecord &in) override {
-    rec = in;
+  bool write(uint64_t in) override {
+    stamp = in;
     has = true;
     writes++;
     return true;
@@ -117,10 +142,11 @@ TEST_CASE(test_semver_precedence_table) {
 
 namespace {
 
+enum class Stored { NO_KEY, SAME, OTHER };  // the NVS last_sha relative to the running image
+
 struct ClassifyRow {
   const char *name;
-  bool has_previous;
-  FirmwareIdentity previous;
+  Stored stored;
   FirmwareIdentity running;
   bool has_other;
   FirmwareIdentity other;
@@ -132,8 +158,16 @@ struct ClassifyRow {
 };
 
 FirmwareChange run_row(const ClassifyRow &r) {
-  return classify_firmware_change(r.has_previous ? &r.previous : nullptr, r.running, r.has_other ? &r.other : nullptr,
-                                  r.rolled_back, r.manual_revert);
+  uint64_t stored_value = 0;
+  const uint64_t *stored = nullptr;
+  if (r.stored == Stored::SAME) {
+    stored_value = stamp_of(r.running);
+    stored = &stored_value;
+  } else if (r.stored == Stored::OTHER) {
+    stored_value = stamp_of(r.running) ^ 0x1u;
+    stored = &stored_value;
+  }
+  return classify_firmware_change(stored, r.running, r.has_other ? &r.other : nullptr, r.rolled_back, r.manual_revert);
 }
 
 }  // namespace
@@ -144,55 +178,60 @@ TEST_CASE(test_classify_firmware_change_table) {
   const FirmwareIdentity mit10 = fw("mitsubishi", "0.1.0-alpha.10", "ccccccc");
   const FirmwareIdentity mit_rel = fw("mitsubishi", "0.1.0", "ddddddd");
   const FirmwareIdentity none{};
+  const Stored NOKEY = Stored::NO_KEY;
+  const Stored SAME = Stored::SAME;
+  const Stored DIFF = Stored::OTHER;
 
   const ClassifyRow rows[] = {
-      // name                     prev?  previous running   other?  other  rb     rev    expected                              from?  from_version
-      {"rule1 rollback",          true,  mit10,  mit6,      false,  none,  true,  false, FirmwareChangeKind::ROLLBACK,        true,  "0.1.0-alpha.10"},
-      {"rule1 rollback no record", false, none,  mit6,      false,  none,  true,  false, FirmwareChangeKind::ROLLBACK,        false, ""},
-      {"rule2 revert",            true,  his5,   mit6,      false,  none,  false, true,  FirmwareChangeKind::REVERT,          true,  "0.1.0-alpha.5"},
-      {"rule3 first install",     false, none,   mit6,      false,  none,  false, false, FirmwareChangeKind::FIRST_INSTALL,   false, ""},
-      {"rule3 empty other slot",  false, none,   mit6,      true,   none,  false, false, FirmwareChangeKind::FIRST_INSTALL,   false, ""},
-      {"rule3 other slot update", false, none,   mit10,     true,   mit6,  false, false, FirmwareChangeKind::UPDATE,          true,  "0.1.0-alpha.6"},
-      {"rule3 other slot brand",  false, none,   mit6,      true,   his5,  false, false, FirmwareChangeKind::BRAND_SWITCH,    true,  "0.1.0-alpha.5"},
-      {"rule3 other slot same",   false, none,   mit6,      true,   mit6,  false, false, FirmwareChangeKind::NONE,            false, ""},
-      {"rule4 brand switch",      true,  his5,   mit6,      false,  none,  false, false, FirmwareChangeKind::BRAND_SWITCH,    true,  "0.1.0-alpha.5"},
-      {"rule5 update",            true,  mit6,   mit10,     false,  none,  false, false, FirmwareChangeKind::UPDATE,          true,  "0.1.0-alpha.6"},
-      {"rule5 update to release", true,  mit10,  mit_rel,   false,  none,  false, false, FirmwareChangeKind::UPDATE,          true,  "0.1.0-alpha.10"},
-      {"rule5 downgrade",         true,  mit10,  mit6,      false,  none,  false, false, FirmwareChangeKind::DOWNGRADE,       true,  "0.1.0-alpha.10"},
-      {"rule5 downgrade release", true,  mit_rel, mit10,    false,  none,  false, false, FirmwareChangeKind::DOWNGRADE,       true,  "0.1.0"},
-      {"rule6 rebuild",           true,  mit6,   fw("mitsubishi", "0.1.0-alpha.6", "eeeeeee"), false, none, false, false,
-                                                                                    FirmwareChangeKind::REBUILD,        true,  "0.1.0-alpha.6"},
-      {"rule6 unparsable version", true, fw("mitsubishi", "dev", "1111111"), fw("mitsubishi", "dev", "2222222"), false, none, false, false,
-                                                                                    FirmwareChangeKind::REBUILD,        true,  "dev"},
-      {"rule6 same commit, other SHA", true, fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "cab92a4b00000000"),
-                                          fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "50b7150d00000000"), false, none, false, false,
-                                                                                    FirmwareChangeKind::REBUILD,        true,  "0.1.0-alpha.6"},
-      {"rule6 other-slot fallback, other SHA", false, none, fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "50b7150d00000000"),
-                                          true, fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "cab92a4b00000000"), false, false,
-                                                                                    FirmwareChangeKind::REBUILD,        true,  "0.1.0-alpha.6"},
-      {"rule7 same incl. SHA",    true,  fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "cab92a4b00000000"),
-                                         fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "cab92a4b00000000"), false, none, false, false,
-                                                                                    FirmwareChangeKind::NONE,           false, ""},
-      {"rule7 previous SHA unknown (v1 record)", true, fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty"),
-                                         fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "50b7150d00000000"), false, none, false, false,
-                                                                                    FirmwareChangeKind::NONE,           false, ""},
-      {"rule7 running SHA unknown", true, fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "50b7150d00000000"),
-                                         fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty"), false, none, false, false,
-                                                                                    FirmwareChangeKind::NONE,           false, ""},
-      {"rule5 beats SHA",         true,  fw("mitsubishi", "0.1.0-alpha.6", "x", 0, "1111111111111111"),
-                                         fw("mitsubishi", "0.1.0-alpha.10", "x", 0, "2222222222222222"), false, none, false, false,
-                                                                                    FirmwareChangeKind::UPDATE,         true,  "0.1.0-alpha.6"},
-      {"rule7 identical",         true,  mit6,   mit6,      false,  none,  false, false, FirmwareChangeKind::NONE,            false, ""},
-      {"rule7 unparsable same",   true,  fw("mitsubishi", "dev", "1111111"), fw("mitsubishi", "dev", "1111111"), false, none, false, false,
-                                                                                    FirmwareChangeKind::NONE,           false, ""},
-      // Precedence collisions: the earlier rule must win.
-      {"rollback beats brand",    true,  his5,   mit6,      false,  none,  true,  false, FirmwareChangeKind::ROLLBACK,        true,  "0.1.0-alpha.5"},
-      {"rollback beats revert",   true,  mit10,  mit6,      false,  none,  true,  true,  FirmwareChangeKind::ROLLBACK,        true,  "0.1.0-alpha.10"},
-      {"revert beats brand",      true,  his5,   mit6,      false,  none,  false, true,  FirmwareChangeKind::REVERT,          true,  "0.1.0-alpha.5"},
-      {"revert beats first install", false, none, mit6,     false,  none,  false, true,  FirmwareChangeKind::REVERT,          false, ""},
-      {"brand beats version",     true,  fw("hisense", "9.9.9", "aaaaaaa"), mit6, false, none, false, false,
-                                                                                    FirmwareChangeKind::BRAND_SWITCH,   true,  "9.9.9"},
-      {"previous beats other slot", true, mit6,  mit10,     true,   his5,  false, false, FirmwareChangeKind::UPDATE,          true,  "0.1.0-alpha.6"},
+      // name                       stored running  other?  other  rb     rev    expected                              from?  from_version
+      // Rule 1: the stored stamp equals the running one: handled already, nothing is reported again.
+      {"rule1 same stamp",          SAME,  mit6,    false,  none,  false, false, FirmwareChangeKind::NONE,             false, ""},
+      {"rule1 beats rolled_back",   SAME,  mit6,    true,   mit10, true,  false, FirmwareChangeKind::NONE,             false, ""},
+      {"rule1 beats revert",        SAME,  mit6,    true,   his5,  false, true,  FirmwareChangeKind::NONE,             false, ""},
+      {"rule1 beats everything",    SAME,  mit6,    true,   his5,  true,  true,  FirmwareChangeKind::NONE,             false, ""},
+      // Rule 2: rollback (from = the failed image in the other slot)
+      {"rule2 rollback",            DIFF,  mit6,    true,   mit10, true,  false, FirmwareChangeKind::ROLLBACK,         true,  "0.1.0-alpha.10"},
+      {"rule2 rollback no key",     NOKEY, mit6,    true,   mit10, true,  false, FirmwareChangeKind::ROLLBACK,         true,  "0.1.0-alpha.10"},
+      {"rule2 rollback no other",   DIFF,  mit6,    false,  none,  true,  false, FirmwareChangeKind::ROLLBACK,         false, ""},
+      {"rule2 beats brand",         DIFF,  mit6,    true,   his5,  true,  false, FirmwareChangeKind::ROLLBACK,         true,  "0.1.0-alpha.5"},
+      {"rule2 beats revert",        DIFF,  mit6,    true,   mit10, true,  true,  FirmwareChangeKind::ROLLBACK,         true,  "0.1.0-alpha.10"},
+      // Rule 3: manual revert
+      {"rule3 revert",              DIFF,  mit6,    true,   his5,  false, true,  FirmwareChangeKind::REVERT,           true,  "0.1.0-alpha.5"},
+      {"rule3 beats brand",         DIFF,  mit6,    true,   his5,  false, true,  FirmwareChangeKind::REVERT,           true,  "0.1.0-alpha.5"},
+      {"rule3 beats first install", NOKEY, mit6,    false,  none,  false, true,  FirmwareChangeKind::REVERT,           false, ""},
+      // Rule 4: nothing known ran before
+      {"rule4 no key, no other",    NOKEY, mit6,    false,  none,  false, false, FirmwareChangeKind::FIRST_INSTALL,    false, ""},
+      {"rule4 key, no other",       DIFF,  mit6,    false,  none,  false, false, FirmwareChangeKind::FIRST_INSTALL,    false, ""},
+      // No key but a readable other slot: classified by comparing with it (a board that ran older firmware)
+      {"no key, other: update",     NOKEY, mit10,   true,   mit6,  false, false, FirmwareChangeKind::UPDATE,           true,  "0.1.0-alpha.6"},
+      {"no key, other: brand",      NOKEY, mit6,    true,   his5,  false, false, FirmwareChangeKind::BRAND_SWITCH,     true,  "0.1.0-alpha.5"},
+      {"no key, other: identical",  NOKEY, mit6,    true,   mit6,  false, false, FirmwareChangeKind::NONE,             false, ""},
+      // Rule 5: brand
+      {"rule5 brand switch",        DIFF,  mit6,    true,   his5,  false, false, FirmwareChangeKind::BRAND_SWITCH,     true,  "0.1.0-alpha.5"},
+      {"rule5 beats version",       DIFF,  mit6,    true,   fw("hisense", "9.9.9", "aaaaaaa"), false, false,
+                                                                                 FirmwareChangeKind::BRAND_SWITCH,     true,  "9.9.9"},
+      // Rule 6: version
+      {"rule6 update",              DIFF,  mit10,   true,   mit6,  false, false, FirmwareChangeKind::UPDATE,           true,  "0.1.0-alpha.6"},
+      {"rule6 update to release",   DIFF,  mit_rel, true,   mit10, false, false, FirmwareChangeKind::UPDATE,           true,  "0.1.0-alpha.10"},
+      {"rule6 downgrade",           DIFF,  mit6,    true,   mit10, false, false, FirmwareChangeKind::DOWNGRADE,        true,  "0.1.0-alpha.10"},
+      {"rule6 downgrade release",   DIFF,  mit10,   true,   mit_rel, false, false, FirmwareChangeKind::DOWNGRADE,      true,  "0.1.0"},
+      {"rule6 beats SHA",           DIFF,  fw("mitsubishi", "0.1.0-alpha.10", "x", 0, "2222222222222222"), true,
+                                           fw("mitsubishi", "0.1.0-alpha.6", "x", 0, "1111111111111111"), false, false,
+                                                                                 FirmwareChangeKind::UPDATE,           true,  "0.1.0-alpha.6"},
+      // Rule 7: same version, other commit or other SHA
+      {"rule7 rebuild (commit)",    DIFF,  fw("mitsubishi", "0.1.0-alpha.6", "eeeeeee"), true, mit6, false, false,
+                                                                                 FirmwareChangeKind::REBUILD,          true,  "0.1.0-alpha.6"},
+      {"rule7 unparsable version",  DIFF,  fw("mitsubishi", "dev", "2222222"), true, fw("mitsubishi", "dev", "1111111"), false, false,
+                                                                                 FirmwareChangeKind::REBUILD,          true,  "dev"},
+      {"rule7 same commit, other SHA", DIFF, fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "50b7150d00000000"), true,
+                                           fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "cab92a4b00000000"), false, false,
+                                                                                 FirmwareChangeKind::REBUILD,          true,  "0.1.0-alpha.6"},
+      // Rule 8: identical images (a stale key, e.g. the other slot was copied from the same build)
+      {"rule8 identical",           DIFF,  fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "cab92a4b00000000"), true,
+                                           fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "cab92a4b00000000"), false, false,
+                                                                                 FirmwareChangeKind::NONE,             false, ""},
+      {"rule8 unparsable same",     DIFF,  fw("mitsubishi", "dev", "1111111"), true, fw("mitsubishi", "dev", "1111111"), false, false,
+                                                                                 FirmwareChangeKind::NONE,             false, ""},
   };
 
   for (const ClassifyRow &r : rows) {
@@ -205,16 +244,42 @@ TEST_CASE(test_classify_firmware_change_table) {
     CHECK_EQ(c.has_from, r.expect_from);
     if (r.expect_from) {
       CHECK_EQ(std::string(c.from.version), std::string(r.expect_from_version));
+      CHECK(c.from.has_sha());  // the other slot's SHA travels with every from_* field
     }
-    CHECK_FALSE(c.recipe_cleared);  // set by the caller on BRAND_SWITCH, never by the classifier
   }
+}
+
+TEST_CASE(test_is_new_image_since_last_boot) {
+  const FirmwareIdentity running = fw("mitsubishi", "0.1.0-alpha.6", "bbbbbbb");
+  const uint64_t same = stamp_of(running);
+  const uint64_t other = same + 1;
+  CHECK(is_new_image_since_last_boot(nullptr, running));  // no key
+  CHECK(is_new_image_since_last_boot(&other, running));
+  CHECK_FALSE(is_new_image_since_last_boot(&same, running));
+  // An image whose SHA cannot be read can never be proven handled.
+  CHECK(is_new_image_since_last_boot(&same, make_firmware_identity("mitsubishi", "0.1.0", "x", 0, nullptr)));
+}
+
+TEST_CASE(test_sha_stamp_parsing) {
+  uint64_t v = 0;
+  CHECK(sha_hex_to_stamp("0123456789abcdef", v));
+  CHECK_EQ(v, 0x0123456789abcdefull);
+  CHECK(sha_hex_to_stamp("FFFFFFFFFFFFFFFF", v));
+  CHECK_EQ(v, 0xFFFFFFFFFFFFFFFFull);
+  v = 77;
+  CHECK_FALSE(sha_hex_to_stamp(nullptr, v));
+  CHECK_FALSE(sha_hex_to_stamp("", v));
+  CHECK_FALSE(sha_hex_to_stamp("0123456789abcde", v));    // 15 digits
+  CHECK_FALSE(sha_hex_to_stamp("0123456789abcdef0", v));  // 17 digits
+  CHECK_FALSE(sha_hex_to_stamp("0123456789abcdeg", v));   // not hex
+  CHECK_EQ(v, 77u);                                        // a failed parse never writes the output
 }
 
 TEST_CASE(test_classify_brand_comparison_is_normalized) {
   // "openhvac-daikin" and "Daikin" are the same brand: no false brand switch.
   const FirmwareIdentity before = fw("openhvac-daikin", "0.1.0", "aaaaaaa");
   const FirmwareIdentity running = fw("Daikin", "0.1.1", "bbbbbbb");
-  CHECK(classify_firmware_change(&before, running, nullptr, false, false).kind == FirmwareChangeKind::UPDATE);
+  CHECK(change_from(before, running).kind == FirmwareChangeKind::UPDATE);
 }
 
 TEST_CASE(test_firmware_change_kind_strings) {
@@ -229,143 +294,8 @@ TEST_CASE(test_firmware_change_kind_strings) {
 }
 
 // ------------------------------------------------------------------------------
-// NVS record
+// The NVS stamp
 // ------------------------------------------------------------------------------
-
-TEST_CASE(test_crc32_known_vector) {
-  const char *text = "123456789";
-  CHECK_EQ(crc32_ieee(reinterpret_cast<const uint8_t *>(text), 9), 0xCBF43926u);
-}
-
-TEST_CASE(test_history_record_roundtrip) {
-  const FirmwareIdentity in = fw("mitsubishi", "0.1.0-alpha.6", "c71e371-dirty", 1795900000u);
-  const FirmwareHistoryRecord rec = serialize_history_record(in);
-  const uint8_t magic = rec.magic;  // copies: a packed field cannot bind to a reference
-  const uint8_t ver = rec.record_ver;
-  CHECK_EQ(magic, HISTORY_RECORD_MAGIC);
-  CHECK_EQ(ver, HISTORY_RECORD_VER);
-
-  FirmwareIdentity out;
-  CHECK(deserialize_history_record(rec, sizeof(rec), out));
-  CHECK_EQ(std::string(out.brand), "mitsubishi");
-  CHECK_EQ(std::string(out.version), "0.1.0-alpha.6");
-  CHECK_EQ(std::string(out.commit), "c71e371-dirty");
-  CHECK_EQ(out.build_time, 1795900000u);
-}
-
-TEST_CASE(test_history_record_rejects_damage) {
-  const FirmwareHistoryRecord good = serialize_history_record(fw("hisense", "0.1.0", "abc1234", 5));
-  FirmwareIdentity out = fw("untouched", "1.0.0", "x");
-
-  CHECK_FALSE(deserialize_history_record(good, sizeof(good) - 1, out));  // wrong length
-  CHECK_FALSE(deserialize_history_record(good, 0, out));
-
-  FirmwareHistoryRecord bad = good;
-  bad.magic = 0;
-  CHECK_FALSE(deserialize_history_record(bad, sizeof(bad), out));
-
-  bad = good;
-  bad.record_ver = 3;  // future record layout
-  CHECK_FALSE(deserialize_history_record(bad, sizeof(bad), out));
-
-  bad = good;
-  bad.version[3] ^= 0x01;  // one flipped bit: CRC must catch it
-  CHECK_FALSE(deserialize_history_record(bad, sizeof(bad), out));
-
-  bad = good;
-  bad.build_time ^= 1u;
-  CHECK_FALSE(deserialize_history_record(bad, sizeof(bad), out));
-
-  CHECK_EQ(std::string(out.brand), "untouched");  // a failed read never writes the output
-}
-
-TEST_CASE(test_history_record_v2_carries_the_build_sha) {
-  const FirmwareIdentity in = fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 1, "cab92a4b12345678");
-  const FirmwareHistoryRecord rec = serialize_history_record(in);
-  FirmwareIdentity out;
-  CHECK(deserialize_history_record(rec, sizeof(rec), out));
-  CHECK_EQ(std::string(out.sha), "cab92a4b12345678");
-  CHECK(out.has_sha());
-}
-
-TEST_CASE(test_history_record_v1_still_loads_with_unknown_sha) {
-  // Build a version-1 record exactly as the previous firmware wrote it (66 bytes, no SHA).
-  FirmwareHistoryRecordV1 v1;
-  memset(&v1, 0, sizeof(v1));
-  v1.magic = HISTORY_RECORD_MAGIC;
-  v1.record_ver = 1;
-  snprintf(v1.brand, sizeof(v1.brand), "mitsubishi");
-  snprintf(v1.version, sizeof(v1.version), "0.1.0-alpha.6");
-  snprintf(v1.commit, sizeof(v1.commit), "c5601c3-dirty");
-  v1.build_time = 1795900000u;
-  v1.crc = crc32_ieee(reinterpret_cast<const uint8_t *>(&v1), sizeof(v1) - sizeof(v1.crc));
-
-  FirmwareHistoryRecord holder;
-  memset(&holder, 0, sizeof(holder));
-  memcpy(&holder, &v1, sizeof(v1));
-
-  FirmwareIdentity out;
-  CHECK(deserialize_history_record(holder, HISTORY_RECORD_V1_LEN, out));
-  CHECK_EQ(std::string(out.brand), "mitsubishi");
-  CHECK_EQ(std::string(out.commit), "c5601c3-dirty");
-  CHECK_EQ(out.build_time, 1795900000u);
-  CHECK_FALSE(out.has_sha());
-
-  // A damaged v1 record is still rejected, and a v1 length with a v2 version byte is not a valid record.
-  FirmwareHistoryRecord damaged = holder;
-  damaged.version[2] ^= 0x01;
-  CHECK_FALSE(deserialize_history_record(damaged, HISTORY_RECORD_V1_LEN, out));
-  FirmwareHistoryRecord wrong_ver = holder;
-  wrong_ver.record_ver = 2;
-  CHECK_FALSE(deserialize_history_record(wrong_ver, HISTORY_RECORD_V1_LEN, out));
-}
-
-TEST_CASE(test_history_v1_record_loads_through_the_store_and_is_upgraded_once) {
-  MemHistoryStore store;
-  FirmwareHistoryRecordV1 v1;
-  memset(&v1, 0, sizeof(v1));
-  v1.magic = HISTORY_RECORD_MAGIC;
-  v1.record_ver = 1;
-  snprintf(v1.brand, sizeof(v1.brand), "mitsubishi");
-  snprintf(v1.version, sizeof(v1.version), "0.1.0-alpha.6");
-  snprintf(v1.commit, sizeof(v1.commit), "c5601c3-dirty");
-  v1.crc = crc32_ieee(reinterpret_cast<const uint8_t *>(&v1), sizeof(v1) - sizeof(v1.crc));
-  memcpy(&store.rec, &v1, sizeof(v1));
-  store.stored_len = HISTORY_RECORD_V1_LEN;
-  store.has = true;
-
-  FirmwareHistory history;
-  history.set_store(&store);
-  FirmwareIdentity previous;
-  CHECK(history.load_previous(previous));
-  CHECK_FALSE(previous.has_sha());
-
-  // Same commit: classified as no change, but the record is rewritten once so it gains the SHA.
-  const FirmwareIdentity running = fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 5, "50b7150d00000000");
-  CHECK(classify_firmware_change(&previous, running, nullptr, false, false).kind == FirmwareChangeKind::NONE);
-  store.stored_len = sizeof(FirmwareHistoryRecord);
-  CHECK(history.remember_running(running, &previous));
-  CHECK_EQ(store.writes, 1);
-  CHECK(history.load_previous(previous));
-  CHECK_EQ(std::string(previous.sha), "50b7150d00000000");
-  CHECK_FALSE(history.remember_running(running, &previous));  // steady state: no more writes
-  CHECK_EQ(store.writes, 1);
-
-  // The next desk build (same commit, different SHA) is a rebuild and is remembered.
-  const FirmwareIdentity next = fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 6, "cab92a4b00000000");
-  CHECK(classify_firmware_change(&previous, next, nullptr, false, false).kind == FirmwareChangeKind::REBUILD);
-  CHECK(history.remember_running(next, &previous));
-  CHECK_EQ(store.writes, 2);
-}
-
-TEST_CASE(test_history_record_unterminated_strings_are_bounded) {
-  FirmwareHistoryRecord rec = serialize_history_record(fw("a", "b", "c"));
-  memset(rec.brand, 'x', sizeof(rec.brand));  // no NUL anywhere in the field
-  rec.crc = crc32_ieee(reinterpret_cast<const uint8_t *>(&rec), sizeof(rec) - sizeof(rec.crc));
-  FirmwareIdentity out;
-  CHECK(deserialize_history_record(rec, sizeof(rec), out));
-  CHECK_EQ(strlen(out.brand), FW_BRAND_LEN - 1);
-}
 
 TEST_CASE(test_identity_copy_truncates_and_terminates) {
   const FirmwareIdentity id = fw("a-very-long-brand-name-here", "1", "2");
@@ -375,40 +305,154 @@ TEST_CASE(test_identity_copy_truncates_and_terminates) {
   CHECK(empty.is_empty());
 }
 
-TEST_CASE(test_history_writes_only_when_firmware_differs) {
+TEST_CASE(test_history_writes_only_when_the_image_differs) {
   MemHistoryStore store;
   FirmwareHistory history;
   history.set_store(&store);
   const FirmwareIdentity v6 = fw("mitsubishi", "0.1.0-alpha.6", "bbbbbbb", 100);
 
-  // Fresh device: no record, so the first boot writes it
-  FirmwareIdentity previous;
-  CHECK_FALSE(history.load_previous(previous));
+  // Fresh device: no key, so the first boot writes it.
+  uint64_t stored = 0;
+  CHECK_FALSE(history.load_last_stamp(stored));
   CHECK(history.remember_running(v6, nullptr));
   CHECK_EQ(store.writes, 1);
+  CHECK_EQ(store.stamp, stamp_of(v6));
 
-  // Normal reboot of the same image: loaded record matches, flash untouched (even if build_time differs)
-  CHECK(history.load_previous(previous));
-  CHECK(is_same_firmware(previous, v6));
-  CHECK_FALSE(history.remember_running(fw("mitsubishi", "0.1.0-alpha.6", "bbbbbbb", 999), &previous));
+  // Normal reboot of the same image: the stored stamp matches, flash untouched (even if build_time differs).
+  CHECK(history.load_last_stamp(stored));
+  CHECK_FALSE(history.remember_running(fw("mitsubishi", "0.1.0-alpha.6", "bbbbbbb", 999), &stored));
   CHECK_EQ(store.writes, 1);
 
-  // New commit: written once
-  CHECK(history.remember_running(fw("mitsubishi", "0.1.0-alpha.6", "ccccccc", 200), &previous));
+  // New image: written once.
+  const FirmwareIdentity v7 = fw("mitsubishi", "0.1.0-alpha.7", "ccccccc", 200);
+  CHECK(history.remember_running(v7, &stored));
   CHECK_EQ(store.writes, 2);
-  CHECK(history.load_previous(previous));
-  CHECK_EQ(std::string(previous.commit), "ccccccc");
+  CHECK(history.load_last_stamp(stored));
+  CHECK_EQ(stored, stamp_of(v7));
+  CHECK_FALSE(history.remember_running(v7, &stored));
+  CHECK_EQ(store.writes, 2);
 }
 
-TEST_CASE(test_history_corrupt_record_counts_as_no_record) {
+TEST_CASE(test_history_never_stores_an_unreadable_sha) {
   MemHistoryStore store;
   FirmwareHistory history;
   history.set_store(&store);
-  store.rec = serialize_history_record(fw("hisense", "0.1.0", "abc"));
-  store.rec.crc ^= 0xFFu;
-  store.has = true;
-  FirmwareIdentity previous;
-  CHECK_FALSE(history.load_previous(previous));
+  CHECK_FALSE(history.remember_running(make_firmware_identity("mitsubishi", "0.1.0", "x", 0, nullptr), nullptr));
+  CHECK_EQ(store.writes, 0);
+  CHECK_FALSE(store.has);
+}
+
+TEST_CASE(test_nvs_store_layout_is_one_native_u64_key) {
+  CHECK_EQ(std::string(FirmwareHistory::NAMESPACE), "fw_history");
+  CHECK_EQ(std::string(FirmwareHistory::KEY_LAST_SHA), "last_sha");
+}
+
+// One simulated device life: the history decides each boot, exactly as OpenHVACCore does (load stamp, classify with
+// the other slot only for a new image, then remember). Proves a one-shot event is reported once and never repeated.
+namespace {
+
+struct SimDevice {
+  MemHistoryStore store;
+  FirmwareHistory history;
+  SimDevice() { history.set_store(&store); }
+
+  FirmwareChange boot(const FirmwareIdentity &running, const FirmwareIdentity *other, bool rolled_back = false,
+                      bool revert = false) {
+    uint64_t stamp = 0;
+    const bool has = history.load_last_stamp(stamp);
+    const uint64_t *stored = has ? &stamp : nullptr;
+    const bool is_new = is_new_image_since_last_boot(stored, running);
+    const FirmwareChange c = classify_firmware_change(stored, running, is_new ? other : nullptr, rolled_back, revert);
+    history.remember_running(running, stored);
+    return c;
+  }
+};
+
+}  // namespace
+
+TEST_CASE(test_rollback_is_reported_once_then_none) {
+  SimDevice dev;
+  const FirmwareIdentity good = fw("mitsubishi", "0.1.0-alpha.6", "aaaaaaa");
+  const FirmwareIdentity bad = fw("mitsubishi", "0.1.0-alpha.7", "bbbbbbb");
+
+  // Day 1: the good image runs, the other slot is empty.
+  CHECK(dev.boot(good, nullptr).kind == FirmwareChangeKind::FIRST_INSTALL);
+  CHECK(dev.boot(good, nullptr).kind == FirmwareChangeKind::NONE);
+
+  // OTA of the bad image: it boots, is remembered, then fails its trial. The other slot holds the good image.
+  const FirmwareChange update = dev.boot(bad, &good);
+  CHECK(update.kind == FirmwareChangeKind::UPDATE);
+  CHECK_EQ(std::string(update.from.version), "0.1.0-alpha.6");
+
+  // The bootloader falls back to the good image; the bad one (now condemned) sits in the other slot.
+  const FirmwareChange rollback = dev.boot(good, &bad, /*rolled_back=*/true);
+  CHECK(rollback.kind == FirmwareChangeKind::ROLLBACK);
+  CHECK(rollback.has_from);
+  CHECK_EQ(std::string(rollback.from.version), "0.1.0-alpha.7");
+  CHECK_EQ(std::string(rollback.from.sha), std::string(bad.sha));
+
+  // Every later boot: the persistent otadata state still looks like a rollback (flagged again by the lifecycle's
+  // persistent-state path), but the history already handled this image, so it is not reported again.
+  for (int i = 0; i < 3; i++) {
+    CHECK(dev.boot(good, &bad, /*rolled_back=*/true).kind == FirmwareChangeKind::NONE);
+    CHECK(dev.boot(good, &bad, /*rolled_back=*/false).kind == FirmwareChangeKind::NONE);
+  }
+  CHECK_EQ(dev.store.writes, 3);  // first install, update, rollback: nothing else touched flash
+}
+
+TEST_CASE(test_revert_is_reported_once_then_none) {
+  SimDevice dev;
+  const FirmwareIdentity a = fw("mitsubishi", "0.1.0", "aaaaaaa");
+  const FirmwareIdentity b = fw("mitsubishi", "0.2.0", "bbbbbbb");
+  dev.boot(a, nullptr);
+  dev.boot(b, &a);
+  const FirmwareChange revert = dev.boot(a, &b, false, /*revert=*/true);
+  CHECK(revert.kind == FirmwareChangeKind::REVERT);
+  CHECK_EQ(std::string(revert.from.version), "0.2.0");
+  CHECK(dev.boot(a, &b).kind == FirmwareChangeKind::NONE);
+}
+
+TEST_CASE(test_accept_rollback_signal_table) {
+  // rtc_pending, image_is_new, other_slot_failed -> accepted
+  CHECK(accept_rollback_signal(true, false, false));    // a failed trial left the RTC alert: always news
+  CHECK(accept_rollback_signal(true, true, true));
+  CHECK(accept_rollback_signal(false, true, true));     // new image + otadata shows a failed other slot
+  CHECK_FALSE(accept_rollback_signal(false, false, true));  // the persistent state alone, image already handled
+  CHECK_FALSE(accept_rollback_signal(false, true, false));
+  CHECK_FALSE(accept_rollback_signal(false, false, false));
+}
+
+TEST_CASE(test_rollback_alert_is_not_reraised_after_acknowledgement) {
+  test::reset_test_rtc();
+  const uint32_t token_good = 0x1000u;
+  const uint32_t token_bad = 0x2000u;
+  {
+    SystemLifecycle baseline;
+    baseline.init(token_good);
+    baseline.poll_runtime(35000, true);
+    OtaSlotManager::arm_trial_rollback(0x00010000u);  // an OTA of the bad image was flashed
+  }
+  SystemLifecycle crash1;
+  crash1.init(token_bad);
+  SystemLifecycle crash2;
+  crash2.init(token_bad);  // second unstable boot of the trial: rollback
+  CHECK(crash2.is_ota_rolled_back());
+
+  // The bootloader runs the good image again: the RTC alert is pending, so the rollback is reported once.
+  SystemLifecycle after_rollback;
+  after_rollback.init(token_good, /*image_is_new=*/true);
+  CHECK(after_rollback.get_state() == LifecycleState::ROLLBACK_TRIGGERED);
+  OtaSlotManager::acknowledge_rollback_alert();  // delivered to Home Assistant
+
+  // Following boots (the history has handled this image): no ROLLBACK_TRIGGERED, no rollback flag.
+  for (int i = 0; i < 3; i++) {
+    SystemLifecycle later;
+    later.init(token_good, /*image_is_new=*/false);
+    CHECK_FALSE(later.is_ota_rolled_back());
+    CHECK(later.get_state() == LifecycleState::COMMITTED_STABLE);
+    later.poll_runtime(35000, true);  // a healthy boot clears the unstable-reboot counter
+  }
+  test::reset_test_rtc();
 }
 
 // ------------------------------------------------------------------------------
@@ -493,13 +537,12 @@ TEST_CASE(test_banner_summaries) {
   CHECK_EQ(std::string(buf), "first install");
 
   const FirmwareIdentity his = fw("hisense", "0.1.0-alpha.5", "abc1234");
-  c = classify_firmware_change(&his, fw("hisense", "0.1.0-alpha.6", "bbbbbbb"), nullptr, false, false);
+  c = change_from(his, fw("hisense", "0.1.0-alpha.6", "bbbbbbb"));
   format_firmware_change_summary(c, buf, sizeof(buf));
-  CHECK_EQ(std::string(buf), "update from hisense 0.1.0-alpha.5 (abc1234) [?]");
+  CHECK_EQ(std::string(buf), "update from hisense 0.1.0-alpha.5 (abc1234) [" + std::string(his.sha).substr(0, 8) + "]");
 
   const FirmwareIdentity dev = fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "cab92a4b99999999");
-  c = classify_firmware_change(&dev, fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "50b7150d00000000"), nullptr,
-                               false, false);
+  c = change_from(dev, fw("mitsubishi", "0.1.0-alpha.6", "c5601c3-dirty", 0, "50b7150d00000000"));
   format_firmware_change_summary(c, buf, sizeof(buf));
   CHECK_EQ(std::string(buf), "rebuild from mitsubishi 0.1.0-alpha.6 (c5601c3-dirty) [cab92a4b]");
 
@@ -536,16 +579,30 @@ TEST_CASE(test_other_slot_is_inspected_once_per_boot) {
   CHECK_EQ(ota.get_other_slot_info().image.brand[0], 'm');
 }
 
-TEST_CASE(test_other_slot_identity_for_the_no_history_case) {
+TEST_CASE(test_other_slot_identity_is_a_header_read_and_not_the_boots_inspection) {
   g_inspections = 0;
   OtaSlotManager ota;
   ota.set_slot_inspector(&counting_inspector);
   FirmwareIdentity other;
-  CHECK(ota.read_other_slot_identity(other));  // inspects now because it is still pending
-  CHECK_EQ(std::string(other.version), "0.1.0-alpha.6");
-  CHECK_EQ(g_inspections, 1);
   CHECK(ota.read_other_slot_identity(other));
+  CHECK_EQ(std::string(other.version), "0.1.0-alpha.6");
+  CHECK_EQ(std::string(other.sha), "0123456789abcdef");
   CHECK_EQ(g_inspections, 1);
+  // The synchronous setup read does not count as the once-per-boot full inspection.
+  CHECK_FALSE(ota.is_other_slot_inspected());
+  CHECK(ota.get_other_slot_info().status == OtherSlotStatus::PENDING);
+}
+
+TEST_CASE(test_other_slot_identity_is_absent_for_empty_or_foreign_slots) {
+  OtaSlotManager ota;
+  ota.set_slot_inspector([]() {
+    SlotInspectionResult r;
+    r.is_empty = true;
+    return r;
+  });
+  FirmwareIdentity other = fw("untouched", "1.0.0", "x");
+  CHECK_FALSE(ota.read_other_slot_identity(other));
+  CHECK_EQ(std::string(other.brand), "untouched");
 }
 
 // ------------------------------------------------------------------------------
@@ -623,15 +680,15 @@ TEST_CASE(test_history_telemetry_pending_and_no_change) {
   CHECK_FALSE(json.has("prev_built"));
   CHECK_FALSE(json.has("prev_official"));
   CHECK_FALSE(json.has("changed_from_brand"));
-  CHECK_FALSE(json.has("recipe_cleared"));
+  CHECK_EQ(json.get("recipe_cleared"), "false");  // always present: did this boot's commit erase another brand's recipe
 }
 
 TEST_CASE(test_history_telemetry_brand_switch_full) {
   const FirmwareIdentity his = fw("hisense", "0.1.0-alpha.5", "abc1234");
-  FirmwareChange change = classify_firmware_change(&his, fw("mitsubishi", "0.1.0-alpha.6", "c71e371"), nullptr, false, false);
-  change.recipe_cleared = true;
-  const PlatformSnapshot snap =
+  const FirmwareChange change = change_from(his, fw("mitsubishi", "0.1.0-alpha.6", "c71e371"));
+  PlatformSnapshot snap =
       history_snapshot(change, other_slot_info_from_inspection(inspection_of_mitsubishi_image(), "ota_0"));
+  snap.history.recipe_cleared = true;  // set by the commit-time erase, independent of the change kind
   MockJsonObject json;
   TelemetryDispatcher::populate_response(json, snap, "history");
   CHECK_EQ(json.get("prev_slot"), "ota_1");
@@ -646,39 +703,39 @@ TEST_CASE(test_history_telemetry_brand_switch_full) {
   CHECK_EQ(json.get("changed_from_brand"), "hisense");
   CHECK_EQ(json.get("changed_from_version"), "0.1.0-alpha.5");
   CHECK_EQ(json.get("changed_from_commit"), "abc1234");
-  CHECK_EQ(json.get("changed_from_sha"), "");  // the previous firmware's SHA is unknown (v1 record)
+  CHECK_EQ(json.get("changed_from_sha"), std::string(his.sha));  // the other slot's SHA is always known
   CHECK_EQ(json.get("recipe_cleared"), "true");
 }
 
-TEST_CASE(test_history_telemetry_first_install_has_no_from_and_update_has_no_recipe_flag) {
+TEST_CASE(test_history_telemetry_first_install_has_no_from) {
   FirmwareChange first;
   first.kind = FirmwareChangeKind::FIRST_INSTALL;
   MockJsonObject json;
   TelemetryDispatcher::populate_response(json, history_snapshot(first, other_slot_info_pending("ota_0")), "history");
   CHECK_EQ(json.get("last_change"), "first_install");
   CHECK_FALSE(json.has("changed_from_brand"));
-  CHECK_FALSE(json.has("recipe_cleared"));
 
   const FirmwareIdentity before = fw("mitsubishi", "0.1.0", "aaaaaaa");
-  const FirmwareChange update = classify_firmware_change(&before, fw("mitsubishi", "0.1.1", "bbbbbbb"), nullptr, false, false);
+  const FirmwareChange update = change_from(before, fw("mitsubishi", "0.1.1", "bbbbbbb"));
   MockJsonObject json2;
   TelemetryDispatcher::populate_response(json2, history_snapshot(update, other_slot_info_pending("ota_0")), "history");
   CHECK_EQ(json2.get("last_change"), "update");
   CHECK_EQ(json2.get("changed_from_version"), "0.1.0");
-  CHECK_FALSE(json2.has("recipe_cleared"));
+  CHECK_EQ(json2.get("recipe_cleared"), "false");
 }
 
 TEST_CASE(test_history_telemetry_worst_case_fits_the_512_byte_slice) {
   // Longest values in every field, serialized through the real bounded writer: must stay inside the budget.
   const FirmwareIdentity before = fw("abcdefghijklmno", "1234567890.1234567890.12", "0123456789abcde", 0, "fedcba9876543210");
-  FirmwareChange change = classify_firmware_change(&before, fw("zzzzzzzzzzzzzzz", "9.9.9", "fffffff"), nullptr, false, false);
-  change.recipe_cleared = true;
+  const FirmwareChange change = change_from(before, fw("zzzzzzzzzzzzzzz", "9.9.9", "fffffff"));
   OtherSlotInfo other = other_slot_info_from_inspection(inspection_of_mitsubishi_image(), "ota_0");
   other.image = fw("abcdefghijklmno", "1234567890.1234567890.12", "0123456789abcde", 4294967295u, "0123456789abcdef");
 
   MockJsonObject json;
   auto w = make_bounded_writer<512>(json, "history");
-  HistoryTelemetrySlice::capture(history_snapshot(change, other)).serialize(w);
+  PlatformSnapshot snap = history_snapshot(change, other);
+  snap.history.recipe_cleared = true;
+  HistoryTelemetrySlice::capture(snap).serialize(w);
   printf("[budget] history worst case = %zu bytes\n", w.estimated_bytes());
   CHECK_FALSE(w.is_overflowed());
   CHECK(json.has("recipe_cleared"));
@@ -708,8 +765,7 @@ TEST_CASE(test_firmware_changed_event_is_latched_until_api_connects_then_sent_on
   capture_into(d, got);
 
   const FirmwareIdentity his = fw("hisense", "0.1.0-alpha.5", "abc1234", 0, "cab92a4b00000000");
-  FirmwareChange change = classify_firmware_change(&his, fw("mitsubishi", "0.1.0-alpha.6", "c71e371"), nullptr, false, false);
-  change.recipe_cleared = true;
+  const FirmwareChange change = change_from(his, fw("mitsubishi", "0.1.0-alpha.6", "c71e371"));
   d.dispatch_firmware_changed(build_firmware_changed_event(change, "ota_1"));
 
   CHECK(d.has_pending_firmware_changed());
@@ -725,11 +781,11 @@ TEST_CASE(test_firmware_changed_event_is_latched_until_api_connects_then_sent_on
   CHECK_EQ(got[0].at("from_version"), "0.1.0-alpha.5");
   CHECK_EQ(got[0].at("from_commit"), "abc1234");
   CHECK_EQ(got[0].at("slot"), "ota_1");
-  CHECK_EQ(got[0].at("recipe_cleared"), "true");
   CHECK_EQ(got[0].at("from_sha"), "cab92a4b00000000");
-  // mac + event + 7 keys = 9: the brand_switch worst case, which needs the per-event payload capacity of 9.
-  CHECK_EQ(got[0].size(), 9u);
-  CHECK_EQ(EventPayloadCapacity<FirmwareChangedEvent>::value, 9u);
+  CHECK_EQ(got[0].count("recipe_cleared"), 0u);  // recipe_cleared is its own event now
+  // mac + event + 6 keys = 8: the worst case fits the default payload capacity.
+  CHECK_EQ(got[0].size(), 8u);
+  CHECK_EQ(EventPayloadCapacity<FirmwareChangedEvent>::value, 8u);
   CHECK_EQ(EventPayloadCapacity<OtaRejectedEvent>::value, 8u);
 
   d.on_client_connected();  // a second connection must not repeat it
@@ -750,16 +806,14 @@ TEST_CASE(test_firmware_changed_event_key_presence_rules) {
   CHECK_EQ(got[0].count("from_version"), 0u);
   CHECK_EQ(got[0].count("from_commit"), 0u);
   CHECK_EQ(got[0].count("from_sha"), 0u);
-  CHECK_EQ(got[0].count("recipe_cleared"), 0u);
 
   const FirmwareIdentity before = fw("mitsubishi", "0.1.0", "aaaaaaa");
-  const FirmwareChange update = classify_firmware_change(&before, fw("mitsubishi", "0.2.0", "bbbbbbb"), nullptr, false, false);
+  const FirmwareChange update = change_from(before, fw("mitsubishi", "0.2.0", "bbbbbbb"));
   d.dispatch_firmware_changed(build_firmware_changed_event(update, "ota_1"));
   d.on_client_connected();
   CHECK_EQ(got[1].at("kind"), "update");
   CHECK_EQ(got[1].at("from_version"), "0.1.0");
   CHECK_EQ(got[1].count("from_sha"), 1u);
-  CHECK_EQ(got[1].count("recipe_cleared"), 0u);  // recipe_cleared is for brand_switch only
 }
 
 TEST_CASE(test_firmware_changed_dispatches_immediately_when_api_already_connected) {
@@ -772,6 +826,41 @@ TEST_CASE(test_firmware_changed_dispatches_immediately_when_api_already_connecte
   d.dispatch_firmware_changed(build_firmware_changed_event(first, "ota_0"));
   CHECK_EQ(got.size(), 1u);
   CHECK_FALSE(d.has_pending_firmware_changed());
+}
+
+TEST_CASE(test_recipe_cleared_event_is_latched_until_api_connects_then_sent_once) {
+  EventDispatcher d;
+  Captured got;
+  capture_into(d, got);
+
+  RecipeClearedEvent evt;
+  evt.brand = "mitsubishi";
+  evt.reason = "brand_switch";
+  d.dispatch_recipe_cleared(evt);
+  CHECK(d.has_pending_recipe_cleared());
+  CHECK(d.has_pending_boot_alerts());
+  CHECK_EQ(got.size(), 0u);
+
+  d.on_client_connected();
+  CHECK_EQ(got.size(), 1u);
+  CHECK_FALSE(d.has_pending_recipe_cleared());
+  CHECK_EQ(got[0].at("event"), "recipe_cleared");
+  CHECK_EQ(got[0].at("brand"), "mitsubishi");
+  CHECK_EQ(got[0].at("reason"), "brand_switch");
+  CHECK_EQ(got[0].size(), 4u);  // mac, event, brand, reason
+  d.on_client_connected();
+  CHECK_EQ(got.size(), 1u);
+}
+
+TEST_CASE(test_recipe_cleared_dispatches_immediately_when_api_already_connected) {
+  EventDispatcher d;
+  Captured got;
+  capture_into(d, got);
+  d.set_connection_predicate([]() { return true; });
+  d.dispatch_recipe_cleared(RecipeClearedEvent{});
+  CHECK_EQ(got.size(), 1u);
+  CHECK_EQ(got[0].at("reason"), "brand_switch");
+  CHECK_FALSE(d.has_pending_recipe_cleared());
 }
 
 TEST_CASE(test_ota_rejected_live_says_after_reboot_false_and_replay_says_true) {
@@ -854,8 +943,16 @@ TEST_CASE(test_latched_events_own_their_text_after_the_source_is_gone) {
     from_version.assign(from_version.size(), '#');
   }
 
+  {
+    std::string brand = "mitsubishi";
+    RecipeClearedEvent r;
+    r.brand = brand.c_str();
+    d.dispatch_recipe_cleared(r);
+    brand.assign(brand.size(), '#');
+  }
+
   d.on_client_connected();
-  CHECK_EQ(got.size(), 7u);
+  CHECK_EQ(got.size(), 8u);
 
   std::map<std::string, std::map<std::string, std::string>> by_event;
   for (const auto &m : got) {
@@ -870,6 +967,7 @@ TEST_CASE(test_latched_events_own_their_text_after_the_source_is_gone) {
   CHECK_EQ(by_event.at("ota_rejected").at("reason"), "no_descriptor");
   CHECK_EQ(by_event.at("ota_rejected").at("found_brand"), "none");
   CHECK_EQ(by_event.at("firmware_changed").at("from_version"), "0.1.0");
+  CHECK_EQ(by_event.at("recipe_cleared").at("brand"), "mitsubishi");
 }
 
 TEST_CASE(test_event_text_is_truncated_not_overrun) {
