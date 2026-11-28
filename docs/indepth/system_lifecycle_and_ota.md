@@ -214,7 +214,12 @@ The otadata state "running VALID, other slot INVALID/ABORTED" is persistent (it 
 OTA), so it is accepted only when the RTC alert is pending **or** the firmware history says the running image is new
 (`accept_rollback_signal()`); without that gate every later boot re-reported the rollback (finding F-33, fixed).
 
-**D. Crash loop on a committed image**: 3 or more unstable reboots with no trial. State becomes `SAFE_RECOVERY`:
+**D. Crash loop on a committed image**: 3 or more unstable reboots with no trial. Only crash-class resets count
+(`is_unstable_reset(reason)`: `ESP_RST_PANIC`, `INT_WDT`, `TASK_WDT`, `WDT`, `CPU_LOCKUP`, and `UNKNOWN` so a crash that left no
+reason cannot hide a boot loop). Planned reboots (`ESP_RST_SW`: OTA reboot, HA restart button, `App.safe_reboot()`, slot swap),
+power-on, external reset, deep sleep and the electrical causes (brownout, power glitch) never count, so a healthy device
+cannot be pushed into Safe Recovery by restarts (WP-OTA-2). The counter is cleared at the probation commit, at an OTA start,
+and after 30 s of stable runtime with Wi-Fi proof (this last clear also leaves `SAFE_RECOVERY`); semantics unchanged. State becomes `SAFE_RECOVERY`:
 `OpenHVACCore` skips the bus monitor and diagnostic server, Wi-Fi is forced on (`RECOVERY_OVERRIDE`), and the OTA
 path stays open so a fixed image can be pushed. After 30 s of stable runtime with Wi-Fi proof the counter resets and the
 state returns to `COMMITTED_STABLE` (`safe_recovery_cleared` event).
@@ -229,17 +234,24 @@ any other.
 
 ### 3.3 Inactive Slot Inspection (`PartitionInspector`)
 
-`inspect_inactive_slot()` walks these steps and stops at the first failure, recording `rejection_reason`. It has two
-depths: the **full** inspection below (once per boot, from the plain loop) and a **headers-only** one for the OTA-completed
-guard that skips step 3 (see "Guard on the normal update paths").
+`inspect_inactive_slot()` is **headers only** (WP-OTA-2): it reads the otadata state, the ESP-IDF app descriptor and the
+80-byte OpenHVAC descriptor, and never hashes the image. "Read only what we need": a full `esp_image_verify` (segments plus
+SHA-256 over about 1 MB) stalled the main loop for 280 ms on the board, once per boot, 30 s after Wi-Fi. The status
+`bootable` therefore means "OpenHVAC headers valid and otadata not `ABORTED` / `INVALID`", **not** a full verification.
+The one place where a full verification matters is the slot swap, and there ESP-IDF does it itself:
+`esp_ota_set_boot_partition()` runs `image_validate(partition, ESP_IMAGE_VERIFY)` first and returns
+`ESP_ERR_OTA_VALIDATE_FAILED` for a damaged image (IDF 5.5.6 `components/app_update/esp_ota_ops.c:617-623`); the swap
+logs that failure and cancels the trial latch, so no second verification is coded. The stall now happens on a swap only,
+where the device reboots anyway.
+
+The steps stop at the first failure, recording `rejection_reason`:
 
 1. Resolve the other OTA slot. None found: reject.
-2. Image state `INVALID` or `ABORTED`: **condemned**, reject.
-3. `esp_image_verify` over the whole slot (segments and SHA-256). Failure: reject, and mark `is_empty` when the
-   image is simply invalid.
-4. Read the ESP-IDF app descriptor (version, date, project name, ELF SHA).
-5. Project name must be the canonical or the legacy OpenHVAC project name.
-6. Read the OpenHVAC descriptor at the fixed offset `0x120`: exactly 80 bytes, no scanning and no large buffer. The build
+2. Image state `INVALID` or `ABORTED`: **condemned**, never safe to boot (the headers are still read below).
+3. Read the ESP-IDF app descriptor (version, date, project name, ELF SHA). No app descriptor magic
+   (`ESP_ERR_NOT_FOUND`: never written or erased): `is_empty`, reason `Empty / unwritten slot`.
+4. Project name must be the canonical or the legacy OpenHVAC project name.
+5. Read the OpenHVAC descriptor at the fixed offset `0x120`: exactly 80 bytes, no scanning and no large buffer. The build
    toolchain fails any build whose `.ota.bin` has no valid descriptor there (`toolchain/binary_inspector.py`
    `verify_fixed_offset_descriptor`, called from `stage_brand_artifacts`). The verdict is the pure function `evaluate_descriptor_verdict(descriptor_or_null, found_brand_out)`:
    - **No descriptor: rejected** (`is_safe_to_boot=false`, reason `No OpenHVAC descriptor`, code `no_descriptor`).
@@ -262,8 +274,8 @@ never consult the inspector. `OpenHVACCore::setup()` therefore registers a liste
 (`ota::get_global_ota_callback()->add_global_state_listener`, enabled with `USE_OTA_STATE_LISTENER` from
 `components/openhvac_core/__init__.py`). The same listener also handles `OTA_STARTED` (3.7). On `OTA_COMPLETED`:
 
-1. Re-inspect the slot that was just written with the **headers-only** inspection (`inspect_inactive_slot_after_ota()`).
-   It does not call `esp_image_verify`: ESPHome's `IDFOTABackend::end()` calls `esp_ota_end()` (checksum / SHA,
+1. Re-inspect the slot that was just written (`inspect_inactive_slot_after_ota()`, the same headers-only inspection,
+   not kept as the boot's result). It does not call `esp_image_verify`: ESPHome's `IDFOTABackend::end()` calls `esp_ota_end()` (checksum / SHA,
    `ESP_ERR_OTA_VALIDATE_FAILED` on failure) and only then `esp_ota_set_boot_partition()`, so the image is already known
    to be intact when `OTA_COMPLETED` arrives. Only the app descriptor (project name) and the 80-byte OpenHVAC descriptor are
    read. The guard therefore rejects exactly two things: no OpenHVAC descriptor and a different project.
@@ -280,15 +292,15 @@ OTA calls `notify_state_deferred_(OTA_COMPLETED)` and schedules the reboot with 
 Stack budget: this runs inside ESPHome's OTA handler on the 8 KB loop task with about 4.5 KB of headroom. An earlier
 version (4 KB scan buffer on the stack plus `esp_image_verify`) overflowed it on every OTA ("A stack overflow in task
 loopTask has been detected"; the old image kept running). The headers-only path keeps a few hundred bytes of stack: the
-80-byte descriptor, with the 256-byte app descriptor and the image metadata in a short-lived heap block. The full
-inspection (with `esp_image_verify`) never runs inside a callback.
+80-byte OpenHVAC descriptor plus the 256-byte app descriptor on the stack (the image-metadata heap block of the former
+full inspection is gone with `esp_image_verify`).
 
 Limits: the OTA client already received a success response, so the device simply comes back on the old firmware;
 `ota_rejected` is the signal. The event is sent best effort before the reboot and is lost if the API client is not
 connected.
 
-`resolve_inactive_slot_status()` turns the result into `Ready for Swap`, `Empty / Unwritten`, `Condemned ...` or the
-specific rejection text.
+`resolve_inactive_slot_status()` turns the result into `Ready for Swap` (headers valid, not condemned), `Empty / Unwritten`,
+`Condemned ...` or the specific rejection text.
 
 #### Once-per-boot inspection and the other-slot record (closes F-09)
 
@@ -297,9 +309,9 @@ The inactive slot only changes through an OTA, and an OTA reboots, so `OtaSlotMa
 
 | Caller | When | Cost |
 | :--- | :--- | :--- |
-| `OpenHVACCore::tick_other_slot_inspection` | one shot, 30 s after Wi-Fi association (`OTHER_SLOT_SCAN_DELAY_MS`) | one full inspection on the loop task |
+| `OpenHVACCore::tick_other_slot_inspection` | one shot, 30 s after Wi-Fi association (`OTHER_SLOT_SCAN_DELAY_MS`) | headers only: a few flash reads, no hashing (was a 280 ms full verify) |
 | `detect_firmware_change` | at boot, only when the running image is new to the history (see 3.5) | headers only (app descriptor + 80-byte OpenHVAC descriptor), a few hundred bytes of stack, no `esp_image_verify` |
-| `is_swap_ready()`, `execute_safe_slot_swap()`, slot getters | when the user asks; they inspect now if still pending | one full inspection if not done yet |
+| `is_swap_ready()`, `execute_safe_slot_swap()`, slot getters | when the user asks; they inspect now if still pending | one headers-only inspection if not done yet; the swap itself then verifies the image inside `esp_ota_set_boot_partition()` |
 | OTA-completed guard | after an OTA | headers-only, never cached |
 
 Until the first inspection the other slot reports `pending`. The result is exposed as `OtherSlotInfo` (fixed char arrays:
@@ -313,7 +325,7 @@ rollback it holds the image that failed, and `firmware_changed kind=rollback` na
 `s_system_rtc` is `RTC_NOINIT_ATTR`: it survives software restarts, panics, watchdog resets and brief sags, but it is
 **uninitialized after a true power loss**. A magic word guards every read; invalid magic means "fresh boot". A new
 firmware identity (first 4 bytes of the app ELF SHA-256) also counts as a fresh image: counters restart (with
-`unstable_reboot_count = 1`) while an active trial latch, fallback address and unacknowledged rollback alert are kept.
+`unstable_reboot_count = 0`, or 1 when that boot follows a crash-class reset) while an active trial latch, fallback address and unacknowledged rollback alert are kept.
 
 Consequence: `rollback_count` and `boot_count` are **per power session**, not lifetime totals.
 
@@ -529,10 +541,10 @@ Pure functions, evaluated on demand for telemetry:
 | Constraint | Budget / Value | Rationale |
 | :--- | :--- | :--- |
 | **Execution context** | Main loop, cooperative | Qualification metrics are gathered at most every 5 s after the first 30 s |
-| **Blocking** | `delay(200)` in the guarded swap; `esp_image_verify` during inspection | Inspection reads and hashes the whole inactive slot. `OtaSlotManager` caches the result for 10 s, so a refresh can still stall one loop tick every 10 s while something polls it (see §6) |
+| **Blocking** | `delay(200)` in the guarded swap; `esp_image_verify` inside `esp_ota_set_boot_partition()` on a swap only | Inspection is headers only (no hashing). `OtaSlotManager` keeps the result for the boot, so nothing polls flash |
 | **RTC RAM** | 44-byte `SystemRtcStore` | `RTC_NOINIT`: survives soft resets, not power loss |
 | **Flash writes** | `otadata` only, by ESP-IDF, on swap, commit and rollback | No runtime counters are written to flash |
-| **Stack** | Inspection uses a 4 KB scan buffer | Runs on the calling task (main loop, about 8 KB stack); keep it off hot paths |
+| **Stack** | Inspection: 80-byte descriptor + 256-byte app descriptor, no scan buffer | Runs on the calling task (main loop, about 8 KB stack) and inside the OTA callback |
 | **Heap** | `std::string` members for failed slot, version and reason, and in `SlotInspectionResult` | Set during rollback handling and inspection |
 | **Console** | `fputs` / `snprintf` into bounded buffers | Scorecards use `BootQualifier::log_scorecard` |
 | **Interrupt context** | Unsafe | |
@@ -611,6 +623,5 @@ driven by `production/docs/rogue_firmware_and_ota_rollback_testing.md`.
 - **Missing descriptor (F-08): fixed.** An image without an OpenHVAC descriptor is rejected, and the normal OTA paths
   are guarded by the OTA-completed listener (§3.3). Images from before the descriptor existed must be flashed over USB
   or the jig.
-- **Inspection cost on the main loop.** The cache lasts 10 s, but each refresh still runs `esp_image_verify` and a 4 KB scan
-  on the loop task. Refresh on demand (before a swap) and on a slot-change signal instead of on a polling timer.
-  The OTA-completed guard adds one uncached inspection per update.
+- **Inspection cost on the main loop: fixed (WP-OTA-2).** The inspection is headers only, once per boot. The full
+  verification runs only inside `esp_ota_set_boot_partition()` on a swap.

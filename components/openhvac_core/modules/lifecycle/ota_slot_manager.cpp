@@ -96,8 +96,8 @@ OtaGuardDecision decide_ota_guard(const SlotInspectionResult &inspection, bool b
 // ==============================================================================
 
 SlotInspectionResult OtaSlotManager::inspect_inactive_slot() const {
-  // Why once per boot: the other slot only changes through an OTA, and an OTA reboots. Inspecting costs a SHA-256
-  // over the whole image, so the first caller pays and everyone else reads the kept result.
+  // Why once per boot: the other slot only changes through an OTA, and an OTA reboots. The inspection is headers only
+  // (a few flash reads, no hashing), so the first caller pays and everyone else reads the kept result.
   if (!this->inspected_) {
     return this->inspect_inactive_slot_uncached();
   }
@@ -111,9 +111,9 @@ SlotInspectionResult OtaSlotManager::inspect_inactive_slot_uncached() const {
 }
 
 SlotInspectionResult OtaSlotManager::inspect_inactive_slot_after_ota() const {
-  // Headers only (see the guard). The result is not kept as the boot's inspection: it was not fully verified, and
-  // the device reboots right after anyway.
-  return PartitionInspector::inspect_inactive_slot_headers_only();
+  // Same headers-only inspection, but the result is not kept as the boot's inspection: the other slot was just
+  // rewritten and the device reboots right after anyway.
+  return PartitionInspector::inspect_inactive_slot();
 }
 
 OtherSlotInfo OtaSlotManager::get_other_slot_info() const {
@@ -125,11 +125,10 @@ OtherSlotInfo OtaSlotManager::get_other_slot_info() const {
 }
 
 bool OtaSlotManager::read_other_slot_identity(FirmwareIdentity &out) const {
-  // Stack: one SlotInspectionResult (a dozen std::string members, ~400 B) plus the inspector's own frame (an 80-byte
-  // descriptor); the app descriptor and image metadata live in one short-lived heap block. Same budget as the
-  // OTA-completed guard, and this runs in setup() on the 8 KB loop task, so it is well inside the limit.
+  // Stack: one SlotInspectionResult (a dozen std::string members, ~400 B) plus the inspector's own frame (the 256-byte
+  // app descriptor and the 80-byte OpenHVAC descriptor). Same budget as the OTA-completed guard, and this runs in setup() on the 8 KB loop task, so it is well inside the limit.
   const SlotInspectionResult inspection =
-      (this->inspector_ != nullptr) ? this->inspector_() : PartitionInspector::inspect_inactive_slot_headers_only();
+      (this->inspector_ != nullptr) ? this->inspector_() : PartitionInspector::inspect_inactive_slot();
   const OtherSlotInfo info = other_slot_info_from_inspection(inspection, get_running_partition_name());
   if (!info.has_image) {
     return false;
@@ -271,6 +270,9 @@ bool OtaSlotManager::execute_safe_slot_swap() {
     fflush(stdout);
     return false;
   }
+  // The headers-only inspection screens out empty, condemned and non-OpenHVAC slots. It is not a full verification:
+  // esp_ota_set_boot_partition() below runs esp_image_verify(ESP_IMAGE_VERIFY) on the target itself (IDF 5.5.6
+  // app_update/esp_ota_ops.c:623, returns ESP_ERR_OTA_VALIDATE_FAILED), so the image is hashed here, on the swap only.
   SlotInspectionResult inspection = this->inspect_inactive_slot();
   if (!inspection.is_safe_to_boot) {
     char err_buf[128];
@@ -311,7 +313,7 @@ bool OtaSlotManager::execute_safe_slot_swap() {
   if (err != ESP_OK) {
     OtaSlotManager::cancel_trial_rollback();
     char err_buf[128];
-    snprintf(err_buf, sizeof(err_buf), "[ERROR] esp_ota_set_boot_partition failed: %s\n", esp_err_to_name(err));
+    snprintf(err_buf, sizeof(err_buf), "[ERROR] esp_ota_set_boot_partition failed (full image verification): %s\n", esp_err_to_name(err));
     fputs(err_buf, stdout);
     fflush(stdout);
     return false;

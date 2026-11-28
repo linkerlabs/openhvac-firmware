@@ -277,6 +277,24 @@ line landing in the middle of a logger line. The path is now:
   the OTA-completed guard, `execute_safe_slot_swap`, the three `esp_ota_mark_app_invalid_rollback_and_reboot()` sites,
   and `OpenHVACCore::on_safe_shutdown()` / `on_shutdown()`, which ESPHome runs for the restart button, API reboot and
   OTA `App.safe_reboot()`.
+- **Health box pacing (F-30).** The ring stays at 2048 bytes and the health box is not shortened. Both the probation
+  commit scorecard (~1.1 KB) and the health box (~1.2 KB) are due at uptime 30 s and together overflow the ring (a 98 ms
+  stall at commit). `HealthPacer` (`modules/utils/health_pacer.h`, pure) delays the box by `CONSOLE_DRAIN_HOLDOFF_MS`
+  (1 s, about 11 KB of drain at 115200 baud) whenever `BootQualifier::log_scorecard()` has just printed
+  (`consume_scorecard_printed()`), then the 10 s cadence continues from the moment the box printed.
+- **Cosmetics (WP-OTA-2).** Scorecard Gate 5 reads `PASS (connected)`; the scan evidence (APs seen, own SSID, last
+  reason) is printed only when there is no link. The health box Wi-Fi line excludes the `-127` not-connected samples from
+  Min / Max / Avg and reads `n/a (not connected in this window)` when a window has no connected sample. The boot banner
+  prints `pending` for the values measured after its first print (Initial RSSI and association time, Post-RF and Dip, HVAC
+  response time); the same banner printed later (diag connect) shows the real numbers, and the jig tokens are unchanged.
+  The `Other Slot` line ends with `(headers only)` (see `system_lifecycle_and_ota.md` 3.3).
+- **Sniffer frames stay whole.** The HVAC bytes reach the core through ESPHome's uart `debug:` hook (`after: timeout 50ms`),
+  which flushes its buffer when 50 ms of main-loop time pass without a new byte. When the loop stalls between two pieces
+  of one frame (found at the boot-log replay to live hand-over: a 22-byte frame appeared as 19 B + 3 B), the first piece is
+  flushed early. `RxFrameCoalescer` (`modules/telemetry/rx_frame_coalescer.h`, pure) joins chunks of the same direction
+  that follow within 15 ms of loop time (cap 256 bytes) into one frame before the flight log and the sniffer; a direction
+  change, a longer gap or a full buffer ends the frame, and `TelemetryStreamer::loop()` ticks it. Cost: up to 16 ms of
+  extra latency on a sniffer line, 280 bytes of RAM.
 - **Probe.** The `openhvac.perf` lines (first 3 health ticks, each marker once) are a temporary timing probe, marked
   `Console timing probe: remove after board validation` in `openhvac_core.cpp`.
 

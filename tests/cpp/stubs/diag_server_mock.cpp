@@ -75,6 +75,14 @@ void DiagServer::send(const uint8_t *data, size_t len) {
   }
 }
 
+// The mock captures every byte immediately; there is no batch to flush
+void DiagServer::flush_pending() {}
+
+int DiagServer::raw_send_(const uint8_t *data, size_t len) {
+  (void) data;
+  return static_cast<int>(len);
+}
+
 int DiagServer::send_chunk_nonblocking(const uint8_t *data, size_t len) {
   if (data == nullptr || len == 0) {
     return 0;

@@ -279,8 +279,9 @@ TEST_CASE(test_5_gate_router_independent_boot_qualification) {
 
 TEST_CASE(test_option_2_safe_baseline_recovery_on_stable_crashloop) {
   test::reset_test_rtc();
+  test::set_simulated_reset_reason(ESP_RST_PANIC);  // every boot of this loop follows a crash
 
-  // Boot 1 (normal boot): unstable_reboot_count = 1
+  // Boot 1 (first boot after a crash): unstable_reboot_count = 1
   {
     SystemLifecycle boot1;
     boot1.init();
@@ -314,6 +315,7 @@ TEST_CASE(test_option_2_safe_baseline_recovery_on_stable_crashloop) {
     CHECK_FALSE(boot3.is_safe_recovery());
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
   }
+  test::reset_simulated_reset_reason();
 }
 
 TEST_CASE(test_trial_rollback_and_fallback_slot_token_diversity_clean_slate) {
@@ -346,11 +348,11 @@ TEST_CASE(test_trial_rollback_and_fallback_slot_token_diversity_clean_slate) {
   golden_sys.init(golden_token);
 
   // Clean Architecture Verification:
-  // - Counter is naturally reset to 1 by receiver's init() without synthetic hacks
+  // - Counter is naturally reset by receiver's init() without synthetic hacks (0: this boot is not a crash-class reset)
   // - Rollback alert and count are safely preserved and acknowledged
   // - Slot is NOT falsely quarantined into Safe Recovery
   CHECK_EQ(s_system_rtc.firmware_token, golden_token);
-  CHECK_EQ(s_system_rtc.unstable_reboot_count, 1u);
+  CHECK_EQ(s_system_rtc.unstable_reboot_count, 0u);
   CHECK_EQ(s_system_rtc.boot_count, 1u);
   CHECK_EQ(s_system_rtc.rollback_count, 1u);
   CHECK(golden_sys.is_ota_rolled_back());
@@ -381,21 +383,21 @@ TEST_CASE(test_brownout_reset_decoupled_from_unstable_reboot_count) {
   CHECK_EQ(s_system_rtc.firmware_token, token);
   CHECK_EQ(s_system_rtc.boot_count, 1u);
   CHECK_EQ(s_system_rtc.brownout_count, 1u);
-  CHECK_EQ(s_system_rtc.unstable_reboot_count, 1u);
+  CHECK_EQ(s_system_rtc.unstable_reboot_count, 0u);
   CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
 
   // Boot 2: Consecutive brownout sag
   sys.init(token);
   CHECK_EQ(s_system_rtc.boot_count, 2u);
   CHECK_EQ(s_system_rtc.brownout_count, 2u);
-  CHECK_EQ(s_system_rtc.unstable_reboot_count, 1u);  // Decoupled: unchanged!
+  CHECK_EQ(s_system_rtc.unstable_reboot_count, 0u);  // Decoupled: unchanged!
   CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
 
   // Boot 3: 3rd consecutive brownout sag - MUST NOT trigger Safe Recovery!
   sys.init(token);
   CHECK_EQ(s_system_rtc.boot_count, 3u);
   CHECK_EQ(s_system_rtc.brownout_count, 3u);
-  CHECK_EQ(s_system_rtc.unstable_reboot_count, 1u);  // Still 1!
+  CHECK_EQ(s_system_rtc.unstable_reboot_count, 0u);  // Still 0!
   CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
 
   // Boot 4: Software crash (Panic) DOES increment unstable_reboot_count
@@ -403,13 +405,21 @@ TEST_CASE(test_brownout_reset_decoupled_from_unstable_reboot_count) {
   sys.init(token);
   CHECK_EQ(s_system_rtc.boot_count, 4u);
   CHECK_EQ(s_system_rtc.brownout_count, 3u);  // Preserved
-  CHECK_EQ(s_system_rtc.unstable_reboot_count, 2u);
+  CHECK_EQ(s_system_rtc.unstable_reboot_count, 1u);
   CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
 
-  // Boot 5: 2nd Software crash (Task WDT) -> Reaches strike 3 -> Safe Recovery
+  // Boot 5: 2nd Software crash (Task WDT)
   test::set_simulated_reset_reason(ESP_RST_TASK_WDT);
   sys.init(token);
   CHECK_EQ(s_system_rtc.boot_count, 5u);
+  CHECK_EQ(s_system_rtc.brownout_count, 3u);
+  CHECK_EQ(s_system_rtc.unstable_reboot_count, 2u);
+  CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
+
+  // Boot 6: 3rd crash (interrupt watchdog) -> Reaches strike 3 -> Safe Recovery
+  test::set_simulated_reset_reason(ESP_RST_INT_WDT);
+  sys.init(token);
+  CHECK_EQ(s_system_rtc.boot_count, 6u);
   CHECK_EQ(s_system_rtc.brownout_count, 3u);
   CHECK_EQ(s_system_rtc.unstable_reboot_count, 3u);
   CHECK_EQ(sys.get_state(), LifecycleState::SAFE_RECOVERY);

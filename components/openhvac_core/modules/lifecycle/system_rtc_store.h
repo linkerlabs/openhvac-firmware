@@ -24,7 +24,7 @@ struct SystemRtcStore {
   uint32_t boot_count;
   uint32_t unstable_reboot_count;
   uint32_t brownout_count;
-  uint32_t prev_uptime_sec;
+  uint32_t live_uptime_sec;
   uint32_t trial_active;
   uint32_t fallback_address;
   uint32_t rollback_count;

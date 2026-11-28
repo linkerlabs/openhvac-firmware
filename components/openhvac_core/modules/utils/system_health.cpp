@@ -16,7 +16,8 @@ void SystemHealthSampler::record_sample(uint32_t free_heap, uint32_t max_block, 
   this->heap_window_.record(free_heap);
   this->max_block_window_.record(max_block);
   this->frag_window_.record(heap_fragmentation_pct(free_heap, max_block));
-  if (rssi != 0) {
+  // 0 and the -127 "not connected" sentinel are not measurements: they must never pull the window's Min / Avg down.
+  if (rssi != 0 && rssi != RSSI_NOT_CONNECTED) {
     this->rssi_window_.record(rssi);
   }
 }

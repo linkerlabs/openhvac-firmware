@@ -13,6 +13,7 @@
 #include "modules/telemetry/diag_server.h"
 #include "modules/telemetry/telemetry_streamer.h"
 #include "modules/events/openhvac_events.h"
+#include "modules/lifecycle/boot_qualifier.h"
 #include "modules/lifecycle/ota_slot_manager.h"
 #include "modules/lifecycle/firmware_history.h"
 #include "modules/hardware/openhvac_descriptor.h"
@@ -305,7 +306,7 @@ void OpenHVACCore::on_image_committed() {
   this->event_dispatcher_.dispatch_recipe_cleared(evt);
 }
 
-// Runs the full inspection of the other slot once, ~30 s after Wi-Fi is up, unless a slot swap already did.
+// Runs the headers-only inspection of the other slot once, ~30 s after Wi-Fi is up, unless a slot swap already did.
 void OpenHVACCore::tick_other_slot_inspection(uint32_t now) {
 #ifdef USE_ESP32
   if (this->other_slot_scan_done_ || !this->wifi_rf_sampled_) {
@@ -378,10 +379,15 @@ void OpenHVACCore::dispatch_boot_verdicts() {
 // result to the streamer. The streamer never reaches into the modules itself.
 void OpenHVACCore::tick_health_telemetry(uint32_t now) {
 #ifdef USE_ESP32
-  if (now - this->last_health_ms_ < timeouts::PERIODIC_HEALTH_DUMP_MS) {
+  // The probation scorecard (~1.1 KB) and this box (~1.2 KB) together overflow the 2 KB console TX ring (F-30): when a
+  // scorecard was just printed, the box waits one second for the ring to drain. The box itself is not shrunk.
+  if (BootQualifier::consume_scorecard_printed()) {
+    this->health_pacer_.note_console_burst(now);
+  }
+  if (!this->health_pacer_.due(now)) {
     return;
   }
-  this->last_health_ms_ = now;
+  this->health_pacer_.fired(now);
   // Console timing probe: remove after board validation
   ConsoleTimingProbe probe("health tick", &s_health_probe_count, 3);
 

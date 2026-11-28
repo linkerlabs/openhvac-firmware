@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <functional>
 #include "../../openhvac_config.h"
+#include "diag_tx.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -48,7 +49,16 @@ class DiagServer {
   void send_line(const char *key, const char *val);
   int send_chunk_nonblocking(const uint8_t *data, size_t len);
   // Scoped opt-in for connect-time text: bounded yield+retry on a full TCP window instead of dropping the tail.
-  void set_reliable_send(bool enable) { this->reliable_send_ = enable; }
+  // Reliable text is coalesced into a 1 KB batch and flushed when the mode ends (or the batch fills).
+  void set_reliable_send(bool enable) {
+    if (enable) {
+      this->stall_budget_ = diag_tx::STALL_BUDGET_TICKS;
+    } else {
+      this->flush_pending();
+    }
+    this->reliable_send_ = enable;
+  }
+  void flush_pending();
 
   // Session & watchdog management
   bool is_active() const { return this->server_fd_ >= 0; }
@@ -67,7 +77,10 @@ class DiagServer {
   ClientSession session_{};
   uint16_t port_{ports::DIAG_SERVER};
   uint32_t dropped_bytes_{0};
+  int raw_send_(const uint8_t *data, size_t len);
   bool reliable_send_{false};
+  uint8_t stall_budget_{0};
+  diag_tx::Batch batch_{};
   DiagServerState state_{DiagServerState::INACTIVE};
   DiagConnectCallback on_connect_{nullptr};
 };

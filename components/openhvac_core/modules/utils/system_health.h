@@ -62,6 +62,9 @@ class SystemHealthSampler {
   /// Feeds one sample into the windows (host-testable seam; loop() calls this).
   void record_sample(uint32_t free_heap, uint32_t max_block, int8_t rssi);
 
+  /// What system_info::get_wifi_rssi() returns while Wi-Fi is not connected.
+  static constexpr int8_t RSSI_NOT_CONNECTED = -127;
+
   /// Latches the heap / max-block / fragmentation / RSSI windows into out and starts new windows.
   void commit_windows(SystemHealthTelemetry &out);
 

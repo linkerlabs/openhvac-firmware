@@ -15,6 +15,7 @@
 #include "modules/events/event_dispatcher.h"
 #include "modules/hardware/status_led_manager.h"
 #include "modules/platform_snapshot.h"
+#include "modules/utils/health_pacer.h"
 #include "modules/utils/system_health.h"
 
 #include "openhvac_build_info.h"
@@ -98,7 +99,7 @@ class OpenHVACCore : public Component {
   EventDispatcher event_dispatcher_{};
   StatusLedManager status_led_{};
   SystemHealthSampler health_{};
-  uint32_t last_health_ms_{0};
+  HealthPacer health_pacer_{timeouts::PERIODIC_HEALTH_DUMP_MS};  // cadence plus the hold-off after a console burst
   bool wifi_rf_sampled_{false};
 
   // Firmware history (what ran before this image, and what the other slot holds)

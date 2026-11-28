@@ -91,7 +91,7 @@ TEST_CASE(test_multi_boot_scenario_condemned_trial_and_rollback) {
     SystemLifecycle boot1;
     boot1.init(token_ota0);
     CHECK_EQ(SystemLifecycle::get_boot_count(), 1u);
-    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);  // a power-on is not a crash
     CHECK_EQ(boot1.get_state(), LifecycleState::COMMITTED_STABLE);
     boot1.poll_runtime(35000, true);
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
@@ -119,7 +119,7 @@ TEST_CASE(test_multi_boot_scenario_condemned_trial_and_rollback) {
     SystemLifecycle boot3;
     boot3.init(token_ota0);
     CHECK_EQ(SystemLifecycle::get_boot_count(), 1u);
-    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);  // token diversity: clean slate
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);  // token diversity: clean slate
     CHECK_EQ(boot3.get_state(), LifecycleState::ROLLBACK_TRIGGERED);
     CHECK(boot3.is_ota_rolled_back());
     CHECK_FALSE(boot3.is_ota_trial());
@@ -303,6 +303,7 @@ TEST_CASE(test_ota_fresh_image_token_sanitizes_stale_rtc_counters) {
   test::reset_test_rtc();
 
   // 1. Simulate prior firmware (token 0x11111111) that suffered multiple crashes
+  test::set_simulated_reset_reason(ESP_RST_PANIC);
   {
     SystemLifecycle old_boot1;
     old_boot1.init(0x11111111u);
@@ -318,6 +319,7 @@ TEST_CASE(test_ota_fresh_image_token_sanitizes_stale_rtc_counters) {
   }
 
   // 2. User flashes new OTA binary (token 0x22222222) and device soft-restarts into trial
+  test::set_simulated_reset_reason(ESP_RST_SW);
   OtaSlotManager::arm_trial_rollback(0x00010000u);
 
   // 3. Maiden flight boot of the new OTA binary
@@ -328,7 +330,7 @@ TEST_CASE(test_ota_fresh_image_token_sanitizes_stale_rtc_counters) {
     // Stale RTC counters MUST be completely purged to fresh baseline!
     CHECK_EQ(SystemLifecycle::get_firmware_token(), 0x22222222u);
     CHECK_EQ(SystemLifecycle::get_boot_count(), 1u);
-    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 1u);
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);  // the OTA reboot is a software reset, not a crash
     CHECK_EQ(SystemLifecycle::get_brownout_count(), 0u);
 
     // CRUCIAL: Must NOT false-rollback on maiden flight!
@@ -350,5 +352,6 @@ TEST_CASE(test_ota_fresh_image_token_sanitizes_stale_rtc_counters) {
   }
 
   // Clean up
+  test::reset_simulated_reset_reason();
   test::reset_test_rtc();
 }

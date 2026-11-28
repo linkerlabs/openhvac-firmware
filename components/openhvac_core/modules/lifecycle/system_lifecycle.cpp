@@ -27,8 +27,12 @@ RTC_NOINIT_ATTR SystemRtcStore s_system_rtc;
 SystemRtcStore s_system_rtc{};
 #endif
 
+// Previous boot's uptime, latched once in init(); plain RAM on purpose (re-latched every boot)
+static uint32_t s_prev_uptime_latched_s = 0;
+
 void reset_system_rtc() {
   s_system_rtc = {};
+  s_prev_uptime_latched_s = 0;
 }
 
 void SystemLifecycle::setup(bool image_is_new) {
@@ -112,6 +116,11 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
   this->reset_info_.reason = esp_reset_reason();
   this->reset_info_.description = reset_reason_text(this->reset_info_.raw_code()).brief;
 
+  // Latch the previous boot's last uptime BEFORE anything below can touch the RTC field and before poll_runtime()
+  // starts overwriting it with this boot's live uptime. The latch is constant for the whole boot, also across an
+  // image change (OTA): the fresh-image branch below clears the live field, but the latch is already taken.
+  s_prev_uptime_latched_s = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.live_uptime_sec : 0;
+
   bool is_fresh_image = (s_system_rtc.magic != OPENHVAC_RTC_MAGIC || s_system_rtc.firmware_token != current_token);
 
   if (is_fresh_image) {
@@ -138,8 +147,9 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
     s_system_rtc.firmware_token = current_token;
     s_system_rtc.brownout_count = (this->reset_info_.reason == ESP_RST_BROWNOUT) ? 1 : 0;
     s_system_rtc.boot_count = 1;
-    s_system_rtc.unstable_reboot_count = 1;
-    s_system_rtc.prev_uptime_sec = 0;
+    // A fresh image starts at 0, or 1 when this very boot follows a crash-class reset (see is_unstable_reset()).
+    s_system_rtc.unstable_reboot_count = is_unstable_reset(this->reset_info_.reason) ? 1 : 0;
+    s_system_rtc.live_uptime_sec = 0;
     s_system_rtc.trial_active = keep_trial ? 1 : 0;
     s_system_rtc.fallback_address = fallback;
     s_system_rtc.rollback_count = prev_rollback_count;
@@ -157,7 +167,9 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
       // Clean Architecture: Brownout is an external electrical power fault, NOT a software execution bug.
       // Do NOT increment unstable_reboot_count. Electrical dips must never trigger false OTA rollbacks
       // or false Option 2 Safe Recovery lockdowns.
-    } else {
+    } else if (is_unstable_reset(this->reset_info_.reason)) {
+      // Only crash-class resets (panic, watchdogs) count toward Safe Recovery. A planned reboot (OTA, the HA restart
+      // button, App.safe_reboot(), a slot swap) or a power cycle says nothing about the image's health.
       s_system_rtc.unstable_reboot_count++;
     }
   }
@@ -246,7 +258,7 @@ OtaRollbackEvent SystemLifecycle::get_rollback_event(const char *running_slot) c
 }
 
 void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bool is_wifi_connected) {
-  s_system_rtc.prev_uptime_sec = uptime_ms / 1000;
+  s_system_rtc.live_uptime_sec = uptime_ms / 1000;
   this->wifi_connected_last_ = is_wifi_connected;
 
   auto gather_metrics = [&]() {
@@ -342,7 +354,7 @@ uint32_t SystemLifecycle::get_unstable_reboot_count() {
 }
 
 uint32_t SystemLifecycle::get_prev_uptime_sec() {
-  return s_system_rtc.magic == OPENHVAC_RTC_MAGIC ? s_system_rtc.prev_uptime_sec : 0;
+  return s_prev_uptime_latched_s;
 }
 
 uint32_t SystemLifecycle::get_firmware_token() {

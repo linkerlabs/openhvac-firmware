@@ -70,7 +70,9 @@ debounced) and payloads in [`events_and_status_led.md`](events_and_status_led.md
 
 `history` and `firmware_changed` tell Home Assistant what is installed in the other slot and what changed at this boot
 (`kind`: `first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`). `prev_status` is
-`pending` (not inspected yet, about 30 s after Wi-Fi), `bootable`, `empty`, `invalid` or `condemned`; the `prev_*` details
+`pending` (not inspected yet, about 30 s after Wi-Fi), `bootable`, `empty`, `invalid` or `condemned`. `bootable` is a
+headers-only verdict (OpenHVAC headers valid and otadata not `ABORTED` / `INVALID`), not a full image verification; the
+image is fully verified only when a swap is requested; the `prev_*` details
 exist only when the other slot holds an OpenHVAC image. `recipe_cleared` (history telemetry) is always present and says whether this boot's image commit erased a saved recipe of another
 brand; the same fact is the separate `recipe_cleared` event (`brand`, `reason: brand_switch`). Every key is optional
 for older firmware. Spec: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) §3.5; OTA probation, Wi-Fi gate, swap refusal and rollback reasons: §3.6 to §3.8.

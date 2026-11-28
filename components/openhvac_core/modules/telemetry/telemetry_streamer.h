@@ -6,6 +6,7 @@
 #include "diagnostic_tag_filter.h"
 #include "flight_log_buffer.h"
 #include "diag_orchestrator.h"
+#include "rx_frame_coalescer.h"
 #include "boot_banner.h"
 #include "../platform_snapshot.h"
 #include "../utils/system_health.h"
@@ -57,6 +58,10 @@ class TelemetryStreamer {
   climate::Climate *climate_{nullptr};
   bool verbose_debug_{false};
   bool in_log_callback_{false};
+  RxFrameCoalescer coalescer_{};  // joins the pieces of one bus frame before the log and the sniffer see them
+
+  static void emit_coalesced_frame(void *self, uint32_t timestamp_ms, const char *direction, const uint8_t *data, size_t len);
+  void deliver_bus_frame(uint32_t timestamp_ms, const char *direction, const uint8_t *data, size_t len);
 };
 
 }  // namespace openhvac_core

@@ -44,6 +44,25 @@ struct ResetInfo {
   uint8_t raw_code() const { return static_cast<uint8_t>(this->reason); }
 };
 
+// True when a reset says the firmware itself failed: a panic, a watchdog, a CPU lock-up, or an unknown cause (unknown is
+// counted so that a crash which left no reason can never hide a boot loop). NOT counted: ESP_RST_SW (esp_restart,
+// App.safe_reboot(), OTA reboot, HA restart button, slot swap), ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_DEEPSLEEP and the
+// electrical or external causes (ESP_RST_BROWNOUT, ESP_RST_PWR_GLITCH, ESP_RST_EFUSE, ESP_RST_SDIO, ESP_RST_USB,
+// ESP_RST_JTAG). Feeds unstable_reboot_count, which gates Safe Recovery.
+inline bool is_unstable_reset(esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_PANIC:
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+    case ESP_RST_CPU_LOCKUP:
+    case ESP_RST_UNKNOWN:
+      return true;
+    default:
+      return false;
+  }
+}
+
 struct LoopProfile {
   uint32_t last_iteration_ms{0};
   uint32_t last_duration_ms{0};

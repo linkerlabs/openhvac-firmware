@@ -2,17 +2,14 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdio>
-#include <memory>
 #include "../../openhvac_config.h"
 #include "../hardware/hardware_identity.h"
 #include "../hardware/openhvac_descriptor.h"
 #include "../utils/build_epoch.h"
 
 #ifdef USE_ESP32
-#include <new>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
-#include <esp_image_format.h>
 #endif
 
 namespace esphome {
@@ -90,28 +87,15 @@ std::string resolve_inactive_slot_status(const SlotInspectionResult &res) {
   return "Invalid / Incompatible";
 }
 
-#ifdef USE_ESP32
-// Stack budget: the headers-only inspection runs inside ESPHome's OTA completion callback on the 8 KB loop task (about
-// 4.5 KB of headroom there), so it keeps its footprint to a few hundred bytes: the 80-byte descriptor on the stack,
-// and the 256-byte app descriptor plus the ~200-byte image metadata in one short-lived heap block. It reads the
-// descriptor from its fixed offset (OPENHVAC_DESC_OFFSET_APP) and never scans the image. The full inspection also
-// runs esp_image_verify (hash over the whole image, the deepest call); that one is used only from the plain loop,
-// once per boot, never inside a callback.
-namespace {
-struct InspectionScratch {
-  esp_app_desc_t app_desc;
-  esp_image_metadata_t img_data;
-};
-}  // namespace
-#endif
-
-SlotInspectionResult PartitionInspector::inspect_inactive_slot() { return inspect_slot(true); }
-
-SlotInspectionResult PartitionInspector::inspect_inactive_slot_headers_only() { return inspect_slot(false); }
-
-SlotInspectionResult PartitionInspector::inspect_slot(bool verify_image) {
+// Headers only, always: the otadata state, the app descriptor and the 80-byte OpenHVAC descriptor at its fixed offset
+// (OPENHVAC_DESC_OFFSET_APP). The image is never hashed or scanned: esp_image_verify over a 1 MB slot stalled the main
+// loop for 280 ms on the board. "Safe to boot" therefore means "OpenHVAC headers valid and otadata not ABORTED or
+// INVALID", not a full verification. The one place where a full verification matters, the slot swap, gets it from
+// esp_ota_set_boot_partition() itself (IDF 5.5.6 app_update/esp_ota_ops.c:623, image_validate(ESP_IMAGE_VERIFY)).
+// Stack budget: this also runs inside ESPHome's OTA completion callback on the 8 KB loop task (about 4.5 KB of headroom
+// there). The footprint is the 80-byte descriptor plus the 256-byte app descriptor, a few hundred bytes in total.
+SlotInspectionResult PartitionInspector::inspect_inactive_slot() {
 #ifndef USE_ESP32
-  (void) verify_image;
   SlotInspectionResult res;
   res.rejection_reason = "Host environment (physical flash partition unavailable)";
   return res;
@@ -151,41 +135,14 @@ SlotInspectionResult PartitionInspector::inspect_slot(bool verify_image) {
     }
   }
 
-  InspectionScratch *scratch = new (std::nothrow) InspectionScratch;
-  if (scratch == nullptr) {
-    res.rejection_reason = "Out of memory for slot inspection";
-    return res;
-  }
-  std::unique_ptr<InspectionScratch> scratch_owner(scratch);
-
-  // 2. Full flash segment and SHA-256 cryptographic verification. Skipped right after an OTA: esp_ota_end() has already
-  //    validated the whole image before ESPHome activated it, and this path runs inside the OTA callback.
-  if (verify_image && !res.is_condemned) {
-    esp_partition_pos_t part_pos;
-    part_pos.offset = next->address;
-    part_pos.size = next->size;
-
-    esp_image_metadata_t &img_data = scratch->img_data;
-    img_data.start_addr = part_pos.offset;
-
-    esp_err_t verify_err = esp_image_verify(ESP_IMAGE_VERIFY_SILENT, &part_pos, &img_data);
-    if (verify_err != ESP_OK) {
-      res.is_empty = (verify_err == ESP_ERR_IMAGE_INVALID);
-      char buf[128];
-      snprintf(buf, sizeof(buf), "Image validation failed: %s (empty/corrupted flash)",
-               esp_err_to_name(verify_err));
-      res.rejection_reason = buf;
-      res.reject_code = REJECT_CODE_INVALID_IMAGE;
-      return res;
-    }
-  }
-
-  // 3. Inspect application descriptor
-  esp_app_desc_t &app_desc = scratch->app_desc;
+  // 2. Inspect application descriptor. No magic word there (ESP_ERR_NOT_FOUND) means the slot was never written or was
+  //    erased: report it as empty rather than as an error.
+  esp_app_desc_t app_desc;
   esp_err_t desc_err = esp_ota_get_partition_description(next, &app_desc);
   if (desc_err != ESP_OK) {
     if (!res.is_condemned) {
-      res.rejection_reason = "Failed to extract ESP-IDF app descriptor";
+      res.is_empty = (desc_err == ESP_ERR_NOT_FOUND);
+      res.rejection_reason = res.is_empty ? "Empty / unwritten slot" : "Failed to extract ESP-IDF app descriptor";
     }
     res.reject_code = REJECT_CODE_INVALID_IMAGE;
     return res;

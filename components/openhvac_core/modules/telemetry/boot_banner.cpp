@@ -213,7 +213,7 @@ R"(========================================================
     format_firmware_change_summary(snap.history.last_change, summary, sizeof(summary));
     out.kv("Firmware Change", "%s", summary);
     format_other_slot_summary(snap.history.other_slot, summary, sizeof(summary));
-    out.kv("Other Slot", "%s", summary);
+    out.kv("Other Slot", "%s (headers only)", summary);
   }
   {
     std::string short_sha = system_info::get_short_sha();
@@ -239,23 +239,38 @@ R"(========================================================
   out.sep(SEP_SINGLE);
   out.kv("Reset Reason", "%s", reset_reason_str(lc.reset_code));
   {
-    uint32_t prior_unstable = (lc.unstable_reboots > 0) ? (lc.unstable_reboots - 1) : 0;
+    // Unstable counts only crash-class resets in a row (panic, watchdog), this boot included when it followed one.
     out.kv("Boot Cycle Count", "%u (Brownouts: %" PRIu32 " | Unstable: %" PRIu32 " | Prev Uptime: %u sec)",
            static_cast<unsigned int>(lc.boot_count),
            lc.brownout_count,
-           prior_unstable,
+           lc.unstable_reboots,
            static_cast<unsigned int>(lc.prev_uptime_s));
   }
-  out.kv("Power Rail Sag", "Cold: %u mV | Post-RF: %u mV (Dip: %d mV)",
-         static_cast<unsigned int>(snap.power.cold_mv),
-         static_cast<unsigned int>(snap.power.post_rf_mv),
-         static_cast<int>(snap.power.max_dip_mv));
-  out.kv("HVAC Bus Comms", "%s (%u ms response)",
-         snap.bus.hvac_online ? "ONLINE (Active)" : "WAITING / TIMEOUT",
-         static_cast<unsigned int>(snap.bus.latency_ms));
-  out.kv("Network Link", "Associated in %u ms | Initial RSSI: %d dBm",
-         static_cast<unsigned int>(lc.wifi_assoc_ms),
-         static_cast<int>(lc.initial_rssi));
+  // Values measured later than this banner's first print (the post-RF rail sample, the Wi-Fi association, the first HVAC
+  // response) read "pending" until they exist, instead of a misleading 0. The same banner printed later shows real numbers.
+  if (snap.power.post_rf_mv == 0) {
+    out.kv("Power Rail Sag", "Cold: %u mV | Post-RF: pending (Dip: pending)",
+           static_cast<unsigned int>(snap.power.cold_mv));
+  } else {
+    out.kv("Power Rail Sag", "Cold: %u mV | Post-RF: %u mV (Dip: %d mV)",
+           static_cast<unsigned int>(snap.power.cold_mv),
+           static_cast<unsigned int>(snap.power.post_rf_mv),
+           static_cast<int>(snap.power.max_dip_mv));
+  }
+  if (!snap.bus.hvac_online && snap.bus.latency_ms == 0) {
+    out.kv("HVAC Bus Comms", "%s (response pending)", "WAITING / TIMEOUT");
+  } else {
+    out.kv("HVAC Bus Comms", "%s (%u ms response)",
+           snap.bus.hvac_online ? "ONLINE (Active)" : "WAITING / TIMEOUT",
+           static_cast<unsigned int>(snap.bus.latency_ms));
+  }
+  if (lc.wifi_assoc_ms == 0 && lc.initial_rssi == 0) {
+    out.kv("Network Link", "%s", "Associated in pending | Initial RSSI: pending");
+  } else {
+    out.kv("Network Link", "Associated in %u ms | Initial RSSI: %d dBm",
+           static_cast<unsigned int>(lc.wifi_assoc_ms),
+           static_cast<int>(lc.initial_rssi));
+  }
 #ifdef USE_ESP32
   out.kv("System Memory", "Free: %.1f KB | Min Watermark: %.1f KB | Max Block: %.1f KB",
          snap.health.free_heap / 1024.0f, snap.health.min_free_heap / 1024.0f, snap.health.max_block / 1024.0f);
@@ -459,7 +474,8 @@ void BootBanner::dump_health_telemetry(const SystemHealthTelemetry &health, Diag
   emit_line(line);
 
   if (health.rssi.empty() || rssi_last == 0) {
-    snprintf(line, sizeof(line), "│ Wi-Fi    : DISCONNECTED / NO SIGNAL");
+    // No connected sample in the window (disconnected samples are not recorded): there is no Min / Avg to show.
+    snprintf(line, sizeof(line), "│ Wi-Fi    : n/a (not connected in this window)");
   } else {
     snprintf(line, sizeof(line), "│ Wi-Fi    : %5d dBm(Min: %5d | Max: %5d | Avg: %5d dBm)",
              rssi_last, rssi_min, rssi_max, rssi_avg);

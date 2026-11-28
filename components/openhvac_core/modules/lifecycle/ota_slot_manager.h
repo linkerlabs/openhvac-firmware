@@ -64,11 +64,11 @@ class OtaSlotManager {
  public:
   OtaSlotManager() = default;
 
-  // Inspection of the inactive partition (structure, SHA-256, OpenHVAC descriptor). Runs ONCE per boot: the first
+  // Inspection of the inactive partition (headers only: otadata state, app descriptor, OpenHVAC descriptor; never hashed). Runs ONCE per boot: the first
   // caller pays for it and the result is kept, because the slot only changes through an OTA, which reboots.
   SlotInspectionResult inspect_inactive_slot() const;
 
-  // Inspects again and replaces the kept result (full inspection).
+  // Inspects again and replaces the kept result.
   SlotInspectionResult inspect_inactive_slot_uncached() const;
 
   // For the OTA-completed guard: the slot was just written and validated by esp_ota_end(), so only its headers are
@@ -84,7 +84,7 @@ class OtaSlotManager {
   bool is_other_slot_inspected() const { return this->inspected_; }
   // Identity of the image in the other slot, read from its headers only (no esp_image_verify, no SHA over the image).
   // Used synchronously in setup, only when the firmware history says this image is new. Not kept as the boot's
-  // inspection (that is the full one, ~30 s after Wi-Fi). False if the slot holds no OpenHVAC image.
+  // inspection (that one runs ~30 s after Wi-Fi). False if the slot holds no OpenHVAC image.
   bool read_other_slot_identity(FirmwareIdentity &out) const;
 
   // Checks whether the inactive slot is valid, compatible, and safe to boot

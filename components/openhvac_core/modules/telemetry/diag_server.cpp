@@ -159,6 +159,7 @@ void DiagServer::close_client(const char *reason) {
     shutdown(this->session_.fd, SHUT_RDWR);
     close(this->session_.fd);
     this->session_.reset();
+    this->batch_.clear();
     this->state_ = (this->server_fd_ >= 0) ? DiagServerState::LISTENING : DiagServerState::INACTIVE;
   }
 #endif
@@ -176,28 +177,63 @@ void DiagServer::send(const uint8_t *data, size_t len) {
     return;
   }
 
-  size_t sent = 0;
-  uint8_t retries = 0;
-  while (sent < len) {
-    int res = ::send(this->session_.fd, data + sent, len - sent, MSG_DONTWAIT);
-    if (res < 0) {
-      if (this->reliable_send_ && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) && retries < 5) {
-        // Connect-time burst only: yield 1 tick (10ms in IDF) to let LwIP/Wi-Fi drain, bounded to 5 retries
-        vTaskDelay(1);
-        retries++;
-        continue;
+  if (this->reliable_send_) {
+    // Connect-time text: coalesce tiny pieces into few large writes (see diag_tx.h), flush whenever full.
+    while (len > 0 && this->session_.is_active()) {
+      const size_t n = this->batch_.append(data, len);
+      data += n;
+      len -= n;
+      if (this->batch_.full()) {
+        this->flush_pending();
       }
-      if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
-        this->dropped_bytes_ += (len - sent);
-        break;
-      }
-      this->close_client("Send failed (broken pipe / connection reset)");
-      return;
     }
-    sent += res;
-    retries = 0;
+    return;
+  }
+
+  // Live path: strictly non-blocking, a full window drops the rest (accounted in dropped_bytes_)
+  this->flush_pending();
+  uint8_t no_budget = 0;
+  bool fatal = false;
+  const size_t sent = diag_tx::send_all(
+      [this](const uint8_t *p, size_t n) { return this->raw_send_(p, n); }, []() {}, data, len, &no_budget, &fatal);
+  this->dropped_bytes_ += static_cast<uint32_t>(len - sent);
+  if (fatal) {
+    this->close_client("Send failed (broken pipe / connection reset)");
   }
 #endif
+}
+
+// 0 = would block, < 0 = fatal, > 0 = bytes accepted
+int DiagServer::raw_send_(const uint8_t *data, size_t len) {
+#ifdef USE_ESP32
+  const int res = ::send(this->session_.fd, data, len, MSG_DONTWAIT);
+  if (res < 0) {
+    return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ? 0 : -1;
+  }
+  return res;
+#else
+  (void) data;
+  return static_cast<int>(len);
+#endif
+}
+
+void DiagServer::flush_pending() {
+  if (this->batch_.empty()) {
+    return;
+  }
+  bool fatal = false;
+  size_t sent = 0;
+  if (this->session_.is_active()) {
+    // Total stall is bounded by stall_budget_ (<= 6 ticks of 10 ms per reliable window); partial sends continue
+    sent = diag_tx::send_all(
+        [this](const uint8_t *p, size_t n) { return this->raw_send_(p, n); }, []() { vTaskDelay(1); },
+        this->batch_.data(), this->batch_.size(), &this->stall_budget_, &fatal);
+  }
+  this->dropped_bytes_ += static_cast<uint32_t>(this->batch_.size() - sent);
+  this->batch_.clear();
+  if (fatal) {
+    this->close_client("Send failed (broken pipe / connection reset)");
+  }
 }
 
 int DiagServer::send_chunk_nonblocking(const uint8_t *data, size_t len) {

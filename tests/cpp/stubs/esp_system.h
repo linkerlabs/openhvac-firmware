@@ -18,6 +18,11 @@ typedef enum {
   ESP_RST_DEEPSLEEP = 8,  //!< Reset after exiting deep sleep mode
   ESP_RST_BROWNOUT = 9,   //!< Brownout reset (software or hardware)
   ESP_RST_SDIO = 10,      //!< Reset over SDIO
+  ESP_RST_USB = 11,       //!< Reset by USB peripheral
+  ESP_RST_JTAG = 12,      //!< Reset by JTAG
+  ESP_RST_EFUSE = 13,     //!< Reset due to efuse error
+  ESP_RST_PWR_GLITCH = 14,  //!< Reset due to power glitch detected
+  ESP_RST_CPU_LOCKUP = 15,  //!< Reset due to CPU lock up (double exception)
 } esp_reset_reason_t;
 
 #ifdef __cplusplus

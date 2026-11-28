@@ -208,6 +208,14 @@ void BootQualifier::log_checkpoint(const BootQualificationMetrics &m, const char
   fflush(stdout);
 }
 
+static bool s_scorecard_printed = false;
+
+bool BootQualifier::consume_scorecard_printed() {
+  const bool printed = s_scorecard_printed;
+  s_scorecard_printed = false;
+  return printed;
+}
+
 void BootQualifier::log_scorecard(const BootQualificationMetrics &m, QualificationFailureReason failure, const char *running_slot) {
   char buf[128];
   console_uart::write("================================================================================\n");
@@ -264,9 +272,14 @@ void BootQualifier::log_scorecard(const BootQualificationMetrics &m, Qualificati
   } else if (at_ceiling && m.wifi_gate == WifiGateVerdict::CANNOT_ASSOCIATE) {
     g5_state = "FAIL";
   }
-  snprintf(buf, sizeof(buf), "  [Gate 5] Wi-Fi Link        : %s (%s | APs seen: %u, own SSID seen: %s, last reason: %u)\n",
-           g5_state, wifi_gate_verdict_to_str(m.wifi_gate), static_cast<unsigned>(m.wifi_evidence.ap_count),
-           m.wifi_evidence.own_ssid_seen ? "yes" : "no", static_cast<unsigned>(m.wifi_evidence.last_reason));
+  if (m.wifi_component_ready) {
+    // Connected: the scan evidence (APs seen, own SSID, last disconnect reason) only matters when there is no link.
+    snprintf(buf, sizeof(buf), "  [Gate 5] Wi-Fi Link        : %s (connected)\n", g5_state);
+  } else {
+    snprintf(buf, sizeof(buf), "  [Gate 5] Wi-Fi Link        : %s (%s | APs seen: %u, own SSID seen: %s, last reason: %u)\n",
+             g5_state, wifi_gate_verdict_to_str(m.wifi_gate), static_cast<unsigned>(m.wifi_evidence.ap_count),
+             m.wifi_evidence.own_ssid_seen ? "yes" : "no", static_cast<unsigned>(m.wifi_evidence.last_reason));
+  }
   console_uart::write(buf);
 
   console_uart::write("--------------------------------------------------------------------------------\n");
@@ -289,6 +302,7 @@ void BootQualifier::log_scorecard(const BootQualificationMetrics &m, Qualificati
   }
   console_uart::write("================================================================================\n");
   fflush(stdout);
+  s_scorecard_printed = true;
 }
 
 }  // namespace openhvac_core

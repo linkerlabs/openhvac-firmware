@@ -12,7 +12,7 @@ struct SlotInspectionResult {
   bool is_valid{false};
   bool is_empty{false};
   bool is_condemned{false};
-  bool is_safe_to_boot{false};
+  bool is_safe_to_boot{false};  // headers valid and slot not condemned; NOT a full image verification
   std::string active_slot{"unknown"};
   std::string inactive_slot{"unknown"};
   std::string version{"N/A"};
@@ -61,16 +61,11 @@ class PartitionInspector {
  public:
   PartitionInspector() = default;
 
-  // Inspect the inactive OTA partition (structure, ELF header, SHA256, OpenHVAC descriptor). Runs esp_image_verify:
-  // call it from the plain loop, never from inside a callback.
+  // Inspect the inactive OTA partition, headers only: otadata state, ESP-IDF app descriptor and the 80-byte OpenHVAC
+  // descriptor at its fixed offset. The image is never hashed (no esp_image_verify), so it is cheap enough for the
+  // main loop and for the OTA completed callback. is_safe_to_boot means "OpenHVAC headers valid and otadata not
+  // ABORTED / INVALID", not a full verification; esp_ota_set_boot_partition() verifies the whole image on a swap.
   static SlotInspectionResult inspect_inactive_slot();
-
-  // Same, minus esp_image_verify: reads only the app descriptor and the 80-byte OpenHVAC descriptor. For the OTA
-  // completed guard, where the image was already validated by esp_ota_end() and stack is tight.
-  static SlotInspectionResult inspect_inactive_slot_headers_only();
-
- private:
-  static SlotInspectionResult inspect_slot(bool verify_image);
 };
 
 }  // namespace openhvac_core

@@ -551,7 +551,7 @@ TEST_CASE(test_banner_summaries) {
   format_other_slot_summary(other_slot_info_from_inspection(inspection_of_mitsubishi_image(), "ota_0"), buf, sizeof(buf));
   CHECK_EQ(std::string(buf), "ota_1 bootable mitsubishi 0.1.0-alpha.6 (c71e371) [01234567]");
   format_other_slot_summary(other_slot_info_pending("ota_0"), buf, sizeof(buf));
-  CHECK_EQ(std::string(buf), "ota_1 pending");
+  CHECK_EQ(std::string(buf), "ota_1 inspection pending");
 }
 
 TEST_CASE(test_other_slot_is_inspected_once_per_boot) {

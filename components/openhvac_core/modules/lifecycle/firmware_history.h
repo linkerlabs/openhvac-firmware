@@ -115,7 +115,7 @@ FirmwareChange classify_firmware_change(const uint64_t *stored_stamp, const Firm
 
 enum class OtherSlotStatus : uint8_t {
   PENDING,    // not inspected yet (the inspection runs ~30 s after Wi-Fi, or when a swap needs it)
-  BOOTABLE,   // a valid OpenHVAC image that is safe to boot
+  BOOTABLE,   // OpenHVAC headers valid and otadata not ABORTED / INVALID (headers only, not a full image verification)
   EMPTY,      // nothing written
   INVALID,    // something is there but it is not safe to boot
   CONDEMNED,  // failed a trial earlier and was marked unbootable
@@ -154,7 +154,7 @@ FirmwareIdentity running_firmware_identity();
 FirmwareChangedEvent build_firmware_changed_event(const FirmwareChange &change, const char *running_slot);
 
 // One-line texts for the boot banner, e.g. "update from hisense 0.1.0-alpha.5 (abc1234)" / "first install" / "none" and
-// "ota_0 bootable mitsubishi 0.1.0-alpha.6 (c71e371)" / "ota_0 pending". Always NUL-terminated within `cap`.
+// "ota_0 bootable mitsubishi 0.1.0-alpha.6 (c71e371)" / "ota_0 inspection pending". Always NUL-terminated within `cap`.
 // Only the first 8 hex chars of the SHA are shown (the short form the banner prints as "Firmware Build SHA").
 void format_firmware_change_summary(const FirmwareChange &change, char *buf, size_t cap);
 void format_other_slot_summary(const OtherSlotInfo &info, char *buf, size_t cap);

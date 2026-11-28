@@ -9,6 +9,8 @@
 #include "modules/hvac/bus_monitor.h"
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/lifecycle/firmware_history.h"
+#include "modules/lifecycle/boot_qualifier.h"
+#include "modules/utils/system_health.h"
 
 #include <cstdio>
 #include <string>
@@ -155,7 +157,7 @@ TEST_CASE(test_banner_tcp_kv_lines_and_crlf) {
   CHECK(contains(out, " Device Base MAC  : AA:BB:CC:DD:EE:FF\r\n"));
   CHECK(contains(out, " Radio Status     : Enabled (Normal Operation)\r\n"));
   CHECK(contains(out, " Boot Cycle Count : "));
-  CHECK(contains(out, " HVAC Bus Comms   : WAITING / TIMEOUT (0 ms response)\r\n"));
+  CHECK(contains(out, " HVAC Bus Comms   : WAITING / TIMEOUT (response pending)\r\n"));
   CHECK(contains(out, " Network Link     : Associated in 1234 ms | Initial RSSI: -55 dBm\r\n"));
   CHECK(contains(out, " HVAC UART Bus    : Port 1 (TX=GPIO17 | RX=GPIO16)\r\n"));
   CHECK(contains(out, " Status Indicator : LED=GPIO2\r\n"));
@@ -266,7 +268,7 @@ TEST_CASE(test_banner_shows_firmware_change_and_other_slot_lines) {
 
   // Defaults: nothing changed, other slot not inspected yet
   std::string out = tcp_dump(f);
-  CHECK(contains(out, " Active Boot Slot : ota_0\r\n Firmware Change  : none\r\n Other Slot       : ? pending\r\n"));
+  CHECK(contains(out, " Active Boot Slot : ota_0\r\n Firmware Change  : none\r\n Other Slot       : ? inspection pending (headers only)\r\n"));
 
   // A detected update and an inspected other slot
   PlatformSnapshot snap = f.snap();
@@ -287,7 +289,7 @@ TEST_CASE(test_banner_shows_firmware_change_and_other_slot_lines) {
   BootBanner::dump(snap, &diag);
   out = openhvac_test::get_diag_sent_text();
   CHECK(contains(out, " Firmware Change  : update from hisense 0.1.0-alpha.5 (abc1234) [cab92a4b]\r\n"));
-  CHECK(contains(out, " Other Slot       : ota_1 bootable mitsubishi 0.1.0-alpha.6 (c71e371) [50b7150d]\r\n"));
+  CHECK(contains(out, " Other Slot       : ota_1 bootable mitsubishi 0.1.0-alpha.6 (c71e371) [50b7150d] (headers only)\r\n"));
   // The jig token is untouched
   CHECK(contains(out, "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0"));
 
@@ -297,4 +299,105 @@ TEST_CASE(test_banner_shows_firmware_change_and_other_slot_lines) {
   openhvac_test::clear_diag_capture();
   BootBanner::dump(snap, &diag);
   CHECK(contains(openhvac_test::get_diag_sent_text(), " Firmware Change  : first install\r\n"));
+}
+
+// WP-OTA-2 (4c): values that are measured after the first banner print read "pending", never a misleading 0.
+TEST_CASE(test_banner_prints_pending_for_values_not_measured_yet) {
+  BannerFixture f;
+  PlatformSnapshot snap = f.snap();
+  snap.lifecycle.wifi_assoc_ms = 0;
+  snap.lifecycle.initial_rssi = 0;
+  snap.power.post_rf_mv = 0;
+  snap.bus.hvac_online = false;
+  snap.bus.latency_ms = 0;
+
+  DiagServer diag;
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump(snap, &diag);
+  const std::string out = openhvac_test::get_diag_sent_text();
+  CHECK(contains(out, " Network Link     : Associated in pending | Initial RSSI: pending\r\n"));
+  CHECK(contains(out, "Post-RF: pending (Dip: pending)\r\n"));
+  CHECK(contains(out, " HVAC Bus Comms   : WAITING / TIMEOUT (response pending)\r\n"));
+  CHECK_FALSE(contains(out, "Initial RSSI: 0 dBm"));
+  CHECK_FALSE(contains(out, "Post-RF: 0 mV"));
+  CHECK_FALSE(contains(out, "(0 ms response)"));
+  // The jig token is byte-identical to the one printed with real values
+  CHECK(contains(out, "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0"));
+
+  // Once measured, the real numbers come back
+  snap.lifecycle.wifi_assoc_ms = 900;
+  snap.lifecycle.initial_rssi = -48;
+  snap.power.post_rf_mv = 3250;
+  snap.power.max_dip_mv = 56;
+  snap.bus.hvac_online = true;
+  snap.bus.latency_ms = 310;
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump(snap, &diag);
+  const std::string later = openhvac_test::get_diag_sent_text();
+  CHECK(contains(later, " Network Link     : Associated in 900 ms | Initial RSSI: -48 dBm\r\n"));
+  CHECK(contains(later, "Post-RF: 3250 mV (Dip: 56 mV)\r\n"));
+  CHECK(contains(later, " HVAC Bus Comms   : ONLINE (Active) (310 ms response)\r\n"));
+}
+
+// WP-OTA-2 (4b): a window without a connected sample shows n/a; disconnected samples never reach Min / Avg.
+TEST_CASE(test_health_box_wifi_line_excludes_disconnected_samples) {
+  SystemHealthSampler sampler;
+  sampler.record_sample(100000, 50000, SystemHealthSampler::RSSI_NOT_CONNECTED);
+  sampler.record_sample(100000, 50000, -50);
+  sampler.record_sample(100000, 50000, SystemHealthSampler::RSSI_NOT_CONNECTED);
+  sampler.record_sample(100000, 50000, -60);
+  SystemHealthTelemetry mixed{};
+  sampler.commit_windows(mixed);
+  CHECK_EQ(mixed.rssi.count, 2u);
+  CHECK_EQ(mixed.rssi.min, -60);
+  CHECK_EQ(mixed.rssi.max, -50);
+
+  DiagServer diag;
+  openhvac_test::set_diag_client_connected(diag, true);
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump_health_telemetry(mixed, &diag, false);
+  std::string out = openhvac_test::get_diag_sent_text();
+  CHECK(contains(out, "Min:   -60 | Max:   -50"));
+  CHECK_FALSE(contains(out, "-127"));
+
+  sampler.record_sample(100000, 50000, SystemHealthSampler::RSSI_NOT_CONNECTED);
+  SystemHealthTelemetry none{};
+  sampler.commit_windows(none);
+  CHECK(none.rssi.empty());
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump_health_telemetry(none, &diag, false);
+  out = openhvac_test::get_diag_sent_text();
+  CHECK(contains(out, "Wi-Fi    : n/a (not connected in this window)"));
+  CHECK_FALSE(contains(out, "-127"));
+}
+
+// WP-OTA-2 (4a): connected -> "PASS (connected)" only; the scan evidence is for the not-connected case.
+TEST_CASE(test_scorecard_gate5_connected_shows_no_scan_evidence) {
+  BootQualificationMetrics m{};
+  m.uptime_ms = ota_constants::PROBATION_MS;
+  m.ota_component_ready = true;
+  m.wifi_component_ready = true;
+  m.max_loop_delta_ms = 10;
+  m.min_free_dram = ota_constants::MIN_FREE_DRAM + 1024;
+  m.largest_free_block = ota_constants::MIN_LARGEST_BLOCK + 1024;
+  m.stack_headroom_bytes = ota_constants::MIN_STACK_HEADROOM + 512;
+  m.wifi_evidence.ap_count = 3;
+  m.wifi_evidence.own_ssid_seen = true;
+
+  std::string out = capture_stdout([&]() {
+    BootQualifier::log_scorecard(m, QualificationFailureReason::NONE, "ota_1");
+  });
+  CHECK(contains(out, "[Gate 5] Wi-Fi Link        : PASS (connected)"));
+  CHECK_FALSE(contains(out, "APs seen"));
+  CHECK_FALSE(contains(out, "own SSID seen"));
+  CHECK_FALSE(contains(out, "last reason"));
+  CHECK(BootQualifier::consume_scorecard_printed());
+  CHECK_FALSE(BootQualifier::consume_scorecard_printed());  // consumed exactly once
+
+  m.wifi_component_ready = false;
+  out = capture_stdout([&]() {
+    BootQualifier::log_scorecard(m, QualificationFailureReason::WIFI_COMPONENT_FAILED, "ota_1");
+  });
+  CHECK(contains(out, "APs seen: 3, own SSID seen: yes, last reason: 0"));
+  BootQualifier::consume_scorecard_printed();
 }

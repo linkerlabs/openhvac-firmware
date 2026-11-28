@@ -17,6 +17,7 @@ namespace openhvac_core {
 static const char *const TAG = "openhvac.telemetry";
 
 void TelemetryStreamer::setup(DiagServer *diag) {
+  this->coalescer_.set_emitter(&TelemetryStreamer::emit_coalesced_frame, this);
   if (diag != nullptr) {
     this->orchestrator_.setup(diag, &this->flight_log_);
   }
@@ -75,6 +76,16 @@ void TelemetryStreamer::log_uart_frame(const char *direction, const uint8_t *dat
 
 void TelemetryStreamer::on_bus_frame(uint32_t timestamp_ms, const char *direction, const uint8_t *data, size_t len) {
   if (data == nullptr || len == 0) return;
+  // The UART hook may hand one frame over in pieces when the loop stalls: join them (see RxFrameCoalescer).
+  this->coalescer_.push(timestamp_ms, direction, data, len);
+}
+
+void TelemetryStreamer::emit_coalesced_frame(void *self, uint32_t timestamp_ms, const char *direction,
+                                             const uint8_t *data, size_t len) {
+  static_cast<TelemetryStreamer *>(self)->deliver_bus_frame(timestamp_ms, direction, data, len);
+}
+
+void TelemetryStreamer::deliver_bus_frame(uint32_t timestamp_ms, const char *direction, const uint8_t *data, size_t len) {
 
   // 1. Record raw frame into 35s cold-boot capture if active
   if (!this->flight_log_.is_boot_frozen()) {
@@ -174,6 +185,8 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
 }
 
 void TelemetryStreamer::loop() {
+  // End a bus frame once the line has been quiet for a moment
+  this->coalescer_.tick(millis());
   // Poll diagnostic stream orchestrator (paced boot log replay & hold queue drain)
   this->orchestrator_.loop();
 }

@@ -87,6 +87,8 @@ class BootQualifier {
   static void log_checkpoint(const BootQualificationMetrics &m, const char *running_slot);
   static void log_probation_status(QualificationFailureReason failure, uint32_t uptime_ms);  // one line, < 96 B
   static void log_scorecard(const BootQualificationMetrics &m, QualificationFailureReason failure, const char *running_slot);
+  // True once after a full scorecard was printed (a ~1.1 KB console burst): the core delays the health box by a second.
+  static bool consume_scorecard_printed();
 
  private:
   static const Component *s_ota_component;

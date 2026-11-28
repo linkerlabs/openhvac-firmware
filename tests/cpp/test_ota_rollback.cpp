@@ -171,7 +171,7 @@ TEST_CASE(test_inactive_slot_status_resolution) {
   // 2. Empty / unwritten slot
   SlotInspectionResult empty{};
   empty.is_empty = true;
-  empty.rejection_reason = "Image validation failed: ESP_ERR_IMAGE_INVALID (empty/corrupted flash)";
+  empty.rejection_reason = "Empty / unwritten slot";
   CHECK_EQ(resolve_inactive_slot_status(empty), "Empty / Unwritten");
 
   // 3. Condemned slot rejection

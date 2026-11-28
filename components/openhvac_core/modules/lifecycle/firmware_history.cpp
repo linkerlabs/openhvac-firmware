@@ -441,6 +441,9 @@ void format_other_slot_summary(const OtherSlotInfo &info, char *buf, size_t cap)
   if (info.has_image) {
     snprintf(buf, cap, "%s %s %s %s (%s) [%.8s]", info.slot, other_slot_status_str(info.status), info.image.brand,
              info.image.version, info.image.commit, info.image.has_sha() ? info.image.sha : "?");
+  } else if (info.status == OtherSlotStatus::PENDING) {
+    // "pending" alone reads like the OTA pending-verify state; say what is pending
+    snprintf(buf, cap, "%s inspection pending", info.slot);
   } else {
     snprintf(buf, cap, "%s %s", info.slot, other_slot_status_str(info.status));
   }
