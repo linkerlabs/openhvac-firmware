@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-28T08:59:10.139197+00:00",
+  "generated_at": "2026-11-28T09:06:05.461236+00:00",
   "brands": {
     "daikin": {
       "brand": "daikin",
@@ -25,8 +25,28 @@
       "display_name": "Hisense (UART (Druidblack))",
       "protocol_port": "UART (Druidblack)",
       "stable": null,
-      "prerelease": null,
-      "history": [],
+      "prerelease": {
+        "version": "0.1.0-alpha.1",
+        "channel": "prerelease",
+        "tag": "hisense/v0.1.0-alpha.1",
+        "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/hisense/v0.1.0-alpha.1",
+        "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/hisense/v0.1.0-alpha.1/openhvac-hisense-0.1.0-alpha.1.ota.bin",
+        "sha256": "d33a418d1e6b210cdcd17f5293ff9d2b8539c1b9f896529e859dba7360f39cea",
+        "size_bytes": 972992,
+        "published_at": "2026-11-28T09:06:05.406002+00:00"
+      },
+      "history": [
+        {
+          "version": "0.1.0-alpha.1",
+          "channel": "prerelease",
+          "tag": "hisense/v0.1.0-alpha.1",
+          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/hisense/v0.1.0-alpha.1",
+          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/hisense/v0.1.0-alpha.1/openhvac-hisense-0.1.0-alpha.1.ota.bin",
+          "sha256": "d33a418d1e6b210cdcd17f5293ff9d2b8539c1b9f896529e859dba7360f39cea",
+          "size_bytes": 972992,
+          "published_at": "2026-11-28T09:06:05.406002+00:00"
+        }
+      ],
       "uart": {
         "baud": 9600,
         "parity": "none",
