@@ -303,8 +303,7 @@ Examples:
                 log_error(f"Invalid HVAC recipe data: {exc}")
                 return 1
             except BuildGuardError as exc:
-                log_error(f"Build guard failed while composing '{target}':
-{exc}")
+                log_error(f"Build guard failed while composing '{target}': {exc}")
                 tracker.set_failed(f"Build guard failed on {target}")
                 return 1
             log_info(f"Executing '{args.action}' on {config_path.name}...")
@@ -348,8 +347,7 @@ Examples:
                     tracker.set_failed(f"Descriptor guard failed on {target}")
                     return 1
                 except BuildGuardError as e:
-                    log_error(f"Build guard failed for '{target}':
-{e}")
+                    log_error(f"Build guard failed for '{target}': {e}")
                     tracker.set_failed(f"Build guard failed on {target}")
                     return 1
                 except Exception as e:

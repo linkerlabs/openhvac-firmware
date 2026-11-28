@@ -295,8 +295,12 @@ line landing in the middle of a logger line. The path is now:
   that follow within 15 ms of loop time (cap 256 bytes) into one frame before the flight log and the sniffer; a direction
   change, a longer gap or a full buffer ends the frame, and `TelemetryStreamer::loop()` ticks it. Cost: up to 16 ms of
   extra latency on a sniffer line, 280 bytes of RAM.
-- **Probe.** The `openhvac.perf` lines (first 3 health ticks, each marker once) are a temporary timing probe, marked
-  `Console timing probe: remove after board validation` in `openhvac_core.cpp`.
+- **Probe (removed).** The temporary `openhvac.perf` timing probe (`ConsoleTimingProbe`) was validated on the board (3-6 ms per
+  console-heavy call) and removed in WP-OTA-2c.
+- **Diag stream text (WP-OTA-2c).** The uart `debug:` flush size is the substitution `hvac_debug_bytes` (256, in
+  `yaml/services/common.yaml`, referenced by every brand): 32 split an 82-byte Hisense reply into pieces the coalescer could not
+  rejoin. Log lines clipped for the diag TCP client end on a UTF-8 character boundary (`utils/utf8_safe.h`); the live path
+  copies the message with `memcpy` after a short `snprintf` prefix, so the ~270-byte health box border arrives whole.
 
 ---
 

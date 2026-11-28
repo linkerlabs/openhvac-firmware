@@ -25,46 +25,11 @@
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include "esphome/components/wifi/wifi_component.h"
-#ifdef USE_ESP32
-#include <esp_timer.h>
-#endif
 
 namespace esphome {
 namespace openhvac_core {
 
 static const char *const TAG = "openhvac.core";
-
-// Console timing probe: remove after board validation.
-// Logs how long the console-heavy calls block the loop. Health ticks: first 3 that emit; markers: once each.
-#ifdef USE_ESP32
-static const char *const PERF_TAG = "openhvac.perf";
-
-class ConsoleTimingProbe {
- public:
-  ConsoleTimingProbe(const char *label, uint8_t *counter, uint8_t limit)
-      : label_(label), counter_(counter), limit_(limit), start_(esp_timer_get_time()) {}
-  ~ConsoleTimingProbe() {
-    const uint8_t n = *this->counter_;
-    if (n >= this->limit_) {
-      return;
-    }
-    (*this->counter_)++;
-    ESP_LOGI(PERF_TAG, "%s %lld us (#%u/%u)", this->label_, static_cast<long long>(esp_timer_get_time() - this->start_),
-             static_cast<unsigned>(n + 1), static_cast<unsigned>(this->limit_));
-  }
-  ConsoleTimingProbe(const ConsoleTimingProbe &) = delete;
-  ConsoleTimingProbe &operator=(const ConsoleTimingProbe &) = delete;
-
- private:
-  const char *label_;
-  uint8_t *counter_;
-  uint8_t limit_;
-  int64_t start_;
-};
-static uint8_t s_health_probe_count = 0;
-static uint8_t s_wifi_probe_count = 0;
-static uint8_t s_hvac_probe_count = 0;
-#endif
 
 // ==============================================================================
 // 1. ESPHome Component Lifecycle Hooks
@@ -186,11 +151,7 @@ void OpenHVACCore::wire_subsystems() {
 
   // 2. HVAC Online Latched Confirmation: banner & bus link dispatch
   this->bus_monitor_.set_hvac_online_callback([this](const HvacOnlineEvent &) {
-    {
-      // Console timing probe: remove after board validation
-      ConsoleTimingProbe probe("hvac marker", &s_hvac_probe_count, 1);
-      BootBanner::dump_hvac_connected(this->snapshot(), this->telemetry_.live_diag());
-    }
+    BootBanner::dump_hvac_connected(this->snapshot(), this->telemetry_.live_diag());
     this->event_dispatcher_.dispatch_bus_link({true, false, event_defaults::HVAC_ONLINE});
   });
 
@@ -245,9 +206,12 @@ bool OpenHVACCore::request_slot_swap() {
   fputs("[SYSTEM] User requested slot swap via API. Executing guarded switch...\n", stdout);
   fflush(stdout);
   const std::string inactive_slot = this->ota_manager_.get_inactive_slot_name();
-  const std::string inactive_version = this->ota_manager_.get_inactive_slot_version();
+  // target_version is the OpenHVAC version of the target image (from its descriptor), not the ESPHome/IDF version.
+  // OtherSlotInfo is ~100 B on the stack; the inspection is already cached by the refusal check above.
+  const OtherSlotInfo target = this->ota_manager_.get_other_slot_info();
+  const char *target_version = target.has_image ? target.image.version : "unknown";
   this->event_dispatcher_.dispatch_slot_swap_initiated(
-      {this->ota_manager_.get_running_partition_name(), inactive_slot.c_str(), inactive_version.c_str()});
+      {this->ota_manager_.get_running_partition_name(), inactive_slot.c_str(), target_version});
   return this->ota_manager_.execute_safe_slot_swap();
 #else
   return false;
@@ -388,8 +352,6 @@ void OpenHVACCore::tick_health_telemetry(uint32_t now) {
     return;
   }
   this->health_pacer_.fired(now);
-  // Console timing probe: remove after board validation
-  ConsoleTimingProbe probe("health tick", &s_health_probe_count, 3);
 
   const PlatformSnapshot snap = this->snapshot();
   SystemHealthTelemetry health{};
@@ -446,11 +408,7 @@ void OpenHVACCore::handle_wifi_association(uint32_t now) {
   this->diag_server_.init(ports::DIAG_SERVER);
 
   // Announce Wi-Fi connection marker on UART0 console
-  {
-    // Console timing probe: remove after board validation
-    ConsoleTimingProbe probe("wifi marker", &s_wifi_probe_count, 1);
-    BootBanner::dump_wifi_connected(this->snapshot(), nullptr);
-  }
+  BootBanner::dump_wifi_connected(this->snapshot(), nullptr);
 #endif
 }
 

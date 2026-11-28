@@ -13,10 +13,12 @@ from datetime import datetime
 
 from .colors import (
     log_error,
+    log_info,
     log_warn,
 )
 from .config import (
-    BUILD_DIR,
+    DIST_DIR,
+    DIST_REDIRECTED,
     LOCK_FILE,
     TRACKING_FILE,
 )
@@ -63,7 +65,9 @@ class BuildLock:
         self.acquired = False
 
     def acquire(self) -> bool:
-        BUILD_DIR.mkdir(parents=True, exist_ok=True)
+        LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+        if DIST_REDIRECTED:
+            log_info(f"Linked worktree detected: artifacts go to {DIST_DIR}")
 
         if LOCK_FILE.exists():
             try:
@@ -133,7 +137,7 @@ def record_last_action(
     details: str = "",
 ):
     """Saves the last executed action into the persistent tracking card file."""
-    BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    TRACKING_FILE.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "action": action,
         "brand": brand,

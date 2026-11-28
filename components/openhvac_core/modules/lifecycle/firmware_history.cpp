@@ -449,6 +449,18 @@ void format_other_slot_summary(const OtherSlotInfo &info, char *buf, size_t cap)
   }
 }
 
+void format_slot_image_identity(const OtherSlotInfo &info, char *buf, size_t cap) {
+  if (buf == nullptr || cap == 0) {
+    return;
+  }
+  if (info.has_image) {
+    snprintf(buf, cap, "%s %s %s (%s) [%.8s]", info.slot, info.image.brand, info.image.version, info.image.commit,
+             info.image.has_sha() ? info.image.sha : "?");
+  } else {
+    snprintf(buf, cap, "%s unknown image", info.slot);
+  }
+}
+
 // ==============================================================================
 // 3. The NVS stamp
 // ==============================================================================

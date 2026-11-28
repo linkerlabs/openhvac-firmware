@@ -299,10 +299,16 @@ bool OtaSlotManager::execute_safe_slot_swap() {
 
   fputs("\n======================================================================\n"
         " [SYSTEM] INITIATING SAFE FIRMWARE PARTITION SWAP\n", stdout);
-  char line[128];
-  snprintf(line, sizeof(line), " Active slot:   %s\n Target slot:   %s (v%s, Built %s)\n",
-           running->label, next->label, inspection.version.c_str(), inspection.compile_date.c_str());
+  // Stack budget: ~96 B identity + ~64 B line on the API service callback (the 8 KB loop task). Each snprintf is bounded
+  // and the text is emitted with fputs (nano-printf 256-byte limit). The target is shown by its OpenHVAC identity (the
+  // headers-only inspection above), the same as the banner's "Other Slot" line, not by the ESPHome version of esp_app_desc.
+  char identity[96];
+  format_slot_image_identity(other_slot_info_from_inspection(inspection, running->label), identity, sizeof(identity));
+  char line[64];
+  snprintf(line, sizeof(line), " Active slot:   %s\n Target slot:   ", running->label);
   fputs(line, stdout);
+  fputs(identity, stdout);
+  fputs("\n", stdout);
   fputs(" Arming RTC failsafe trial latch...\n", stdout);
   fputs("======================================================================\n", stdout);
   fflush(stdout);

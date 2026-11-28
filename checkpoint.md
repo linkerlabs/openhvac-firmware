@@ -34,7 +34,9 @@ Restore point for the next agent session.
   `components/openhvac_core/modules/telemetry/rx_frame_coalescer.h`,
   `components/openhvac_core/modules/telemetry/diag_tx.h`,
   `components/openhvac_core/modules/utils/health_pacer.h`, `tests/cpp/test_wp_ota2.cpp`, `tests/cpp/test_wp_ota2b.cpp`.
-- Tests: 312 C++, 148 Python. Mitsubishi build: RAM 66336 B (36.7%), Flash 1035687 B (51.0%).
+- **Uncommitted: WP-OTA-2c** (4 board findings of 2026-11-28): UART debug flush size `hvac_debug_bytes` 256 (Hisense sniffer split), slot-swap banner and `ota_slot_swap_initiated.target_version` show the OpenHVAC identity of the target image, UTF-8-safe clipping of diag log lines (new `modules/utils/utf8_safe.h`), `ConsoleTimingProbe` removed. New untracked files: `components/openhvac_core/modules/utils/utf8_safe.h`, `tests/cpp/test_wp_ota2c.cpp`. Also fixed two f-strings in `build.py` (lines ~306, ~350) that contained a raw newline (SyntaxError).
+- **Toolchain fix (uncommitted)**: builds from a linked git worktree now write `dist/` and `archives/` into the MAIN tree (`resolve_main_worktree_root` in `toolchain/config.py`, env override `OPENHVAC_DIST_DIR`); `build.lock` + `last_action.json` shared in main `.build/`; test `tests/test_dist_worktree.py`; AGENTS.md section 3 and `docs/development.md` updated.
+- Tests: 318 C++, 149 Python (with WP-OTA-2c). Mitsubishi build: RAM 66336 B (36.7%), Flash 1035687 B (51.0%).
 - **NOT board-tested yet.**
 
 ## 5. Design decisions now in the code
@@ -73,6 +75,12 @@ diag banner, Other Slot headers only, Gate 5 PASS (connected), Wi-Fi Min never -
 reported `rebuild`. The diag banner line-drop and the Prev Uptime bugs were found and fixed in WP-OTA-2b. Still pending: HA restart
 tests and `rollback_boot_slot`.
 
+2026-11-28 board, Hisense: brand switch PASS (`brand_switch`, no `recipe_cleared` because no recipe was saved, commit at 30 s, Prev Uptime
+19 s correct, diag banner complete); revert to Mitsubishi PASS (kind `revert`, commit at 30 s). Found: Hisense sniffer split (82 B reply
+in 32 B pieces; fixed by `hvac_debug_bytes`, WP-OTA-2c item 1), swap banner target version showed the ESPHome version (item 2), diag
+TCP UTF-8 cut at the health box border (item 3), and a 112 ms loop stall at diag connect seen on the OLD WP-OTA-2 build (expected
+gone with 2b's batched send; re-check on the board).
+
 ## 7. Next steps, in order
 1. **Board test of the WP-OTA-2 build:**
    - Accepted known limit: one ESPHome "took a long time" warning (~80-90 ms) at the probation commit is expected. It is one-time per
@@ -97,7 +105,7 @@ tests and `rollback_boot_slot`.
    - forced rollback then two reboots (exactly one `firmware_changed kind=rollback`);
    - recipe applied during the trial survives the commit.
    - Rule: an OTA change is board-tested only after two OTAs, onto and from the new firmware.
-3. Remove `ConsoleTimingProbe` after validation.
+3. ~~Remove `ConsoleTimingProbe` after validation.~~ Done in WP-OTA-2c.
 4. Owner commits WP-OTA-2.
 5. **Device authenticity** (doc `docs/indepth/device_authenticity_v2.md`; "v2" is only the file name). The device does NO crypto and
    never verifies. The jig signs `"OHVC-DEV-ID-MAC" || block[0:32] || MAC` with Ed25519; the firmware only streams it; HA verifies

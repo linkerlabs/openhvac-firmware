@@ -158,6 +158,9 @@ FirmwareChangedEvent build_firmware_changed_event(const FirmwareChange &change, 
 // Only the first 8 hex chars of the SHA are shown (the short form the banner prints as "Firmware Build SHA").
 void format_firmware_change_summary(const FirmwareChange &change, char *buf, size_t cap);
 void format_other_slot_summary(const OtherSlotInfo &info, char *buf, size_t cap);
+// The OpenHVAC identity of a slot's image for the slot-swap banner: "ota_1 mitsubishi 0.1.0-alpha.6 (f54435f-dirty) [31c83aa3]",
+// or "ota_1 unknown image" when no OpenHVAC descriptor was read. Never the ESPHome/IDF version of esp_app_desc.
+void format_slot_image_identity(const OtherSlotInfo &info, char *buf, size_t cap);
 
 // ------------------------------------------------------------------------------
 // 3. The one NVS value: the SHA stamp of the image that last ran

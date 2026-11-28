@@ -1,6 +1,7 @@
 #include "diag_server.h"
 #include <cstdio>
 #include <cstring>
+#include "../utils/utf8_safe.h"
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 
@@ -257,7 +258,14 @@ int DiagServer::send_chunk_nonblocking(const uint8_t *data, size_t len) {
 
 void DiagServer::send_line(const char *key, const char *val) {
   char line[320];
-  snprintf(line, sizeof(line), " %-17s: %s\r\n", key, val);
+  const int n = snprintf(line, sizeof(line), " %-17s: %s\r\n", key, val);
+  if (n >= static_cast<int>(sizeof(line))) {
+    // Clipped by snprintf: end on a UTF-8 character boundary and keep the CRLF
+    const size_t cut = utf8_safe_len(line, sizeof(line) - 3);
+    line[cut] = '\r';
+    line[cut + 1] = '\n';
+    line[cut + 2] = '\0';
+  }
   this->send(line);
 }
 

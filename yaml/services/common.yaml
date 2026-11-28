@@ -3,6 +3,11 @@
 # Standard networking, OTA, Home Assistant API, and device diagnostics
 # ==============================================================================
 
+substitutions:
+  # HVAC UART debug flush size. Must be >= RxFrameCoalescer::MAX_BYTES (256): a smaller value splits long frames
+  # (Hisense status reply = 82 B) into pieces spaced by wire time, which the coalescer cannot rejoin.
+  hvac_debug_bytes: "256"
+
 esphome:
   name: ${name}
   name_add_mac_suffix: true

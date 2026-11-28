@@ -1,6 +1,7 @@
 #include "telemetry_streamer.h"
 #include "diag_server.h"
 #include "boot_banner.h"
+#include "../utils/utf8_safe.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -158,25 +159,28 @@ void TelemetryStreamer::intercept_log_message(uint8_t level, const char *tag, co
     // B. If a live telnet client is currently connected and replay is not active, stream the log in real-time
     DiagServer *live = this->live_diag();
     if (live != nullptr) {
+      // Stack budget: 320 B, unchanged (the ESP-IDF logger callback runs on the caller's task). The health box border is
+      // ~270 B of 3-byte box-drawing characters. Only the short prefix goes through snprintf (nano-format limit: 256 B per
+      // formatted output); the message is copied with memcpy. The clip ends on a UTF-8 character boundary, because a cut
+      // inside a character shows as a replacement glyph on the client.
       char buf[320];
-      const int msg_len = static_cast<int>(std::min(message_len, sizeof(buf) - 64));
-      int len = 0;
+      int prefix = 0;
       if (is_preformatted_log_line(message, message_len)) {
         // ESPHome already prefixed "[I][tag:line]:"; adding our own tag would print it twice
-        len = snprintf(buf, sizeof(buf), "[+%06.3fs] %.*s\r\n", millis() / 1000.0f, msg_len, message);
+        prefix = snprintf(buf, sizeof(buf), "[+%06.3fs] ", millis() / 1000.0f);
       } else {
         const char *domain = (strncasecmp(tag, "openhvac", 8) == 0) ? "PLATFORM" : "HVAC-LIB";
-        len = snprintf(buf, sizeof(buf), "[+%06.3fs] [%s] (%s) %.*s\r\n",
-                       millis() / 1000.0f, domain, tag, msg_len, message);
+        prefix = snprintf(buf, sizeof(buf), "[+%06.3fs] [%s] (%s) ", millis() / 1000.0f, domain, tag);
       }
-      if (len > 0) {
-        size_t safe_len = std::min(static_cast<size_t>(len), sizeof(buf) - 1);
-        // Guarantee CRLF termination even under truncation
-        if (safe_len >= 2 && buf[safe_len - 1] != '\n') {
-          buf[safe_len - 2] = '\r';
-          buf[safe_len - 1] = '\n';
-        }
-        live->send(reinterpret_cast<const uint8_t *>(buf), safe_len);
+      if (prefix > 0) {
+        size_t len = std::min(static_cast<size_t>(prefix), sizeof(buf) - 64);  // a long tag never starves the message
+        const size_t room = sizeof(buf) - 2 - len;                              // keep 2 bytes for CRLF
+        const size_t take = utf8_safe_len(message, std::min(message_len, room));
+        memcpy(buf + len, message, take);
+        len += take;
+        buf[len++] = '\r';
+        buf[len++] = '\n';
+        live->send(reinterpret_cast<const uint8_t *>(buf), len);
       }
     }
 

@@ -429,9 +429,9 @@ void BootBanner::dump_health_telemetry(const SystemHealthTelemetry &health, Diag
     if (emit_log) {
       ESP_LOGI("openhvac.health", "%s", str);
     } else if (tcp_stream != nullptr && tcp_stream->is_client_connected()) {
-      char tbuf[160];
-      snprintf(tbuf, sizeof(tbuf), "%s\r\n", str);
-      tcp_stream->send(tbuf);
+      // No copy buffer: the border lines are ~270 B of 3-byte characters, a fixed buffer would clip them mid-character
+      tcp_stream->send(str);
+      tcp_stream->send("\r\n");
     }
   };
 

@@ -64,7 +64,7 @@ uart:
     dummy_receiver: false
     after:
       timeout: 50ms
-      bytes: 32
+      bytes: ${hvac_debug_bytes}
     sequence:
       - lambda: |-
           if (direction == uart::UART_DIRECTION_RX) {

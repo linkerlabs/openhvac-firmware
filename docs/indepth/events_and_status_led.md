@@ -94,7 +94,7 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | `safe_recovery_entered` | latched | `slot`, `unstable_boots`, `reset_reason`, `bus_suppressed` | Boot verdicts |
 | `profile_mismatch` | latched | `expected`, `detected` | Boot verdicts |
 | `safe_recovery_cleared` | immediate | `slot`, `uptime_s` | Recovery cleared callback |
-| `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` | `rollback_boot_slot` service |
+| `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` (the OpenHVAC version of the target image, e.g. `0.1.0-alpha.6`; `unknown` when its descriptor cannot be read; not the ESPHome version) | `rollback_boot_slot` service |
 | `slot_swap_refused` | immediate | `reason` (`trial_active` \| `inactive_slot_invalid`) | `rollback_boot_slot` service (`OpenHVACCore::request_slot_swap`) when the swap is refused |
 | `ota_rejected` | immediate, and latched after the reboot | `reason` (`no_descriptor`, `invalid_image`), `found_brand`, `running_brand` (informational; a different brand is never a rejection), `after_reboot` (`false` live, `true` for the re-send) | OTA-completed guard in `OtaSlotManager`; the re-send comes from `OpenHVACCore::dispatch_boot_verdicts` |
 | `firmware_changed` | latched | `kind` (`first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`), `slot`, `from_brand`, `from_version`, `from_commit`, `from_sha` (all four `from_*` absent for `first_install`, `rollback` / `revert` without a readable other slot; `from_sha` is 16 hex chars of the image build SHA); `none` emits nothing | `OpenHVACCore::detect_firmware_change` / `dispatch_boot_verdicts` |

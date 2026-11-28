@@ -554,6 +554,28 @@ TEST_CASE(test_banner_summaries) {
   CHECK_EQ(std::string(buf), "ota_1 inspection pending");
 }
 
+TEST_CASE(test_slot_swap_target_shows_openhvac_identity_not_esphome_version) {
+  char buf[96];
+  // The inspection also carries the ESPHome/IDF version ("2026.10.2") and an empty date: neither may appear.
+  SlotInspectionResult r = inspection_of_mitsubishi_image();
+  r.version = "2026.10.2";
+  r.compile_date = "";
+  format_slot_image_identity(other_slot_info_from_inspection(r, "ota_0"), buf, sizeof(buf));
+  CHECK_EQ(std::string(buf), "ota_1 mitsubishi 0.1.0-alpha.6 (c71e371) [01234567]");
+  CHECK(std::string(buf).find("2026.10.2") == std::string::npos);
+
+  // No OpenHVAC descriptor read: slot name and "unknown image".
+  SlotInspectionResult none;
+  none.inactive_slot = "ota_1";
+  format_slot_image_identity(other_slot_info_from_inspection(none, "ota_0"), buf, sizeof(buf));
+  CHECK_EQ(std::string(buf), "ota_1 unknown image");
+
+  // Bounded: a tiny buffer is truncated and NUL-terminated.
+  char tiny[8];
+  format_slot_image_identity(other_slot_info_from_inspection(r, "ota_0"), tiny, sizeof(tiny));
+  CHECK_EQ(std::string(tiny), "ota_1 m");
+}
+
 TEST_CASE(test_other_slot_is_inspected_once_per_boot) {
   g_inspections = 0;
   OtaSlotManager ota;

@@ -1,5 +1,6 @@
 #include "flight_log_buffer.h"
 #include "diag_server.h"
+#include "../utils/utf8_safe.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -66,13 +67,13 @@ void FlightLogBuffer::record(uint32_t timestamp_ms, const char *tag, const char 
   if (is_preformatted_log_line(message, message_len)) {
     formatted = snprintf(line_buf, sizeof(line_buf), "[+%06.3fs] %.*s\r\n",
                          timestamp_ms / 1000.0f,
-                         static_cast<int>(std::min(message_len, sizeof(line_buf) - 32)),
+                         static_cast<int>(utf8_safe_len(message, std::min(message_len, sizeof(line_buf) - 32))),
                          message);
   } else {
     formatted = snprintf(line_buf, sizeof(line_buf), "[+%06.3fs] [%s] %.*s\r\n",
                          timestamp_ms / 1000.0f,
                          tag,
-                         static_cast<int>(std::min(message_len, sizeof(line_buf) - 48)),
+                         static_cast<int>(utf8_safe_len(message, std::min(message_len, sizeof(line_buf) - 48))),
                          message);
   }
 

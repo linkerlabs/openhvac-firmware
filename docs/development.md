@@ -80,6 +80,9 @@ python build.py --brand mitsubishi -a run
 python build.py --clean
 ```
 
+### Output location and linked git worktrees
+Firmware artifacts always go to `dist/<brand>/` (archives to `archives/`). When the toolchain runs inside a **linked git worktree** (for example a coding agent under `.claude/worktrees/<name>/`), `DIST_DIR` and `ARCHIVES_DIR` resolve to the **main** worktree's directories, so builds are never lost with the worktree. The main worktree is found with the standard library only (`<root>/.git` file -> `gitdir` -> `commondir`; see `resolve_main_worktree_root` in `toolchain/config.py`); with no git metadata (zip download, submodule, normal checkout) the tree's own `dist/` is used. `OPENHVAC_DIST_DIR=<path>` overrides everything. The build lock (`build.lock`) and tracking card (`last_action.json`) live in the main tree's `.build/`, because every tree shares the Docker volume `openhvac_cache`, so builds from different worktrees serialize. Sources, `.build/configs` and the root `channels.json` stay per worktree.
+
 ---
 
 ## 🏭 Production & Industrial Manufacturing

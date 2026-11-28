@@ -15,6 +15,9 @@ namespace openhvac_core {
 // replay hands over to the live stream) the debugger flushes the first piece, and the rest arrives a few milliseconds
 // later in loop time: one 22-byte frame showed up as 19 B + 3 B. Chunks of the same direction that follow each other
 // within IDLE_GAP_MS of loop time belong to one frame; a longer gap, a direction change or a full buffer ends it.
+// The debug hook must flush at least MAX_BYTES at once (yaml substitution hvac_debug_bytes = 256): a smaller flush size
+// splits long frames (Hisense status reply = 82 B) into pieces spaced by wire time (~33 ms at 9600 baud), which no
+// coalescer can rejoin.
 class RxFrameCoalescer {
  public:
   static constexpr uint32_t IDLE_GAP_MS = 15;  // loop time, not wire time: pieces of one frame follow within a few ms

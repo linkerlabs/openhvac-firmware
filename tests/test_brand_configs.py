@@ -88,6 +88,18 @@ class TestBrandConfigs(unittest.TestCase):
                 f"Brand '{brand}' illegally overrides hardware framework! Board profile is single source of truth.",
             )
 
+    def test_hvac_debug_bytes_is_shared_and_covers_the_coalescer(self):
+        """The UART debug flush size is defined once (common.yaml, >= 256 B) and every brand references it."""
+        common = (BRANDS_DIR.parent / "services" / "common.yaml").read_text(encoding="utf-8")
+        match = re.search(r'hvac_debug_bytes:\s*"(\d+)"', common)
+        self.assertIsNotNone(match, "hvac_debug_bytes substitution missing from yaml/services/common.yaml")
+        self.assertGreaterEqual(int(match.group(1)), 256, "must match RxFrameCoalescer::MAX_BYTES")
+        for brand in self.EXPECTED_PRODUCTION_BRANDS:
+            content = resolve_brand_file(brand)[0]
+            text = Path(content).read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"bytes:\s*\d+", f"Brand '{brand}' hardcodes UART debug bytes")
+            self.assertIn("bytes: ${hvac_debug_bytes}", text)
+
     def test_brand_driver_info_resolver(self):
         """Verify driver info extraction returns non-empty origin metadata."""
         for brand in self.EXPECTED_PRODUCTION_BRANDS:

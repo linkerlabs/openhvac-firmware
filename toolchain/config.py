@@ -4,6 +4,7 @@ from datetime import (
     datetime,
     timezone,
 )
+import os
 from pathlib import Path
 
 # Hardware Board Profile and YAML Parsing Engine
@@ -53,16 +54,73 @@ elif (_CURRENT_DIR / "openhvac-firmware" / "yaml").exists():
     REPO_ROOT = _CURRENT_DIR / "openhvac-firmware"
 else:
     REPO_ROOT = _CURRENT_DIR
+
+DIST_DIR_ENV_VAR = "OPENHVAC_DIST_DIR"
+
+
+def resolve_main_worktree_root(repo_root: Path) -> Path:
+    """Returns the root of the MAIN worktree when ``repo_root`` is a linked git worktree.
+
+    Pure standard-library detection (no git binary needed). In a linked worktree
+    ``<root>/.git`` is a FILE holding ``gitdir: <main>/.git/worktrees/<name>``; that
+    directory has a ``commondir`` file pointing at the main ``.git``. The main root is
+    the parent of that common git dir. A normal checkout (``.git`` directory), a
+    submodule, a zip download, or any unreadable/odd metadata falls back to ``repo_root``.
+    """
+    try:
+        dot_git = repo_root / ".git"
+        if not dot_git.is_file():
+            return repo_root
+        first = dot_git.read_text(encoding="utf-8").strip().splitlines()[0]
+        if not first.startswith("gitdir:"):
+            return repo_root
+        gitdir = Path(first[len("gitdir:"):].strip())
+        if not gitdir.is_absolute():
+            gitdir = repo_root / gitdir
+        commondir_file = gitdir / "commondir"
+        if not commondir_file.is_file():
+            return repo_root  # submodule (gitdir without commondir) or unknown layout
+        common = Path(commondir_file.read_text(encoding="utf-8").strip())
+        if not common.is_absolute():
+            common = gitdir / common
+        common = common.resolve()
+        if common.name != ".git" or not common.is_dir():
+            return repo_root  # bare repo or unexpected layout
+        return common.parent
+    except (OSError, ValueError, IndexError):
+        return repo_root
+
+
+def resolve_dist_roots(repo_root: Path, env: dict | None = None) -> tuple[Path, Path, bool]:
+    """Returns ``(dist_dir, archives_dir, redirected)`` for ``repo_root``.
+
+    Precedence: ``OPENHVAC_DIST_DIR`` env var (archives stay beside it), then the main
+    worktree (when running in a linked worktree), then ``repo_root`` itself.
+    """
+    env = os.environ if env is None else env
+    override = env.get(DIST_DIR_ENV_VAR, "").strip()
+    if override:
+        dist = Path(override).expanduser().resolve()
+        return dist, dist.parent / "archives", True
+    main_root = resolve_main_worktree_root(repo_root)
+    return main_root / "dist", main_root / "archives", main_root != repo_root
+
+
+MAIN_WORKTREE_ROOT = resolve_main_worktree_root(REPO_ROOT)
 YAML_ROOT = REPO_ROOT / "yaml"
 SERVICES_DIR = YAML_ROOT / "services"
-DIST_DIR = REPO_ROOT / "dist"
-ARCHIVES_DIR = REPO_ROOT / "archives"
+# Artifacts (dist/, archives/) land in the owner's main tree even when built from a
+# linked git worktree; the ESPHome working tree (.build/configs) stays per worktree.
+DIST_DIR, ARCHIVES_DIR, DIST_REDIRECTED = resolve_dist_roots(REPO_ROOT)
 BUILD_DIR = REPO_ROOT / ".build"
 CONFIGS_DIR = BUILD_DIR / "configs"
 ESPHOME_BUILD_ROOT = CONFIGS_DIR / ".esphome" / "build"
 VERSION_FILE = REPO_ROOT / "VERSION"
-LOCK_FILE = BUILD_DIR / "build.lock"
-TRACKING_FILE = BUILD_DIR / "last_action.json"
+# All trees share the one Docker volume (openhvac_cache), so the lock and the
+# "last action" tracking card live in the main tree's .build/ and serialize builds.
+SHARED_BUILD_DIR = MAIN_WORKTREE_ROOT / ".build"
+LOCK_FILE = SHARED_BUILD_DIR / "build.lock"
+TRACKING_FILE = SHARED_BUILD_DIR / "last_action.json"
 CHANNELS_MANIFEST_FILENAME = "channels.json"
 CHANNELS_MANIFEST_FILE = DIST_DIR / CHANNELS_MANIFEST_FILENAME
 CHANNELS_ROOT_FILE = REPO_ROOT / CHANNELS_MANIFEST_FILENAME
@@ -232,6 +290,13 @@ __all__ = [
     "BRANDS_DIR",
     "EXPERIMENTAL_DIR",
     "DIST_DIR",
+    "ARCHIVES_DIR",
+    "DIST_REDIRECTED",
+    "DIST_DIR_ENV_VAR",
+    "MAIN_WORKTREE_ROOT",
+    "SHARED_BUILD_DIR",
+    "resolve_main_worktree_root",
+    "resolve_dist_roots",
     "BUILD_DIR",
     "CONFIGS_DIR",
     "ESPHOME_BUILD_ROOT",
