@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-20T16:42:10.235407+00:00",
+  "generated_at": "2026-11-28T08:59:10.139197+00:00",
   "brands": {
     "daikin": {
       "brand": "daikin",
@@ -9,16 +9,32 @@
       "protocol_port": "S21",
       "stable": null,
       "prerelease": null,
-      "history": []
+      "history": [],
+      "uart": {
+        "baud": 2400,
+        "parity": "even",
+        "stop_bits": 2,
+        "inv_rx": false,
+        "inv_tx": false
+      },
+      "recipes": []
     },
     "hisense": {
       "brand": "hisense",
       "brand_name": "Hisense",
-      "display_name": "Hisense (AEH-W4 (RS-485))",
-      "protocol_port": "AEH-W4 (RS-485)",
+      "display_name": "Hisense (UART (Druidblack))",
+      "protocol_port": "UART (Druidblack)",
       "stable": null,
       "prerelease": null,
-      "history": []
+      "history": [],
+      "uart": {
+        "baud": 9600,
+        "parity": "none",
+        "stop_bits": 1,
+        "inv_rx": false,
+        "inv_tx": false
+      },
+      "recipes": []
     },
     "midea": {
       "brand": "midea",
@@ -27,7 +43,15 @@
       "protocol_port": "UART SmartPort",
       "stable": null,
       "prerelease": null,
-      "history": []
+      "history": [],
+      "uart": {
+        "baud": 9600,
+        "parity": "none",
+        "stop_bits": 1,
+        "inv_rx": false,
+        "inv_tx": false
+      },
+      "recipes": []
     },
     "mitsubishi": {
       "brand": "mitsubishi",
@@ -106,7 +130,15 @@
           "size_bytes": 1015168,
           "published_at": "2026-11-15T14:57:12.421777+00:00"
         }
-      ]
+      ],
+      "uart": {
+        "baud": 2400,
+        "parity": "even",
+        "stop_bits": 1,
+        "inv_rx": false,
+        "inv_tx": false
+      },
+      "recipes": []
     },
     "panasonic": {
       "brand": "panasonic",
@@ -115,7 +147,15 @@
       "protocol_port": "CN-CNT",
       "stable": null,
       "prerelease": null,
-      "history": []
+      "history": [],
+      "uart": {
+        "baud": 9600,
+        "parity": "even",
+        "stop_bits": 1,
+        "inv_rx": false,
+        "inv_tx": false
+      },
+      "recipes": []
     }
   }
 }
