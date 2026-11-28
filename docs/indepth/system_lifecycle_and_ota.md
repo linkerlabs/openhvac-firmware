@@ -309,7 +309,7 @@ The inactive slot only changes through an OTA, and an OTA reboots, so `OtaSlotMa
 
 | Caller | When | Cost |
 | :--- | :--- | :--- |
-| `OpenHVACCore::tick_other_slot_inspection` | one shot, 30 s after Wi-Fi association (`OTHER_SLOT_SCAN_DELAY_MS`) | headers only: a few flash reads, no hashing (was a 280 ms full verify) |
+| `OpenHVACCore::tick_other_slot_inspection` | one shot, 3 s after the Wi-Fi RF sample (`OTHER_SLOT_SCAN_DELAY_MS`; was 30 s while the inspection was a 280 ms full verify) | headers only: a few flash reads, no hashing |
 | `detect_firmware_change` | at boot, only when the running image is new to the history (see 3.5) | headers only (app descriptor + 80-byte OpenHVAC descriptor), a few hundred bytes of stack, no `esp_image_verify` |
 | `is_swap_ready()`, `execute_safe_slot_swap()`, slot getters | when the user asks; they inspect now if still pending | one headers-only inspection if not done yet; the swap itself then verifies the image inside `esp_ota_set_boot_partition()` |
 | OTA-completed guard | after an OTA | headers-only, never cached |
@@ -375,8 +375,8 @@ whose brand tag differs from the running brand is erased and the separate `recip
 Home Assistant during the trial carries the new tag and survives. This is self-healing and independent of the history kind (see
 `hvac_bus_monitor_and_recipes.md`).
 
-**Reporting.** The change is announced by the latched `firmware_changed` event (once per boot, held until Home Assistant
-connects), stored in `PlatformSnapshot::history.last_change` for the `history` telemetry subpath, and printed in the boot banner
+**Reporting.** The change is announced by the latched `firmware_changed` event (once per boot, held until a Home Assistant client
+that subscribed to actions receives it; see 3.8.1 for what is lost across a reboot), stored in `PlatformSnapshot::history.last_change` for the `history` telemetry subpath, and printed in the boot banner
 as `Firmware Change` and `Other Slot` lines after `Active Boot Slot`.
 
 ### 3.6 Wi-Fi Gate of the Probation (`wifi_gate.h`)
@@ -480,7 +480,12 @@ record (< 100 B). No `esp_image_verify`, no large buffer.
 **Slot swap during the trial.** `esp_ota_set_boot_partition()` writes the new entry into the OTHER otadata sector, which holds
 the previous VALID entry. `OpenHVACCore::request_slot_swap()` (the `rollback_boot_slot` service) therefore asks
 `swap_refusal_reason()` first: `trial_active` while `is_running_image_on_trial()` (RTC latch, or otadata `PENDING_VERIFY`/`NEW`),
-`inactive_slot_invalid` when the pre-flight inspection fails. A refusal prints a console error (`fputs`), dispatches the
+`inactive_slot_invalid` when the pre-flight inspection fails. The pre-flight is headers only, so a half-written slot (an
+interrupted OTA) still passes it; the full image check then fails inside `esp_ota_set_boot_partition()` (`Checksum failed`,
+`ESP_ERR_OTA_VALIDATE_FAILED`, board test E1, 2026-11-28: a 323 ms loop stall, device stays on the running slot). That late
+failure cancels the trial latch, marks the kept inspection unverifiable (`mark_other_slot_unverifiable()`: the slot now reads
+`invalid` and is no longer offered) and dispatches `slot_swap_refused {reason: image_verify_failed}`, which arrives AFTER
+`ota_slot_swap_initiated`; a client that waits for the reboot must treat it as the end of the attempt. A refusal prints a console error (`fputs`), dispatches the
 immediate `slot_swap_refused {reason}` event, changes nothing and returns false. `execute_safe_slot_swap()` repeats the trial
 check itself.
 
@@ -519,9 +524,28 @@ The failure code in RTC RAM is either an `esp_reset_reason_t` (< `0x100`) or `0x
 silicon reset reason (a scheduler starvation showed as `interrupt_watchdog`).
 
 **Delivery.** `detect_rollback()` no longer clears the RTC `pending_alert`. The `ota_rollback` event is latched in the
-`EventDispatcher`; when it is flushed to the API client its ack callback calls `acknowledge_rollback_alert()`. A reboot (soft
-reset) before Home Assistant connects therefore finds the alert again and re-latches the event; only a power loss (RTC RAM is
-`RTC_NOINIT`) drops it.
+`EventDispatcher`; the latch is flushed only when a client that subscribed to HA actions actually received the event
+(`emit_event()` returns true, see `events_and_status_led.md` 3.1), and only then does the ack callback call
+`acknowledge_rollback_alert()`. An API client that is connected but not yet subscribed no longer swallows the event: it stays
+latched and is retried every 500 ms. A reboot (soft reset) before delivery finds the alert again and re-latches the event; only
+a power loss (RTC RAM is `RTC_NOINIT`) drops it.
+
+### 3.8.1 Edge Cases and Known Limits of Rollback Reporting
+
+| Situation | What Home Assistant sees | Why |
+| :--- | :--- | :--- |
+| Power cut during the trial (board test B6) | `ota_rollback` with `reason: reset_during_trial` plus `firmware_changed kind=rollback`, each once | Otadata says "running VALID, other ABORTED" and the history says the running image is new (the NVS stamp still names the trial image), so `accept_rollback_signal()` passes without an RTC alert |
+| A **second** power cut before that `ota_rollback` was delivered | `ota_rollback` and `firmware_changed` are both lost | The RTC alert is gone and the stamp now equals the running image (rule 1) |
+| Trial image crashes **before** it wrote its SHA stamp | `ota_rollback` fires if the RTC alert or the otadata state survived, but `firmware_changed` is `none` | Stored stamp == running image (the old one) satisfies rule 1 of the classification, so no change is reported |
+| Reboot or power cut after the stamp but before HA subscribed | `firmware_changed` and `trial_started` are lost; `ota_rollback` survives a soft reset only | The stamp is written at boot, the latches are RAM only: the event is at-most-once per image |
+| Two reboots in a row after one OTA | exactly one `firmware_changed` | Second boot: stored stamp == running image, rule 1 |
+| Rollback state persists across later boots | not re-reported | `accept_rollback_signal()` requires the RTC alert or a new image per the history |
+| `rollback_boot_slot` (revert) | `firmware_changed kind=revert`, never `rollback` | RTC `revert_pending`, consumed once |
+| HA client connected but not subscribed | nothing yet, then all latched events together once it subscribes | delivery contract above |
+
+`ota_rollback` is therefore the reliable signal after a soft reset or a self-condemned trial, and `firmware_changed` is the
+reliable signal for "what image is running now". Neither is a guaranteed-delivery channel across a power loss; HA should treat
+the `ota` / `history` telemetry slices as the source of truth and the events as hints to refresh them.
 
 ### 3.9 Verdicts (`SystemEvaluator`)
 

@@ -95,7 +95,7 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | `profile_mismatch` | latched | `expected`, `detected` | Boot verdicts |
 | `safe_recovery_cleared` | immediate | `slot`, `uptime_s` | Recovery cleared callback |
 | `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` (the OpenHVAC version of the target image, e.g. `0.1.0-alpha.6`; `unknown` when its descriptor cannot be read; not the ESPHome version) | `rollback_boot_slot` service |
-| `slot_swap_refused` | immediate | `reason` (`trial_active` \| `inactive_slot_invalid`) | `rollback_boot_slot` service (`OpenHVACCore::request_slot_swap`) when the swap is refused |
+| `slot_swap_refused` | immediate | `reason` (`trial_active` \| `inactive_slot_invalid` \| `image_verify_failed`) | `rollback_boot_slot` service (`OpenHVACCore::request_slot_swap`) when the swap is refused, or when it fails after `ota_slot_swap_initiated` was sent (`image_verify_failed`) |
 | `ota_rejected` | immediate, and latched after the reboot | `reason` (`no_descriptor`, `invalid_image`), `found_brand`, `running_brand` (informational; a different brand is never a rejection), `after_reboot` (`false` live, `true` for the re-send) | OTA-completed guard in `OtaSlotManager`; the re-send comes from `OpenHVACCore::dispatch_boot_verdicts` |
 | `firmware_changed` | latched | `kind` (`first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`), `slot`, `from_brand`, `from_version`, `from_commit`, `from_sha` (all four `from_*` absent for `first_install`, `rollback` / `revert` without a readable other slot; `from_sha` is 16 hex chars of the image build SHA); `none` emits nothing | `OpenHVACCore::detect_firmware_change` / `dispatch_boot_verdicts` |
 | `recipe_cleared` | latched | `brand` (the running brand), `reason` (`brand_switch`) | `OpenHVACCore::on_image_committed`, at the probation commit, only when a saved recipe of another brand was erased |
@@ -175,14 +175,25 @@ sequenceDiagram
     Core->>EV: dispatch_rollback(evt)
     EV->>EV: rollback_latch_.set(evt)
     Note over EV,API: Wi-Fi/API not up yet, event stays latched
-    loop each tick
+    loop each tick (retry spacing 500 ms)
         Core->>EV: loop(now)
-        EV->>API: is_connected_with_state_subscription()
+        EV->>API: is_connected() then per client send_homeassistant_action()
+        API-->>EV: false (client has no service_call_subscription yet)
     end
-    API-->>EV: connected
+    API-->>EV: true (a client had subscribed)
     EV->>HA: fire esphome.openhvac_event {event: ota_rollback, ...}
     EV->>LC: rollback_ack_callback() -> acknowledge_rollback_alert()
 ```
+
+**Delivery contract (closes the event-drop race).** ESPHome sends an event only to clients that subscribed to HA actions
+(`service_call_subscription`, set by `SubscribeHomeAssistantServicesRequest`), a different and private flag from the state
+subscription, and a client usually connects well before it subscribes. The dispatcher therefore no longer guesses from
+`is_connected_with_state_subscription()`. `emit_event()` builds the same `HomeassistantActionRequest` ESPHome's
+`fire_homeassistant_event()` does and calls `APIConnection::send_homeassistant_action()` on each active client, which returns
+`false` without a subscription. A latched event stays pending (and the rollback ack does not run) until that returns `true`;
+`loop()` retries every `FLUSH_RETRY_MS` (500 ms) while a client is connected. Delivery means "queued to a subscribed client's
+socket", not "processed by Home Assistant". Immediate (non-latched) events such as `slot_swap_refused` use the same path and
+are dropped silently when nobody is subscribed.
 
 ### 3.2 Payload Construction
 
@@ -257,5 +268,6 @@ trigger:
   independent (intended), but there is no global rate limit on total events per second.
 - **LED silent without Wi-Fi.** A bench technician without Wi-Fi sees no hardware-fault pattern. If that matters for
   the factory flow, use `set_mode_override` from the jig path (already supported) or add a boot-time exemption.
-- **Boot alerts depend on the API state.** `is_connected_with_state_subscription()` is the gate; clients that connect
-  without subscribing to states will not trigger a flush. Documented behavior, but worth a note in the HA integration.
+- **Boot alerts depend on an action-subscribed client.** Latched events are held until a client with a service-call
+  subscription exists (see 3.1). A client that never subscribes (for example a bare ESPHome dashboard log connection) does not
+  consume them. Latches are RAM only: a reboot before delivery loses all of them except the `ota_rollback` RTC alert.

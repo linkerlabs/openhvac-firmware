@@ -436,6 +436,50 @@ TEST_CASE(test_swap_is_refused_while_the_running_image_is_on_trial) {
   CHECK_FALSE(OtaSlotManager::is_running_image_on_trial());
 }
 
+static SlotInspectionResult fake_bootable_other_slot() {
+  SlotInspectionResult r;
+  r.inactive_slot = "ota_1";
+  r.is_valid = true;
+  r.is_safe_to_boot = true;
+  r.found_brand = "mitsubishi";
+  r.desc_version = "0.1.0-alpha.6";
+  return r;
+}
+
+// Board finding 2026-11-28 (E1): a half-written other slot passes the headers-only inspection but fails the full image check
+// inside esp_ota_set_boot_partition(). Afterwards the slot must read `invalid` and must not be offered again.
+TEST_CASE(test_failed_full_verify_marks_the_other_slot_invalid) {
+  TrialRig rig;
+  rig.sys.seal_trial_for_ota(1000);  // not on trial, so only the other slot decides
+  OtaSlotManager ota;
+  ota.set_slot_inspector(&fake_bootable_other_slot);
+
+  CHECK(ota.swap_refusal_reason() == nullptr);
+  CHECK(ota.get_other_slot_info().status == OtherSlotStatus::BOOTABLE);
+  CHECK(ota.swap_failure_reason() == nullptr);
+
+  ota.mark_other_slot_unverifiable();  // what execute_safe_slot_swap() does when esp_ota_set_boot_partition() fails
+
+  CHECK(ota.get_other_slot_info().status == OtherSlotStatus::INVALID);
+  CHECK_EQ(std::string(ota.get_other_slot_info().image.version), "0.1.0-alpha.6");  // still named
+  CHECK_FALSE(ota.is_swap_ready());
+  CHECK_EQ(std::string(ota.swap_refusal_reason()), "inactive_slot_invalid");
+}
+
+// The refusal that follows a failed swap carries the new reason (it fits the 24-byte FixedText).
+TEST_CASE(test_slot_swap_refused_carries_image_verify_failed) {
+  EventDispatcher dispatcher;
+  std::vector<std::map<std::string, std::string>> events;
+  dispatcher.set_event_sink([&](const std::string &, const std::map<std::string, std::string> &data) {
+    events.push_back(data);
+  });
+  SlotSwapRefusedEvent evt;
+  evt.reason = "image_verify_failed";
+  dispatcher.dispatch_slot_swap_refused(evt);
+  CHECK_EQ(events.size(), 1u);
+  CHECK_EQ(events[0].at("reason"), "image_verify_failed");
+}
+
 // ------------------------------------------------------------------------------
 // The ota_rollback event survives a reboot until it was delivered
 // ------------------------------------------------------------------------------

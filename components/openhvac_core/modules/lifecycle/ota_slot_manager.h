@@ -84,7 +84,7 @@ class OtaSlotManager {
   bool is_other_slot_inspected() const { return this->inspected_; }
   // Identity of the image in the other slot, read from its headers only (no esp_image_verify, no SHA over the image).
   // Used synchronously in setup, only when the firmware history says this image is new. Not kept as the boot's
-  // inspection (that one runs ~30 s after Wi-Fi). False if the slot holds no OpenHVAC image.
+  // inspection (that one runs ~3 s after Wi-Fi). False if the slot holds no OpenHVAC image.
   bool read_other_slot_identity(FirmwareIdentity &out) const;
 
   // Checks whether the inactive slot is valid, compatible, and safe to boot
@@ -107,6 +107,12 @@ class OtaSlotManager {
   // Executes a guarded boot slot swap with RTC trial latch and graceful reboot. Refused (false, console error, no flash
   // write) while the running image is on trial or when the other slot is not safe to boot.
   bool execute_safe_slot_swap();
+  // Why the last execute_safe_slot_swap() returned false: "trial_active", "inactive_slot_invalid" or
+  // "image_verify_failed" (nullptr after a success or before any attempt). Becomes the slot_swap_refused reason.
+  const char *swap_failure_reason() const { return this->swap_failure_reason_; }
+  // The full image check at swap time failed although the headers looked fine: from now on the other slot is reported
+  // `invalid` and is no longer offered for a swap (the kept inspection is overwritten, no new flash read).
+  void mark_other_slot_unverifiable() const;
 
   // Hand-over notes to the next boot (RTC RAM). The boot after a manual swap reports "revert", and the boot after a
   // rejected OTA re-sends the rejection, because the live event is usually lost with the connection.
@@ -156,6 +162,7 @@ class OtaSlotManager {
 #endif
   bool ota_guard_installed_{false};
   SlotInspectFn inspector_{nullptr};  // nullptr = PartitionInspector::inspect_inactive_slot
+  const char *swap_failure_reason_{nullptr};
   mutable bool inspected_{false};
   mutable SlotInspectionResult cached_inspection_{};
 };

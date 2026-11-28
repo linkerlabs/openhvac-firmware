@@ -212,7 +212,16 @@ bool OpenHVACCore::request_slot_swap() {
   const char *target_version = target.has_image ? target.image.version : "unknown";
   this->event_dispatcher_.dispatch_slot_swap_initiated(
       {this->ota_manager_.get_running_partition_name(), inactive_slot.c_str(), target_version});
-  return this->ota_manager_.execute_safe_slot_swap();
+  if (this->ota_manager_.execute_safe_slot_swap()) {
+    return true;  // not reached on the device: a successful swap restarts
+  }
+  // The swap failed AFTER `ota_slot_swap_initiated` went out (typically the full image check inside
+  // esp_ota_set_boot_partition()): say so, otherwise a client waits for a reboot that never comes.
+  const char *failure = this->ota_manager_.swap_failure_reason();
+  SlotSwapRefusedEvent failed;
+  failed.reason = failure != nullptr ? failure : "inactive_slot_invalid";
+  this->event_dispatcher_.dispatch_slot_swap_refused(failed);
+  return false;
 #else
   return false;
 #endif
@@ -221,7 +230,10 @@ bool OpenHVACCore::request_slot_swap() {
 // How long after Wi-Fi association the other slot is inspected. Why: the full inspection reads the whole image
 // (SHA-256) on the loop task, so it waits until boot-critical work is done. The synchronous read in setup() is
 // different: headers only, and only when the running image is new to the history.
-static constexpr uint32_t OTHER_SLOT_SCAN_DELAY_MS = 30000;
+// Headers-only inspection (a few flash reads, no hashing), so it no longer needs to hide behind the boot burst. 3 s after
+// the Wi-Fi RF sample keeps it clear of the association / rail-dip measurement and lets Home Assistant's first `history`
+// request (right after it connects) usually find a real answer instead of `pending`.
+static constexpr uint32_t OTHER_SLOT_SCAN_DELAY_MS = 3000;
 
 // Reads the one NVS value ("which image did I already handle?") and decides, before anything else runs, whether the
 // running image is new. The lifecycle needs that verdict during its own setup to dedupe a persistent rollback state.
@@ -270,7 +282,7 @@ void OpenHVACCore::on_image_committed() {
   this->event_dispatcher_.dispatch_recipe_cleared(evt);
 }
 
-// Runs the headers-only inspection of the other slot once, ~30 s after Wi-Fi is up, unless a slot swap already did.
+// Runs the headers-only inspection of the other slot once, ~3 s after Wi-Fi is up, unless a slot swap already did.
 void OpenHVACCore::tick_other_slot_inspection(uint32_t now) {
 #ifdef USE_ESP32
   if (this->other_slot_scan_done_ || !this->wifi_rf_sampled_) {

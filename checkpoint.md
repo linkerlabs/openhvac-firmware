@@ -1,6 +1,106 @@
-# Checkpoint: firmware pre-release work (2026-11-28)
+# Checkpoint: firmware pre-release work (2026-11-28, end of day)
 
 Restore point for the next agent session.
+
+## Status 2026-11-28 (end of day)
+**Committed by owner:**
+- `6ed5696` WP-OTA-2 + 2b. Board-confirmed: 280 ms post-commit stall gone; `Unstable: 0` after OTA reboot; banner shows `pending` until
+  values exist; other slot read headers-only; diag TCP banner arrives complete (1 KB batching, `diag_tx.h`); `Prev Uptime` correct
+  (latched at boot, RTC field `live_uptime_sec`); Gate 5 passes; Wi-Fi Min never -127.
+- `f6c3774` Hisense v0.1.0-alpha.1 released; `b707310` channels.json catalog update.
+- Board-confirmed scenarios: rebuild; brand_switch Mitsubishi -> Hisense (no `recipe_cleared`, no recipe was saved, commit at 30 s);
+  revert Hisense -> Mitsubishi reported `kind: revert`, commit at 30 s.
+- Accepted as normal (no further work): one ESPHome "took a long time" warning at the trial commit, 84-97 ms (otadata sector erase +
+  scorecard UART print), well under the 250 ms limit.
+
+**In the working tree, merged, NOT committed** (tests green: 318 C++, 162 Python):
+- **WP-OTA-2c:** shared `hvac_debug_bytes: "256"` substitution in `yaml/services/common.yaml`, used by all 5 brand YAMLs (Hisense frames
+  no longer split); swap banner + `ota_slot_swap_initiated.target_version` show the OpenHVAC version of the target
+  (`format_slot_image_identity` / `other_slot_info_from_inspection` in firmware_history); `modules/utils/utf8_safe.h` `utf8_safe_len`
+  used in telemetry_streamer (buf 320), boot_banner, diag_server, flight_log_buffer (no broken UTF-8 over TCP); `ConsoleTimingProbe`
+  removed from `openhvac_core.cpp`; `build.py` SyntaxError at HEAD fixed (two multi-line f-strings); new `tests/cpp/test_wp_ota2c.cpp`,
+  new case in `tests/test_brand_configs.py`.
+- **Toolchain:** builds from a linked git worktree land in the MAIN tree's `dist/` (`resolve_main_worktree_root`, `resolve_dist_roots`,
+  env `OPENHVAC_DIST_DIR` override in `toolchain/config.py`); `build.lock` and `last_action.json` shared in main `.build/`;
+  `production/ops/artifacts.py` catalog condition updated; `tests/test_dist_worktree.py` (11 tests); `docs/development.md` + AGENTS.md
+  bullet. Proven end to end.
+- **Files the owner must include in the commit (new/added):** `components/openhvac_core/modules/utils/utf8_safe.h`,
+  `tests/cpp/test_wp_ota2c.cpp`, `tests/test_dist_worktree.py`, `docs/indepth/identity_and_events_wp_id1.md`.
+- Images ready for final validation: `dist/mitsubishi` (built 11:55), `dist/hisense` (built 11:45).
+
+**Event-drop race fixed (2026-11-28, evening, uncommitted, tests green: 162 Python, C++ 100%):**
+- Cause: the dispatcher gated on `is_connected_with_state_subscription()`, but ESPHome delivers events only to clients with a
+  service-call subscription (private flag, set after connect). Events were dropped and the `ota_rollback` ack cleared the RTC alert anyway.
+- Fix: `EventDispatcher::emit_event()` returns bool; in production it builds the `HomeassistantActionRequest` and calls
+  `send_homeassistant_action()` per active client (true only if a client had subscribed). `ConnectionLatch::flush()` keeps the event
+  pending when the emit function returns false; `loop()` retries every `FLUSH_RETRY_MS` (500 ms) while any client is connected; the
+  rollback ack runs only after real delivery. `set_checked_event_sink()` added for tests. Files: `event_dispatcher.cpp/.h`,
+  `connection_latch.h`, new tests in `tests/cpp/test_event_dispatcher.cpp`.
+- Docs updated: `system_lifecycle_and_ota.md` (3.8 delivery, new 3.8.1 edge cases table, 3.5 reporting) and `events_and_status_led.md`
+  (3.1 delivery contract, section 6 note).
+- New images built (not yet on the board): `dist/mitsubishi` 0.1.0-alpha.6 (RAM 67392 B 37.3%, Flash 1036243 B 51.0%) and `dist/hisense`
+  0.1.0-alpha.1 (RAM 65400 B 36.2%, Flash 973179 B 47.9%). These SUPERSEDE the earlier 2c images; validate these.
+- Corrections to earlier notes: a power cut during a trial still yields `ota_rollback` (`reset_during_trial`) plus `firmware_changed
+  kind=rollback`; events are lost only if a SECOND power cut comes before delivery. `firmware_changed` is at-most-once per image (stamp
+  written at boot, latch in RAM).
+
+**Board test 2026-11-28 evening (Mitsubishi alpha.6 `36135aa-dirty`, race-fix build) and follow-ups:**
+- PASS: A1 both directions (trial, 5/5 gates, commit at 30 s, events delivered once each, `Unstable: 0`, `Prev Uptime` right); A2
+  (frames whole, UTF-8 ok, LifeMax <= 32 ms); A4 swap banner shows the OpenHVAC version; power cut at 53 % of an OTA transfer
+  (boots the old image, `firmware change none`, no trial, HA reports the failed install).
+- Owner decisions: revert/OTA between identical images reporting `none` is accepted; HA owns the "omitted key = absent" fix.
+- Commit stall at the trial commit logged 78 and 82 ms on ota_0 (none on ota_1); inside the accepted limit.
+- DONE after the test: `OTHER_SLOT_SCAN_DELAY_MS` 30 s -> 3 s (`openhvac_core.cpp`), docs updated (`system_lifecycle_and_ota.md` 3.3,
+  `ha_interface_reference.md`). Deliberately NOT done: a new "history ready" event (contract change; with a 3 s scan and HA re-polling
+  every 1 s while pending it is not needed; can ride on WP-ID-1's `device_boot` if wanted). New images built after this change.
+- HA handoff section 10 appended to `ha-openhvac/docs/ota_trial_and_rollback_handoff.md` (slice replace semantics, prev-firmware
+  re-poll, Wi-Fi gate evidence, presence duplicates/late offline, failed-OTA UX, test rows 13-19).
+- E1 board result (2026-11-28 evening): revert onto the half-written `ota_1` failed safely inside `esp_ota_set_boot_partition`
+  (`Checksum failed`, `ESP_ERR_OTA_VALIDATE_FAILED`, 323 ms loop stall, stayed on `ota_0`, no trial left), but the firmware sent
+  nothing after `ota_slot_swap_initiated`, so HA waited for a reboot and failed with `board_unreachable`. FIXED in firmware
+  (uncommitted): `execute_safe_slot_swap()` records `swap_failure_reason()`; `request_slot_swap()` then dispatches
+  `slot_swap_refused {reason: image_verify_failed}`; `mark_other_slot_unverifiable()` makes the slot read `invalid`. Tests added
+  in `test_ota_hardening.cpp`. HA side (handoff section 10.5b, matrix rows 19-20): treat `slot_swap_refused` as the end of the
+  attempt, never `board_unreachable` on an online board.
+- FINAL images (supersede the 19:02 and the middle sets), built 19:49 / 19:50, tests green (162 Python, C++ 2934 asserts):
+  `dist/mitsubishi` (RAM 67400 B 37.3%, Flash 1036499 B 51.0%) and `dist/hisense` (RAM 65408 B 36.2%, Flash 973447 B 47.9%).
+  They contain the race fix, the 3 s other-slot inspection and the failed-revert fix. Not yet on a board.
+- PUSH-FIRST direction (owner: "HA polling is the problem"): documented in `docs/indepth/identity_and_events_wp_id1.md` section 12
+  and `ha-openhvac/docs/identity_and_events_handoff.md` / `ota_trial_and_rollback_handoff.md`. Summary: inspect the other slot in
+  `setup()` (no `pending`), `device_boot` carries `prev_*` and the current OTA state (`trial_active`, `trial_remaining_s`,
+  `seal_reason`, `wifi_gate`, `flash_status`), HA counts the trial down locally, new events `trial_extended` and `ota_failed`,
+  checked delivery replaces the settle delay, chronological flush order, contract `values` lists with a drift test. HA's 1 s
+  `history` re-poll (handoff 10.2) is an INTERIM stopgap only. Open: do the `setup()` inspection standalone now or inside WP-ID-1.
+- Event audit findings still open (firmware): flush order puts `flash_stability_sealed` before `ota_trial_started`; `bus_connected`
+  is sent twice per boot (`hvac_online`, `active`); debouncer marks a state emitted even when undelivered; HA has no handler for
+  `ota_rejected`, `power_fault_triggered`, `power_fault_cleared`; reason values are not enumerated in `ha_contract.json`.
+- Still to test: E1 repeat on the new images (expect `slot_swap_refused image_verify_failed` in about 1 s, slot reads `invalid`), A3 and A5 via bypass (service call and CLI OTA),
+  B6 (power cut DURING a trial, different build), B7, B8 (one HA restart inside a trial window = slow-subscribe race check), A4b
+  (`kind=revert` between different builds), C9, C10, C11, D later. Suggested flow: OTA Mitsubishi -> Hisense with a saved recipe
+  (C10, brand_switch); in its trial do A3, A5, B6/B8; after commit revert (A4b); then B7.
+
+**Process rules (recorded):**
+- Verification and builds only via `production/build_production.py` (`--test`, `-b <brand> -y --allow-dirty`). `build.py` is the
+  DIY-community CLI, not our test path.
+- Build once per change: a Sonnet agent's worktree build already lands in main `dist/`; do not rebuild after merging.
+
+**Written and waiting:**
+- HA handoff section 9 appended to `ha-openhvac/docs/ota_trial_and_rollback_handoff.md`: stale `ota` slice / `trial_active` after seal and
+  after revert (now a MUST before testers), Track label, AC verdict after revert, `profile_mismatch` meaning, firmware-only items. Plus
+  open HA bug: hw_sku.
+- WP-ID-1 spec `docs/indepth/identity_and_events_wp_id1.md` and HA reply `ha-openhvac/docs/identity_and_events_handoff.md`. Owner decisions:
+  (1) `device_boot` on EVERY API connect with random per-boot `boot_id`, HA dedupes per (mac, boot_id); (2) `firmware_changed` merged into
+  `device_boot`, `bus_connected/disconnected` -> `bus_status_changed`, `recipe_cleared` -> `recipe_changed{source}`, no legacy, bump
+  `contract_version`; (3) skip `wifi_quality_changed`. Also agreed: shared FieldSink writer (fixed-size `KvPayload<40>`), `identity`
+  subpath, `profile_mismatch.expected` -> `newest_known`, `hw_sku_name` / `identity_source_name`. ESPHome `api.respond` JSON 640 B limit
+  is real (`json_util.h:23`); events have no such limit (API msg max 32768).
+- **Event-drop bug (found during WP-ID-1 analysis): FIXED**, see the "Event-drop race fixed" block above.
+
+**Open owner decisions:**
+1. ~~Fix the event-drop race~~ DONE with WP-OTA-2c (see above); no longer part of WP-ID-1.
+2. Accept pure-stdlib Ed25519 (`production/ops/ed25519_ref.py`, dev signing only, RFC 8032 test vectors)? Recommended: yes.
+
+**Next steps:** see section 7 (in order). Repo state: `git worktree list` shows only main at `b707310`; no agents running.
 
 ## 1. Read first
 `AGENTS.md` (local, gitignored), this file, then `docs/indepth/architecture_audit_status.md` (findings register + roadmap).
@@ -11,6 +111,7 @@ Restore point for the next agent session.
 - **Never commit or push.** The owner commits after a board test.
 - Verification before merge: `python production/build_production.py --test` and
   `python production/build_production.py -b mitsubishi -y --allow-dirty` (the owner currently asks for Mitsubishi only).
+  Only via `build_production.py`; `build.py` is the DIY CLI. Build once per change (worktree builds land in main `dist/`; no rebuild after merge).
 - Worktree base: the main tree's uncommitted work must be brought into the agent worktree (`git diff HEAD --binary` plus the
   untracked files; if `git -C` into the main tree is blocked, copy the differing files).
 - Worktree cleanup on Windows: `git worktree unlock <path>`, PowerShell `Remove-Item -LiteralPath '\\?\<path>' -Recurse -Force`
@@ -29,15 +130,11 @@ Restore point for the next agent session.
 - No legacy or fallback code: there are no devices in the field.
 
 ## 4. State of the tree
-- Committed up to `f54435f` (WP-OTA-1 + WP-OTA-1b). Before it: `4bf99bb` (WP-HIST-2).
-- **Uncommitted: WP-OTA-2 and WP-OTA-2b** (diag banner line-drop fix, Prev Uptime latch, "inspection pending" wording). New untracked files that must be added at commit:
-  `components/openhvac_core/modules/telemetry/rx_frame_coalescer.h`,
-  `components/openhvac_core/modules/telemetry/diag_tx.h`,
-  `components/openhvac_core/modules/utils/health_pacer.h`, `tests/cpp/test_wp_ota2.cpp`, `tests/cpp/test_wp_ota2b.cpp`.
-- **Uncommitted: WP-OTA-2c** (4 board findings of 2026-11-28): UART debug flush size `hvac_debug_bytes` 256 (Hisense sniffer split), slot-swap banner and `ota_slot_swap_initiated.target_version` show the OpenHVAC identity of the target image, UTF-8-safe clipping of diag log lines (new `modules/utils/utf8_safe.h`), `ConsoleTimingProbe` removed. New untracked files: `components/openhvac_core/modules/utils/utf8_safe.h`, `tests/cpp/test_wp_ota2c.cpp`. Also fixed two f-strings in `build.py` (lines ~306, ~350) that contained a raw newline (SyntaxError).
-- **Toolchain fix (uncommitted)**: builds from a linked git worktree now write `dist/` and `archives/` into the MAIN tree (`resolve_main_worktree_root` in `toolchain/config.py`, env override `OPENHVAC_DIST_DIR`); `build.lock` + `last_action.json` shared in main `.build/`; test `tests/test_dist_worktree.py`; AGENTS.md section 3 and `docs/development.md` updated.
-- Tests: 318 C++, 149 Python (with WP-OTA-2c). Mitsubishi build: RAM 66336 B (36.7%), Flash 1035687 B (51.0%).
-- **NOT board-tested yet.**
+- Committed up to `b707310`: `6ed5696` (WP-OTA-2 + 2b, board-confirmed), `f6c3774` (Hisense v0.1.0-alpha.1), `b707310` (channels.json).
+  Before: `f54435f` (WP-OTA-1 + 1b), `4bf99bb` (WP-HIST-2).
+- **Uncommitted, merged: WP-OTA-2c + toolchain worktree-dist fix** (details and the must-add file list in the status section at the top).
+- Tests: 318 C++, 162 Python. Last recorded Mitsubishi build (pre-2c): RAM 66336 B (36.7%), Flash 1035687 B (51.0%).
+- 2c images (`dist/mitsubishi`, `dist/hisense`) built, awaiting the owner's final validation round (section 7).
 
 ## 5. Design decisions now in the code
 - **Firmware history:** one NVS u64 `fw_history/last_sha` (first 8 B of `app_elf_sha256`); all "from" details come from the other
@@ -72,47 +169,42 @@ verify), 98 ms at commit (F-30), `Unstable: 1` after a clean OTA reboot, cosmeti
 
 2026-11-28 WP-OTA-2 board test: PASS for `Unstable: 0` after OTA reboot, pending values in the setup banner and real numbers in the
 diag banner, Other Slot headers only, Gate 5 PASS (connected), Wi-Fi Min never -127, sniffer frames whole, OTA of a different build
-reported `rebuild`. The diag banner line-drop and the Prev Uptime bugs were found and fixed in WP-OTA-2b. Still pending: HA restart
-tests and `rollback_boot_slot`.
+reported `rebuild`. The diag banner line-drop and the Prev Uptime bugs were found and fixed in WP-OTA-2b. Owner committed this as `6ed5696`.
+HA restart tests and `rollback_boot_slot` fall into the validation round (section 7).
 
 2026-11-28 board, Hisense: brand switch PASS (`brand_switch`, no `recipe_cleared` because no recipe was saved, commit at 30 s, Prev Uptime
 19 s correct, diag banner complete); revert to Mitsubishi PASS (kind `revert`, commit at 30 s). Found: Hisense sniffer split (82 B reply
 in 32 B pieces; fixed by `hvac_debug_bytes`, WP-OTA-2c item 1), swap banner target version showed the ESPHome version (item 2), diag
 TCP UTF-8 cut at the health box border (item 3), and a 112 ms loop stall at diag connect seen on the OLD WP-OTA-2 build (expected
-gone with 2b's batched send; re-check on the board).
+gone with 2b's batched send; re-check on the board). Items 1-3 are fixed in WP-OTA-2c (uncommitted); final validation in section 7.
 
 ## 7. Next steps, in order
-1. **Board test of the WP-OTA-2 build:**
-   - Accepted known limit: one ESPHome "took a long time" warning (~80-90 ms) at the probation commit is expected. It is one-time per
-     OTA, caused by the otadata sector erase in `esp_ota_mark_app_valid_cancel_rollback()` plus the ~1.1 KB scorecard print, far below
-     the 250 ms Gate 2 ceiling. Owner decided not to optimise it (2026-11-28);
-   - `Unstable: 0` after an OTA reboot and after an HA restart; 3 HA restarts in a row do not enter Safe Recovery;
-   - banner shows `pending` values (Network Link / Post-RF / HVAC response) in the setup banner and real numbers in the diag-connect
-     banner, and `Other Slot ... (headers only)`;
-   - Gate 5 prints `PASS (connected)`; health box Wi-Fi Min is never -127;
-   - sniffer frames whole (else raise the 15 ms window or find the stall);
-   - `rollback_boot_slot` still swaps (expect a short stall before the reboot: the verify now runs inside `esp_ota_set_boot_partition`).
-2. **Scenario board tests:**
-   - OTA of a DIFFERENT build (expect `firmware_changed kind=rebuild`);
-   - Hisense OTA (`brand_switch`, then `recipe_cleared` at commit only if a recipe was saved);
-   - OTA started during the 30 s trial (`ota_started`; console "sealed VALID first");
-   - revert button during a trial (refused, `[ERROR] Slot swap refused (trial_active)`, device keeps running; after the commit it swaps);
-   - power cut during a trial (`reset_during_trial`; `ota_rollback` delivered once after HA reconnects, also after a soft reset before HA connects);
-   - router off during a trial (`router_absent` at 300 s; telemetry `wifi_gate=router_absent`, `wifi_aps` > 0, `wifi_own_ssid=false`;
-     console quiet: one scorecard, then one `[OTA] Probation waiting` line per minute);
-   - router password changed while the old image runs, then OTA (`credentials_changed` at 300 s), or fault-injected `wifi_cannot_associate` rollback;
-   - device with NO Wi-Fi credentials, OTA through the setup hotspot (commit at about 30 s, `setup_ap_ok`);
-   - forced rollback then two reboots (exactly one `firmware_changed kind=rollback`);
-   - recipe applied during the trial survives the commit.
+1. **Owner: final validation round on the FINAL images** (`dist/mitsubishi`, `dist/hisense`, built 19:49 / 19:50; the 19:02 / 19:04
+   set is superseded).
+   Suggested order (every OTA step needs two OTAs, onto and from the new firmware):
+   Mitsubishi first: A1 -> A2 -> A3 -> A5 -> A4 -> B6 -> B7 (B8 alongside) -> then Hisense: C10, C11 -> C9 (same-brand OTA keeps recipe).
+   Extra check for the race fix: open the API connection slowly (client connected, HA not yet subscribed) and confirm the latched
+   `firmware_changed` / `ota_trial_started` arrive once HA subscribes, and that B6 delivers `ota_rollback` exactly once.
+   - A: A1 OTA checks; A2 sniff + LifeMax under ~70 ms with no broken characters; A3 revert during a trial is refused; A4 revert after
+     commit shows the correct banner (OpenHVAC version); A5 OTA during a trial gives `ota_started`.
+   - B: B6 power cut during a trial -> rollback and `ota_rollback` exactly once; B7 two reboots -> no second `firmware_changed`;
+     B8 three HA restarts.
+   - C: C9 recipe survives an OTA; C10 Hisense OTA with a saved recipe -> `recipe_cleared` at commit; C11 Hisense sniffer shows one
+     82-byte frame.
+   - D: Wi-Fi gate tests (router off / password changed / no credentials via setup hotspot): later, before testers.
    - Rule: an OTA change is board-tested only after two OTAs, onto and from the new firmware.
-3. ~~Remove `ConsoleTimingProbe` after validation.~~ Done in WP-OTA-2c.
-4. Owner commits WP-OTA-2.
-5. **Device authenticity** (doc `docs/indepth/device_authenticity_v2.md`; "v2" is only the file name). The device does NO crypto and
-   never verifies. The jig signs `"OHVC-DEV-ID-MAC" || block[0:32] || MAC` with Ed25519; the firmware only streams it; HA verifies
-   with the public key. `struct_version` stays 1; clone hint on duplicate MAC. Firmware work (small, no crypto): new `identity`
-   telemetry subpath (`id_block` 96 B hex, `key_id`, `mac`, `id_source`); `factory_data_generator.py` writes zeros when unsigned
-   (not a SHA-512); honest `identity_status` doc. Then HA verification, jig MAC-bound signing, then a full-chip jig reflash of ALL
-   bench boards (owner decided: clean slate, good signing; no OTA identity writing, ever).
+   - Accepted limit: one ESPHome "took a long time" warning (84-97 ms) at the trial commit; no optimisation.
+2. **Owner: commit WP-OTA-2c + toolchain fix** (closes the OTA work). Include the new files listed in the status section.
+3. **HA tab:** section 8 and section 9 fixes in parallel.
+4. **WP-ID-1 via Sonnet** (the event-drop race fix is already in; read section 12 of its spec for the push-first addendum: standalone
+   items first = flush order, one `bus_connected`, `setup()` inspection, `ota_failed`, contract `values` + drift test); then HA signature verification, jig MAC-bound signing, full-chip
+   reflash of all bench boards. Device authenticity (doc `docs/indepth/device_authenticity_v2.md`; "v2" is only the file name): the device
+   does NO crypto and never verifies. The jig signs `"OHVC-DEV-ID-MAC" || block[0:32] || MAC` with Ed25519; the firmware only streams
+   it; HA verifies with the public key. `struct_version` stays 1; clone hint on duplicate MAC. Firmware work (small, no crypto): new
+   `identity` telemetry subpath (`id_block` 96 B hex, `key_id`, `mac`, `id_source`); `factory_data_generator.py` writes zeros when
+   unsigned (not a SHA-512); honest `identity_status` doc. Owner decided: clean slate full-chip jig reflash of ALL bench boards; no OTA
+   identity writing, ever.
+5. **Testers late December; WP7 cleanup after.**
 
 ## 8. HA side (owner's HA tab; do NOT edit HA code from the firmware session)
 Handoffs in `ha-openhvac/docs/`:
@@ -122,6 +214,9 @@ Handoffs in `ha-openhvac/docs/`:
   slice after an OTA reboot (HA re-reads `ota` only at setup or offline->online, `_on_trial_started` does not refresh it, the frontend
   prefers the stale `t.running_slot`). Fix: re-fetch on trial/seal/rollback/swap events and reboot detection, poll while
   `trial_active`, clear OTA keys, single slot source.
+- Section 9 (added 2026-11-28): stale `ota` slice / `trial_active` after seal and after revert (MUST before testers), Track label, AC
+  verdict after revert, `profile_mismatch` meaning, firmware-only items; plus open HA bug hw_sku.
+- `identity_and_events_handoff.md`: reply to the WP-ID-1 spec (`docs/indepth/identity_and_events_wp_id1.md`).
 - Contract: `contract/ha_contract.json` (must match the handoff docs exactly).
 
 ## 9. Open / later

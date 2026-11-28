@@ -114,7 +114,7 @@ FirmwareChange classify_firmware_change(const uint64_t *stored_stamp, const Firm
 // ------------------------------------------------------------------------------
 
 enum class OtherSlotStatus : uint8_t {
-  PENDING,    // not inspected yet (the inspection runs ~30 s after Wi-Fi, or when a swap needs it)
+  PENDING,    // not inspected yet (the inspection runs ~3 s after Wi-Fi, or when a swap needs it)
   BOOTABLE,   // OpenHVAC headers valid and otadata not ABORTED / INVALID (headers only, not a full image verification)
   EMPTY,      // nothing written
   INVALID,    // something is there but it is not safe to boot

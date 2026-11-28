@@ -460,6 +460,68 @@ TEST_CASE(test_event_dispatcher_dynamic_connection_predicate) {
   CHECK_EQ(captured[0].second.at("event"), "profile_mismatch");
 }
 
+// Event-drop race: the API client connects before it subscribes to HA actions. A latched event must stay
+// pending (and the rollback ack must NOT run) until the egress confirms delivery.
+TEST_CASE(test_event_dispatcher_latched_event_survives_unsubscribed_client) {
+  EventDispatcher dispatcher;
+  bool connected = true;       // TCP/API client is up
+  bool subscribed = false;     // but has not subscribed to HA actions yet
+  int acks = 0;
+  dispatcher.set_connection_predicate([&]() { return connected; });
+  dispatcher.set_rollback_ack_callback([&]() { acks++; });
+
+  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured;
+  dispatcher.set_checked_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
+    if (!subscribed) {
+      return false;  // ESPHome: send_homeassistant_action() found no service_call_subscription
+    }
+    captured.emplace_back(event, data);
+    return true;
+  });
+
+  // Dispatch with the client connected but unsubscribed: nothing delivered, nothing acked, still latched.
+  dispatcher.dispatch_rollback({"ota_1", "1.0.1", "ota_0", "reset_during_trial", 1});
+  dispatcher.dispatch_firmware_changed({});
+  CHECK(dispatcher.has_pending_rollback());
+  CHECK(dispatcher.has_pending_firmware_changed());
+  CHECK_EQ(captured.size(), 0u);
+  CHECK_EQ(acks, 0);
+
+  // Still unsubscribed at the first retry tick: still pending, ack still not run.
+  dispatcher.loop(1000);
+  dispatcher.loop(1100);  // inside the 500 ms retry spacing: no new attempt
+  CHECK(dispatcher.has_pending_rollback());
+  CHECK_EQ(acks, 0);
+
+  // Client subscribes: the next retry tick delivers everything and acks the rollback exactly once.
+  subscribed = true;
+  dispatcher.loop(1200);  // still inside the spacing since the 1000 attempt
+  CHECK(dispatcher.has_pending_rollback());
+  dispatcher.loop(1600);
+  CHECK_FALSE(dispatcher.has_pending_rollback());
+  CHECK_FALSE(dispatcher.has_pending_firmware_changed());
+  CHECK_EQ(captured.size(), 2u);
+  CHECK_EQ(acks, 1);
+
+  // No duplicates afterwards.
+  dispatcher.loop(5000);
+  CHECK_EQ(captured.size(), 2u);
+  CHECK_EQ(acks, 1);
+}
+
+TEST_CASE(test_connection_latch_keeps_event_when_emit_reports_failure) {
+  ConnectionLatch<OtaRollbackEvent> latch;
+  latch.set({"ota_1", "1.0.1", "ota_0", "x", 1});
+  CHECK_FALSE(latch.flush([](const OtaRollbackEvent &) { return false; }));
+  CHECK(latch.is_pending());
+  CHECK(latch.flush([](const OtaRollbackEvent &) { return true; }));
+  CHECK_FALSE(latch.is_pending());
+  // void emit_fn keeps the old always-delivered behaviour
+  latch.set({"ota_1", "1.0.1", "ota_0", "x", 1});
+  CHECK(latch.flush([](const OtaRollbackEvent &) {}));
+  CHECK_FALSE(latch.is_pending());
+}
+
 TEST_CASE(test_egress_debouncer_standalone_and_constants) {
   // 1. Verify timeouts constants
   CHECK_EQ(timeouts::DEFAULT_EGRESS_DEBOUNCE_MS, 1000u);

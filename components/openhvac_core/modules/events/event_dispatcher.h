@@ -24,12 +24,16 @@ class EventDispatcher {
 
   // Downstream Egress & Connection State Injection (Dependency Inversion)
   void set_event_sink(EventSink sink) { this->sink_ = std::move(sink); }
+  // Sink that reports whether the event reached a subscribed client (false keeps latched events pending).
+  using CheckedEventSink = std::function<bool(const std::string &event, const std::map<std::string, std::string> &data)>;
+  void set_checked_event_sink(CheckedEventSink sink) { this->checked_sink_ = std::move(sink); }
   void set_connection_predicate(ConnectionPredicate predicate) { this->connection_predicate_ = std::move(predicate); }
   // Invoked after a latched rollback event has been delivered (lets the owner clear its persistent alert)
   void set_rollback_ack_callback(std::function<void()> cb) { this->rollback_ack_callback_ = std::move(cb); }
 
   // Generic raw event emission (prepends default prefix if no namespace is present)
-  void emit_event(const std::string &event_name, const std::map<std::string, std::string> &data = {});
+  // Returns true when at least one subscribed client (or the injected sink) received the event.
+  bool emit_event(const std::string &event_name, const std::map<std::string, std::string> &data = {});
 
   // Hook called when Home Assistant Native API client finishes TCP handshake
   void on_client_connected();
@@ -89,11 +93,19 @@ class EventDispatcher {
 
  private:
   template <typename T>
-  void emit(OpenHvacEventType type, const T &event);
+  bool emit(OpenHvacEventType type, const T &event);
 
+  // True when an API client is connected. It does NOT imply the client subscribed to HA actions;
+  // delivery is confirmed only by emit_event() returning true.
   bool is_api_connected() const;
 
+  // Retry spacing for latched events whose delivery failed (client connected, not yet subscribed).
+  static constexpr uint32_t FLUSH_RETRY_MS = 500;
+  uint32_t last_flush_attempt_ms_{0};
+  bool flush_attempted_{false};
+
   EventSink sink_{nullptr};
+  CheckedEventSink checked_sink_{nullptr};
   ConnectionPredicate connection_predicate_{nullptr};
   std::function<void()> rollback_ack_callback_{nullptr};
 

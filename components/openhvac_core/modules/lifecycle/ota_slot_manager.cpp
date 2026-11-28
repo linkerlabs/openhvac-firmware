@@ -141,6 +141,15 @@ bool OtaSlotManager::is_swap_ready() const {
   return this->inspect_inactive_slot().is_safe_to_boot;
 }
 
+void OtaSlotManager::mark_other_slot_unverifiable() const {
+  // Keeps what the headers said (brand, version) so the slot is still named, but it is no longer bootable.
+  this->cached_inspection_.is_valid = false;
+  this->cached_inspection_.is_safe_to_boot = false;
+  this->cached_inspection_.rejection_reason = "image failed full verification";
+  this->cached_inspection_.reject_code = "invalid_image";
+  this->inspected_ = true;
+}
+
 // ==============================================================================
 // 3b. OTA-completed guard (normal update paths)
 // ==============================================================================
@@ -264,7 +273,9 @@ bool OtaSlotManager::execute_safe_slot_swap() {
   // Why refused during a trial: esp_ota_set_boot_partition() writes the new entry into the OTHER otadata sector, which holds
   // the previous VALID entry (the rollback target). The trial image would then be left PENDING_VERIFY next to a NEW entry,
   // and a reset would find no valid entry at all. The probation must finish (or the image be sealed) first.
+  this->swap_failure_reason_ = nullptr;
   if (is_running_image_on_trial()) {
+    this->swap_failure_reason_ = "trial_active";
     fputs("[ERROR] Slot swap refused: the running image is still on OTA probation (trial_active). "
           "Wait for the commit, then retry.\n", stdout);
     fflush(stdout);
@@ -275,6 +286,7 @@ bool OtaSlotManager::execute_safe_slot_swap() {
   // app_update/esp_ota_ops.c:623, returns ESP_ERR_OTA_VALIDATE_FAILED), so the image is hashed here, on the swap only.
   SlotInspectionResult inspection = this->inspect_inactive_slot();
   if (!inspection.is_safe_to_boot) {
+    this->swap_failure_reason_ = "inactive_slot_invalid";
     char err_buf[128];
     snprintf(err_buf, sizeof(err_buf), "[ERROR] Aborting safe slot swap: %s\n",
              inspection.rejection_reason.c_str());
@@ -292,6 +304,7 @@ bool OtaSlotManager::execute_safe_slot_swap() {
   }
 
   if (next == nullptr) {
+    this->swap_failure_reason_ = "inactive_slot_invalid";
     fputs("[ERROR] Target partition for safe swap could not be found\n", stdout);
     fflush(stdout);
     return false;
@@ -318,6 +331,9 @@ bool OtaSlotManager::execute_safe_slot_swap() {
   esp_err_t err = esp_ota_set_boot_partition(next);
   if (err != ESP_OK) {
     OtaSlotManager::cancel_trial_rollback();
+    // The headers passed but the image did not (typically a half-written slot after an interrupted OTA). Stop offering it.
+    this->swap_failure_reason_ = "image_verify_failed";
+    this->mark_other_slot_unverifiable();
     char err_buf[128];
     snprintf(err_buf, sizeof(err_buf), "[ERROR] esp_ota_set_boot_partition failed (full image verification): %s\n", esp_err_to_name(err));
     fputs(err_buf, stdout);

@@ -61,7 +61,7 @@ Fields in brackets are omitted when empty or unavailable. Writer budgets: `stati
 Fired as `esphome.openhvac_event` with `mac` and `event` plus per-event fields; full catalogue, delivery policy (latched or
 debounced) and payloads in [`events_and_status_led.md`](events_and_status_led.md) §2.2:
 `ota_rollback`, `flash_stability_sealed`, `ota_trial_started`, `safe_recovery_entered`, `safe_recovery_cleared`,
-`ota_slot_swap_initiated`, `slot_swap_refused` (`reason`: `trial_active` | `inactive_slot_invalid`; immediate), `power_fault_triggered`, `power_fault_cleared`, `bus_connected`, `bus_disconnected`, `profile_mismatch`,
+`ota_slot_swap_initiated`, `slot_swap_refused` (`reason`: `trial_active` | `inactive_slot_invalid` | `image_verify_failed`; immediate. `image_verify_failed` follows `ota_slot_swap_initiated`: the board stays up, no reboot comes), `power_fault_triggered`, `power_fault_cleared`, `bus_connected`, `bus_disconnected`, `profile_mismatch`,
 `ota_rejected` (now also re-sent after the reboot with `after_reboot: true`), `firmware_changed`, `recipe_cleared`.
 
 `flash_stability_sealed` now carries `reason` (`probation_passed`, `ota_started`, `router_absent`, `credentials_changed`, `setup_ap_ok`) and, when known, `wifi_gate`.
@@ -70,7 +70,7 @@ debounced) and payloads in [`events_and_status_led.md`](events_and_status_led.md
 
 `history` and `firmware_changed` tell Home Assistant what is installed in the other slot and what changed at this boot
 (`kind`: `first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`). `prev_status` is
-`pending` (not inspected yet, about 30 s after Wi-Fi), `bootable`, `empty`, `invalid` or `condemned`. `bootable` is a
+`pending` (not inspected yet, about 3 s after Wi-Fi; HA should re-request `history` every second or two while it reads `pending`), `bootable`, `empty`, `invalid` or `condemned`. `bootable` is a
 headers-only verdict (OpenHVAC headers valid and otadata not `ABORTED` / `INVALID`), not a full image verification; the
 image is fully verified only when a swap is requested; the `prev_*` details
 exist only when the other slot holds an OpenHVAC image. `recipe_cleared` (history telemetry) is always present and says whether this boot's image commit erased a saved recipe of another

@@ -20,8 +20,12 @@ static const char *const TAG = "openhvac.events";
 #endif
 
 void EventDispatcher::loop(uint32_t now) {
-  // If any connection-gated boot alert is pending, flush once API completes state subscription
-  if (this->has_pending_boot_alerts() && this->is_api_connected()) {
+  // A latched alert stays pending until emit_event() confirms a client received it. The API client
+  // connects before it subscribes to HA actions, so keep retrying (throttled) while a client is up.
+  if (this->has_pending_boot_alerts() && this->is_api_connected() &&
+      (!this->flush_attempted_ || now - this->last_flush_attempt_ms_ >= FLUSH_RETRY_MS)) {
+    this->flush_attempted_ = true;
+    this->last_flush_attempt_ms_ = now;
     this->on_client_connected();
   }
 
@@ -38,8 +42,13 @@ void EventDispatcher::loop(uint32_t now) {
 }
 
 void EventDispatcher::on_client_connected() {
-  this->rollback_latch_.flush([this](const OtaRollbackEvent &e) {
-    this->emit(OpenHvacEventType::OTA_ROLLBACK, e);
+  // Each lambda returns whether a subscribed client received the event; on false the latch keeps it
+  // pending (so the rollback ack, which clears the RTC alert, only runs after real delivery).
+  this->rollback_latch_.flush([this](const OtaRollbackEvent &e) -> bool {
+    const bool sent = this->emit(OpenHvacEventType::OTA_ROLLBACK, e);
+    if (!sent) {
+      return false;
+    }
     if (this->rollback_ack_callback_) {
       this->rollback_ack_callback_();
     }
@@ -47,56 +56,85 @@ void EventDispatcher::on_client_connected() {
     ESP_LOGW(TAG, "Dispatched pending OTA rollback event to Home Assistant (rollback count: %u)",
              (unsigned int) e.rollback_count);
 #endif
+    return true;
   });
 
-  this->stability_latch_.flush([this](const StabilityQualifiedEvent &e) {
-    this->emit(OpenHvacEventType::FLASH_STABILITY_SEALED, e);
+  this->stability_latch_.flush([this](const StabilityQualifiedEvent &e) -> bool {
+    const bool sent = this->emit(OpenHvacEventType::FLASH_STABILITY_SEALED, e);
+    if (!sent) {
+      return false;
+    }
 #ifdef USE_ESP32
     ESP_LOGI(TAG, "Dispatched pending flash stability sealed event to Home Assistant");
 #endif
+    return true;
   });
 
-  this->trial_started_latch_.flush([this](const OtaTrialStartedEvent &e) {
-    this->emit(OpenHvacEventType::OTA_TRIAL_STARTED, e);
+  this->trial_started_latch_.flush([this](const OtaTrialStartedEvent &e) -> bool {
+    const bool sent = this->emit(OpenHvacEventType::OTA_TRIAL_STARTED, e);
+    if (!sent) {
+      return false;
+    }
 #ifdef USE_ESP32
     ESP_LOGI(TAG, "Dispatched pending OTA trial started event to Home Assistant (slot: %s, ver: %s)", e.slot.c_str(), e.version.c_str());
 #endif
+    return true;
   });
 
-  this->safe_recovery_latch_.flush([this](const SafeRecoveryEnteredEvent &e) {
-    this->emit(OpenHvacEventType::SAFE_RECOVERY_ENTERED, e);
+  this->safe_recovery_latch_.flush([this](const SafeRecoveryEnteredEvent &e) -> bool {
+    const bool sent = this->emit(OpenHvacEventType::SAFE_RECOVERY_ENTERED, e);
+    if (!sent) {
+      return false;
+    }
 #ifdef USE_ESP32
     ESP_LOGW(TAG, "Dispatched pending safe recovery entered event to Home Assistant (slot: %s, crashes: %u)",
              e.slot.c_str(), (unsigned int) e.unstable_boots);
 #endif
+    return true;
   });
 
-  this->mismatch_latch_.flush([this](const ProfileMismatchEvent &e) {
-    this->emit(OpenHvacEventType::PROFILE_MISMATCH, e);
+  this->mismatch_latch_.flush([this](const ProfileMismatchEvent &e) -> bool {
+    const bool sent = this->emit(OpenHvacEventType::PROFILE_MISMATCH, e);
+    if (!sent) {
+      return false;
+    }
 #ifdef USE_ESP32
     ESP_LOGW(TAG, "Dispatched pending hardware profile mismatch event to Home Assistant");
 #endif
+    return true;
   });
 
-  this->firmware_changed_latch_.flush([this](const FirmwareChangedEvent &e) {
-    this->emit(OpenHvacEventType::FIRMWARE_CHANGED, e);
+  this->firmware_changed_latch_.flush([this](const FirmwareChangedEvent &e) -> bool {
+    const bool sent = this->emit(OpenHvacEventType::FIRMWARE_CHANGED, e);
+    if (!sent) {
+      return false;
+    }
 #ifdef USE_ESP32
     ESP_LOGI(TAG, "Dispatched pending firmware change to Home Assistant (kind: %s)", e.kind.c_str());
 #endif
+    return true;
   });
 
-  this->recipe_cleared_latch_.flush([this](const RecipeClearedEvent &e) {
-    this->emit(OpenHvacEventType::RECIPE_CLEARED, e);
+  this->recipe_cleared_latch_.flush([this](const RecipeClearedEvent &e) -> bool {
+    const bool sent = this->emit(OpenHvacEventType::RECIPE_CLEARED, e);
+    if (!sent) {
+      return false;
+    }
 #ifdef USE_ESP32
     ESP_LOGI(TAG, "Dispatched pending recipe cleared event to Home Assistant (brand: %s)", e.brand.c_str());
 #endif
+    return true;
   });
 
-  this->ota_rejected_latch_.flush([this](const OtaRejectedEvent &e) {
-    this->emit(OpenHvacEventType::OTA_REJECTED, e);
+  this->ota_rejected_latch_.flush([this](const OtaRejectedEvent &e) -> bool {
+    const bool sent = this->emit(OpenHvacEventType::OTA_REJECTED, e);
+    if (!sent) {
+      return false;
+    }
 #ifdef USE_ESP32
     ESP_LOGW(TAG, "Dispatched pending OTA rejection (after reboot) to Home Assistant (reason: %s)", e.reason.c_str());
 #endif
+    return true;
   });
 }
 
@@ -197,28 +235,28 @@ void EventDispatcher::dispatch_bus_link(const BusLinkEvent &evt, uint32_t now) {
 }
 
 template <typename T>
-void EventDispatcher::emit(OpenHvacEventType type, const T &event) {
+bool EventDispatcher::emit(OpenHvacEventType type, const T &event) {
   StaticEventPayload<EventPayloadCapacity<T>::value> payload;
   payload.put(event_keys::MAC, system_info::get_mac_address().c_str());
   payload.put(event_keys::EVENT, openhvac_event_type_to_str(type));
   populate_event_payload(event, payload);
-  this->emit_event(HA_OPENHVAC_EVENT_NAME, payload.to_map());
+  return this->emit_event(HA_OPENHVAC_EVENT_NAME, payload.to_map());
 }
 
 // Explicit template instantiations for all domain event types
-template void EventDispatcher::emit<OtaRollbackEvent>(OpenHvacEventType, const OtaRollbackEvent &);
-template void EventDispatcher::emit<StabilityQualifiedEvent>(OpenHvacEventType, const StabilityQualifiedEvent &);
-template void EventDispatcher::emit<OtaTrialStartedEvent>(OpenHvacEventType, const OtaTrialStartedEvent &);
-template void EventDispatcher::emit<SafeRecoveryEnteredEvent>(OpenHvacEventType, const SafeRecoveryEnteredEvent &);
-template void EventDispatcher::emit<SafeRecoveryClearedEvent>(OpenHvacEventType, const SafeRecoveryClearedEvent &);
-template void EventDispatcher::emit<OtaSlotSwapInitiatedEvent>(OpenHvacEventType, const OtaSlotSwapInitiatedEvent &);
-template void EventDispatcher::emit<SlotSwapRefusedEvent>(OpenHvacEventType, const SlotSwapRefusedEvent &);
-template void EventDispatcher::emit<ProfileMismatchEvent>(OpenHvacEventType, const ProfileMismatchEvent &);
-template void EventDispatcher::emit<OtaRejectedEvent>(OpenHvacEventType, const OtaRejectedEvent &);
-template void EventDispatcher::emit<FirmwareChangedEvent>(OpenHvacEventType, const FirmwareChangedEvent &);
-template void EventDispatcher::emit<RecipeClearedEvent>(OpenHvacEventType, const RecipeClearedEvent &);
-template void EventDispatcher::emit<PowerFaultEvent>(OpenHvacEventType, const PowerFaultEvent &);
-template void EventDispatcher::emit<BusLinkEvent>(OpenHvacEventType, const BusLinkEvent &);
+template bool EventDispatcher::emit<OtaRollbackEvent>(OpenHvacEventType, const OtaRollbackEvent &);
+template bool EventDispatcher::emit<StabilityQualifiedEvent>(OpenHvacEventType, const StabilityQualifiedEvent &);
+template bool EventDispatcher::emit<OtaTrialStartedEvent>(OpenHvacEventType, const OtaTrialStartedEvent &);
+template bool EventDispatcher::emit<SafeRecoveryEnteredEvent>(OpenHvacEventType, const SafeRecoveryEnteredEvent &);
+template bool EventDispatcher::emit<SafeRecoveryClearedEvent>(OpenHvacEventType, const SafeRecoveryClearedEvent &);
+template bool EventDispatcher::emit<OtaSlotSwapInitiatedEvent>(OpenHvacEventType, const OtaSlotSwapInitiatedEvent &);
+template bool EventDispatcher::emit<SlotSwapRefusedEvent>(OpenHvacEventType, const SlotSwapRefusedEvent &);
+template bool EventDispatcher::emit<ProfileMismatchEvent>(OpenHvacEventType, const ProfileMismatchEvent &);
+template bool EventDispatcher::emit<OtaRejectedEvent>(OpenHvacEventType, const OtaRejectedEvent &);
+template bool EventDispatcher::emit<FirmwareChangedEvent>(OpenHvacEventType, const FirmwareChangedEvent &);
+template bool EventDispatcher::emit<RecipeClearedEvent>(OpenHvacEventType, const RecipeClearedEvent &);
+template bool EventDispatcher::emit<PowerFaultEvent>(OpenHvacEventType, const PowerFaultEvent &);
+template bool EventDispatcher::emit<BusLinkEvent>(OpenHvacEventType, const BusLinkEvent &);
 
 void EventDispatcher::reset() {
   this->rollback_latch_.reset();
@@ -232,6 +270,9 @@ void EventDispatcher::reset() {
   this->power_fault_debouncer_.reset();
   this->bus_link_debouncer_.reset();
   this->sink_ = nullptr;
+  this->checked_sink_ = nullptr;
+  this->flush_attempted_ = false;
+  this->last_flush_attempt_ms_ = 0;
   this->connection_predicate_ = nullptr;
   this->rollback_ack_callback_ = nullptr;
 }
@@ -241,28 +282,54 @@ bool EventDispatcher::is_api_connected() const {
     return this->connection_predicate_();
   }
 #if defined(USE_ESP32) && defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
-  return api::global_api_server != nullptr && api::global_api_server->is_connected_with_state_subscription();
+  // Any connected client. Events are delivered only to clients that subscribed to HA actions
+  // (service_call_subscription), which is a different flag from the state subscription and is
+  // private to ESPHome, so delivery is verified by emit_event() instead of probed here.
+  return api::global_api_server != nullptr && api::global_api_server->is_connected();
 #else
   return false;
 #endif
 }
 
-void EventDispatcher::emit_event(const std::string &event_name, const std::map<std::string, std::string> &data) {
+bool EventDispatcher::emit_event(const std::string &event_name, const std::map<std::string, std::string> &data) {
   std::string target_event = event_name;
   if (target_event.find('.') == std::string::npos) {
     target_event = std::string(HA_EVENT_PREFIX) + target_event;
   }
 
+  if (this->checked_sink_) {
+    return this->checked_sink_(target_event, data);
+  }
   if (this->sink_) {
     this->sink_(target_event, data);
-    return;
+    return true;
   }
 
 #if defined(USE_ESP32) && defined(USE_API) && defined(USE_API_HOMEASSISTANT_SERVICES)
-  if (this->is_api_connected()) {
-    api::CustomAPIDevice capi;
-    capi.fire_homeassistant_event(target_event, data);
+  if (api::global_api_server == nullptr) {
+    return false;
   }
+  // Same request ESPHome's fire_homeassistant_event() builds, but sent per client so we learn whether
+  // any client actually had a service-call subscription (APIServer::send_homeassistant_action returns
+  // void and logs a warning on every miss, which would spam during the retry window).
+  // Stack budget: HomeassistantActionRequest is a small struct (strings are StringRef views into `data`,
+  // the key/value vector is heap-allocated); well under 100 B on the stack.
+  api::HomeassistantActionRequest req;
+  req.service = StringRef(target_event);
+  req.is_event = true;
+  req.data.init(data.size());
+  for (const auto &it : data) {
+    auto &kv = req.data.emplace_back();
+    kv.key = StringRef(it.first);
+    kv.value = StringRef(it.second);  // `data` outlives the send below
+  }
+  bool delivered = false;
+  for (const auto &client : api::global_api_server->active_clients()) {
+    delivered |= client->send_homeassistant_action(req);
+  }
+  return delivered;
+#else
+  return false;
 #endif
 }
 

@@ -317,6 +317,10 @@ struct OtaSlotSwapInitiatedEvent {
 /**
  * Emitted when a user-requested slot swap (rollback_boot_slot) is refused and nothing was changed.
  * reason: "trial_active" (the running image is still on OTA probation) | "inactive_slot_invalid" (pre-flight failed)
+ *       | "image_verify_failed" (the headers looked fine but the full image check inside esp_ota_set_boot_partition()
+ *         failed, e.g. a half-written slot after an interrupted OTA; the slot is then reported as `invalid`)
+ * It always follows `ota_slot_swap_initiated` when the swap fails after that event was sent, so a client waiting for the
+ * reboot must treat it as the end of the attempt.
  */
 struct SlotSwapRefusedEvent {
   FixedText<24> reason{"trial_active"};
