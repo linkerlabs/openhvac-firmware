@@ -8,6 +8,8 @@
 #include <esp_system.h>
 #include <esp_heap_caps.h>
 #include "esphome/core/hal.h"
+#include "../lifecycle/system_lifecycle.h"
+#include "../lifecycle/wifi_gate.h"
 #endif
 
 namespace esphome {
@@ -77,6 +79,14 @@ void FaultInjector::on_loop_tick(uint32_t now_ms, bool is_safe_recovery) {
 
   if (setup_time_ms_ == 0) {
     setup_time_ms_ = now_ms;
+#ifdef USE_ESP32
+    // SAFE_RECOVERY_LOOP: the first run (counter 0) crashes only after the probation commit at 30 s. A run that follows a
+    // crash must crash again before 30 s of uptime, because the unstable counter is cleared at 30 s of stable runtime;
+    // otherwise it would never reach the Safe Recovery threshold (3).
+    if (active_fault_ == FaultType::SAFE_RECOVERY_LOOP && SystemLifecycle::get_unstable_reboot_count() > 0) {
+      trigger_delay_ms_ = 5000;
+    }
+#endif
   }
   if (now_ms - setup_time_ms_ < trigger_delay_ms_) return;
 
@@ -117,7 +127,13 @@ void FaultInjector::on_loop_tick(uint32_t now_ms, bool is_safe_recovery) {
       break;
 
     case FaultType::WIFI_BLACKOUT:
-      // Controlled via is_wifi_blackout_active() -> blocks proof of life in boot_qualifier
+      // is_wifi_blackout_active() keeps the qualifier from seeing a connection. Without scan evidence the Wi-Fi gate would
+      // answer `no_evidence` (fast_connect never scans when the first attempt works) and the image would wait on trial for
+      // ever. Feed what a radio that SEES the own SSID but cannot associate would show, so the 300 s ceiling condemns
+      // the image (reason wifi_cannot_associate). Cheap: three stores per loop, and it also overrides a real scan.
+#ifdef USE_ESP32
+      WifiGateObserver::note_scan(3, true, true);
+#endif
       break;
 
     case FaultType::SAFE_RECOVERY_LOOP:

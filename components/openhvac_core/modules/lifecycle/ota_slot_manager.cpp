@@ -107,6 +107,7 @@ SlotInspectionResult OtaSlotManager::inspect_inactive_slot() const {
 SlotInspectionResult OtaSlotManager::inspect_inactive_slot_uncached() const {
   this->cached_inspection_ = (this->inspector_ != nullptr) ? this->inspector_() : PartitionInspector::inspect_inactive_slot();
   this->inspected_ = true;
+  this->inspection_gen_++;
   return this->cached_inspection_;
 }
 
@@ -148,6 +149,7 @@ void OtaSlotManager::mark_other_slot_unverifiable() const {
   this->cached_inspection_.rejection_reason = "image failed full verification";
   this->cached_inspection_.reject_code = "invalid_image";
   this->inspected_ = true;
+  this->inspection_gen_++;
 }
 
 // ==============================================================================

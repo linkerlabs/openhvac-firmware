@@ -185,6 +185,8 @@ sequenceDiagram
     EV->>LC: rollback_ack_callback() -> acknowledge_rollback_alert()
 ```
 
+**Console twin of the events.** Each lifecycle event is also written as a one-line `[OPENHVAC:*]` token on the UART console and the live TCP stream (`CHANGE`, `TRIAL`, `COMMIT`, `ROLLBACK`, `SWAP`, `OTA`, `RECOVERY`; plus `SLOTS`, which has no event twin and reports the other OTA slot; see `telemetry_and_diagnostics.md` section 3.5), at the moment the fact happens, independent of whether Home Assistant is connected. Comparing the token with the event shows delivery delay and loss.
+
 **Delivery contract (closes the event-drop race).** ESPHome sends an event only to clients that subscribed to HA actions
 (`service_call_subscription`, set by `SubscribeHomeAssistantServicesRequest`), a different and private flag from the state
 subscription, and a client usually connects well before it subscribes. The dispatcher therefore no longer guesses from

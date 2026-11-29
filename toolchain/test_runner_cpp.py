@@ -60,6 +60,7 @@ def get_test_sources() -> list[str]:
         "tests/cpp/test_wp_ota2.cpp",
         "tests/cpp/test_wp_ota2b.cpp",
         "tests/cpp/test_wp_ota2c.cpp",
+        "tests/cpp/test_lifecycle_tokens.cpp",
         "components/openhvac_core/modules/hardware/board_profile.cpp",
         "components/openhvac_core/modules/hardware/board_descriptor.cpp",
         "components/openhvac_core/modules/hardware/hardware_identity.cpp",

@@ -1,0 +1,188 @@
+// Lifecycle tokens: [OPENHVAC:CHANGE|TRIAL|COMMIT|ROLLBACK|SWAP|OTA|RECOVERY|SLOTS] one-line machine-readable console lines.
+// The format is a contract with the OTA bench recorder (jig doc 18): key order, `-` for absent, trailing up_ms, CRLF.
+#include "framework/test_framework.h"
+#include "modules/telemetry/lifecycle_tokens.h"
+#include <cstring>
+#include <string>
+
+using namespace esphome::openhvac_core;
+using namespace esphome::openhvac_core::lifecycle_tokens;
+
+TEST_CASE(lifecycle_token_trial_exact_format) {
+  OtaTrialStartedEvent e;
+  e.slot = "ota_1";
+  e.version = "0.1.0-alpha.1";
+  e.probation_s = 30;
+  e.boot_count = 2;
+  char buf[TOKEN_BUF_LEN];
+  const size_t n = format_trial(buf, sizeof(buf), e, 3412);
+  CHECK_EQ(std::string(buf), "[OPENHVAC:TRIAL] slot=ota_1 version=0.1.0-alpha.1 probation_s=30 boot_count=2 up_ms=3412\r\n");
+  CHECK_EQ(n, std::strlen(buf));
+}
+
+TEST_CASE(lifecycle_token_commit_with_and_without_wifi_gate) {
+  StabilityQualifiedEvent e{30000, "ota_0"};
+  e.reason = "probation_passed";
+  e.wifi_gate = "connected";
+  char buf[TOKEN_BUF_LEN];
+  format_commit(buf, sizeof(buf), e, 30012);
+  CHECK_EQ(std::string(buf), "[OPENHVAC:COMMIT] slot=ota_0 reason=probation_passed wifi_gate=connected uptime_s=30 up_ms=30012\r\n");
+
+  StabilityQualifiedEvent sealed{12000, "ota_1"};
+  sealed.reason = "ota_started";  // no wifi_gate: the key stays, the value is "-"
+  format_commit(buf, sizeof(buf), sealed, 12050);
+  CHECK_EQ(std::string(buf), "[OPENHVAC:COMMIT] slot=ota_1 reason=ota_started wifi_gate=- uptime_s=12 up_ms=12050\r\n");
+}
+
+TEST_CASE(lifecycle_token_rollback_format) {
+  OtaRollbackEvent e{"ota_1", "0.1.0-alpha.1", "ota_0", "reset_during_trial", 1};
+  char buf[TOKEN_BUF_LEN];
+  format_rollback(buf, sizeof(buf), e, 5400);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:ROLLBACK] failed_slot=ota_1 failed_ver=0.1.0-alpha.1 reverted_slot=ota_0 reason=reset_during_trial "
+           "count=1 up_ms=5400\r\n");
+}
+
+TEST_CASE(lifecycle_token_change_none_and_with_from) {
+  FirmwareChangedEvent none;
+  none.kind = "none";
+  none.slot = "ota_0";
+  char buf[TOKEN_BUF_LEN];
+  format_change(buf, sizeof(buf), none, 1800);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:CHANGE] kind=none slot=ota_0 from_brand=- from_version=- from_commit=- from_sha=- up_ms=1800\r\n");
+
+  FirmwareChangedEvent rb;
+  rb.kind = "rollback";
+  rb.slot = "ota_0";
+  rb.has_from = true;
+  rb.from_brand = "hisense";
+  rb.from_version = "0.1.0-alpha.1";
+  rb.from_commit = "36135aa-dirty";
+  rb.from_sha = "9a1c0e42b7d35f10";
+  format_change(buf, sizeof(buf), rb, 1900);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:CHANGE] kind=rollback slot=ota_0 from_brand=hisense from_version=0.1.0-alpha.1 "
+           "from_commit=36135aa-dirty from_sha=9a1c0e42b7d35f10 up_ms=1900\r\n");
+}
+
+TEST_CASE(lifecycle_token_swap_states) {
+  char buf[TOKEN_BUF_LEN];
+  format_swap(buf, sizeof(buf), "initiated", "ota_0", "ota_1", "0.1.0-alpha.6", nullptr, 7000);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:SWAP] state=initiated from=ota_0 target=ota_1 target_version=0.1.0-alpha.6 reason=- up_ms=7000\r\n");
+  format_swap(buf, sizeof(buf), "refused", nullptr, nullptr, nullptr, "trial_active", 8000);
+  CHECK_EQ(std::string(buf), "[OPENHVAC:SWAP] state=refused from=- target=- target_version=- reason=trial_active up_ms=8000\r\n");
+  format_swap(buf, sizeof(buf), "failed", "ota_0", "ota_1", "0.1.0-alpha.6", "image_verify_failed", 8300);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:SWAP] state=failed from=ota_0 target=ota_1 target_version=0.1.0-alpha.6 reason=image_verify_failed "
+           "up_ms=8300\r\n");
+}
+
+TEST_CASE(lifecycle_token_ota_started_and_rejected) {
+  char buf[TOKEN_BUF_LEN];
+  format_ota_started(buf, sizeof(buf), true, 9000);
+  CHECK_EQ(std::string(buf), "[OPENHVAC:OTA] state=started on_trial=1 up_ms=9000\r\n");
+  format_ota_started(buf, sizeof(buf), false, 9001);
+  CHECK_EQ(std::string(buf), "[OPENHVAC:OTA] state=started on_trial=0 up_ms=9001\r\n");
+
+  OtaRejectedEvent r;
+  r.reason = "no_descriptor";
+  r.found_brand = "none";
+  r.running_brand = "mitsubishi";
+  r.after_reboot = true;
+  format_ota_rejected(buf, sizeof(buf), r, 2100);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:OTA] state=rejected reason=no_descriptor found_brand=none running_brand=mitsubishi after_reboot=1 "
+           "up_ms=2100\r\n");
+}
+
+TEST_CASE(lifecycle_token_recovery_entered_cleared) {
+  SafeRecoveryEnteredEvent in;
+  in.slot = "ota_0";
+  in.unstable_boots = 3;
+  in.reset_reason = "POWER_ON (Cold Boot)";  // spaces and brackets must not break key=value parsing
+  char buf[TOKEN_BUF_LEN];
+  format_recovery_entered(buf, sizeof(buf), in, 4000);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:RECOVERY] state=entered slot=ota_0 unstable_boots=3 reset_reason=POWER_ON_(Cold_Boot) up_ms=4000\r\n");
+  SafeRecoveryClearedEvent out;
+  out.slot = "ota_0";
+  out.uptime_s = 30;
+  format_recovery_cleared(buf, sizeof(buf), out, 35000);
+  CHECK_EQ(std::string(buf), "[OPENHVAC:RECOVERY] state=cleared slot=ota_0 uptime_s=30 up_ms=35000\r\n");
+}
+
+TEST_CASE(lifecycle_token_values_are_sanitised_to_one_ascii_line) {
+  OtaTrialStartedEvent e;
+  e.slot = "ota_1";
+  e.version = "1.0 beta=x\xC3\xA9\n";  // space, '=', non-ASCII bytes and a newline: all become '_'
+  char buf[TOKEN_BUF_LEN];
+  format_trial(buf, sizeof(buf), e, 1);
+  const std::string s(buf);
+  CHECK(s.find("version=1.0_beta_x___") != std::string::npos);
+  CHECK_EQ(s.find('\n'), s.size() - 1);  // the only newline is the terminator
+  CHECK_EQ(s.find('\r'), s.size() - 2);
+}
+
+TEST_CASE(lifecycle_token_truncation_keeps_the_terminator_and_stays_bounded) {
+  OtaRollbackEvent e{"ota_1", "0.1.0-alpha.1", "ota_0", "reset_during_trial", 99};
+  char small[48];
+  std::memset(small, 'Z', sizeof(small));
+  const size_t n = format_rollback(small, sizeof(small), e, 123456);
+  CHECK(n <= sizeof(small) - 1);
+  CHECK_EQ(n, std::strlen(small));
+  CHECK_EQ(std::string(small).substr(n - 2), "\r\n");
+  CHECK(std::string(small).rfind("[OPENHVAC:ROLLBACK] failed_slot=ota_1", 0) == 0);
+
+  char tiny[2];
+  CHECK_EQ(format_rollback(tiny, sizeof(tiny), e, 1), 0u);  // unusable buffer: nothing written, no overflow
+
+  // Every real token fits the production buffer with room to spare (nano-printf limit is 256 bytes).
+  FirmwareChangedEvent longest;
+  longest.kind = "brand_switch";
+  longest.slot = "ota_1";
+  longest.has_from = true;
+  longest.from_brand = "mitsubishi";
+  longest.from_version = "0.123.456-alpha.789";
+  longest.from_commit = "0123456789abcdef";
+  longest.from_sha = "0123456789abcdef";
+  char buf[TOKEN_BUF_LEN];
+  const size_t m = format_change(buf, sizeof(buf), longest, 4294967295u);
+  CHECK(m < TOKEN_BUF_LEN - 8);
+  CHECK(TOKEN_BUF_LEN < 256);
+}
+
+TEST_CASE(lifecycle_token_slots_exact_format_and_absent_image) {
+  char buf[SLOTS_BUF_LEN];
+  const size_t n = format_slots(buf, sizeof(buf), "ota_0", "mitsubishi", "0.1.0-alpha.6", "9a1c0e42b7d35f10", "ota_1",
+                                "bootable", "hisense", "0.1.0-alpha.1", "f54435f-dirty", "31c83aa3deadbeef", 8123);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:SLOTS] running=ota_0 running_brand=mitsubishi running_version=0.1.0-alpha.6 "
+           "running_sha=9a1c0e42b7d35f10 other=ota_1 other_status=bootable other_brand=hisense "
+           "other_version=0.1.0-alpha.1 other_commit=f54435f-dirty other_sha=31c83aa3deadbeef up_ms=8123\r\n");
+  CHECK_EQ(n, std::strlen(buf));
+
+  // Nothing readable in the other slot (empty, or a half-written image): the keys stay, the values are `-`.
+  format_slots(buf, sizeof(buf), "ota_1", "mitsubishi", "0.1.0-alpha.6", "9a1c0e42b7d35f10", "ota_0", "invalid", nullptr,
+               "", nullptr, nullptr, 900);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:SLOTS] running=ota_1 running_brand=mitsubishi running_version=0.1.0-alpha.6 "
+           "running_sha=9a1c0e42b7d35f10 other=ota_0 other_status=invalid other_brand=- other_version=- other_commit=- "
+           "other_sha=- up_ms=900\r\n");
+
+  // Early line of the boot: the other slot is not inspected yet.
+  format_slots(buf, sizeof(buf), "ota_1", "mitsubishi", "0.1.0-alpha.6", "9a1c0e42b7d35f10", "ota_0", "pending", nullptr,
+               nullptr, nullptr, nullptr, 1300);
+  CHECK(std::string(buf).find(" other=ota_0 other_status=pending other_brand=- ") != std::string::npos);
+}
+
+TEST_CASE(lifecycle_token_slots_longest_line_fits_the_buffer) {
+  char buf[SLOTS_BUF_LEN];
+  const size_t n = format_slots(buf, sizeof(buf), "ota_0", "mitsubishi-xxxx", "0.123.456-alpha.7890123", "0123456789abcdef",
+                                "ota_1", "condemned", "mitsubishi-xxxx", "0.123.456-alpha.7890123", "0123456789abcde",
+                                "0123456789abcdef", 4294967295u);
+  CHECK(n < SLOTS_BUF_LEN - 8);  // not truncated: up_ms is still there
+  CHECK(SLOTS_BUF_LEN < 512);
+  CHECK(std::string(buf).find(" up_ms=4294967295\r\n") != std::string::npos);
+}

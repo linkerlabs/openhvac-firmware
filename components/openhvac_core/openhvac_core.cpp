@@ -2,6 +2,7 @@
 #include "modules/diagnostics/fault_injector.h"
 #include "openhvac_config.h"
 #include "modules/telemetry/boot_banner.h"
+#include "modules/telemetry/lifecycle_tokens.h"
 #include "modules/hardware/provisioning_guard.h"
 #include "modules/hardware/factory_calibration.h"
 #include "modules/lifecycle/system_lifecycle.h"
@@ -44,17 +45,31 @@ void OpenHVACCore::setup() {
     ESP_LOGW(TAG, "UART0 driver not installed; console stays in polling mode (banner/log interleave possible)");
   }
   FaultInjector::init();
-  FaultInjector::on_setup_stage();
   this->load_firmware_history();  // first: the lifecycle needs the verdict to dedupe a rollback
   this->bootstrap_hardware();
   this->wire_subsystems();
   this->detect_firmware_change();
+  // Both sinks run inside ESPHome's OTA handler on the loop task (about 4.5 KB of stack headroom): one 224-byte token
+  // buffer each, no esp_image_verify, nothing else large.
   this->ota_manager_.install_ota_guard(
-      [this](const OtaRejectedEvent &evt) { this->event_dispatcher_.dispatch_ota_rejected(evt); },
+      [this](const OtaRejectedEvent &evt) {
+        this->event_dispatcher_.dispatch_ota_rejected(evt);
+        char line[lifecycle_tokens::TOKEN_BUF_LEN];
+        this->emit_token(line, lifecycle_tokens::format_ota_rejected(line, sizeof(line), evt, millis()));
+      },
       // OTA_STARTED: an image still on probation is sealed VALID before the update touches flash (reason ota_started).
-      [this]() { this->lifecycle_.seal_trial_for_ota(millis() - this->lifecycle_.get_boot_time()); });
+      [this]() {
+        char line[lifecycle_tokens::TOKEN_BUF_LEN];
+        this->emit_token(line, lifecycle_tokens::format_ota_started(line, sizeof(line),
+                                                                     OtaSlotManager::is_running_image_on_trial(), millis()));
+        this->lifecycle_.seal_trial_for_ota(millis() - this->lifecycle_.get_boot_time());
+      });
   this->wifi_observer_installed_ = WifiGateObserver::install();
   this->dispatch_boot_verdicts();
+  this->emit_slots_token();  // the running identity as early as possible; the other slot is still `pending`
+  // Fault-injection images only (compiled out otherwise): after the history stamp and the boot tokens, so a BOOT_PANIC
+  // image is a rollback the surviving image can report (before the stamp it would roll back silently).
+  FaultInjector::on_setup_stage();
 #endif
 }
 
@@ -79,6 +94,7 @@ void OpenHVACCore::loop() {
   // 2. Wi-Fi Association & Post-RF Rail Voltage Sampling (One-shot)
   this->handle_wifi_association(now);
   this->tick_other_slot_inspection(now);
+  this->tick_slots_token();
 
   // 3. Physical HVAC Comm Bus & Diagnostic Server Poll (Bypassed in Safe Recovery)
   if (!this->lifecycle_.is_safe_recovery()) {
@@ -169,11 +185,17 @@ void OpenHVACCore::wire_subsystems() {
   this->lifecycle_.set_stability_callback([this](const StabilityQualifiedEvent &e) {
     this->status_led_.set_ota_trial(false);
     this->event_dispatcher_.dispatch_stability_sealed(e);
+    // Also runs inside the OTA handler when an update seals a trial image: one token buffer, nothing large.
+    char line[lifecycle_tokens::TOKEN_BUF_LEN];
+    this->emit_token(line, lifecycle_tokens::format_commit(line, sizeof(line), e, millis()));
     this->on_image_committed();
   });
 
   this->lifecycle_.set_recovery_cleared_callback([this](const char *slot, uint32_t uptime_s) {
-    this->event_dispatcher_.dispatch_safe_recovery_cleared({slot, uptime_s});
+    const SafeRecoveryClearedEvent cleared{slot, uptime_s};
+    this->event_dispatcher_.dispatch_safe_recovery_cleared(cleared);
+    char line[lifecycle_tokens::TOKEN_BUF_LEN];
+    this->emit_token(line, lifecycle_tokens::format_recovery_cleared(line, sizeof(line), cleared, millis()));
   });
 
   this->bus_monitor_.set_link_callback([this](const BusLinkEvent &e) {
@@ -201,6 +223,9 @@ bool OpenHVACCore::request_slot_swap() {
     SlotSwapRefusedEvent evt;
     evt.reason = refusal;
     this->event_dispatcher_.dispatch_slot_swap_refused(evt);
+    char token[lifecycle_tokens::TOKEN_BUF_LEN];
+    this->emit_token(token, lifecycle_tokens::format_swap(token, sizeof(token), "refused", nullptr, nullptr, nullptr,
+                                                          refusal, millis()));
     return false;
   }
   fputs("[SYSTEM] User requested slot swap via API. Executing guarded switch...\n", stdout);
@@ -210,8 +235,11 @@ bool OpenHVACCore::request_slot_swap() {
   // OtherSlotInfo is ~100 B on the stack; the inspection is already cached by the refusal check above.
   const OtherSlotInfo target = this->ota_manager_.get_other_slot_info();
   const char *target_version = target.has_image ? target.image.version : "unknown";
-  this->event_dispatcher_.dispatch_slot_swap_initiated(
-      {this->ota_manager_.get_running_partition_name(), inactive_slot.c_str(), target_version});
+  const char *running_slot = this->ota_manager_.get_running_partition_name();
+  this->event_dispatcher_.dispatch_slot_swap_initiated({running_slot, inactive_slot.c_str(), target_version});
+  char token[lifecycle_tokens::TOKEN_BUF_LEN];
+  this->emit_token(token, lifecycle_tokens::format_swap(token, sizeof(token), "initiated", running_slot,
+                                                        inactive_slot.c_str(), target_version, nullptr, millis()));
   if (this->ota_manager_.execute_safe_slot_swap()) {
     return true;  // not reached on the device: a successful swap restarts
   }
@@ -221,6 +249,9 @@ bool OpenHVACCore::request_slot_swap() {
   SlotSwapRefusedEvent failed;
   failed.reason = failure != nullptr ? failure : "inactive_slot_invalid";
   this->event_dispatcher_.dispatch_slot_swap_refused(failed);
+  this->emit_token(token, lifecycle_tokens::format_swap(token, sizeof(token), "failed", running_slot,
+                                                        inactive_slot.c_str(), target_version, failed.reason.c_str(),
+                                                        millis()));
   return false;
 #else
   return false;
@@ -302,43 +333,83 @@ void OpenHVACCore::tick_other_slot_inspection(uint32_t now) {
 #endif
 }
 
+// One [OPENHVAC:SLOTS] line per inspection result: the first one (whoever triggered it: the 3 s tick or a slot swap
+// pre-flight) and every overwrite (a failed swap verify marks the other slot invalid). A bench reads this instead of the
+// banner's "Other Slot" line. Cost per loop: one integer compare.
+void OpenHVACCore::tick_slots_token() {
+#ifdef USE_ESP32
+  if (this->ota_manager_.other_slot_generation() == this->slots_token_gen_) {
+    return;
+  }
+  this->emit_slots_token();
+#endif
+}
+
+// First call is from setup() (other slot still `pending`, so a bench knows the running brand before the probation gates
+// run); later calls follow each inspection result. ~100 B OtherSlotInfo + 320 B line buffer on the 8 KB loop task.
+void OpenHVACCore::emit_slots_token() {
+#ifdef USE_ESP32
+  this->slots_token_gen_ = this->ota_manager_.other_slot_generation();
+  const OtherSlotInfo info = this->ota_manager_.get_other_slot_info();
+  char line[lifecycle_tokens::SLOTS_BUF_LEN];
+  const char *sha = (info.has_image && info.image.has_sha()) ? info.image.sha : nullptr;
+  const char *running_sha = this->running_image_.has_sha() ? this->running_image_.sha : nullptr;
+  this->emit_token(line, lifecycle_tokens::format_slots(
+                             line, sizeof(line), this->ota_manager_.get_running_partition_name(),
+                             this->running_image_.brand, this->running_image_.version, running_sha, info.slot,
+                             other_slot_status_str(info.status), info.has_image ? info.image.brand : nullptr,
+                             info.has_image ? info.image.version : nullptr, info.has_image ? info.image.commit : nullptr,
+                             sha, millis()));
+#endif
+}
+
 void OpenHVACCore::dispatch_boot_verdicts() {
-  if (this->lifecycle_.is_ota_trial()) {
-    const char *slot = this->ota_manager_.get_running_partition_name();
+  // The events go to Home Assistant (latched until it subscribes); the same facts are also written as one-line
+  // [OPENHVAC:*] tokens after the banner (see lifecycle_tokens.h), so a console or TCP reader needs no prose parsing.
+  const char *slot = this->ota_manager_.get_running_partition_name();
+  const bool on_trial = this->lifecycle_.is_ota_trial();
+  const bool in_recovery = this->lifecycle_.is_safe_recovery();
+  const bool rolled_back = this->lifecycle_.is_ota_rolled_back();
+
+  OtaTrialStartedEvent trial;
+  if (on_trial) {
     std::string ver = system_info::get_firmware_version();
-    uint16_t probation_s = ota_constants::PROBATION_S;
-    uint32_t boot_cnt = SystemLifecycle::get_boot_count();
-    this->event_dispatcher_.dispatch_trial_started({slot, ver.c_str(), probation_s, boot_cnt});
+    trial = OtaTrialStartedEvent{slot, ver.c_str(), ota_constants::PROBATION_S, SystemLifecycle::get_boot_count()};
+    this->event_dispatcher_.dispatch_trial_started(trial);
   }
 
-  if (this->lifecycle_.is_safe_recovery()) {
-    const char *slot = this->ota_manager_.get_running_partition_name();
-    uint32_t crashes = SystemLifecycle::get_unstable_reboot_count();
-    const char *reason = this->lifecycle_.get_reset_reason();
-    this->event_dispatcher_.dispatch_safe_recovery_entered({slot, crashes, reason, true});
+  SafeRecoveryEnteredEvent recovery;
+  if (in_recovery) {
+    recovery = SafeRecoveryEnteredEvent{slot, SystemLifecycle::get_unstable_reboot_count(),
+                                        this->lifecycle_.get_reset_reason(), true};
+    this->event_dispatcher_.dispatch_safe_recovery_entered(recovery);
   }
 
-  if (this->lifecycle_.is_ota_rolled_back()) {
-    this->event_dispatcher_.dispatch_rollback(
-        this->lifecycle_.get_rollback_event(this->ota_manager_.get_running_partition_name()));
+  OtaRollbackEvent rollback;
+  if (rolled_back) {
+    rollback = this->lifecycle_.get_rollback_event(slot);
+    this->event_dispatcher_.dispatch_rollback(rollback);
   }
 
   // The firmware differs from the one that ran before: tell Home Assistant once it connects.
+  const FirmwareChangedEvent change = build_firmware_changed_event(this->boot_change_, slot);
   if (this->boot_change_.kind != FirmwareChangeKind::NONE) {
-    this->event_dispatcher_.dispatch_firmware_changed(
-        build_firmware_changed_event(this->boot_change_, this->ota_manager_.get_running_partition_name()));
+    this->event_dispatcher_.dispatch_firmware_changed(change);
   }
 
   // An OTA was rejected just before this reboot: the live event is usually lost, so send it again (after_reboot).
   char rejected_reason[16];
   char rejected_brand[16];
+  OtaRejectedEvent rejection;
+  bool was_rejected = false;
   if (OtaSlotManager::consume_ota_rejection(rejected_reason, sizeof(rejected_reason), rejected_brand,
                                             sizeof(rejected_brand))) {
-    OtaRejectedEvent rejection;
     rejection.reason = rejected_reason;
     rejection.found_brand = rejected_brand;
     rejection.running_brand = system_info::get_brand();
     this->event_dispatcher_.dispatch_ota_rejected_after_reboot(rejection);
+    rejection.after_reboot = true;
+    was_rejected = true;
   }
 
   // Unknown (future) revision: informational event only; the board runs on the newest known profile.
@@ -349,6 +420,41 @@ void OpenHVACCore::dispatch_boot_verdicts() {
 
   // Announce Unified Diagnostic & Identity Banner
   BootBanner::dump(this->snapshot(), nullptr);
+
+  // Lifecycle tokens, after [OPENHVAC:BOOT]. CHANGE is written on every boot (kind=none included) so a reader can
+  // count boots by it. Stack: one 224-byte buffer, setup() runs on the 8 KB loop task.
+  char line[lifecycle_tokens::TOKEN_BUF_LEN];
+  const uint32_t up_ms = millis();
+  this->emit_token(line, lifecycle_tokens::format_change(line, sizeof(line), change, up_ms));
+  if (on_trial) {
+    this->emit_token(line, lifecycle_tokens::format_trial(line, sizeof(line), trial, up_ms));
+  }
+  if (in_recovery) {
+    this->emit_token(line, lifecycle_tokens::format_recovery_entered(line, sizeof(line), recovery, up_ms));
+  }
+  if (rolled_back) {
+    this->emit_token(line, lifecycle_tokens::format_rollback(line, sizeof(line), rollback, up_ms));
+  }
+  if (was_rejected) {
+    this->emit_token(line, lifecycle_tokens::format_ota_rejected(line, sizeof(line), rejection, up_ms));
+  }
+}
+
+void OpenHVACCore::emit_token(const char *line, size_t len) {
+#ifdef USE_ESP32
+  if (len == 0) {
+    return;
+  }
+  console_uart::write(line, len);
+  // Live TCP diagnostic client: the boot capture seals at about 8 KB (before the 30 s commit), so lifecycle lines are
+  // also sent here directly; no client means no cost.
+  if (this->diag_server_.is_client_connected()) {
+    this->diag_server_.send(reinterpret_cast<const uint8_t *>(line), len);
+  }
+#else
+  (void) line;
+  (void) len;
+#endif
 }
 
 // Every timeouts::PERIODIC_HEALTH_DUMP_MS: commit the sampler / loop / rail windows and hand the

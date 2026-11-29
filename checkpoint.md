@@ -71,6 +71,10 @@ Restore point for the next agent session.
   `seal_reason`, `wifi_gate`, `flash_status`), HA counts the trial down locally, new events `trial_extended` and `ota_failed`,
   checked delivery replaces the settle delay, chronological flush order, contract `values` lists with a drift test. HA's 1 s
   `history` re-poll (handoff 10.2) is an INTERIM stopgap only. Open: do the `setup()` inspection standalone now or inside WP-ID-1.
+- OTA BENCH: the IMMEDIATE next goal (before WP-ID-1). Scenarios are Python functions in the jig repo, expected behaviour per case ID is firmware `docs/indepth/ota_bench_cases.md` (A1-A5, B6-B8, C9-C11, E1, R1-R6, D deferred), the tool is jig `RP2040_HVAC_Jig/doc/18_OTA_BENCH_RECORDER_HANDOFF.md` (section 14 task list), the HA read side is `ha-openhvac/docs/ota_bench_ha_integration_plan.md`. Bench facts (no secrets): HA admin token only in the Windows user env `OPENHVAC_BENCH_HA_TOKEN`; bench board MAC 88:f1:55:93:63:a8, IP 192.168.3.150 (DHCP), ESPHome service prefix `openhvac_9363a8` (`openhvac_` + last 6 hex of the MAC); two other Hisense boards are on the same HA, so the bench filters by MAC; the HVAC side is the jig mock, following the running brand. HA finding: `build_production.py --sync-ha` copies into `releases/v<ver>/`, which HA's installer never reads.
+- WP-BENCH-1 (uncommitted, worktree patch): `[OPENHVAC:SLOTS]` token (`running`, `running_brand`, `running_version`, `running_sha`, `other`, `other_status`, `other_brand`, `other_version`, `other_commit`, `other_sha`, `up_ms`; first line at the end of `setup()` with `other_status=pending`, again when the other-slot inspection exists and when it is overwritten; buffer 320 B). Failure suite for Mitsubishi: staging `dist/mitsubishi/test_suite/openhvac-mitsubishi-<version>-fault_<profile>.ota.bin` + `manifest.json` (no board in the name, no baseline copy, old naming removed on the next suite build); `ROGUE_FAULT_PROFILES` re-derived from today's code (the old table was stale: `wifi_timeout` 0xFE, 8 s watchdog, 45 s Safe Recovery); cases R1-R6 in `ota_bench_cases.md`. Fault injector fixes: `BOOT_PANIC` aborts after the history stamp (before it the rollback was not reported at all), `WIFI_BLACKOUT` injects a scan listing the own SSID (with `fast_connect` the gate had no evidence and waited on trial for ever), `SAFE_RECOVERY_LOOP` crashes 5 s into each boot after the first crash (the unstable counter is cleared at 30 s, so it could never reach 3). `test_rollback_bench.py` adapted to the new names; planned retirement once the jig bench `rogue all` passes. Tests: 333 C++ + 161 Python green. Images (built from the worktree, UNOFFICIAL, land in the main tree's dist): mitsubishi 0.1.0-alpha.6 ota 1039072 B + factory 1104608 B (RAM 37.3%); hisense 0.1.0-alpha.1 ota 976032 B + factory 1041568 B (RAM 36.2%); suite dist/mitsubishi/test_suite 6 fault images of 1040144 to 1040160 B (commit 1d0f72b-dirty).
+  Open: (1) a new image that dies before the history stamp in `setup()` (bootloader rollback) is rolled back SILENTLY (no ROLLBACK token, no `ota_rollback`; only SLOTS `other_status=condemned` shows it): fix with WP-ID-1 or accept. (2) `[OPENHVAC:ROLLBACK] count=` is not increased by bootloader rollbacks, only by managed ones. (3) R3 may roll back as `reset_during_trial` when the leak starves lwIP before 30 s. (4) Board-verify R1-R6 timings and the `fast_connect` no-scan assumption.
+- LIFECYCLE TOKENS added 2026-11-28 (uncommitted): `[OPENHVAC:CHANGE|TRIAL|COMMIT|ROLLBACK|SWAP|OTA|RECOVERY]` one-line `key=value` markers ending in `up_ms=`, written to the UART console and to a connected TCP client (so the 30 s commit is visible on TCP). Code: `modules/telemetry/lifecycle_tokens.h` (pure, host-tested in `tests/cpp/test_lifecycle_tokens.cpp`), emission via `OpenHVACCore::emit_token()` (boot verdicts, stability callback, recovery cleared, slot swap, OTA started/rejected). Spec: `docs/indepth/telemetry_and_diagnostics.md` 3.5; `system_lifecycle_and_ota.md` 3.8.2; `events_and_status_led.md` 3.1; bench docs updated (jig doc 18 uses the tokens as primary markers). The FINAL images listed above are SUPERSEDED again by the build that follows this change.
 - Event audit findings still open (firmware): flush order puts `flash_stability_sealed` before `ota_trial_started`; `bus_connected`
   is sent twice per boot (`hvac_online`, `active`); debouncer marks a state emitted even when undelivered; HA has no handler for
   `ota_rejected`, `power_fault_triggered`, `power_fault_cleared`; reason values are not enumerated in `ha_contract.json`.
@@ -179,7 +183,11 @@ TCP UTF-8 cut at the health box border (item 3), and a 112 ms loop stall at diag
 gone with 2b's batched send; re-check on the board). Items 1-3 are fixed in WP-OTA-2c (uncommitted); final validation in section 7.
 
 ## 7. Next steps, in order
-1. **Owner: final validation round on the FINAL images** (`dist/mitsubishi`, `dist/hisense`, built 19:49 / 19:50; the 19:02 / 19:04
+1. **OTA bench implementation (jig repo, via Sonnet)**: spec jig doc 18 section 14 task list; cases `docs/indepth/ota_bench_cases.md`; HA read side `ha-openhvac/docs/ota_bench_ha_integration_plan.md` (incl. optional install via HA: `POST /api/linkerlabs/ota_upload` + ws `linkerlabs/fleet/flash_manual`). Start with the hardware "verify first" checks, then P1 (`check`, `record`).
+2. **Owner's validation round runs as `ota_bench.py run all` (+ `rogue all`)**; the analyst verdict per case ID is recorded here. `production/ops/test_rollback_bench.py` is retired once `rogue all` passes.
+3. **Then WP-ID-1** (event-driven / push-first refactor) via Sonnet, see item 7.
+4. (Manual fallback, superseded by 1-2) final validation round on the images in `dist/`:
+**Owner: final validation round on the FINAL images** (`dist/mitsubishi`, `dist/hisense`, built 19:49 / 19:50; the 19:02 / 19:04
    set is superseded).
    Suggested order (every OTA step needs two OTAs, onto and from the new firmware):
    Mitsubishi first: A1 -> A2 -> A3 -> A5 -> A4 -> B6 -> B7 (B8 alongside) -> then Hisense: C10, C11 -> C9 (same-brand OTA keeps recipe).
@@ -194,9 +202,9 @@ gone with 2b's batched send; re-check on the board). Items 1-3 are fixed in WP-O
    - D: Wi-Fi gate tests (router off / password changed / no credentials via setup hotspot): later, before testers.
    - Rule: an OTA change is board-tested only after two OTAs, onto and from the new firmware.
    - Accepted limit: one ESPHome "took a long time" warning (84-97 ms) at the trial commit; no optimisation.
-2. **Owner: commit WP-OTA-2c + toolchain fix** (closes the OTA work). Include the new files listed in the status section.
-3. **HA tab:** section 8 and section 9 fixes in parallel.
-4. **WP-ID-1 via Sonnet** (the event-drop race fix is already in; read section 12 of its spec for the push-first addendum: standalone
+5. **Owner: commit WP-OTA-2c + toolchain fix** (closes the OTA work). Include the new files listed in the status section.
+6. **HA tab:** section 8 and section 9 fixes in parallel.
+7. **WP-ID-1 via Sonnet** (the event-drop race fix is already in; read section 12 of its spec for the push-first addendum: standalone
    items first = flush order, one `bus_connected`, `setup()` inspection, `ota_failed`, contract `values` + drift test); then HA signature verification, jig MAC-bound signing, full-chip
    reflash of all bench boards. Device authenticity (doc `docs/indepth/device_authenticity_v2.md`; "v2" is only the file name): the device
    does NO crypto and never verifies. The jig signs `"OHVC-DEV-ID-MAC" || block[0:32] || MAC` with Ed25519; the firmware only streams
@@ -204,7 +212,7 @@ gone with 2b's batched send; re-check on the board). Items 1-3 are fixed in WP-O
    `identity` telemetry subpath (`id_block` 96 B hex, `key_id`, `mac`, `id_source`); `factory_data_generator.py` writes zeros when
    unsigned (not a SHA-512); honest `identity_status` doc. Owner decided: clean slate full-chip jig reflash of ALL bench boards; no OTA
    identity writing, ever.
-5. **Testers late December; WP7 cleanup after.**
+8. **Testers late December; WP7 cleanup after.**
 
 ## 8. HA side (owner's HA tab; do NOT edit HA code from the firmware session)
 Handoffs in `ha-openhvac/docs/`:

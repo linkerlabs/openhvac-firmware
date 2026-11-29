@@ -547,6 +547,14 @@ a power loss (RTC RAM is `RTC_NOINIT`) drops it.
 reliable signal for "what image is running now". Neither is a guaranteed-delivery channel across a power loss; HA should treat
 the `ota` / `history` telemetry slices as the source of truth and the events as hints to refresh them.
 
+### 3.8.2 Console markers for the OTA lifecycle
+
+Every step above is also written as a one-line `[OPENHVAC:*]` token on the UART0 console (and to a connected TCP diagnostic
+client): `CHANGE` (every boot), `TRIAL`, `COMMIT`, `ROLLBACK`, `SWAP` (`initiated`, `refused`, `failed`), `OTA` (`started`,
+`rejected`), `RECOVERY` and `SLOTS` (the running slot and what the other slot holds, once the other-slot inspection ran and again when it changes, for example `invalid` after a failed swap verify). They carry the same facts as the Home Assistant events plus `up_ms`, so tools can follow an OTA from
+the console alone, even with Wi-Fi or HA down, and can compare the console with the events HA received. Format, key order and
+rules: `telemetry_and_diagnostics.md` section 3.5; formatter and tests: `lifecycle_tokens.h`, `test_lifecycle_tokens.cpp`.
+
 ### 3.9 Verdicts (`SystemEvaluator`)
 
 Pure functions, evaluated on demand for telemetry:
@@ -626,7 +634,11 @@ api:
 
 Fault injection for bench validation (`fault_injection:` YAML key, compiled out unless `OPENHVAC_FAULT_INJECTION`):
 `BOOT_PANIC`, `TWDT_FREEZE`, `DRAM_STARVATION`, `SCHEDULER_PEG`, `WIFI_BLACKOUT`, `SAFE_RECOVERY_LOOP`. The matrix is
-driven by `production/docs/rogue_firmware_and_ota_rollback_testing.md`.
+defined per profile (trigger time, console, tokens, events, end state) in [`ota_bench_cases.md`](ota_bench_cases.md) R1 to R6.
+Notes on the injector: `BOOT_PANIC` aborts at the end of `setup()` (after the history stamp and the boot tokens, so the rollback is
+reportable); `WIFI_BLACKOUT` also reports a scan that lists the own SSID, so the 300 s ceiling condemns the image instead of
+waiting on `no_evidence`; `SAFE_RECOVERY_LOOP` crashes 5 s into every boot after the first crash (the first run crashes after its
+commit), because the unstable counter is cleared at 30 s of stable runtime; the injector is disarmed in Safe Recovery.
 
 ---
 

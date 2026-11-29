@@ -82,6 +82,9 @@ class OtaSlotManager {
   // What the other slot holds, without inspecting: status PENDING until the first inspection has run.
   OtherSlotInfo get_other_slot_info() const;
   bool is_other_slot_inspected() const { return this->inspected_; }
+  // Bumped each time the kept inspection is created or overwritten (first inspection, mark_other_slot_unverifiable()).
+  // The owner compares it with the value it last announced to emit one [OPENHVAC:SLOTS] token per change.
+  uint32_t other_slot_generation() const { return this->inspection_gen_; }
   // Identity of the image in the other slot, read from its headers only (no esp_image_verify, no SHA over the image).
   // Used synchronously in setup, only when the firmware history says this image is new. Not kept as the boot's
   // inspection (that one runs ~3 s after Wi-Fi). False if the slot holds no OpenHVAC image.
@@ -164,6 +167,7 @@ class OtaSlotManager {
   SlotInspectFn inspector_{nullptr};  // nullptr = PartitionInspector::inspect_inactive_slot
   const char *swap_failure_reason_{nullptr};
   mutable bool inspected_{false};
+  mutable uint32_t inspection_gen_{0};
   mutable SlotInspectionResult cached_inspection_{};
 };
 

@@ -237,6 +237,49 @@ accumulators, and every `PERIODIC_HEALTH_DUMP_MS` (10 s) commits them into a `Sy
 The compact one-line form goes into the boot capture while it is still open; the full box goes to the console and,
 if the gate is open, to the diagnostic client.
 
+### 3.5 Lifecycle Tokens (`[OPENHVAC:*]` machine lines)
+
+Besides the prose log, the firmware writes one-line, machine-readable markers in the style of `[OPENHVAC:BOOT]`,
+`[OPENHVAC:WIFI_ONLINE]` and `[OPENHVAC:HVAC_ONLINE]`. They are the stable interface for tools (the OTA bench recorder
+in the jig repo, `production/ops/*`, a human with `grep`): prose may be reworded, these lines may not. Formatter:
+`modules/telemetry/lifecycle_tokens.h` (header-only, pure, host-tested in `tests/cpp/test_lifecycle_tokens.cpp`); emitted by
+`OpenHVACCore::emit_token()` to the UART0 console and, when a client is connected, to the live TCP diagnostic stream (the TCP
+boot capture seals at about 8 KB, before the 30 s commit, so the commit token is the only way to see it over TCP).
+
+Rules: ASCII, one line ending in CR LF, `key=value` pairs separated by single spaces, no space or `=` inside a value
+(they become `_`), absent values written as `-` so every line of a kind has the same keys in the same order, and a final
+`up_ms=<board uptime in ms>` (lets a reader cross-check the host clock). Buffer 224 bytes (below the 256-byte nano-printf
+limit; `SLOTS` alone uses 320, see its row); an over-long line is truncated but still terminated. Written with `console_uart::write`, never `printf("%s")`.
+
+| Token | Keys (in order) | When |
+| :--- | :--- | :--- |
+| `[OPENHVAC:BOOT]` | `mac rev variant batch efuse_crc signed reset slot sha flash_kb` | start of the banner, every boot (existing) |
+| `[OPENHVAC:CHANGE]` | `kind slot from_brand from_version from_commit from_sha up_ms` | every boot, after the banner; `kind=none` when nothing changed; `from_*` are `-` unless `kind` has a previous image |
+| `[OPENHVAC:TRIAL]` | `slot version probation_s boot_count up_ms` | the running image is on OTA probation (new image or swapped-to image) |
+| `[OPENHVAC:COMMIT]` | `slot reason wifi_gate uptime_s up_ms` | image sealed VALID: `reason` `probation_passed`, `ota_started` (an update began while on trial), `router_absent`, `credentials_changed`, `setup_ap_ok` |
+| `[OPENHVAC:ROLLBACK]` | `failed_slot failed_ver reverted_slot reason count up_ms` | this boot is the result of a rollback (`reason` as in `ota_rollback`, for example `reset_during_trial`) |
+| `[OPENHVAC:SWAP]` | `state from target target_version reason up_ms` | `state=initiated` (swap starts), `refused` (`reason` `trial_active` or `inactive_slot_invalid`), `failed` (after initiated; `reason` `image_verify_failed` or the pre-flight reason) |
+| `[OPENHVAC:OTA]` | `state=started on_trial up_ms` / `state=rejected reason found_brand running_brand after_reboot up_ms` | an update began (the running image is sealed first when `on_trial=1`); an update was refused (live, and once more after the reboot with `after_reboot=1`) |
+| `[OPENHVAC:RECOVERY]` | `state=entered slot unstable_boots reset_reason up_ms` / `state=cleared slot uptime_s up_ms` | Safe Recovery entered at boot / cleared after 30 s of stable runtime |
+| `[OPENHVAC:SLOTS]` | `running running_brand running_version running_sha other other_status other_brand other_version other_commit other_sha up_ms` | the running image and what the OTHER OTA slot holds. First line: at the end of `setup()` (about 1 to 2 s after boot, before the probation gates), with `other_status=pending` because the other slot is not inspected yet; a bench uses `running_brand` to switch its HVAC mock before the gates need replies. Next line: when the other-slot inspection exists (about 3 s after Wi-Fi, or earlier when a slot swap pre-flight inspected it) and again whenever it is overwritten (`other_status=invalid` after a failed swap verify). `running_*` come from the build (`running_sha` = 16 hex chars, the `from_sha` form). `other_status` is the `OtherSlotStatus` name: `pending`, `bootable` (headers valid, not a full verification), `empty`, `invalid`, `condemned` (failed a trial earlier). `other_brand/version/commit/sha` come from the OpenHVAC descriptor of the other slot and are `-` when none was read. This line is longer than the others (about 270 bytes, buffer 320 = `SLOTS_BUF_LEN`; assembled by hand, never through printf). Replaces parsing the banner's `Other Slot` line. |
+| `[OPENHVAC:WIFI_ONLINE]`, `[OPENHVAC:HVAC_ONLINE]`, `[OPENHVAC:DEBUG]` | unchanged (existing) | Wi-Fi up, bus link up, verbose toggle |
+
+Examples (one OTA that is sealed, then a rollback boot):
+
+```
+[OPENHVAC:BOOT] mac=88:F1:55:93:63:A8 rev=1.0 variant=0 batch=2026-W48 efuse_crc=0x0000 signed=1 reset=SOFTWARE REBOOT slot=ota_1 sha=9a1c0e42 flash_kb=4096
+[OPENHVAC:CHANGE] kind=brand_switch slot=ota_1 from_brand=mitsubishi from_version=0.1.0-alpha.6 from_commit=36135aa-dirty from_sha=f358547db6a10904 up_ms=1214
+[OPENHVAC:TRIAL] slot=ota_1 version=0.1.0-alpha.1 probation_s=30 boot_count=2 up_ms=1216
+[OPENHVAC:COMMIT] slot=ota_1 reason=probation_passed wifi_gate=connected uptime_s=30 up_ms=30012
+[OPENHVAC:SLOTS] running=ota_1 running_brand=hisense running_version=0.1.0-alpha.1 running_sha=9a1c0e42b7d35f10 other=ota_0 other_status=bootable other_brand=mitsubishi other_version=0.1.0-alpha.6 other_commit=36135aa-dirty other_sha=f358547db6a10904 up_ms=6310
+...
+[OPENHVAC:CHANGE] kind=rollback slot=ota_0 from_brand=hisense from_version=0.1.0-alpha.1 from_commit=36135aa-dirty from_sha=9a1c0e42b7d35f10 up_ms=1190
+[OPENHVAC:ROLLBACK] failed_slot=ota_1 failed_ver=0.1.0-alpha.1 reverted_slot=ota_0 reason=reset_during_trial count=1 up_ms=1192
+```
+
+Adding a token or a key is a contract change for those tools: append the key at the END of the line (before `up_ms`), add the
+case to `test_lifecycle_tokens.cpp` and update this table and `docs/indepth/ota_bench_cases.md`.
+
 ---
 
 ## 4. Hardware & Memory Constraints

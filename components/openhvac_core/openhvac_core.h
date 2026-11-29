@@ -80,7 +80,13 @@ class OpenHVACCore : public Component {
   void on_image_committed();
   void dispatch_boot_verdicts();
   void tick_other_slot_inspection(uint32_t now);
+  // [OPENHVAC:SLOTS] once the other slot's inspection exists and again whenever it is overwritten.
+  void tick_slots_token();
+  void emit_slots_token();
   void tick_health_telemetry(uint32_t now);
+  // One machine-readable lifecycle line (see modules/telemetry/lifecycle_tokens.h): UART0 console, and the live TCP
+  // diagnostic client when one is connected. `len` 0 (formatter refused) writes nothing.
+  void emit_token(const char *line, size_t len);
 
   // Tick task handlers & state predicates
   void handle_wifi_association(uint32_t now);
@@ -113,6 +119,7 @@ class OpenHVACCore : public Component {
   bool wifi_observer_installed_{false};  // Wi-Fi gate evidence subscriptions (retried from loop() until in place)
   uint32_t wifi_connected_ms_{0};
   bool other_slot_scan_done_{false};
+  uint32_t slots_token_gen_{0};      // OtaSlotManager::other_slot_generation() last announced (0 = none yet)
 };
 
 }  // namespace openhvac_core

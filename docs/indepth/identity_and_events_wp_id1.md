@@ -39,6 +39,9 @@ writer per group of facts so they cannot drift. Deliver the authenticity stream 
 6. Authenticity: `id_block`, `key_id`, `mac`, `id_source` in `device_boot` and subpath `identity`; generator fix (§8.9).
 7. `profile_mismatch`: `expected` renamed `newest_known`; `detected` unchanged.
 8. Shared writers (`FieldSink`), fixed-size event payload, host test that keys match the contract.
+9. (Addendum 2026-11-28 evening, see §12) Push-first OTA state: `device_boot` also carries the other-slot (`prev_*`) facts
+   and the current OTA state; the other slot is inspected in `setup()`; one new event `trial_extended`; HA stops polling the
+   `ota` and `history` slices on the normal OTA path. The settle delay of §5.2 is replaced by checked delivery (§12.4).
 
 ## 3. Event and telemetry catalogue
 
@@ -389,7 +392,91 @@ verifier; changing the MAC changes the signature); Ed25519 reference vs RFC 8032
 9. `identity` subpath returns `id_block` of 192 hex chars; HA verifies a jig-signed board and rejects the same block on another.
 10. Two OTAs (onto and from the new firmware) per the OTA rule; HA gates on `contract_version`.
 
-## 12. Known Decoupling Opportunities & Risks
+## 12. Addendum 2026-11-28 evening: push-first OTA state, and what the event-drop fix changes
+
+Source: board test of WP-OTA-2c (HA support reports and activity log) and the owner's point that HA still polls (`history`
+re-polled while `pending`, `ota` slice every 2 s during a trial, resync after an HA restart). Status: direction agreed by
+the owner; open point at the end of §12.5.
+
+### 12.1 What stays polled today, and why that is the defect
+| Today HA polls | Cause | Replacement |
+| :--- | :--- | :--- |
+| `history` until `prev_status != pending` | the other-slot inspection ran 30 s (now 3 s) after Wi-Fi, after HA's first request | inspect in `setup()` (§12.2); `prev_*` ships in `device_boot` |
+| `ota` slice about every 2 s during a trial | HA wants a countdown and the verdict | HA counts down locally from `probation_s` (already in `ota_trial_started`); verdict arrives as `flash_stability_sealed` / `ota_rollback` |
+| `ota` slice after an HA restart mid-trial | `ota_trial_started` was consumed; `device_boot` has no trial fields | `device_boot` carries the current OTA state (§12.3) |
+| `ota` / `history` slices keep stale values for omitted keys | HA merges slices; the firmware omits keys with no meaning | events and `device_boot` are whole facts; HA replaces state, never merges (HA handoff §10.1) |
+
+### 12.2 Other slot inspected in `setup()`
+Move `OtaSlotManager::inspect_inactive_slot()` (headers only: otadata state, app descriptor, 80-byte OpenHVAC descriptor) from
+`OpenHVACCore::tick_other_slot_inspection` (3 s after the Wi-Fi RF sample, `OTHER_SLOT_SCAN_DELAY_MS`) to the boot path, before
+the banner. Cost: a few flash reads (`detect_firmware_change` already does the same read in `setup()` when the image is new).
+Stack: one `SlotInspectionResult` (about 400 B) on the 8 KB loop task, same budget as `read_other_slot_identity`. Effects: the
+boot banner prints the real `Other Slot` line instead of `inspection pending`; `prev_status` is never `pending` after boot;
+`tick_other_slot_inspection` and `OTHER_SLOT_SCAN_DELAY_MS` are deleted. Tests: `test_boot_banner.cpp:271` expects the pending
+line and changes; add a test that the banner shows the inspected slot.
+
+### 12.3 `device_boot` additions
+| Key | Source / meaning | Example |
+| :--- | :--- | :--- |
+| `prev_slot`, `prev_status` | other slot label and `bootable` / `empty` / `invalid` / `condemned` (never `pending`) | `ota_1`, `bootable` |
+| `[prev_brand]`, `[prev_version]`, `[prev_commit]`, `[prev_sha]`, `[prev_built]`, `[prev_official]` | only when the other slot holds an OpenHVAC image | `mitsubishi`, `0.1.0-alpha.6`, `36135aa-dirty`, `f358547db6a10904`, `1795885293`, `false` |
+| `flash_status` | `verified` / `verifying` / `rolled_back` / `degraded` (same verdict as the `ota` slice) | `verifying` |
+| `trial_active` | `true` while the running image is on probation | `true` |
+| `[trial_remaining_s]` | only while `trial_active` | `17` |
+| `[seal_reason]`, `[wifi_gate]` | only after the seal (reason) / while a Wi-Fi gate verdict exists | `probation_passed`, `connected` |
+
+Recount: 33 unconditional, 14 conditional, 47 maximum keys (was 34); wire size about 1.5 KB; `KvPayload<40>` becomes
+`KvPayload<48>` (about 2.3 KB static, shared); transient heap per `device_boot` about 7 to 9 KB for a few milliseconds. Re-run
+the `device_boot` size and capacity tests with these numbers. `static`, `ota` and `history` slices stay as pull-on-demand views
+for diagnostics and the support report; they are no longer part of the normal OTA path.
+
+### 12.4 Delivery: checked, not guessed (supersedes the settle delay of §5.2)
+The event-drop fix (checkpoint 2026-11-28 evening) made `EventDispatcher::emit_event()` return whether a client with an action
+subscription received the event, and `ConnectionLatch::flush()` keeps an event pending until it did (retry every
+`FLUSH_RETRY_MS` = 500 ms while a client is connected). Consequences for this package:
+- `device_boot` is sent through the same checked path: re-arm one `device_boot` latch on every API connect edge (connection
+  count rises) and flush it first; when it returns delivered, flush the other latches. No settle timer, no `session_ready_`
+  guess. §5.2 keeps the edge detector, drops the delay; the risk "settle delay hides but does not prove the subscription order"
+  in §13 is closed by construction.
+- `emit_event()` already builds the `HomeassistantActionRequest` itself and sends it per client (no `fire_homeassistant_event`,
+  no ESPHome "dropped" warning on a miss). The optional heap saving in §13 (request straight from the payload, no `std::map`)
+  is now a local change inside `emit_event()`; take it in step 5 if the heap measurement asks for it.
+- Flush order must be chronological. Today it is rollback, sealed, trial_started, safe_recovery, mismatch, firmware_changed,
+  recipe_cleared, ota_rejected, so a client that subscribes after the seal gets `flash_stability_sealed` before
+  `ota_trial_started`. Required order: `device_boot`, rollback, safe_recovery_entered, trial_started, profile_mismatch,
+  ota_rejected, then sealed, then `recipe_changed brand_switch`. Add a test with both latches pending.
+- State-change events (`bus_status_changed`, `power_fault_*`, `safe_recovery_cleared`, `slot_swap_*`) are fire-and-forget; a
+  miss is healed by the next `device_boot` / telemetry, which is why §12.3 carries the bus verdict (already in §4) and the OTA
+  state.
+
+### 12.5 New and changed events
+| Event | Policy | Keys | Notes |
+| :--- | :--- | :--- | :--- |
+| `trial_extended` (new) | immediate, once per trial, sent when `PROBATION_MS` passes without a commit | `slot`, `reason` (`wifi_waiting`), `wifi_gate` (verdict now), `ceiling_s` (300) | after it HA waits for `flash_stability_sealed` or `ota_rollback`; it may poll `ota` at 5 s ONLY in this rare state |
+| `ota_failed` (new) | immediate | `stage` (`write`, `verify`, `finish`), `reason` (short code from the ESPHome OTA error), `[progress_pct]` | from the existing OTA listener (`OTA_ERROR`), covers HA, CLI and web OTA; the live event may be lost with the connection, so it is informational |
+| `slot_swap_refused` | immediate | `reason` now also `image_verify_failed` (follows `ota_slot_swap_initiated`) | done (checkpoint 2026-11-28 evening) |
+| `bus_status_changed` | debounced | as §3.1 | must be ONE event per transition: today `bus_connected` is sent twice per boot (`hvac_online`, then `active`) because two sources feed one debouncer; the new detector has a single source |
+
+Contract: add `values` lists for every enumerated key (`reason`, `kind`, `status`, `stage`, `prev_status`, `flash_status`,
+`seal_reason`) to `contract/ha_contract.json`, and make `tests/test_ha_contract.py` fail when a string literal assigned to
+one of those keys in the firmware is missing from the list (the `image_verify_failed` addition slipped through with no test on
+either side). HA reads the same file. `ota_rejected`, `power_fault_triggered` and `power_fault_cleared` are emitted but not
+consumed by the HA integration today; the HA handoff asks for handlers.
+Open point: whether the `setup()` inspection (§12.2) lands before WP-ID-1 as a small standalone change (the HA agent can then
+drop its `history` re-poll early) or inside WP-ID-1. Decide at the start of the package.
+
+### 12.6 Implementation order additions (extend §9) and tests (extend §10, §11)
+- Standalone, before or with step 1 (small, no contract change): chronological flush order (§12.4), one `bus_connected` per
+  transition, `setup()` inspection (§12.2), `ota_failed`, contract `values` lists plus the drift test.
+- With step 5: `device_boot` additions (§12.3) via the checked path, `trial_extended`, `KvPayload<48>`.
+- Tests: flush order with sealed and trial_started both pending; `device_boot` re-armed on every connect edge and retried until
+  delivered; `prev_status` never `pending` after setup; banner shows the inspected slot; `trial_extended` fires once at 30 s
+  without a commit and never after a commit; `ota_failed` payload; values-list drift test.
+- Board acceptance: restart HA in the middle of a trial and confirm HA resyncs from `device_boot` alone with no `ota` poll;
+  HA activity shows no `history keys=4` repeats; one `bus_status_changed` per boot; interrupt an OTA and confirm `ota_failed`
+  (or, if the connection died, the next `device_boot` is clean).
+
+## 13. Known Decoupling Opportunities & Risks
 
 - `EventDispatcher` still includes `system_info.h` for `mac`; move `mac` into the provider/common writer.
 - The provider callback keeps the dispatcher free of module includes, but `OpenHVACCore::fill_device_boot` becomes a long
