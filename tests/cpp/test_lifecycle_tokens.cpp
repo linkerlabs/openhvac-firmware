@@ -45,23 +45,17 @@ TEST_CASE(lifecycle_token_rollback_format) {
 }
 
 TEST_CASE(lifecycle_token_change_none_and_with_from) {
-  FirmwareChangedEvent none;
-  none.kind = "none";
-  none.slot = "ota_0";
+  FirmwareChange none;  // kind NONE, no from
   char buf[TOKEN_BUF_LEN];
-  format_change(buf, sizeof(buf), none, 1800);
+  format_change(buf, sizeof(buf), none, "ota_0", 1800);
   CHECK_EQ(std::string(buf),
            "[OPENHVAC:CHANGE] kind=none slot=ota_0 from_brand=- from_version=- from_commit=- from_sha=- up_ms=1800\r\n");
 
-  FirmwareChangedEvent rb;
-  rb.kind = "rollback";
-  rb.slot = "ota_0";
+  FirmwareChange rb;
+  rb.kind = FirmwareChangeKind::ROLLBACK;
   rb.has_from = true;
-  rb.from_brand = "hisense";
-  rb.from_version = "0.1.0-alpha.1";
-  rb.from_commit = "36135aa-dirty";
-  rb.from_sha = "9a1c0e42b7d35f10";
-  format_change(buf, sizeof(buf), rb, 1900);
+  rb.from = make_firmware_identity("hisense", "0.1.0-alpha.1", "36135aa-dirty", 0, "9a1c0e42b7d35f10");
+  format_change(buf, sizeof(buf), rb, "ota_0", 1900);
   CHECK_EQ(std::string(buf),
            "[OPENHVAC:CHANGE] kind=rollback slot=ota_0 from_brand=hisense from_version=0.1.0-alpha.1 "
            "from_commit=36135aa-dirty from_sha=9a1c0e42b7d35f10 up_ms=1900\r\n");
@@ -140,16 +134,12 @@ TEST_CASE(lifecycle_token_truncation_keeps_the_terminator_and_stays_bounded) {
   CHECK_EQ(format_rollback(tiny, sizeof(tiny), e, 1), 0u);  // unusable buffer: nothing written, no overflow
 
   // Every real token fits the production buffer with room to spare (nano-printf limit is 256 bytes).
-  FirmwareChangedEvent longest;
-  longest.kind = "brand_switch";
-  longest.slot = "ota_1";
+  FirmwareChange longest;
+  longest.kind = FirmwareChangeKind::BRAND_SWITCH;
   longest.has_from = true;
-  longest.from_brand = "mitsubishi";
-  longest.from_version = "0.123.456-alpha.789";
-  longest.from_commit = "0123456789abcdef";
-  longest.from_sha = "0123456789abcdef";
+  longest.from = make_firmware_identity("mitsubishi", "0.123.456-alpha.789", "0123456789abcdef", 0, "0123456789abcdef");
   char buf[TOKEN_BUF_LEN];
-  const size_t m = format_change(buf, sizeof(buf), longest, 4294967295u);
+  const size_t m = format_change(buf, sizeof(buf), longest, "ota_1", 4294967295u);
   CHECK(m < TOKEN_BUF_LEN - 8);
   CHECK(TOKEN_BUF_LEN < 256);
 }
@@ -230,4 +220,14 @@ TEST_CASE(ota_failure_classifies_the_esphome_error_byte) {
   check(0xFF, "unknown", "unknown_error");  // also: client lost / timeout mid-transfer, any web_server upload failure
   check(0x00, "unknown", "unknown_error");  // not an error code at all
   check(0x55, "unknown", "unknown_error");
+}
+
+TEST_CASE(lifecycle_token_device_boot_delivery) {
+  char buf[TOKEN_BUF_LEN];
+  format_device_boot(buf, sizeof(buf), "9f3a1c07b2e4d658", "update", true, 31000);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:DEVICE_BOOT] boot_id=9f3a1c07b2e4d658 kind=update delivered=1 stamped=1 up_ms=31000\r\n");
+  format_device_boot(buf, sizeof(buf), "9f3a1c07b2e4d658", "update", false, 90000);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:DEVICE_BOOT] boot_id=9f3a1c07b2e4d658 kind=update delivered=1 stamped=0 up_ms=90000\r\n");
 }

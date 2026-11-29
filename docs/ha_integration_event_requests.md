@@ -1,5 +1,9 @@
 # Requests from the HA integration: events that replace polling
 
+> **Answered by WP-ID-1** ([`indepth/identity_and_events_wp_id1.md`](indepth/identity_and_events_wp_id1.md)): WP-ID-1a (flush order, one bus event, `setup()` inspection,
+> `ota_failed`, `values` lists) and WP-ID-1b (event contract v2: `device_boot`, `bus_status_changed`, `recipe_changed`, `verbose_debug_changed`,
+> `trial_extended`, stamp after delivery, rollback count). Identity and authenticity keys follow in WP-ID-1c. Request 1.6 is skipped by the owner.
+
 Written 2026-11-27 by the `ha-openhvac` session, in reply to `ha-openhvac/docs/firmware_history_and_brand_switch_handoff.md`.
 This is a **proposal**. Nothing here is implemented in HA yet; HA will build against `contract/ha_contract.json` once the
 items you accept land there. The HA product is not deployed, so HA will not carry fallbacks for older firmware: it will

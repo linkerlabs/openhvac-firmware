@@ -184,16 +184,19 @@ TEST_CASE(test_classify_firmware_change_table) {
 
   const ClassifyRow rows[] = {
       // name                       stored running  other?  other  rb     rev    expected                              from?  from_version
-      // Rule 1: the stored stamp equals the running one: handled already, nothing is reported again.
-      {"rule1 same stamp",          SAME,  mit6,    false,  none,  false, false, FirmwareChangeKind::NONE,             false, ""},
-      {"rule1 beats rolled_back",   SAME,  mit6,    true,   mit10, true,  false, FirmwareChangeKind::NONE,             false, ""},
+      // Rule 2 (WP-ID-1b): the stored stamp equals the running one: its change was delivered, "none" stays "none".
+      {"rule2 same stamp",          SAME,  mit6,    false,  none,  false, false, FirmwareChangeKind::NONE,             false, ""},
       {"rule1 beats revert",        SAME,  mit6,    true,   his5,  false, true,  FirmwareChangeKind::NONE,             false, ""},
-      {"rule1 beats everything",    SAME,  mit6,    true,   his5,  true,  true,  FirmwareChangeKind::NONE,             false, ""},
-      // Rule 2: rollback (from = the failed image in the other slot)
-      {"rule2 rollback",            DIFF,  mit6,    true,   mit10, true,  false, FirmwareChangeKind::ROLLBACK,         true,  "0.1.0-alpha.10"},
-      {"rule2 rollback no key",     NOKEY, mit6,    true,   mit10, true,  false, FirmwareChangeKind::ROLLBACK,         true,  "0.1.0-alpha.10"},
-      {"rule2 rollback no other",   DIFF,  mit6,    false,  none,  true,  false, FirmwareChangeKind::ROLLBACK,         false, ""},
-      {"rule2 beats brand",         DIFF,  mit6,    true,   his5,  true,  false, FirmwareChangeKind::ROLLBACK,         true,  "0.1.0-alpha.5"},
+      // An UNREPORTED rollback wins over a same stamp: the trial image failed before its device_boot was delivered, so
+      // the stamp never moved and the rolled-back image looks "already handled".
+      {"rule1 unreported rollback beats same stamp", SAME, mit6, true, mit10, true, false,
+                                                                                 FirmwareChangeKind::ROLLBACK,         true,  "0.1.0-alpha.10"},
+      {"rule1 rollback beats everything", SAME, mit6, true,   his5,  true,  true,  FirmwareChangeKind::ROLLBACK,        true,  "0.1.0-alpha.5"},
+      // Rule 1: rollback (from = the failed image in the other slot)
+      {"rule1 rollback",            DIFF,  mit6,    true,   mit10, true,  false, FirmwareChangeKind::ROLLBACK,         true,  "0.1.0-alpha.10"},
+      {"rule1 rollback no key",     NOKEY, mit6,    true,   mit10, true,  false, FirmwareChangeKind::ROLLBACK,         true,  "0.1.0-alpha.10"},
+      {"rule1 rollback no other",   DIFF,  mit6,    false,  none,  true,  false, FirmwareChangeKind::ROLLBACK,         false, ""},
+      {"rule1 beats brand",         DIFF,  mit6,    true,   his5,  true,  false, FirmwareChangeKind::ROLLBACK,         true,  "0.1.0-alpha.5"},
       {"rule2 beats revert",        DIFF,  mit6,    true,   mit10, true,  true,  FirmwareChangeKind::ROLLBACK,         true,  "0.1.0-alpha.10"},
       // Rule 3: manual revert
       {"rule3 revert",              DIFF,  mit6,    true,   his5,  false, true,  FirmwareChangeKind::REVERT,           true,  "0.1.0-alpha.5"},
@@ -347,8 +350,8 @@ TEST_CASE(test_nvs_store_layout_is_one_native_u64_key) {
   CHECK_EQ(std::string(FirmwareHistory::KEY_LAST_SHA), "last_sha");
 }
 
-// One simulated device life: the history decides each boot, exactly as OpenHVACCore does (load stamp, classify with
-// the other slot only for a new image, then remember). Proves a one-shot event is reported once and never repeated.
+// One simulated device life: the history decides each boot, exactly as OpenHVACCore does (load stamp, classify, and
+// remember only when device_boot was delivered). Proves a change is reported at least once and never repeated after it.
 namespace {
 
 struct SimDevice {
@@ -356,14 +359,17 @@ struct SimDevice {
   FirmwareHistory history;
   SimDevice() { history.set_store(&store); }
 
+  // `delivered`: device_boot reached Home Assistant, which is when the stamp is written (WP-ID-1b). A boot that is reset
+  // before delivery leaves the stamp alone. The other slot is always readable (the boot's kept inspection).
   FirmwareChange boot(const FirmwareIdentity &running, const FirmwareIdentity *other, bool rolled_back = false,
-                      bool revert = false) {
+                      bool revert = false, bool delivered = true) {
     uint64_t stamp = 0;
     const bool has = history.load_last_stamp(stamp);
     const uint64_t *stored = has ? &stamp : nullptr;
-    const bool is_new = is_new_image_since_last_boot(stored, running);
-    const FirmwareChange c = classify_firmware_change(stored, running, is_new ? other : nullptr, rolled_back, revert);
-    history.remember_running(running, stored);
+    const FirmwareChange c = classify_firmware_change(stored, running, other, rolled_back, revert);
+    if (delivered) {
+      history.remember_running(running, stored);
+    }
     return c;
   }
 };
@@ -391,10 +397,9 @@ TEST_CASE(test_rollback_is_reported_once_then_none) {
   CHECK_EQ(std::string(rollback.from.version), "0.1.0-alpha.7");
   CHECK_EQ(std::string(rollback.from.sha), std::string(bad.sha));
 
-  // Every later boot: the persistent otadata state still looks like a rollback (flagged again by the lifecycle's
-  // persistent-state path), but the history already handled this image, so it is not reported again.
+  // Every later boot: the lifecycle no longer flags the rollback once device_boot delivered it, and the history already
+  // handled this image: "none" stays "none".
   for (int i = 0; i < 3; i++) {
-    CHECK(dev.boot(good, &bad, /*rolled_back=*/true).kind == FirmwareChangeKind::NONE);
     CHECK(dev.boot(good, &bad, /*rolled_back=*/false).kind == FirmwareChangeKind::NONE);
   }
   CHECK_EQ(dev.store.writes, 3);  // first install, update, rollback: nothing else touched flash
@@ -412,14 +417,43 @@ TEST_CASE(test_revert_is_reported_once_then_none) {
   CHECK(dev.boot(a, &b).kind == FirmwareChangeKind::NONE);
 }
 
-TEST_CASE(test_accept_rollback_signal_table) {
-  // rtc_pending, image_is_new, other_slot_failed -> accepted
-  CHECK(accept_rollback_signal(true, false, false));    // a failed trial left the RTC alert: always news
-  CHECK(accept_rollback_signal(true, true, true));
-  CHECK(accept_rollback_signal(false, true, true));     // new image + otadata shows a failed other slot
-  CHECK_FALSE(accept_rollback_signal(false, false, true));  // the persistent state alone, image already handled
-  CHECK_FALSE(accept_rollback_signal(false, true, false));
-  CHECK_FALSE(accept_rollback_signal(false, false, false));
+TEST_CASE(test_decide_rollback_signal_table) {
+  auto d = [](bool alert, bool trial_seen, bool counted, bool image_is_new, bool other_failed, bool running_trial) {
+    RollbackSignalInputs in;
+    in.rtc_alert = alert;
+    in.trial_seen = trial_seen;
+    in.counted = counted;
+    in.image_is_new = image_is_new;
+    in.other_slot_failed = other_failed;
+    in.running_is_trial = running_trial;
+    return decide_rollback_signal(in);
+  };
+  // alert only (the ota_rollback event is still due, but device_boot already told Home Assistant): accepted, not counted
+  RollbackSignalDecision r = d(true, false, false, false, false, false);
+  CHECK(r.accepted);
+  CHECK_FALSE(r.unreported);
+  CHECK_FALSE(r.count_it);
+  // the trial flag: a new rollback, counted
+  r = d(false, true, false, false, false, false);
+  CHECK(r.accepted && r.unreported && r.count_it);
+  r = d(true, true, false, true, true, false);  // gate failure with every evidence: still ONE count
+  CHECK(r.accepted && r.unreported && r.count_it);
+  // a second boot before delivery: counted flag carries it, not counted again
+  r = d(true, false, true, true, true, false);
+  CHECK(r.accepted && r.unreported);
+  CHECK_FALSE(r.count_it);
+  // power cut (RTC lost) after the trial image delivered its own device_boot: otadata + new image
+  r = d(false, false, false, true, true, false);
+  CHECK(r.accepted && r.unreported && r.count_it);
+  // the persistent otadata state alone, image already handled
+  r = d(false, false, false, false, true, false);
+  CHECK_FALSE(r.accepted);
+  CHECK_FALSE(d(false, false, false, true, false, false).accepted);
+  CHECK_FALSE(d(false, false, false, false, false, false).accepted);
+  // a boot that is itself a trial supersedes everything
+  r = d(true, true, true, true, true, true);
+  CHECK_FALSE(r.accepted);
+  CHECK_FALSE(r.count_it);
 }
 
 TEST_CASE(test_rollback_alert_is_not_reraised_after_acknowledgement) {
@@ -444,7 +478,9 @@ TEST_CASE(test_rollback_alert_is_not_reraised_after_acknowledgement) {
   SystemLifecycle after_rollback;
   after_rollback.init(token_good, /*image_is_new=*/true);
   CHECK(after_rollback.get_state() == LifecycleState::ROLLBACK_TRIGGERED);
-  OtaSlotManager::acknowledge_rollback_alert();  // delivered to Home Assistant
+  CHECK(after_rollback.is_rollback_unreported());
+  OtaSlotManager::acknowledge_rollback_alert();  // ota_rollback delivered to Home Assistant
+  OtaSlotManager::acknowledge_rollback_report();  // device_boot kind=rollback delivered
 
   // Following boots (the history has handled this image): no ROLLBACK_TRIGGERED, no rollback flag.
   for (int i = 0; i < 3; i++) {
@@ -652,16 +688,40 @@ TEST_CASE(test_other_slot_identity_is_absent_for_empty_or_foreign_slots) {
 // RTC hand-over notes (revert flag, rejected OTA)
 // ------------------------------------------------------------------------------
 
-TEST_CASE(test_revert_note_is_consumed_once_and_survives_image_change) {
+TEST_CASE(test_revert_note_is_kept_until_delivery_and_bound_to_the_image_that_applied_it) {
   test::reset_test_rtc();
-  CHECK_FALSE(OtaSlotManager::consume_manual_revert());
+  CHECK_FALSE(OtaSlotManager::manual_revert_pending());
 
   OtaSlotManager::note_manual_revert();
-  // The boot after the swap runs a different image: the lifecycle init treats it as a fresh image and must keep the note.
-  SystemLifecycle next_boot;
-  next_boot.init(0xABCD0001u);
-  CHECK(OtaSlotManager::consume_manual_revert());
-  CHECK_FALSE(OtaSlotManager::consume_manual_revert());  // only the first boot reports a revert
+  // The boot after the swap runs a different image: the lifecycle init treats it as a fresh image and must keep the note
+  // (now "applied to this image, awaiting delivery").
+  {
+    SystemLifecycle next_boot;
+    next_boot.init(0xABCD0001u);
+  }
+  CHECK(OtaSlotManager::manual_revert_pending());
+  // A reset before device_boot is delivered: the same image boots again and reports `revert` again.
+  {
+    SystemLifecycle again;
+    again.init(0xABCD0001u);
+  }
+  CHECK(OtaSlotManager::manual_revert_pending());
+  // Delivered: gone.
+  OtaSlotManager::clear_manual_revert();
+  CHECK_FALSE(OtaSlotManager::manual_revert_pending());
+
+  // An undelivered note belongs to the image that applied it: an OTA to another image drops it.
+  OtaSlotManager::note_manual_revert();
+  {
+    SystemLifecycle applied;
+    applied.init(0xABCD0010u);
+  }
+  CHECK(OtaSlotManager::manual_revert_pending());
+  {
+    SystemLifecycle other_image;
+    other_image.init(0xABCD0011u);
+  }
+  CHECK_FALSE(OtaSlotManager::manual_revert_pending());
   test::reset_test_rtc();
 }
 
@@ -687,7 +747,7 @@ TEST_CASE(test_notes_are_not_invented_on_a_cold_rtc) {
   cold_boot.init(0xABCD0003u);
   char reason[16];
   char brand[16];
-  CHECK_FALSE(OtaSlotManager::consume_manual_revert());
+  CHECK_FALSE(OtaSlotManager::manual_revert_pending());
   CHECK_FALSE(OtaSlotManager::consume_ota_rejection(reason, sizeof(reason), brand, sizeof(brand)));
   test::reset_test_rtc();
 }
@@ -786,7 +846,8 @@ TEST_CASE(test_history_telemetry_worst_case_fits_the_512_byte_slice) {
 }
 
 // ------------------------------------------------------------------------------
-// Events: firmware_changed, ota_rejected re-send, latched events own their text
+// Events: ota_rejected re-send, latched events own their text (firmware_changed / recipe_cleared are gone: device_boot,
+// recipe_changed; their tests are in test_wp_id1b.cpp)
 // ------------------------------------------------------------------------------
 
 namespace {
@@ -801,110 +862,6 @@ void capture_into(EventDispatcher &d, Captured &out) {
 }
 
 }  // namespace
-
-TEST_CASE(test_firmware_changed_event_is_latched_until_api_connects_then_sent_once) {
-  EventDispatcher d;
-  Captured got;
-  capture_into(d, got);
-
-  const FirmwareIdentity his = fw("hisense", "0.1.0-alpha.5", "abc1234", 0, "cab92a4b00000000");
-  const FirmwareChange change = change_from(his, fw("mitsubishi", "0.1.0-alpha.6", "c71e371"));
-  d.dispatch_firmware_changed(build_firmware_changed_event(change, "ota_1"));
-
-  CHECK(d.has_pending_firmware_changed());
-  CHECK(d.has_pending_boot_alerts());
-  CHECK_EQ(got.size(), 0u);  // offline: nothing sent yet
-
-  d.on_client_connected();
-  CHECK_EQ(got.size(), 1u);
-  CHECK_FALSE(d.has_pending_firmware_changed());
-  CHECK_EQ(got[0].at("event"), "firmware_changed");
-  CHECK_EQ(got[0].at("kind"), "brand_switch");
-  CHECK_EQ(got[0].at("from_brand"), "hisense");
-  CHECK_EQ(got[0].at("from_version"), "0.1.0-alpha.5");
-  CHECK_EQ(got[0].at("from_commit"), "abc1234");
-  CHECK_EQ(got[0].at("slot"), "ota_1");
-  CHECK_EQ(got[0].at("from_sha"), "cab92a4b00000000");
-  CHECK_EQ(got[0].count("recipe_cleared"), 0u);  // recipe_cleared is its own event now
-  // mac + event + 6 keys = 8: the worst case fits the default payload capacity.
-  CHECK_EQ(got[0].size(), 8u);
-  CHECK_EQ(EventPayloadCapacity<FirmwareChangedEvent>::value, 8u);
-  CHECK_EQ(EventPayloadCapacity<OtaRejectedEvent>::value, 8u);
-
-  d.on_client_connected();  // a second connection must not repeat it
-  CHECK_EQ(got.size(), 1u);
-}
-
-TEST_CASE(test_firmware_changed_event_key_presence_rules) {
-  EventDispatcher d;
-  Captured got;
-  capture_into(d, got);
-
-  FirmwareChange first;
-  first.kind = FirmwareChangeKind::FIRST_INSTALL;
-  d.dispatch_firmware_changed(build_firmware_changed_event(first, "ota_0"));
-  d.on_client_connected();
-  CHECK_EQ(got[0].at("kind"), "first_install");
-  CHECK_EQ(got[0].count("from_brand"), 0u);
-  CHECK_EQ(got[0].count("from_version"), 0u);
-  CHECK_EQ(got[0].count("from_commit"), 0u);
-  CHECK_EQ(got[0].count("from_sha"), 0u);
-
-  const FirmwareIdentity before = fw("mitsubishi", "0.1.0", "aaaaaaa");
-  const FirmwareChange update = change_from(before, fw("mitsubishi", "0.2.0", "bbbbbbb"));
-  d.dispatch_firmware_changed(build_firmware_changed_event(update, "ota_1"));
-  d.on_client_connected();
-  CHECK_EQ(got[1].at("kind"), "update");
-  CHECK_EQ(got[1].at("from_version"), "0.1.0");
-  CHECK_EQ(got[1].count("from_sha"), 1u);
-}
-
-TEST_CASE(test_firmware_changed_dispatches_immediately_when_api_already_connected) {
-  EventDispatcher d;
-  Captured got;
-  capture_into(d, got);
-  d.set_connection_predicate([]() { return true; });
-  FirmwareChange first;
-  first.kind = FirmwareChangeKind::FIRST_INSTALL;
-  d.dispatch_firmware_changed(build_firmware_changed_event(first, "ota_0"));
-  CHECK_EQ(got.size(), 1u);
-  CHECK_FALSE(d.has_pending_firmware_changed());
-}
-
-TEST_CASE(test_recipe_cleared_event_is_latched_until_api_connects_then_sent_once) {
-  EventDispatcher d;
-  Captured got;
-  capture_into(d, got);
-
-  RecipeClearedEvent evt;
-  evt.brand = "mitsubishi";
-  evt.reason = "brand_switch";
-  d.dispatch_recipe_cleared(evt);
-  CHECK(d.has_pending_recipe_cleared());
-  CHECK(d.has_pending_boot_alerts());
-  CHECK_EQ(got.size(), 0u);
-
-  d.on_client_connected();
-  CHECK_EQ(got.size(), 1u);
-  CHECK_FALSE(d.has_pending_recipe_cleared());
-  CHECK_EQ(got[0].at("event"), "recipe_cleared");
-  CHECK_EQ(got[0].at("brand"), "mitsubishi");
-  CHECK_EQ(got[0].at("reason"), "brand_switch");
-  CHECK_EQ(got[0].size(), 4u);  // mac, event, brand, reason
-  d.on_client_connected();
-  CHECK_EQ(got.size(), 1u);
-}
-
-TEST_CASE(test_recipe_cleared_dispatches_immediately_when_api_already_connected) {
-  EventDispatcher d;
-  Captured got;
-  capture_into(d, got);
-  d.set_connection_predicate([]() { return true; });
-  d.dispatch_recipe_cleared(RecipeClearedEvent{});
-  CHECK_EQ(got.size(), 1u);
-  CHECK_EQ(got[0].at("reason"), "brand_switch");
-  CHECK_FALSE(d.has_pending_recipe_cleared());
-}
 
 TEST_CASE(test_ota_rejected_live_says_after_reboot_false_and_replay_says_true) {
   EventDispatcher d;
@@ -976,26 +933,16 @@ TEST_CASE(test_latched_events_own_their_text_after_the_source_is_gone) {
     brand.assign(brand.size(), '#');
   }
   {
-    FirmwareChange c;
-    c.kind = FirmwareChangeKind::UPDATE;
-    c.has_from = true;
-    std::string from_version = "0.1.0";
-    copy_text(c.from.brand, sizeof(c.from.brand), "mitsubishi");
-    copy_text(c.from.version, sizeof(c.from.version), from_version.c_str());
-    d.dispatch_firmware_changed(build_firmware_changed_event(c, "ota_1"));
-    from_version.assign(from_version.size(), '#');
-  }
-
-  {
     std::string brand = "mitsubishi";
-    RecipeClearedEvent r;
-    r.brand = brand.c_str();
-    d.dispatch_recipe_cleared(r);
+    RecipeChangedEvent r;
+    r.source = "brand_switch";
+    r.recipe = brand.c_str();
+    d.dispatch_recipe_changed(r);
     brand.assign(brand.size(), '#');
   }
 
   d.on_client_connected();
-  CHECK_EQ(got.size(), 8u);
+  CHECK_EQ(got.size(), 7u);
 
   std::map<std::string, std::map<std::string, std::string>> by_event;
   for (const auto &m : got) {
@@ -1009,8 +956,8 @@ TEST_CASE(test_latched_events_own_their_text_after_the_source_is_gone) {
   CHECK_EQ(by_event.at("flash_stability_sealed").at("slot"), "ota_0");
   CHECK_EQ(by_event.at("ota_rejected").at("reason"), "no_descriptor");
   CHECK_EQ(by_event.at("ota_rejected").at("found_brand"), "none");
-  CHECK_EQ(by_event.at("firmware_changed").at("from_version"), "0.1.0");
-  CHECK_EQ(by_event.at("recipe_cleared").at("brand"), "mitsubishi");
+  CHECK_EQ(by_event.at("recipe_changed").at("recipe"), "mitsubishi");
+  CHECK_EQ(by_event.at("recipe_changed").at("source"), "brand_switch");
 }
 
 TEST_CASE(test_event_text_is_truncated_not_overrun) {

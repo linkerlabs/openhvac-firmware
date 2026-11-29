@@ -1,0 +1,146 @@
+#pragma once
+
+// Shared field writers: ONE function per group of facts, used by every wire format that carries the group, so a telemetry
+// slice and an event can never drift apart (WP-ID-1, docs/indepth/identity_and_events_wp_id1.md section 5.3).
+//
+// A writer is a template on its sink `W`, a compile-time concept (no virtuals, no heap). `W` provides
+//     void put(const char *key, const char *val);   // JSON backend aliases the pointer: `val` must outlive serialisation
+//     void put(const char *key, <integer or bool> v);
+//     void put_ref(const char *key, const char *val);  // long value (the WP-ID-1c id_block); caller keeps it alive
+// Sinks: BoundedJsonWriter (telemetry, modules/utils/bounded_json_writer.h), KvPayload (events,
+// modules/events/kv_payload.h) and the test-only KeyRecorder (tests/cpp/key_recorder.h).
+//
+// The contract drift test (tests/test_ha_contract.py) reads this file: every `w.put("key", ...)` is a key of the group,
+// and a put inside an `if (...) {` block is conditional. Keep one put per line and write each condition as an `if` block.
+//
+// Each writer takes a small plain view (no pointers into other modules), so callers fill it from whatever snapshot they
+// hold. Nothing here allocates; the longest value written is a 24-character version string.
+
+#include <cstdint>
+#include "../lifecycle/firmware_history.h"
+
+namespace esphome {
+namespace openhvac_core {
+
+// -- recipe state: the effective UART recipe now (live, bus, device_boot, recipe_changed) -----------------------------
+struct RecipeStateView {
+  const char *recipe{""};  // "" on the compiled base
+  const char *recipe_src{"compiled"};
+  uint8_t recipe_ovr{0};  // HA layout: bit0 baud .. bit4 inv_tx
+  uint8_t uart_cfg{0};    // effective: bit0 inv_rx, bit1 inv_tx, bit2-3 parity, bit4 2 stop bits
+  uint32_t baud{9600};
+};
+
+template <typename W>
+inline void write_recipe_state(const RecipeStateView &v, W &w) {
+  w.put("recipe", v.recipe);
+  w.put("recipe_src", v.recipe_src);
+  w.put("recipe_ovr", v.recipe_ovr);
+  w.put("uart_cfg", v.uart_cfg);
+  w.put("baud", v.baud);
+}
+
+// -- capabilities (static, device_boot) ---------------------------------------------------------------------------------
+struct CapabilitiesView {
+  uint8_t recipe_caps{0};  // bit0 LAYERED, bit1 UART_FORMAT
+  uint16_t contract_version{0};
+};
+
+template <typename W>
+inline void write_capabilities(const CapabilitiesView &v, W &w) {
+  w.put("recipe_caps", v.recipe_caps);
+  w.put("contract_version", v.contract_version);
+}
+
+// -- boot facts (static, device_boot) -----------------------------------------------------------------------------------
+struct BootFactsView {
+  const char *reset_reason{"Unknown"};
+  uint32_t boot_count{0};
+};
+
+template <typename W>
+inline void write_boot_facts(const BootFactsView &v, W &w) {
+  w.put("reset_reason", v.reset_reason);
+  w.put("boot_count", v.boot_count);
+}
+
+// -- running image (device_boot) ----------------------------------------------------------------------------------------
+struct RunningImageView {
+  const char *brand{""};
+  const char *firmware_version{""};
+  const char *commit{""};
+  const char *slot{"ota_0"};
+  bool official_build{false};
+  uint32_t build_time{0};  // unix seconds, 0 when unknown
+};
+
+template <typename W>
+inline void write_running_image(const RunningImageView &v, W &w) {
+  w.put("brand", v.brand);
+  w.put("firmware_version", v.firmware_version);
+  w.put("commit", v.commit);
+  w.put("slot", v.slot);
+  w.put("official_build", v.official_build);
+  w.put("build_time", v.build_time);
+}
+
+// -- firmware change at this boot (device_boot): `kind` is always present ------------------------------------------------
+template <typename W>
+inline void write_firmware_change(const FirmwareChange &c, W &w) {
+  w.put("kind", firmware_change_kind_str(c.kind));
+  if (c.has_from) {
+    w.put("from_brand", c.from.brand);
+    w.put("from_version", c.from.version);
+    w.put("from_commit", c.from.commit);
+    w.put("from_sha", c.from.sha);
+  }
+}
+
+// -- the other OTA slot (history slice, device_boot) ---------------------------------------------------------------------
+template <typename W>
+inline void write_other_slot(const OtherSlotInfo &o, W &w) {
+  w.put("prev_slot", o.slot);
+  w.put("prev_status", other_slot_status_str(o.status));
+  if (o.has_image) {
+    w.put("prev_brand", o.image.brand);
+    w.put("prev_version", o.image.version);
+    w.put("prev_commit", o.image.commit);
+    w.put("prev_sha", o.image.sha);
+    w.put("prev_built", o.image.build_time);
+    w.put("prev_official", o.official);
+  }
+}
+
+// -- OTA probation state (ota slice, device_boot) -------------------------------------------------------------------------
+struct OtaStateView {
+  const char *flash_status{"verified"};  // verified | verifying | rolled_back | degraded
+  bool trial_active{false};
+  uint16_t trial_remaining_s{0};
+  const char *seal_reason{""};  // "" until the image was sealed
+  const char *wifi_gate{""};    // "" unless this boot is an OTA trial
+};
+
+template <typename W>
+inline void write_ota_state(const OtaStateView &v, W &w) {
+  w.put("flash_status", v.flash_status);
+  w.put("trial_active", v.trial_active);
+  if (v.trial_remaining_s > 0) {
+    w.put("trial_remaining_s", v.trial_remaining_s);
+  }
+  if (v.seal_reason != nullptr && v.seal_reason[0] != '\0') {
+    w.put("seal_reason", v.seal_reason);
+  }
+  if (v.wifi_gate != nullptr && v.wifi_gate[0] != '\0') {
+    w.put("wifi_gate", v.wifi_gate);
+  }
+}
+
+// -- HVAC bus verdict (live, bus, device_boot) ----------------------------------------------------------------------------
+template <typename W>
+inline void write_bus_verdict(const char *bus_status, bool hvac_online, W &w) {
+  w.put("bus_status", bus_status);
+  w.put("hvac_online", hvac_online);
+}
+
+}  // namespace openhvac_core
+}  // namespace esphome

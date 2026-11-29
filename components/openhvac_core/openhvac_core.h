@@ -17,6 +17,7 @@
 #include "modules/platform_snapshot.h"
 #include "modules/utils/health_pacer.h"
 #include "modules/utils/system_health.h"
+#include "modules/telemetry/device_boot.h"
 
 #include "openhvac_build_info.h"
 
@@ -78,6 +79,11 @@ class OpenHVACCore : public Component {
   void wire_subsystems();
   void detect_firmware_change();
   void on_image_committed();
+  // device_boot: the provider writes the payload (a sequence of write_* groups, see telemetry/device_boot.h); the
+  // delivered callback stamps the firmware history and clears the hand-over notes once Home Assistant has the change.
+  void fill_device_boot(EventPayload &payload);
+  void on_device_boot_delivered();
+  void ensure_boot_id();
   void dispatch_boot_verdicts();
   // Headers-only inspection of the other OTA slot, once, in setup() before the banner.
   void inspect_other_slot();
@@ -117,6 +123,8 @@ class OpenHVACCore : public Component {
   bool image_is_new_{true};          // the history has not handled this image yet (see is_new_image_since_last_boot)
   FirmwareChange boot_change_{};
   bool recipe_cleared_{false};       // this boot's image commit erased a saved recipe of another brand
+  BootId boot_id_{};                 // 16 hex chars, random per boot, RAM only (never NVS / RTC); empty until the first connect
+  bool change_acknowledged_{false};  // device_boot was delivered at least once this boot: stamp written, notes cleared
   bool wifi_observer_installed_{false};  // Wi-Fi gate evidence subscriptions (retried from loop() until in place)
   uint32_t slots_token_gen_{0};      // OtaSlotManager::other_slot_generation() last announced (0 = none yet)
 };

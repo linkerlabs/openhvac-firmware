@@ -4,8 +4,9 @@
 #include <cstddef>
 #include <cstring>
 #include <string>
-#include <map>
 #include <functional>
+#include "kv_payload.h"
+#include "../telemetry/field_groups.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -33,13 +34,14 @@ enum class OpenHvacEventType : uint8_t {
   SLOT_SWAP_REFUSED,
   POWER_FAULT_TRIGGERED,
   POWER_FAULT_CLEARED,
-  BUS_DISCONNECTED,
-  BUS_CONNECTED,
   PROFILE_MISMATCH,
   OTA_REJECTED,
-  FIRMWARE_CHANGED,
-  RECIPE_CLEARED,
   OTA_FAILED,
+  DEVICE_BOOT,
+  BUS_STATUS_CHANGED,
+  RECIPE_CHANGED,
+  VERBOSE_DEBUG_CHANGED,
+  TRIAL_EXTENDED,
 };
 
 inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
@@ -53,13 +55,14 @@ inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
     case OpenHvacEventType::SLOT_SWAP_REFUSED:      return "slot_swap_refused";
     case OpenHvacEventType::POWER_FAULT_TRIGGERED:  return "power_fault_triggered";
     case OpenHvacEventType::POWER_FAULT_CLEARED:    return "power_fault_cleared";
-    case OpenHvacEventType::BUS_DISCONNECTED:       return "bus_disconnected";
-    case OpenHvacEventType::BUS_CONNECTED:          return "bus_connected";
     case OpenHvacEventType::PROFILE_MISMATCH:       return "profile_mismatch";
     case OpenHvacEventType::OTA_REJECTED:           return "ota_rejected";
-    case OpenHvacEventType::FIRMWARE_CHANGED:       return "firmware_changed";
-    case OpenHvacEventType::RECIPE_CLEARED:         return "recipe_cleared";
     case OpenHvacEventType::OTA_FAILED:             return "ota_failed";
+    case OpenHvacEventType::DEVICE_BOOT:            return "device_boot";
+    case OpenHvacEventType::BUS_STATUS_CHANGED:     return "bus_status_changed";
+    case OpenHvacEventType::RECIPE_CHANGED:         return "recipe_changed";
+    case OpenHvacEventType::VERBOSE_DEBUG_CHANGED:  return "verbose_debug_changed";
+    case OpenHvacEventType::TRIAL_EXTENDED:         return "trial_extended";
     default:                                        return "unknown";
   }
 }
@@ -80,12 +83,10 @@ static constexpr const char *REASON            = "reason";
 static constexpr const char *ROLLBACK_COUNT    = "rollback_count";
 static constexpr const char *SLOT              = "slot";
 static constexpr const char *UPTIME_S          = "uptime_s";
-static constexpr const char *EXPECTED          = "expected";
+static constexpr const char *NEWEST_KNOWN      = "newest_known";
 static constexpr const char *DETECTED          = "detected";
 static constexpr const char *DIP_MV            = "dip_mv";
 static constexpr const char *SUPPLY_MV         = "supply_mv";
-static constexpr const char *POLARITY_INVERTED = "polarity_inverted";
-static constexpr const char *BUS_STATUS        = "bus_status";
 static constexpr const char *VERSION           = "version";
 static constexpr const char *PROBATION_S       = "probation_s";
 static constexpr const char *BOOT_COUNT        = "boot_count";
@@ -98,15 +99,17 @@ static constexpr const char *TARGET_VERSION    = "target_version";
 static constexpr const char *FOUND_BRAND       = "found_brand";
 static constexpr const char *RUNNING_BRAND     = "running_brand";
 static constexpr const char *AFTER_REBOOT      = "after_reboot";
-static constexpr const char *KIND              = "kind";
-static constexpr const char *FROM_BRAND        = "from_brand";
-static constexpr const char *FROM_VERSION      = "from_version";
-static constexpr const char *FROM_COMMIT       = "from_commit";
-static constexpr const char *FROM_SHA          = "from_sha";
-static constexpr const char *BRAND             = "brand";
 static constexpr const char *WIFI_GATE         = "wifi_gate";
 static constexpr const char *STAGE             = "stage";
 static constexpr const char *PROGRESS_PCT      = "progress_pct";
+static constexpr const char *CEILING_S         = "ceiling_s";
+static constexpr const char *ENABLED           = "enabled";
+static constexpr const char *STATUS            = "status";
+static constexpr const char *PREVIOUS          = "previous";
+static constexpr const char *HVAC_ONLINE       = "hvac_online";
+static constexpr const char *LATENCY_MS        = "latency_ms";
+static constexpr const char *SOURCE            = "source";
+static constexpr const char *PERSISTED         = "persisted";
 }  // namespace event_keys
 
 // Wire default fallback strings, partition labels & diagnostic sentinels
@@ -192,30 +195,26 @@ struct PowerFaultEvent {
 };
 
 /**
- * Emitted when HVAC bus link connectivity changes.
+ * Emitted when the HVAC bus verdict (`status`) or the AC link (`hvac_online`) changes: the single bus event.
+ * status: bus_state_to_key() ("boot_grace", "synced", "cable_disconnected", "polarity_inverted", "noisy", "parity_error",
+ *         "protocol_mismatch"); reason: why ("active", "bus_silent", "timeout", "framing_fault", or the status key).
+ * `previous` (the last status that reached Home Assistant) is added by the dispatcher when it sends. All text is a
+ * string literal owned by the bus monitor, so the debouncer may keep the event.
  */
-struct BusLinkEvent {
-  bool        is_connected{false};
-  bool        polarity_inverted{false};
-  const char *reason{event_defaults::ACTIVE};
-  const char *bus_status{event_defaults::SYNCED};
+struct BusStatusEvent {
+  const char *status{"boot_grace"};
+  bool        hvac_online{false};
+  uint16_t    latency_ms{0};
+  const char *reason{""};
+  const char *previous{"boot_grace"};  // set by the dispatcher when it sends: the last status that reached Home Assistant
 
-  bool operator==(const BusLinkEvent &other) const {
-    if (this->is_connected != other.is_connected ||
-        this->polarity_inverted != other.polarity_inverted) {
-      return false;
-    }
-    auto streq = [](const char *a, const char *b) {
-      if (a == b) return true;
-      if (a != nullptr && b != nullptr) return strcmp(a, b) == 0;
-      return false;
-    };
-    return streq(this->reason, other.reason) && streq(this->bus_status, other.bus_status);
+  bool operator==(const BusStatusEvent &other) const {
+    // Latency and reason alone never make a new event (latency drifts every poll).
+    return this->hvac_online == other.hvac_online &&
+           (this->status == other.status || (this->status != nullptr && other.status != nullptr &&
+                                             strcmp(this->status, other.status) == 0));
   }
-
-  bool operator!=(const BusLinkEvent &other) const {
-    return !(*this == other);
-  }
+  bool operator!=(const BusStatusEvent &other) const { return !(*this == other); }
 };
 
 /**
@@ -262,9 +261,10 @@ struct StabilityQualifiedEvent {
 
 /**
  * Emitted when physical board silicon hardware is newer than firmware table.
+ * newest_known: the newest board revision this firmware has a profile for (the board runs on it); detected: the board's own.
  */
 struct ProfileMismatchEvent {
-  FixedText<16> expected{event_defaults::UNKNOWN};
+  FixedText<16> newest_known{event_defaults::UNKNOWN};
   FixedText<16> detected{event_defaults::UNKNOWN};
 
   bool operator==(const ProfileMismatchEvent &other) const {
@@ -273,7 +273,7 @@ struct ProfileMismatchEvent {
       if (a != nullptr && b != nullptr) return strcmp(a, b) == 0;
       return false;
     };
-    return streq(this->expected, other.expected) && streq(this->detected, other.detected);
+    return streq(this->newest_known, other.newest_known) && streq(this->detected, other.detected);
   }
   bool operator!=(const ProfileMismatchEvent &other) const {
     return !(*this == other);
@@ -356,100 +356,50 @@ struct OtaFailedEvent {
   bool has_progress{false};
 };
 
-// Entries a wire payload may hold for an event type, including the two common keys (mac, event). Most events fit in 8;
-// an event type whose worst case is larger specialises this (never drop a documented key to make it fit).
-template <typename T>
-struct EventPayloadCapacity {
-  static constexpr size_t value = 8;
+/**
+ * Emitted when the effective HVAC recipe changed (or, for brand_switch, a saved recipe of another brand was discarded).
+ * source: "service" (apply_hvac_recipe) | "reset" (reset_hvac_config) | "brand_switch" (the image commit erased a saved
+ *         recipe of the previous brand; the effective recipe does not change).
+ * The state is the effective recipe AFTER the change; persisted says the NVS write / erase succeeded.
+ * service / reset are immediate; brand_switch is latched until Home Assistant connects.
+ */
+struct RecipeChangedEvent {
+  FixedText<16> source{"service"};
+  FixedText<24> recipe{};  // "" on the compiled base
+  FixedText<12> recipe_src{"compiled"};
+  uint8_t recipe_ovr{0};
+  uint8_t uart_cfg{0};
+  uint32_t baud{9600};
+  bool persisted{true};
+};
+
+/** Emitted when TelemetryStreamer::set_verbose_debug changed the value (never for a repeated value). */
+struct VerboseDebugChangedEvent {
+  bool enabled{false};
 };
 
 /**
- * Emitted once per boot when the running firmware differs from the one that ran before (see classify_firmware_change).
- * Latched until Home Assistant connects. from_* are meaningful only when has_from (never for first_install).
+ * Emitted once per trial when PROBATION_MS passed without a commit (only a Wi-Fi connection commits before the ceiling).
+ * reason: "wifi_waiting"; wifi_gate: the Wi-Fi gate verdict at that moment; ceiling_s: when the Wi-Fi gate decides.
+ * Latched until Home Assistant connects and dropped when the image is sealed or rolled back (never sent after a commit).
  */
-struct FirmwareChangedEvent {
-  FixedText<16> kind{"none"};
-  FixedText<16> from_brand{};
-  FixedText<24> from_version{};
-  FixedText<16> from_commit{};
-  FixedText<17> from_sha{};  // 16 hex chars
-  FixedText<8> slot{event_defaults::SLOT_OTA_0};
-  bool has_from{false};
-};
-// Worst case: mac, event, kind, from_brand, from_version, from_commit, from_sha, slot = 8 entries (the default capacity).
-
-/**
- * Emitted once, when the running image is committed (probation passed) and a saved HVAC recipe that belonged to another
- * brand was erased. Latched until Home Assistant connects. reason is always "brand_switch" today.
- */
-struct RecipeClearedEvent {
-  FixedText<16> brand{event_defaults::UNKNOWN};  // the brand that is running now
-  FixedText<16> reason{"brand_switch"};
+struct TrialExtendedEvent {
+  FixedText<8> slot{event_defaults::SLOT_OTA_1};
+  FixedText<16> reason{"wifi_waiting"};
+  FixedText<24> wifi_gate{};
+  uint16_t ceiling_s{300};
 };
 
 // ==============================================================================
 // 3. Domain Event Payload Serializers (Wire Formatter)
 // ==============================================================================
+// Each event writes its own keys into the dispatcher's shared EventPayload (see kv_payload.h). The two common keys (mac,
+// event) are put by EventDispatcher::emit() first. `device_boot` is written by OpenHVACCore::fill_device_boot() from the
+// shared field groups (modules/telemetry/field_groups.h); recipe_changed shares write_recipe_state with the telemetry
+// slices.
+// One put per line and `if (...) {` blocks for conditional keys: tests/test_ha_contract.py reads this section.
 
-/**
- * @brief Zero-Allocation Fixed Stack Event Payload Container.
- *
- * Enforces compile-time bounded size and zero heap allocations for event formatting.
- */
-template <size_t CAPACITY = 8>
-struct StaticEventPayload;
-
-template <size_t CAPACITY>
-struct StaticEventPayload {
-  struct Entry {
-    const char *key{nullptr};
-    char val[48]{0};
-  };
-
-  Entry entries[CAPACITY]{};
-  size_t count{0};
-
-  void put(const char *key, const char *val) {
-    if (this->count < CAPACITY && key != nullptr) {
-      this->entries[this->count].key = key;
-      if (val != nullptr) {
-        snprintf(this->entries[this->count].val, sizeof(this->entries[this->count].val), "%s", val);
-      } else {
-        this->entries[this->count].val[0] = '\0';
-      }
-      this->count++;
-    }
-  }
-
-  void put(const char *key, int32_t val) {
-    if (this->count < CAPACITY && key != nullptr) {
-      this->entries[this->count].key = key;
-      snprintf(this->entries[this->count].val, sizeof(this->entries[this->count].val), "%d", static_cast<int>(val));
-      this->count++;
-    }
-  }
-
-  void put(const char *key, uint32_t val) {
-    if (this->count < CAPACITY && key != nullptr) {
-      this->entries[this->count].key = key;
-      snprintf(this->entries[this->count].val, sizeof(this->entries[this->count].val), "%u", static_cast<unsigned int>(val));
-      this->count++;
-    }
-  }
-
-  std::map<std::string, std::string> to_map() const {
-    std::map<std::string, std::string> m;
-    for (size_t i = 0; i < this->count; ++i) {
-      if (this->entries[i].key != nullptr) {
-        m[this->entries[i].key] = this->entries[i].val;
-      }
-    }
-    return m;
-  }
-};
-
-template <size_t N>
-inline void populate_event_payload(const OtaRollbackEvent &e, StaticEventPayload<N> &data) {
+inline void populate_event_payload(const OtaRollbackEvent &e, EventPayload &data) {
   data.put(event_keys::FAILED_SLOT, (!e.failed_slot.empty()) ? e.failed_slot.c_str() : event_defaults::SLOT_OTA_1);
   data.put(event_keys::FAILED_VER, (!e.failed_ver.empty()) ? e.failed_ver.c_str() : event_defaults::UNKNOWN);
   data.put(event_keys::REVERTED_SLOT, (!e.reverted_slot.empty()) ? e.reverted_slot.c_str() : event_defaults::SLOT_OTA_0);
@@ -457,8 +407,7 @@ inline void populate_event_payload(const OtaRollbackEvent &e, StaticEventPayload
   data.put(event_keys::ROLLBACK_COUNT, e.rollback_count);
 }
 
-template <size_t N>
-inline void populate_event_payload(const StabilityQualifiedEvent &e, StaticEventPayload<N> &data) {
+inline void populate_event_payload(const StabilityQualifiedEvent &e, EventPayload &data) {
   data.put(event_keys::SLOT, (!e.active_slot.empty()) ? e.active_slot.c_str() : event_defaults::SLOT_OTA_0);
   data.put(event_keys::UPTIME_S, e.uptime_ms / 1000);
   data.put(event_keys::REASON, (!e.reason.empty()) ? e.reason.c_str() : "probation_passed");
@@ -467,19 +416,16 @@ inline void populate_event_payload(const StabilityQualifiedEvent &e, StaticEvent
   }
 }
 
-template <size_t N>
-inline void populate_event_payload(const SlotSwapRefusedEvent &e, StaticEventPayload<N> &data) {
+inline void populate_event_payload(const SlotSwapRefusedEvent &e, EventPayload &data) {
   data.put(event_keys::REASON, (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN);
 }
 
-template <size_t N>
-inline void populate_event_payload(const ProfileMismatchEvent &e, StaticEventPayload<N> &data) {
-  data.put(event_keys::EXPECTED, (!e.expected.empty()) ? e.expected.c_str() : event_defaults::UNKNOWN);
+inline void populate_event_payload(const ProfileMismatchEvent &e, EventPayload &data) {
+  data.put(event_keys::NEWEST_KNOWN, (!e.newest_known.empty()) ? e.newest_known.c_str() : event_defaults::UNKNOWN);
   data.put(event_keys::DETECTED, (!e.detected.empty()) ? e.detected.c_str() : event_defaults::UNKNOWN);
 }
 
-template <size_t N>
-inline void populate_event_payload(const PowerFaultEvent &e, StaticEventPayload<N> &data) {
+inline void populate_event_payload(const PowerFaultEvent &e, EventPayload &data) {
   data.put(event_keys::DIP_MV, e.dip_mv);
   data.put(event_keys::SUPPLY_MV, e.supply_mv);
   if (e.reason != nullptr && e.reason[0] != '\0') {
@@ -487,175 +433,71 @@ inline void populate_event_payload(const PowerFaultEvent &e, StaticEventPayload<
   }
 }
 
-template <size_t N>
-inline void populate_event_payload(const BusLinkEvent &e, StaticEventPayload<N> &data) {
-  data.put(event_keys::POLARITY_INVERTED, e.polarity_inverted ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE);
-  data.put(event_keys::REASON, e.reason ? e.reason : "");
-  if (e.bus_status != nullptr && e.bus_status[0] != '\0') {
-    data.put(event_keys::BUS_STATUS, e.bus_status);
-  }
-}
-
-template <size_t N>
-inline void populate_event_payload(const OtaTrialStartedEvent &e, StaticEventPayload<N> &data) {
+inline void populate_event_payload(const OtaTrialStartedEvent &e, EventPayload &data) {
   data.put(event_keys::SLOT, (!e.slot.empty()) ? e.slot.c_str() : event_defaults::SLOT_OTA_1);
   data.put(event_keys::VERSION, (!e.version.empty()) ? e.version.c_str() : event_defaults::UNKNOWN);
   data.put(event_keys::PROBATION_S, static_cast<uint32_t>(e.probation_s));
   data.put(event_keys::BOOT_COUNT, e.boot_count);
 }
 
-template <size_t N>
-inline void populate_event_payload(const SafeRecoveryEnteredEvent &e, StaticEventPayload<N> &data) {
+inline void populate_event_payload(const SafeRecoveryEnteredEvent &e, EventPayload &data) {
   data.put(event_keys::SLOT, (!e.slot.empty()) ? e.slot.c_str() : event_defaults::SLOT_OTA_0);
   data.put(event_keys::UNSTABLE_BOOTS, e.unstable_boots);
   data.put(event_keys::RESET_REASON, (!e.reset_reason.empty()) ? e.reset_reason.c_str() : event_defaults::BOOTLOOP_DETECTED);
-  data.put(event_keys::BUS_SUPPRESSED, e.bus_suppressed ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE);
+  data.put(event_keys::BUS_SUPPRESSED, e.bus_suppressed);
 }
 
-template <size_t N>
-inline void populate_event_payload(const SafeRecoveryClearedEvent &e, StaticEventPayload<N> &data) {
+inline void populate_event_payload(const SafeRecoveryClearedEvent &e, EventPayload &data) {
   data.put(event_keys::SLOT, (!e.slot.empty()) ? e.slot.c_str() : event_defaults::SLOT_OTA_0);
   data.put(event_keys::UPTIME_S, e.uptime_s);
 }
 
-template <size_t N>
-inline void populate_event_payload(const OtaRejectedEvent &e, StaticEventPayload<N> &data) {
+inline void populate_event_payload(const OtaRejectedEvent &e, EventPayload &data) {
   data.put(event_keys::REASON, (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN);
   data.put(event_keys::FOUND_BRAND, (!e.found_brand.empty()) ? e.found_brand.c_str() : event_defaults::UNKNOWN);
   data.put(event_keys::RUNNING_BRAND, (!e.running_brand.empty()) ? e.running_brand.c_str() : event_defaults::UNKNOWN);
-  data.put(event_keys::AFTER_REBOOT, e.after_reboot ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE);
+  data.put(event_keys::AFTER_REBOOT, e.after_reboot);
 }
 
-template <size_t N>
-inline void populate_event_payload(const OtaFailedEvent &e, StaticEventPayload<N> &data) {
+inline void populate_event_payload(const OtaFailedEvent &e, EventPayload &data) {
   data.put(event_keys::STAGE, (!e.stage.empty()) ? e.stage.c_str() : event_defaults::UNKNOWN);
   data.put(event_keys::REASON, (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN);
   if (e.has_progress) {
-    data.put(event_keys::PROGRESS_PCT, static_cast<uint32_t>(e.progress_pct));
+    data.put(event_keys::PROGRESS_PCT, e.progress_pct);
   }
 }
 
-template <size_t N>
-inline void populate_event_payload(const OtaSlotSwapInitiatedEvent &e, StaticEventPayload<N> &data) {
+inline void populate_event_payload(const OtaSlotSwapInitiatedEvent &e, EventPayload &data) {
   data.put(event_keys::FROM_SLOT, (e.from_slot && e.from_slot[0]) ? e.from_slot : event_defaults::SLOT_OTA_0);
   data.put(event_keys::TARGET_SLOT, (e.target_slot && e.target_slot[0]) ? e.target_slot : event_defaults::SLOT_OTA_1);
   data.put(event_keys::TARGET_VERSION, (e.target_version && e.target_version[0]) ? e.target_version : event_defaults::UNKNOWN);
 }
 
-template <size_t N>
-inline void populate_event_payload(const FirmwareChangedEvent &e, StaticEventPayload<N> &data) {
-  data.put(event_keys::KIND, e.kind.c_str());
-  if (e.has_from) {
-    data.put(event_keys::FROM_BRAND, e.from_brand.c_str());
-    data.put(event_keys::FROM_VERSION, e.from_version.c_str());
-    data.put(event_keys::FROM_COMMIT, e.from_commit.c_str());
-    data.put(event_keys::FROM_SHA, e.from_sha.c_str());
-  }
-  data.put(event_keys::SLOT, e.slot.c_str());
-}
-
-template <size_t N>
-inline void populate_event_payload(const RecipeClearedEvent &e, StaticEventPayload<N> &data) {
-  data.put(event_keys::BRAND, (!e.brand.empty()) ? e.brand.c_str() : event_defaults::UNKNOWN);
-  data.put(event_keys::REASON, (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN);
-}
-
-inline void populate_event_payload(const OtaRollbackEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::FAILED_SLOT] = (!e.failed_slot.empty()) ? e.failed_slot.c_str() : event_defaults::SLOT_OTA_1;
-  data[event_keys::FAILED_VER] = (!e.failed_ver.empty()) ? e.failed_ver.c_str() : event_defaults::UNKNOWN;
-  data[event_keys::REVERTED_SLOT] = (!e.reverted_slot.empty()) ? e.reverted_slot.c_str() : event_defaults::SLOT_OTA_0;
-  data[event_keys::REASON] = (!e.reason.empty()) ? e.reason.c_str() : event_defaults::BOOTLOOP_DETECTED;
-  data[event_keys::ROLLBACK_COUNT] = std::to_string(e.rollback_count);
-}
-
-inline void populate_event_payload(const StabilityQualifiedEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::SLOT] = (!e.active_slot.empty()) ? e.active_slot.c_str() : event_defaults::SLOT_OTA_0;
-  data[event_keys::UPTIME_S] = std::to_string(e.uptime_ms / 1000);
-  data[event_keys::REASON] = (!e.reason.empty()) ? e.reason.c_str() : "probation_passed";
-  if (!e.wifi_gate.empty()) {
-    data[event_keys::WIFI_GATE] = e.wifi_gate.c_str();
-  }
-}
-
-inline void populate_event_payload(const SlotSwapRefusedEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::REASON] = (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN;
-}
-
-inline void populate_event_payload(const ProfileMismatchEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::EXPECTED] = (!e.expected.empty()) ? e.expected.c_str() : event_defaults::UNKNOWN;
-  data[event_keys::DETECTED] = (!e.detected.empty()) ? e.detected.c_str() : event_defaults::UNKNOWN;
-}
-
-inline void populate_event_payload(const PowerFaultEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::DIP_MV] = std::to_string(e.dip_mv);
-  data[event_keys::SUPPLY_MV] = std::to_string(e.supply_mv);
+inline void populate_event_payload(const BusStatusEvent &e, EventPayload &data) {
+  data.put(event_keys::STATUS, e.status);
+  data.put(event_keys::PREVIOUS, e.previous);
+  data.put(event_keys::HVAC_ONLINE, e.hvac_online);
+  data.put(event_keys::LATENCY_MS, e.latency_ms);
   if (e.reason != nullptr && e.reason[0] != '\0') {
-    data[event_keys::REASON] = e.reason;
+    data.put(event_keys::REASON, e.reason);
   }
 }
 
-inline void populate_event_payload(const BusLinkEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::POLARITY_INVERTED] = e.polarity_inverted ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE;
-  data[event_keys::REASON] = e.reason ? e.reason : "";
-  if (e.bus_status != nullptr && e.bus_status[0] != '\0') {
-    data[event_keys::BUS_STATUS] = e.bus_status;
-  }
+inline void populate_event_payload(const RecipeChangedEvent &e, EventPayload &data) {
+  data.put(event_keys::SOURCE, e.source.c_str());
+  write_recipe_state({e.recipe.c_str(), e.recipe_src.c_str(), e.recipe_ovr, e.uart_cfg, e.baud}, data);
+  data.put(event_keys::PERSISTED, e.persisted);
 }
 
-inline void populate_event_payload(const OtaTrialStartedEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::SLOT] = (!e.slot.empty()) ? e.slot.c_str() : event_defaults::SLOT_OTA_1;
-  data[event_keys::VERSION] = (!e.version.empty()) ? e.version.c_str() : event_defaults::UNKNOWN;
-  data[event_keys::PROBATION_S] = std::to_string(e.probation_s);
-  data[event_keys::BOOT_COUNT] = std::to_string(e.boot_count);
+inline void populate_event_payload(const TrialExtendedEvent &e, EventPayload &data) {
+  data.put(event_keys::SLOT, (!e.slot.empty()) ? e.slot.c_str() : event_defaults::SLOT_OTA_1);
+  data.put(event_keys::REASON, (!e.reason.empty()) ? e.reason.c_str() : "wifi_waiting");
+  data.put(event_keys::WIFI_GATE, (!e.wifi_gate.empty()) ? e.wifi_gate.c_str() : "no_evidence");
+  data.put(event_keys::CEILING_S, e.ceiling_s);
 }
 
-inline void populate_event_payload(const SafeRecoveryEnteredEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::SLOT] = (!e.slot.empty()) ? e.slot.c_str() : event_defaults::SLOT_OTA_0;
-  data[event_keys::UNSTABLE_BOOTS] = std::to_string(e.unstable_boots);
-  data[event_keys::RESET_REASON] = (!e.reset_reason.empty()) ? e.reset_reason.c_str() : event_defaults::BOOTLOOP_DETECTED;
-  data[event_keys::BUS_SUPPRESSED] = e.bus_suppressed ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE;
-}
-
-inline void populate_event_payload(const SafeRecoveryClearedEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::SLOT] = (!e.slot.empty()) ? e.slot.c_str() : event_defaults::SLOT_OTA_0;
-  data[event_keys::UPTIME_S] = std::to_string(e.uptime_s);
-}
-
-inline void populate_event_payload(const OtaRejectedEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::REASON] = (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN;
-  data[event_keys::FOUND_BRAND] = (!e.found_brand.empty()) ? e.found_brand.c_str() : event_defaults::UNKNOWN;
-  data[event_keys::RUNNING_BRAND] = (!e.running_brand.empty()) ? e.running_brand.c_str() : event_defaults::UNKNOWN;
-  data[event_keys::AFTER_REBOOT] = e.after_reboot ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE;
-}
-
-inline void populate_event_payload(const OtaFailedEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::STAGE] = (!e.stage.empty()) ? e.stage.c_str() : event_defaults::UNKNOWN;
-  data[event_keys::REASON] = (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN;
-  if (e.has_progress) {
-    data[event_keys::PROGRESS_PCT] = std::to_string(e.progress_pct);
-  }
-}
-
-inline void populate_event_payload(const OtaSlotSwapInitiatedEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::FROM_SLOT] = (e.from_slot && e.from_slot[0]) ? e.from_slot : event_defaults::SLOT_OTA_0;
-  data[event_keys::TARGET_SLOT] = (e.target_slot && e.target_slot[0]) ? e.target_slot : event_defaults::SLOT_OTA_1;
-  data[event_keys::TARGET_VERSION] = (e.target_version && e.target_version[0]) ? e.target_version : event_defaults::UNKNOWN;
-}
-
-inline void populate_event_payload(const FirmwareChangedEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::KIND] = e.kind.c_str();
-  if (e.has_from) {
-    data[event_keys::FROM_BRAND] = e.from_brand.c_str();
-    data[event_keys::FROM_VERSION] = e.from_version.c_str();
-    data[event_keys::FROM_COMMIT] = e.from_commit.c_str();
-    data[event_keys::FROM_SHA] = e.from_sha.c_str();
-  }
-  data[event_keys::SLOT] = e.slot.c_str();
-}
-
-inline void populate_event_payload(const RecipeClearedEvent &e, std::map<std::string, std::string> &data) {
-  data[event_keys::BRAND] = (!e.brand.empty()) ? e.brand.c_str() : event_defaults::UNKNOWN;
-  data[event_keys::REASON] = (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN;
+inline void populate_event_payload(const VerboseDebugChangedEvent &e, EventPayload &data) {
+  data.put(event_keys::ENABLED, e.enabled);
 }
 
 // ==============================================================================
@@ -664,7 +506,7 @@ inline void populate_event_payload(const RecipeClearedEvent &e, std::map<std::st
 
 // Idiomatic C++ functional delegates (used by Core coordinator & peer listeners)
 using BusFrameCallback           = std::function<void(const BusFrameEvent &event)>;
-using BusLinkCallback            = std::function<void(const BusLinkEvent &event)>;
+using BusStatusCallback          = std::function<void(const BusStatusEvent &event)>;
 using HvacOnlineCallback         = std::function<void(const HvacOnlineEvent &event)>;
 using WifiConnectedCallback      = std::function<void(const WifiConnectedEvent &event)>;
 using StabilityQualifiedCallback = std::function<void(const StabilityQualifiedEvent &event)>;

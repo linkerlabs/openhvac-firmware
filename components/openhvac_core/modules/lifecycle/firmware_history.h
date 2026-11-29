@@ -7,8 +7,6 @@
 namespace esphome {
 namespace openhvac_core {
 
-struct FirmwareChangedEvent;
-
 // ==============================================================================
 // Firmware history: "what ran on this device before the image that is running now?"
 //
@@ -18,8 +16,10 @@ struct FirmwareChangedEvent;
 //   3. FirmwareHistory                          (one NVS u64: which image did this device already handle?)
 //
 // Design: the OTHER OTA slot always holds the previous firmware, so every "from" detail is read from that slot's headers.
-// NVS only remembers the SHA stamp of the image that last ran, so a one-shot event (update, rollback, ...) is reported
-// once and never repeated on later boots. There is no record, no version byte, no CRC: never add record versioning.
+// NVS only remembers the SHA stamp of the last image whose change Home Assistant RECEIVED (WP-ID-1b: the stamp is written
+// when `device_boot` is delivered, not at boot), so a change is reported at least once (an undelivered one is reported
+// again on the next boot) and never repeated after delivery. There is no record, no version byte, no CRC: never add
+// record versioning.
 // ==============================================================================
 
 constexpr size_t FW_BRAND_LEN = 16;
@@ -97,9 +97,15 @@ bool is_new_image_since_last_boot(const uint64_t *stored_stamp, const FirmwareId
 
 // `stored_stamp` is the NVS value (nullptr = the key does not exist). `other_slot` is the OpenHVAC image in the other OTA
 // slot (nullptr = empty or foreign). Read the other slot only when is_new_image_since_last_boot() is true.
+// `rolled_back` is "an UNREPORTED rollback" (SystemLifecycle::is_rollback_unreported(): the rollback was detected and
+// `device_boot` has not delivered it yet), `manual_revert` "an unreported user swap" (RTC note, cleared at delivery).
+// Both stay true on every boot until `device_boot` is delivered, so an undelivered rollback / revert is classified the
+// same way again on the next boot instead of turning into update / downgrade / rebuild. After delivery they are false.
 // Rule order, first match wins:
-//   1. stored stamp == running stamp  -> NONE          (already handled: rollback/revert are NOT reported again)
-//   2. rolled_back                    -> ROLLBACK      (from = the failed image in the other slot)
+//   1. rolled_back                    -> ROLLBACK      (from = the failed image in the other slot; also when the stored
+//                                                       stamp already equals the running one: the failed trial image never
+//                                                       delivered its own device_boot, so it never moved the stamp)
+//   2. stored stamp == running stamp  -> NONE          (already handled; `none` stays `none`)
 //   3. manual_revert                  -> REVERT        (from = the image the user left, in the other slot)
 //   4. no other-slot image            -> FIRST_INSTALL (nothing known that ran before)
 //   5. brand differs                  -> BRAND_SWITCH  (wins even if the version differs too)
@@ -150,9 +156,6 @@ struct FirmwareHistorySnapshot {
 // The firmware that is running now: brand, version, commit and build time from the build's own macros.
 FirmwareIdentity running_firmware_identity();
 
-// Event for Home Assistant. `slot` is the slot that is running now.
-FirmwareChangedEvent build_firmware_changed_event(const FirmwareChange &change, const char *running_slot);
-
 // One-line texts for the boot banner, e.g. "update from hisense 0.1.0-alpha.5 (abc1234)" / "first install" / "none" and
 // "ota_0 bootable mitsubishi 0.1.0-alpha.6 (c71e371)" / "ota_0 inspection pending". Always NUL-terminated within `cap`.
 // Only the first 8 hex chars of the SHA are shown (the short form the banner prints as "Firmware Build SHA").
@@ -188,7 +191,8 @@ class FirmwareHistory {
   bool load_last_stamp(uint64_t &out);
 
   // Stores the running image's stamp. Writes only when it differs from `stored` (nullptr = no key), so a normal reboot
-  // never touches flash. Returns true if it wrote.
+  // never touches flash. Returns true if it wrote. Called when Home Assistant has received `device_boot` (WP-ID-1b), once
+  // per delivered change, never per connect.
   bool remember_running(const FirmwareIdentity &running, const uint64_t *stored);
 
  private:

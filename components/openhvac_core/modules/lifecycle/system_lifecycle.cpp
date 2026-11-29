@@ -134,7 +134,12 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
     // Hand-over notes written by the previous boot (possibly of another image) must survive the image change:
     // a manual revert and an OTA rejection are exactly the cases where the next boot runs a different image.
     const bool had_notes = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC);
+    // revert_pending: 1 (requested by the swap) becomes 2 (applied to this image, awaiting delivery); a 2 written by an
+    // earlier image belongs to that image and is dropped. Anything else is garbage from an older layout.
     const uint32_t prev_revert_pending = had_notes ? s_system_rtc.revert_pending : 0;
+    // trial_seen / rollback_counted are appended fields: an RTC written by an older image holds garbage there.
+    const uint32_t prev_trial_seen = (had_notes && s_system_rtc.trial_seen == 1) ? 1 : 0;
+    const uint32_t prev_rollback_counted = (had_notes && s_system_rtc.rollback_counted == 1) ? 1 : 0;
     const uint32_t prev_rejection_pending = had_notes ? s_system_rtc.rejection_pending : 0;
     char prev_rejection_reason[sizeof(s_system_rtc.rejection_reason)] = {};
     char prev_rejection_brand[sizeof(s_system_rtc.rejection_found_brand)] = {};
@@ -155,12 +160,17 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
     s_system_rtc.rollback_count = prev_rollback_count;
     s_system_rtc.pending_alert = prev_pending_alert;
     s_system_rtc.last_fail_reset_code = prev_fail_code;
-    s_system_rtc.revert_pending = (prev_revert_pending == 1) ? 1 : 0;
+    s_system_rtc.revert_pending = (prev_revert_pending == 1) ? 2 : 0;
+    s_system_rtc.trial_seen = prev_trial_seen;
+    s_system_rtc.rollback_counted = prev_rollback_counted;
     s_system_rtc.rejection_pending = (prev_rejection_pending == 1) ? 1 : 0;
     memcpy(s_system_rtc.rejection_reason, prev_rejection_reason, sizeof(prev_rejection_reason));
     memcpy(s_system_rtc.rejection_found_brand, prev_rejection_brand, sizeof(prev_rejection_brand));
   } else {
     // Normal warm restart, crash recovery, or watchdog reboot of the same firmware image.
+    if (s_system_rtc.trial_seen > 1) s_system_rtc.trial_seen = 0;
+    if (s_system_rtc.rollback_counted > 1) s_system_rtc.rollback_counted = 0;
+    if (s_system_rtc.revert_pending > 2) s_system_rtc.revert_pending = 0;
     s_system_rtc.boot_count++;
     if (this->reset_info_.reason == ESP_RST_BROWNOUT) {
       s_system_rtc.brownout_count++;
@@ -175,6 +185,7 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
   }
 
   bool is_trial = false;
+  bool otadata_trial = false;  // the running image is PENDING_VERIFY / NEW in otadata (not just the RTC latch of a swap)
 #ifdef USE_ESP32
   // 1. Inspect running partition OTA state directly from otadata
   const esp_partition_t *running = esp_ota_get_running_partition();
@@ -186,6 +197,7 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
   // Check if current boot is an active post-OTA maiden flight awaiting verification
   if (ota_state == ESP_OTA_IMG_PENDING_VERIFY || ota_state == ESP_OTA_IMG_NEW) {
     is_trial = true;
+    otadata_trial = true;
   }
 #endif
   if (OtaSlotManager::is_trial_active()) {
@@ -218,8 +230,14 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
   // the FIRST reset of any kind, so a trial image never gets a second boot and there is nothing to count here. A rollback
   // is detected on the boot of the OLD image, from the RTC alert (a qualification failure the trial image wrote itself) or
   // from otadata (the other slot is INVALID / ABORTED) for a new image: reason "reset_during_trial" when no RTC alert.
-  RollbackDetectionResult rb = OtaSlotManager::detect_rollback(image_is_new);
+  RollbackDetectionResult rb = OtaSlotManager::detect_rollback(image_is_new, otadata_trial, is_fresh_image);
   this->rollback_count_ = OtaSlotManager::get_rollback_count();
+  this->rollback_unreported_ = rb.has_rolled_back && rb.unreported;
+  this->trial_extended_sent_ = false;
+  if (is_trial) {
+    // A reset before the commit means the bootloader rolls this image back; the boot of the old image finds this flag.
+    OtaSlotManager::mark_trial_boot();
+  }
   if (rb.has_rolled_back) {
     this->ota_state_.is_rolled_back = true;
     this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
@@ -308,6 +326,18 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
           this->state_ = LifecycleState::ROLLBACK_TRIGGERED;
         }
         // Non-critical (Wi-Fi not connected yet, or no evidence at the ceiling): stays on trial; commits as soon as Wi-Fi works.
+        // Once per trial, the first time the probation passed without a commit, tell Home Assistant it will take longer.
+        if (failure != QualificationFailureReason::NONE && !is_critical_qualification_failure(failure) &&
+            !this->trial_extended_sent_) {
+          this->trial_extended_sent_ = true;
+          if (this->trial_extended_callback_) {
+            TrialExtendedEvent ext;
+            ext.slot = OtaSlotManager::get_running_partition_name();
+            ext.wifi_gate = wifi_gate_verdict_to_str(m.wifi_gate);
+            ext.ceiling_s = static_cast<uint16_t>(ota_constants::EXTENDED_PROBATION_MAX_MS / 1000);
+            this->trial_extended_callback_(ext);
+          }
+        }
       }
     }
   }
@@ -442,10 +472,19 @@ bool SystemLifecycle::seal_trial_for_ota(uint32_t uptime_ms) {
   if (this->stability_callback_) {
     StabilityQualifiedEvent evt{uptime_ms, OtaSlotManager::get_running_partition_name()};
     evt.reason = this->seal_reason_;
+    // The live verdict: wifi_verdict_ is only set when the probation is evaluated (at 30 s), so an update that starts
+    // earlier would otherwise report `no_evidence` while Wi-Fi is connected.
+    this->wifi_verdict_ = this->live_wifi_verdict();
     evt.wifi_gate = wifi_gate_verdict_to_str(this->wifi_verdict_);
     this->stability_callback_(evt);
   }
   return true;
+}
+
+WifiGateVerdict SystemLifecycle::live_wifi_verdict() const {
+  WifiGateEvidence ev = WifiGateObserver::snapshot(this->wifi_connected_last_ || this->wifi_boot_.assoc_ms > 0);
+  ev.ota_transport_ok = BootQualifier::is_ota_ready_now();
+  return evaluate_wifi_gate(ev);
 }
 
 uint16_t SystemLifecycle::get_trial_remaining_s(uint32_t now_ms) const {

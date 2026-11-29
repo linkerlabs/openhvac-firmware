@@ -19,7 +19,7 @@ static constexpr const char *LEGACY_PROJECT_NAME    = "linkerlabs.openhvac";
 // ==============================================================================
 // Must equal "contract_version" in contract/ha_contract.json (tests/test_ha_contract.py
 // enforces it). Bump on breaking changes to services, telemetry keys or event payloads.
-static constexpr uint16_t HA_CONTRACT_VERSION = 1;
+static constexpr uint16_t HA_CONTRACT_VERSION = 2;
 
 // ==============================================================================
 // Network & Protocol Port Definitions
@@ -47,7 +47,7 @@ static constexpr uint32_t FAULT_DEBOUNCE_MS        = 1000;   // 1s debounce hyst
 // Event Egress Rate Limiting & Debouncing Cadences (Milliseconds)
 static constexpr uint32_t DEFAULT_EGRESS_DEBOUNCE_MS = 1000;  // 1s fallback cooldown for rate limiters
 static constexpr uint32_t POWER_FAULT_DEBOUNCE_MS    = 2000;  // 2s rate limit on power fault events
-static constexpr uint32_t BUS_LINK_DEBOUNCE_MS       = 1000;  // 1s rate limit on HVAC bus link events
+static constexpr uint32_t BUS_STATUS_DEBOUNCE_MS     = 1000;  // 1s rate limit on HVAC bus status events (leading edge immediate, latest wins)
 }  // namespace timeouts
 
 // ==============================================================================

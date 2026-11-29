@@ -4,7 +4,8 @@
 > API services, telemetry slices, events, native entities, the mDNS record and the `openhvac_core:` YAML options.
 > Behavior behind each item is in the module specs linked per row. Source of truth: `yaml/services/common.yaml`,
 > `yaml/services/core.yaml`, `components/openhvac_core/__init__.py`, `modules/telemetry/telemetry_dispatcher.h`,
-> `modules/events/openhvac_events.h`.
+> `modules/events/openhvac_events.h`, `modules/telemetry/field_groups.h`, `modules/telemetry/device_boot.h`.
+> Contract version **2** (`contract/ha_contract.json`, WP-ID-1b).
 
 ---
 
@@ -31,13 +32,17 @@ Each slice is serialized into a fixed stack buffer (no heap). Unknown subpaths r
 
 | `subpath` | Fields | Intended use |
 | :--- | :--- | :--- |
-| `static` | `brand, firmware_version, commit, branch, hvac_integration, [hvac_lib_version], recipe_caps, board_name, board_rev, hw_sku, identity_status, [auth_sig], identity_source, [rev_conflict], mfg_batch, adc_divider, v_cold_mv, [v_post_rf_mv], reset_reason, boot_count, build_time` | Once per connection |
+| `static` | `brand, firmware_version, commit, branch, hvac_integration, [hvac_lib_version], recipe_caps, contract_version, board_name, board_rev, hw_sku, identity_status, [auth_sig], identity_source, [rev_conflict], mfg_batch, adc_divider, v_cold_mv, [v_post_rf_mv], reset_reason, boot_count, build_time` | Diagnostics and the support report only: `device_boot` (§3) carries what HA needs at every connect |
 | `live` | `supply_voltage, voltage_dip_mv, peak_noise_mv, power_status, power_fault, bus_status, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, recipe, recipe_src, recipe_ovr, uart_cfg, baud, official_build, [free_heap_kb, min_heap_kb, free_block_kb, heap_frag_pct], [internal_temp_c], wifi_rssi, uptime_s` | Periodic poll (1 s focused, 5 s eco) |
 | `ota` | `flash_status, running_slot, firmware_version, commit, [trial_remaining_s], fail_reason, [failed_slot], [failed_ver], [rollback_cnt], official_build, rollback_pending, trial_active, [seal_reason], [wifi_gate, wifi_aps, wifi_own_ssid, wifi_last_reason], uptime_s` | During updates |
 | `power` | `power_status, supply_voltage, voltage_dip_mv, peak_noise_mv, power_fault, v_cold_mv, [v_post_rf_mv], adc_divider` | On demand |
 | `bus` | `bus_status, recipe, recipe_src, recipe_ovr, uart_cfg, baud, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, fifo_overflows, break_detects` | On demand |
-| `system` | `boot_count, brownouts, unstable_boots, reset_reason, profile_mismatch, [heap fields], [internal_temp_c], wifi_rssi, uptime_s` | On demand |
-| `history` | `prev_slot, prev_status, [prev_brand, prev_version, prev_commit, prev_sha, prev_built, prev_official], last_change, [changed_from_brand, changed_from_version, changed_from_commit, changed_from_sha], recipe_cleared` | On demand (device page, after a change) |
+| `system` | `boot_count, brownouts, unstable_boots, reset_reason, profile_mismatch, verbose_debug, [heap fields], [internal_temp_c], wifi_rssi, uptime_s` | On demand |
+| `history` | `prev_slot, prev_status, [prev_brand, prev_version, prev_commit, prev_sha, prev_built, prev_official], last_change, [changed_from_brand, changed_from_version, changed_from_commit, changed_from_sha], recipe_cleared` | On demand (diagnostics; the normal path is `device_boot`, which carries the same `prev_*` and the change) |
+
+The slices share their field writers with the events (`modules/telemetry/field_groups.h`: recipe state, capabilities, boot facts, bus verdict,
+other slot, OTA state), so a telemetry key and the same event key cannot drift. `ota`, `history` and `static` are pull-on-demand views for
+diagnostics; the normal OTA path is push-first (§3). `verbose_debug` is RAM state (false after every reboot).
 
 Fields in brackets are omitted when empty or unavailable. Writer budgets: `static` and `live` 640 B, others 512 B. `recipe_caps` bit0 = layered recipes. `uart_cfg` is the effective line profile (bit0 inv_rx, bit1 inv_tx, bit2-3 parity, bit4 2 stop bits); `recipe_ovr` is the override mask (bit0 baud .. bit4 inv_tx). `polarity_reversed` comes from break-detect only.
 
@@ -50,7 +55,7 @@ Fields in brackets are omitted when empty or unavailable. Writer budgets: `stati
 | `trial_active` | `true` while the running image is on OTA probation (update entity and the revert button should be disabled), else `false` |
 | `seal_reason` | How the image was sealed VALID (present once sealed on a trial boot): `probation_passed`, `ota_started`, `router_absent`, `credentials_changed`, `setup_ap_ok` |
 | `wifi_gate` | Wi-Fi gate verdict of the probation (present on trial boots): `connected`, `credentials_changed`, `router_absent`, `setup_ap_ok`, `wifi_cannot_associate`, `no_evidence`; with `wifi_aps` (APs in the latest scan), `wifi_own_ssid` (own SSID listed) and `wifi_last_reason` (last disconnect reason code) |
-| `bus_status` | `boot_grace`, `synced`, `cable_disconnected`, `polarity_inverted`, `noisy`, `parity_error`, `protocol_mismatch`. The `bus_connected`/`bus_disconnected` events also carry `reason` values `active`, `bus_silent`, `timeout`, `framing_fault` |
+| `bus_status` | `boot_grace`, `synced`, `cable_disconnected`, `polarity_inverted`, `noisy`, `parity_error`, `protocol_mismatch`. The `bus_status_changed` event also carries `reason` values `active`, `bus_silent`, `timeout`, `framing_fault` (the old `bus_status=timeout` variant is gone: `status=cable_disconnected` with `reason=timeout`) |
 | `power_status` | `nominal`, `rf_sag_warning`, `brownout_risk` (rail states: `undervoltage`, `overvoltage`, `unpowered`, `sensor_floating`) |
 | `identity_status` | `unknown_revision` (board revision newer than the firmware table), `signed` (signature bytes present, not verified on device), `unsigned` |
 
@@ -58,33 +63,85 @@ Fields in brackets are omitted when empty or unavailable. Writer budgets: `stati
 
 ## 3. Events
 
-Fired as `esphome.openhvac_event` with `mac` and `event` plus per-event fields; full catalogue, delivery policy (latched or
-debounced) and payloads in [`events_and_status_led.md`](events_and_status_led.md) §2.2:
-`ota_rollback`, `flash_stability_sealed`, `ota_trial_started`, `safe_recovery_entered`, `safe_recovery_cleared`,
-`ota_slot_swap_initiated`, `slot_swap_refused` (`reason`: `trial_active` | `inactive_slot_invalid` | `image_verify_failed`; immediate. `image_verify_failed` follows `ota_slot_swap_initiated`: the board stays up, no reboot comes), `power_fault_triggered`, `power_fault_cleared`, `bus_connected`, `bus_disconnected`, `profile_mismatch`,
-`ota_rejected` (now also re-sent after the reboot with `after_reboot: true`), `firmware_changed`, `recipe_cleared`, `ota_failed`
-(immediate, fire-and-forget: `stage` = `auth` | `prepare` | `write` | `verify` | `finish` | `unknown`, `reason` = short code, `[progress_pct]`;
-from ESPHome's `OTA_ERROR`, so it covers HA, CLI and web OTA; the connection usually dies with the transfer, so it may never arrive).
+Fired as `esphome.openhvac_event` with `mac` and `event` plus per-event fields; full catalogue, delivery policy and payloads
+in [`events_and_status_led.md`](events_and_status_led.md) §2.2. **Contract version 2** (WP-ID-1b): `device_boot`, `bus_status_changed`,
+`recipe_changed`, `verbose_debug_changed` and `trial_extended` are new; `firmware_changed`, `bus_connected`, `bus_disconnected` and
+`recipe_cleared` are removed (no aliases); `profile_mismatch.expected` is now `newest_known`.
 
-Delivery order (WP-ID-1a). Latched events that were pending when HA subscribed arrive in chronological order: `ota_rollback`,
-`safe_recovery_entered`, `firmware_changed`, `ota_trial_started`, `profile_mismatch`, `ota_rejected`, `flash_stability_sealed`,
-`recipe_cleared`. `bus_connected` / `bus_disconnected` are sent once per bus state transition (`bus_connected` has `reason=active`;
-the former second event with `reason=hvac_online` is gone); an undelivered state is retried and the current one is sent when HA
-subscribes. The `values` lists in `contract/ha_contract.json` enumerate every `reason`, `kind`, `stage`, `bus_status`, slot and similar key.
+| Event | Policy | Keys (conditional in brackets) |
+| :--- | :--- | :--- |
+| `device_boot` | per connect: re-armed on EVERY API connect edge, always first, retried until a subscribed client received it | see below |
+| `ota_rollback` | latched | `failed_slot, failed_ver, reverted_slot, reason, rollback_count` |
+| `safe_recovery_entered` | latched | `slot, unstable_boots, reset_reason, bus_suppressed` |
+| `ota_trial_started` | latched | `slot, version, probation_s, boot_count` |
+| `profile_mismatch` | latched | `newest_known` (newest board revision this firmware has a profile for), `detected` |
+| `ota_rejected` | live: immediate; re-sent after the reboot (latched) with `after_reboot=true` | `reason, found_brand, running_brand, after_reboot` |
+| `trial_extended` | latched, once per trial, dropped by the seal | `slot, reason` (`wifi_waiting`), `wifi_gate`, `ceiling_s` (300) |
+| `flash_stability_sealed` | latched | `slot, uptime_s, reason, [wifi_gate]` |
+| `recipe_changed` | `source=service`/`reset`: immediate; `source=brand_switch`: latched | `source, recipe, recipe_src, recipe_ovr, uart_cfg, baud` (the effective state after the change), `persisted` |
+| `bus_status_changed` | debounced (1 s, leading edge immediate, latest wins), checked delivery | `status, previous` (the last status that reached HA, `boot_grace` at first), `hvac_online, latency_ms, [reason]` |
+| `verbose_debug_changed` | immediate | `enabled` |
+| `power_fault_triggered`, `power_fault_cleared` | debounced; `power_fault_cleared` only after a `power_fault_triggered` in this boot | `dip_mv, supply_mv, [reason]` |
+| `safe_recovery_cleared`, `ota_slot_swap_initiated` | immediate | unchanged |
+| `slot_swap_refused` | immediate | `reason`: `trial_active` \| `inactive_slot_invalid` \| `image_verify_failed` (follows `ota_slot_swap_initiated`: the board stays up, no reboot comes) |
+| `ota_failed` | immediate, fire-and-forget | `stage` (`auth`, `prepare`, `write`, `verify`, `finish`, `unknown`), `reason`, `[progress_pct]`; from ESPHome's `OTA_ERROR`, covers HA, CLI and web OTA; the connection usually dies with the transfer, so it may never arrive |
 
-`flash_stability_sealed` now carries `reason` (`probation_passed`, `ota_started`, `router_absent`, `credentials_changed`, `setup_ap_ok`) and, when known, `wifi_gate`.
-`ota_rollback.reason` adds `reset_during_trial` (no RTC alert: the trial image was reset and the bootloader rolled it back) and
-`wifi_cannot_associate`; the event now survives a reboot until it was actually delivered to the API client (the RTC alert is cleared on delivery, not on detection).
+### `device_boot`
 
-`history` and `firmware_changed` tell Home Assistant what is installed in the other slot and what changed at this boot
-(`kind`: `first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`). `prev_status` is
-`bootable`, `empty`, `invalid` or `condemned` (never `pending` on the wire any more: the other slot is inspected in `setup()`, before the
-first connection, so HA needs no `history` re-poll for it). `bootable` is a
-headers-only verdict (OpenHVAC headers valid and otadata not `ABORTED` / `INVALID`), not a full image verification; the
-image is fully verified only when a swap is requested; the `prev_*` details
-exist only when the other slot holds an OpenHVAC image. `recipe_cleared` (history telemetry) is always present and says whether this boot's image commit erased a saved recipe of another
-brand; the same fact is the separate `recipe_cleared` event (`brand`, `reason: brand_switch`). Every key is optional
-for older firmware. Spec: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) §3.5; OTA probation, Wi-Fi gate, swap refusal and rollback reasons: §3.6 to §3.8.
+One flat map of strings (booleans `true`/`false`, integers decimal). `kind` is always present (`none` when nothing changed); a key
+in brackets exists only under its condition. 26 keys minimum, 39 maximum (including `mac` and `event`); WP-ID-1c adds the
+identity keys (up to 47, payload capacity 48).
+
+| Key | Meaning |
+| :--- | :--- |
+| `mac`, `event`, `boot_id` | `boot_id`: 16 lowercase hex chars, random per boot, RAM only (a reset, panic or OTA reboot always makes a new one) |
+| `contract_version`, `recipe_caps` | capabilities (bit0 LAYERED, bit1 UART_FORMAT) |
+| `brand, firmware_version, commit, slot, official_build, build_time` | the running image (`slot` `ota_0`/`ota_1`, `build_time` unix s) |
+| `kind`, `[from_brand, from_version, from_commit, from_sha]` | what this boot changed: `none`, `first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`; `from_*` only when `kind` has a previous image |
+| `recipe, recipe_src, recipe_ovr, uart_cfg, baud` | the effective recipe now |
+| `reset_reason, boot_count` | why / how often it booted |
+| `verbose_debug` | RAM state |
+| `bus_status, hvac_online` | the current bus verdict: no first poll needed |
+| `prev_slot, prev_status, [prev_brand, prev_version, prev_commit, prev_sha, prev_built, prev_official]` | the other OTA slot (`prev_status` `bootable`/`empty`/`invalid`/`condemned`, never `pending`; the details only when it holds an OpenHVAC image) |
+| `flash_status, trial_active, [trial_remaining_s], [seal_reason], [wifi_gate]` | OTA probation state, so HA needs no `ota` poll: `trial_remaining_s` only while the countdown runs, `seal_reason` once sealed, `wifi_gate` while a verdict exists |
+
+**`boot_id` and dedupe.** On `device_boot`, if (`mac`, `boot_id`) is new, do the one-shot work (logbook entry when `kind` is not
+`none`, revert / brand reconciliation, AC verdict check after `revert` / `rollback` / `brand_switch`) and store the last `boot_id`
+per `mac`; if it was seen (HA restart, Wi-Fi flap, second client), only refresh live state. `kind` is fixed for the boot.
+
+**At-least-once change reporting.** The firmware writes the firmware-history stamp (NVS `fw_history/last_sha`) only after
+`device_boot` was delivered to a client that subscribed to HA actions. A boot whose change was never delivered (reset before HA
+subscribed) reports the SAME change again on the next boot, with a new `boot_id`; HA must dedupe by `boot_id` and, for the
+logbook, by the (`kind`, `from_sha`, `commit`) it already showed. An undelivered rollback stays `rollback` (never turns into
+`update` / `downgrade` / `rebuild`); `none` stays `none`. Exception that is documented, not fixed: a power cut (RTC lost) before
+delivery turns an undelivered `revert` into the plain comparison of the two images.
+
+**`ota_rollback.rollback_count`** counts EVERY rollback since power-on (RTC RAM, lost on a power cut), including bootloader
+rollbacks (crash or reset during the trial, `reason=reset_during_trial`), not only a trial image that condemned itself. A rollback
+is counted exactly once however many reboots happen before it is delivered.
+
+Delivery order. When HA subscribes it receives `device_boot` first; only after it was delivered are the latches flushed, in
+chronological order: `ota_rollback`, `safe_recovery_entered`, `ota_trial_started`, `profile_mismatch`, `ota_rejected`,
+`trial_extended`, `flash_stability_sealed`, `recipe_changed` (`brand_switch`). `bus_status_changed` is sent once per bus transition;
+an undelivered state is retried and the current one is sent when HA subscribes. The `values` lists in
+`contract/ha_contract.json` enumerate every `reason`, `kind`, `status`, `stage`, slot and similar key.
+
+`flash_stability_sealed` carries `reason` (`probation_passed`, `ota_started`, `router_absent`, `credentials_changed`, `setup_ap_ok`) and,
+when known, `wifi_gate` (the live verdict even when the seal is early, for example `connected` for `ota_started` at 11 s).
+`ota_rollback.reason` includes `reset_during_trial` (no RTC alert: the trial image was reset and the bootloader rolled it back) and
+`wifi_cannot_associate`; the event survives a reboot until it was delivered to the API client (the RTC alert is cleared on delivery, not on detection).
+
+`recipe_changed source=brand_switch` is informational: the saved recipe of the previous brand was never applied (brand tag mismatch), so the
+effective recipe does not change and the UART is not reconfigured. A rejected `apply_hvac_recipe` emits nothing; `persisted=false` covers a failed NVS write after a
+successful live apply. `trial_extended` is sent once when the 30 s probation passed without a commit (Wi-Fi gate still waiting); after it
+HA waits for `flash_stability_sealed` or `ota_rollback`.
+
+`history` (telemetry) and the `device_boot` `kind` / `prev_*` keys tell Home Assistant what is installed in the other slot and what
+changed at this boot. `bootable` is a headers-only verdict (OpenHVAC headers valid and otadata not `ABORTED` / `INVALID`), not a full
+image verification; the image is fully verified only when a swap is requested. The `history` telemetry key `recipe_cleared` (always present) says
+whether this boot's image commit erased a saved recipe of another brand; the event for it is `recipe_changed source=brand_switch`.
+Spec: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) §3.5; OTA probation, Wi-Fi gate, swap refusal and rollback reasons: §3.6 to §3.8;
+the whole package: [`identity_and_events_wp_id1.md`](identity_and_events_wp_id1.md).
 
 ---
 

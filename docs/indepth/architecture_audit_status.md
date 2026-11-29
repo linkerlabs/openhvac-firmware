@@ -27,12 +27,12 @@ Legend: severity **H** (can brick or mislead operators), **M** (correctness or s
 
 | # | Finding | Status | Evidence now |
 | :---: | :--- | :---: | :--- |
-| Q-A1 | `std::map` built per event in `EventDispatcher::emit` | **Partial** | Payload is built in a bounded `StaticEventPayload<8>`, but `to_map()` still allocates a `std::map` (F-15) |
+| Q-A1 | `std::map` built per event in `EventDispatcher::emit` | **Done (WP-ID-1b)** | One shared `KvPayload<48>` member; `emit_event()` builds the API request straight from it (no `std::map`; the sink seams of the host tests build a map only when installed). `StaticEventPayload`, `to_map()` and the duplicate map overloads are deleted |
 | Q-A2 | `std::string` returns in identity and info queries | **Partial** | `get_short_sha(char*, size_t)` buffer overload exists; `HardwareIdentity` still holds `std::string` (F-16) |
 | Q-B1 | `log_uart_frame` buffer sizing under the 256 B nano limit | **Accepted** | 160-byte hex buffer plus bounded line; verbose mode is off by default and CN105 frames are at most 22 bytes. Revisit for any brand with larger frames |
 | Q-C1 | Magic numbers in `SystemEvaluator` and `StatusLedManager` | **Fixed** | `thresholds::MAX_FRAMING_ERRORS_NOISE`, `thresholds::RF_SAG_WARNING_MV`, `led_timings::RX_WINK_DURATION_MS` are used |
 | Q-P0 | RTC attribute collision, deprecated app-description call, duplicate qualification types | **Fixed** | `s_system_rtc` defined once as `RTC_NOINIT_ATTR`; `esp_app_get_description()` used; `BootQualificationMetrics` defined once in `boot_qualifier.h` |
-| Q-P3 | Zero-allocation event dispatch | **Partial** | See Q-A1 |
+| Q-P3 | Zero-allocation event dispatch | **Done (WP-ID-1b)** | See Q-A1; the one transient allocation is the request's key/value vector (about 16 B per entry) |
 
 ---
 
@@ -52,9 +52,9 @@ Legend: severity **H** (can brick or mislead operators), **M** (correctness or s
 | F-10 | L | OTA | **Resolved (2026-11-28, WP-OTA-1):** the bare `2` is gone with the dead "unstable boots during trial" rollback (see F-32); `UNSTABLE_BOOT_THRESHOLD` (3) only drives Safe Recovery | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) §3.8 |
 | F-11 | L | OTA | `LifecycleState::{PROVISIONING_CHECK, WIFI_CONNECTING, HVAC_DISCOVERY}` are never assigned | same §6 |
 | F-12 | L | OTA | `SystemLifecycle` and `OtaSlotManager` both write rollback fields; one `condemn_trial()` should own it | same §6 |
-| F-13 | L | OTA | `rollback_count` and `boot_count` are per power session (RTC_NOINIT), not lifetime | same §3.4, §6 |
+| F-13 | L | OTA | `rollback_count` and `boot_count` are per power session (RTC_NOINIT), not lifetime. WP-ID-1b: `rollback_count` now counts EVERY rollback (bootloader ones included), once | same §3.4, §6 |
 | F-14 | L | Events | `OpenHvacEventType::POLARITY_INVERTED` is never emitted | [`events_and_status_led.md`](events_and_status_led.md) §6 |
-| F-15 | L | Events | `to_map()` allocates per event; duplicate `populate_event_payload` overloads for map and static payload | same §6 |
+| F-15 | L | Events | **Fixed (WP-ID-1b):** `to_map()` and the duplicate `populate_event_payload` overloads are gone; one `KvPayload<48>` member and one overload per event | [`events_and_status_led.md`](events_and_status_led.md) §6 |
 | F-16 | L | Identity | `HardwareIdentity` allocates (`std::string` members); fixed buffers would match the zero-allocation direction | hardware doc §6 |
 | F-17 | L | Telemetry | `TelemetryStreamer::diag_` and `set_diag_server()` are now dead | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) §6 |
 | F-18 | L | Telemetry | Gated log/status lines during boot-log replay are counted, not replayed | same §2.3, §6 |

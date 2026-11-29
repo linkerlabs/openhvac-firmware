@@ -29,9 +29,12 @@ inline void simulate_rollback_incident(
     const std::string &failed_version = "v0.2.0",
     uint32_t rollback_count = 1,
     uint32_t fail_reset_code = 4) {
+  // The trial image condemned itself (alert + fail code) and was still on probation (trial_seen); the boot of the old
+  // image counts the rollback (WP-ID-1b), so the stored count is the one BEFORE this rollback.
   s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
   s_system_rtc.pending_alert = 1;
-  s_system_rtc.rollback_count = rollback_count;
+  s_system_rtc.trial_seen = 1;
+  s_system_rtc.rollback_count = rollback_count > 0 ? rollback_count - 1 : 0;
   s_system_rtc.last_fail_reset_code = fail_reset_code;
   s_system_rtc.fallback_address = (failed_slot == "ota_1") ? 0x00010000u : 0x00200000u;
 }

@@ -9,7 +9,10 @@
 // the OTA bench recorder (RP2040_HVAC_Jig doc 18) and the ESPHome-independent tools read them.
 //
 // Kinds (see docs/indepth/telemetry_and_diagnostics.md, "Lifecycle tokens"):
-//   [OPENHVAC:CHANGE]   every boot: what differs from the firmware that ran before (kind=none when nothing)
+//   [OPENHVAC:CHANGE]   every boot: what differs from the firmware that ran before (kind=none when nothing); the
+//                       `kind` of the `device_boot` event Home Assistant receives for this boot
+//   [OPENHVAC:DEVICE_BOOT] `device_boot` was DELIVERED to Home Assistant (once per API connect): boot_id, kind, and
+//                       stamped=1 on the delivery that wrote the firmware-history stamp (at most once per boot)
 //   [OPENHVAC:TRIAL]    the running image is on OTA probation
 //   [OPENHVAC:COMMIT]   the running image was sealed VALID (probation passed, or sealed because an OTA started)
 //   [OPENHVAC:ROLLBACK] this boot is the result of a rollback
@@ -26,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include "../events/openhvac_events.h"
+#include "../lifecycle/firmware_history.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -103,13 +107,22 @@ class Line {
 
 // ---- one formatter per kind; each returns the line length (0 when the buffer is unusable) ----
 
-inline size_t format_change(char *dst, size_t cap, const FirmwareChangedEvent &e, uint32_t up_ms) {
+inline size_t format_change(char *dst, size_t cap, const FirmwareChange &c, const char *running_slot, uint32_t up_ms) {
   Line l(dst, cap, "CHANGE");
-  l.s("kind", e.kind.c_str()).s("slot", e.slot.c_str());
-  l.s("from_brand", e.has_from ? e.from_brand.c_str() : nullptr);
-  l.s("from_version", e.has_from ? e.from_version.c_str() : nullptr);
-  l.s("from_commit", e.has_from ? e.from_commit.c_str() : nullptr);
-  l.s("from_sha", e.has_from ? e.from_sha.c_str() : nullptr);
+  l.s("kind", firmware_change_kind_str(c.kind)).s("slot", running_slot);
+  l.s("from_brand", c.has_from ? c.from.brand : nullptr);
+  l.s("from_version", c.has_from ? c.from.version : nullptr);
+  l.s("from_commit", c.has_from ? c.from.commit : nullptr);
+  l.s("from_sha", c.has_from ? c.from.sha : nullptr);
+  return l.end(up_ms);
+}
+
+// `device_boot` reached Home Assistant. `stamped` is 1 when this delivery wrote the firmware-history stamp (the first
+// delivery of a boot whose stamp was not already current); a reconnect of the same boot repeats the line with stamped=0.
+inline size_t format_device_boot(char *dst, size_t cap, const char *boot_id, const char *kind, bool stamped,
+                                 uint32_t up_ms) {
+  Line l(dst, cap, "DEVICE_BOOT");
+  l.s("boot_id", boot_id).s("kind", kind).u("delivered", 1).u("stamped", stamped ? 1u : 0u);
   return l.end(up_ms);
 }
 

@@ -91,14 +91,21 @@ bool BusMonitor::apply_recipe(const std::string &recipe, uint8_t overrides_ha_ma
   this->active_ = ovr;
   this->effective_ = merge_recipe(this->base_, this->active_);
   this->apply_live();
-  return this->store().write(serialize_recipe_record(this->active_, this->base_, this->brand_tag_));
+  const bool persisted = this->store().write(serialize_recipe_record(this->active_, this->base_, this->brand_tag_));
+  if (this->recipe_changed_callback_) {
+    this->recipe_changed_callback_(RecipeChangeSource::SERVICE, persisted);
+  }
+  return persisted;
 }
 
 void BusMonitor::reset_config() {
-  this->store().erase();
+  const bool persisted = this->store().erase();
   this->active_ = HvacRecipeOverride{};
   this->effective_ = this->base_;
   this->apply_live();
+  if (this->recipe_changed_callback_) {
+    this->recipe_changed_callback_(RecipeChangeSource::RESET, persisted);
+  }
 }
 
 bool BusMonitor::erase_recipe_of_other_brand() {
@@ -196,30 +203,30 @@ BusSnapshot BusMonitor::snapshot() const {
   return s;
 }
 
-BusLinkEvent BusMonitor::get_link_event() const {
-  bool is_conn = (this->state_ == BusState::SYNCED_ACTIVE);
-  bool pol_inv = (this->state_ == BusState::POLARITY_INVERTED);
+BusStatusEvent BusMonitor::get_status_event() const {
   const char *status_str = bus_state_to_key(this->state_);
   const char *reason = status_str;
 
   if (this->state_ == BusState::CABLE_DISCONNECTED) {
-    reason = this->disconnect_reason_;
-    if (std::strcmp(this->disconnect_reason_, "timeout") == 0) {
-      status_str = "timeout";
-    }
+    reason = this->disconnect_reason_;  // "bus_silent" or "timeout": the status stays cable_disconnected
   } else if (this->state_ == BusState::NOISY_OR_BAUD_FAULT) {
     reason = "framing_fault";
   } else if (this->state_ == BusState::SYNCED_ACTIVE) {
     reason = "active";
   }
-  return {is_conn, pol_inv, reason, status_str};
+  BusStatusEvent e;
+  e.status = status_str;
+  e.hvac_online = this->is_hvac_online();
+  e.latency_ms = this->get_response_latency_ms();
+  e.reason = reason;
+  return e;
 }
 
-void BusMonitor::notify_link_state_change() {
-  if (this->state_ == BusState::BOOT_GRACE || !this->link_callback_) {
+void BusMonitor::notify_status_change() {
+  if (this->state_ == BusState::BOOT_GRACE || !this->status_callback_) {
     return;
   }
-  this->link_callback_(this->get_link_event());
+  this->status_callback_(this->get_status_event());
 }
 
 // Error checks shared by both pre-activity windows. Returns BOOT_GRACE when no error limit is exceeded.
@@ -307,7 +314,7 @@ void BusMonitor::loop(uint32_t boot_time_ms) {
   }
 
   if (this->state_ != prev_state) {
-    this->notify_link_state_change();
+    this->notify_status_change();
   }
 }
 
@@ -359,7 +366,7 @@ void BusMonitor::mark_rx_activity() {
   this->pending_fault_state_ = BusState::SYNCED_ACTIVE;
   this->fault_start_ms_ = 0;
   if (this->state_ != prev) {
-    this->notify_link_state_change();
+    this->notify_status_change();
   }
 }
 

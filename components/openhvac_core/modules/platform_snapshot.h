@@ -23,6 +23,7 @@ struct PlatformSnapshot {
   IdentitySnapshot identity{};
   SystemHealthSnapshot health{};
   FirmwareHistorySnapshot history{};
+  bool verbose_debug{false};  // TelemetryStreamer::is_verbose_debug(); RAM only
 };
 
 static_assert(sizeof(PlatformSnapshot) < 512, "PlatformSnapshot must stay a small stack-only value");

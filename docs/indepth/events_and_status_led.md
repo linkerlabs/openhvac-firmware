@@ -1,6 +1,7 @@
 # Module Specification: Events & Status LED
 
-> `EventDispatcher`, `ConnectionLatch`, `EgressDebouncer`, the typed event structs, and `StatusLedManager`.
+> `EventDispatcher`, `ConnectionLatch`, `EgressDebouncer`, `KvPayload`, the typed event structs, and `StatusLedManager`.
+> Event contract version 2 (WP-ID-1b, [`identity_and_events_wp_id1.md`](identity_and_events_wp_id1.md)).
 > Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md). Sources of the events:
 > [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md), [`power_monitoring.md`](power_monitoring.md),
 > [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md).
@@ -12,11 +13,11 @@
 | Attribute | Specification |
 | :--- | :--- |
 | **Module Names** | `EventDispatcher`, `ConnectionLatch<T>`, `EgressDebouncer<T>`, `StatusLedManager` |
-| **Source Files** | `modules/events/{event_dispatcher,connection_latch,egress_debouncer,openhvac_events}.{h,cpp}`, `modules/hardware/status_led_manager.{h,cpp}` |
+| **Source Files** | `modules/events/{event_dispatcher,connection_latch,egress_debouncer,openhvac_events,kv_payload}.{h,cpp}`, `modules/telemetry/{field_groups,device_boot}.h`, `modules/hardware/status_led_manager.{h,cpp}` |
 | **Domain Scope** | Push notifications to Home Assistant, and the local physical indicator |
 | **Mediator Accessors** | `core.events()`, `core.led()` |
 | **Primary Consumers** | `OpenHVACCore` (wiring and boot verdicts), YAML services (`dispatch_slot_swap_initiated`), Home Assistant automations |
-| **Tests** | `test_event_dispatcher.cpp` (17, covers latch and debouncer), `test_status_led.cpp` (3) |
+| **Tests** | `test_event_dispatcher.cpp` (latch and debouncer), `test_wp_id1b.cpp` (KvPayload, field groups, `device_boot`, stamp-after-delivery, rollback count), `test_status_led.cpp` (3) |
 
 ### 1.1 Architectural Purpose
 
@@ -48,14 +49,20 @@ Two outputs report state to a person:
 ```mermaid
 classDiagram
     class EventDispatcher {
+        -KvPayload~48~ payload_
+        -bool device_boot_pending_
         -ConnectionLatch rollback_latch_
         -ConnectionLatch stability_latch_
         -ConnectionLatch trial_started_latch_
+        -ConnectionLatch trial_extended_latch_
         -ConnectionLatch safe_recovery_latch_
         -ConnectionLatch mismatch_latch_
+        -ConnectionLatch ota_rejected_latch_
+        -ConnectionLatch recipe_changed_latch_
         -EgressDebouncer power_fault_debouncer_
-        -EgressDebouncer bus_link_debouncer_
+        -EgressDebouncer bus_status_debouncer_
         +loop(now)
+        +set_device_boot_provider(fn)
         +dispatch_*(event)
         +on_client_connected()
         +set_event_sink(fn)
@@ -75,12 +82,26 @@ classDiagram
         +evaluate_pattern(mode, now)$ bool
         +tick(now)
     }
+    class KvPayload~N~ {
+        +put(key, value)
+        +put_ref(key, long_value)
+        +clear()
+        +overflow() bool
+    }
     EventDispatcher *-- ConnectionLatch
     EventDispatcher *-- EgressDebouncer
+    EventDispatcher *-- KvPayload
 ```
 
-`set_event_sink` and `set_connection_predicate` are dependency-injection seams used by the host tests. In production
-neither is set and delivery goes straight to ESPHome's API server.
+All event payloads are built in the ONE `KvPayload<48>` member (`EventPayload`): keys are string literals (never copied),
+values up to 39 characters are copied, a longer one goes through `put_ref()`. The field writers in
+`modules/telemetry/field_groups.h` (`write_recipe_state`, `write_capabilities`, `write_boot_facts`, `write_running_image`,
+`write_firmware_change`, `write_other_slot`, `write_ota_state`, `write_bus_verdict`) are templates on the sink and are shared with the
+telemetry slices, so an event key and its telemetry twin cannot drift. `tests/test_ha_contract.py` reads the writers.
+
+`set_event_sink`, `set_checked_event_sink` and `set_connection_predicate` are dependency-injection seams used by the host
+tests (the sinks receive a `std::map` built from the payload only when installed). In production none is set and
+`emit_event()` builds ESPHome's `HomeassistantActionRequest` straight from the payload, no `std::map`.
 
 ### 2.2 Event Catalogue (`OpenHvacEventType`)
 
@@ -88,20 +109,25 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 
 | Event | Delivery | Fields | Raised by |
 | :--- | :--- | :--- | :--- |
-| `ota_rollback` | latched | `reverted_slot`, `reason`, `rollback_count` | Boot verdicts, after a rollback |
-| `flash_stability_sealed` | latched | `slot`, `uptime_s`, `reason` (`probation_passed` \| `ota_started` \| `router_absent` \| `credentials_changed` \| `setup_ap_ok`), `[wifi_gate]` | `SystemLifecycle` stability callback (probation pass, Wi-Fi gate at 300 s, or OTA start during the trial) |
+| `device_boot` | per connect: re-armed on EVERY API client connect edge, flushed first | see [`ha_interface_reference.md`](ha_interface_reference.md) §3 (running image, `kind` + `from_*`, other slot, recipe, bus verdict, OTA state, `boot_id`) | `OpenHVACCore::fill_device_boot` through `write_device_boot()` (`modules/telemetry/device_boot.h`) |
+| `ota_rollback` | latched | `failed_slot`, `failed_ver`, `reverted_slot`, `reason`, `rollback_count` | Boot verdicts, after a rollback |
+| `flash_stability_sealed` | latched | `slot`, `uptime_s`, `reason` (`probation_passed` \| `ota_started` \| `router_absent` \| `credentials_changed` \| `setup_ap_ok`), `[wifi_gate]` (live verdict) | `SystemLifecycle` stability callback (probation pass, Wi-Fi gate at 300 s, or OTA start during the trial) |
 | `ota_trial_started` | latched | `slot`, `version`, `probation_s`, `boot_count` | Boot verdicts |
+| `trial_extended` | latched, once per trial, dropped by the seal | `slot`, `reason` (`wifi_waiting`), `wifi_gate`, `ceiling_s` (300) | `SystemLifecycle::poll_runtime` when `PROBATION_MS` passed without a commit |
 | `safe_recovery_entered` | latched | `slot`, `unstable_boots`, `reset_reason`, `bus_suppressed` | Boot verdicts |
-| `profile_mismatch` | latched | `expected`, `detected` | Boot verdicts |
+| `profile_mismatch` | latched | `newest_known`, `detected` | Boot verdicts |
 | `safe_recovery_cleared` | immediate | `slot`, `uptime_s` | Recovery cleared callback |
 | `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` (the OpenHVAC version of the target image, e.g. `0.1.0-alpha.6`; `unknown` when its descriptor cannot be read; not the ESPHome version) | `rollback_boot_slot` service |
 | `slot_swap_refused` | immediate | `reason` (`trial_active` \| `inactive_slot_invalid` \| `image_verify_failed`) | `rollback_boot_slot` service (`OpenHVACCore::request_slot_swap`) when the swap is refused, or when it fails after `ota_slot_swap_initiated` was sent (`image_verify_failed`) |
 | `ota_rejected` | immediate, and latched after the reboot | `reason` (`no_descriptor`, `invalid_image`), `found_brand`, `running_brand` (informational; a different brand is never a rejection), `after_reboot` (`false` live, `true` for the re-send) | OTA-completed guard in `OtaSlotManager`; the re-send comes from `OpenHVACCore::dispatch_boot_verdicts` |
-| `firmware_changed` | latched | `kind` (`first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`), `slot`, `from_brand`, `from_version`, `from_commit`, `from_sha` (all four `from_*` absent for `first_install`, `rollback` / `revert` without a readable other slot; `from_sha` is 16 hex chars of the image build SHA); `none` emits nothing | `OpenHVACCore::detect_firmware_change` / `dispatch_boot_verdicts` |
-| `recipe_cleared` | latched | `brand` (the running brand), `reason` (`brand_switch`) | `OpenHVACCore::on_image_committed`, at the probation commit, only when a saved recipe of another brand was erased |
-| `power_fault_triggered` / `power_fault_cleared` | debounced (2 s) | `dip_mv`, `supply_mv`, `reason` | `PowerMonitor::as_event()` every tick |
-| `bus_connected` / `bus_disconnected` | debounced (1 s), checked | `polarity_inverted`, `reason`, `[bus_status]` | `BusMonitor` link callback only: one source, one event per bus state transition. `bus_connected` always has `reason=active`. (Before WP-ID-1a the HVAC-online confirmation also fed the debouncer, so every boot sent `bus_connected` twice: `hvac_online`, then `active`; that reason value no longer exists.) |
+| `recipe_changed` | `service` / `reset`: immediate; `brand_switch`: latched | `source`, `recipe`, `recipe_src`, `recipe_ovr`, `uart_cfg`, `baud` (effective state after the change), `persisted` | `BusMonitor::apply_recipe` / `reset_config` through `set_recipe_changed_callback`; `OpenHVACCore::on_image_committed` for `brand_switch` (a saved recipe of another brand was erased at the probation commit) |
+| `power_fault_triggered` / `power_fault_cleared` | debounced (2 s), checked | `dip_mv`, `supply_mv`, `[reason]` | `PowerMonitor::as_event()` every tick; `power_fault_cleared` only after a `power_fault_triggered` was sent in this boot |
+| `bus_status_changed` | debounced (1 s), checked | `status`, `previous` (last status that reached HA), `hvac_online`, `latency_ms`, `[reason]` | `BusMonitor` status callback only: one source, one event per verdict / AC link change; latency alone never emits |
+| `verbose_debug_changed` | immediate | `enabled` | `TelemetryStreamer::set_verbose_debug` (real changes only) |
 | `ota_failed` | immediate, fire-and-forget | `stage` (`auth` \| `prepare` \| `write` \| `verify` \| `finish` \| `unknown`), `reason` (short code, see `ota_failure.h`), `[progress_pct]` (last transfer percentage seen; absent when no data had arrived) | OTA state listener in `OtaSlotManager` on ESPHome `OTA_ERROR` (Home Assistant, CLI and web OTA). The connection usually dies with the transfer, so the live event may be lost; it is informational |
+
+**Removed in contract v2 (no aliases):** `firmware_changed` (now `device_boot.kind`), `bus_connected` / `bus_disconnected` (now `bus_status_changed`),
+`recipe_cleared` (now `recipe_changed source=brand_switch`); `profile_mismatch.expected` is `newest_known`.
 
 ### 2.3 Delivery Policies
 
@@ -124,22 +150,26 @@ flowchart TD
     end
 ```
 
-- **Flush order is chronological** (WP-ID-1a). `EventDispatcher::on_client_connected()` hands the latched events over in the
-  order the story happened, so a client that subscribes late (after the seal) still reads it in order:
-  `ota_rollback`, `safe_recovery_entered`, `firmware_changed`, `ota_trial_started`, `profile_mismatch`, `ota_rejected`
-  (after reboot), then `flash_stability_sealed`, then `recipe_cleared` (it happens at the commit, after the seal). The old order
-  sent `flash_stability_sealed` before `ota_trial_started`. Delivery stays checked: each latch keeps its event until
-  `emit_event()` reports a subscribed client received it, the rollback ack runs only after real delivery, and `loop()` retries
-  every `FLUSH_RETRY_MS` (500 ms) while a client is connected. Tests: `test_event_dispatcher_flush_order_is_chronological`,
-  `test_event_dispatcher_trial_started_precedes_sealed_through_retries`.
+- **`device_boot` first, flush order chronological** (WP-ID-1a / 1b). On every false-to-true change of the API client count (`loop()`
+  and every `dispatch_*` that finds a connection) `device_boot` is re-armed; `flush_pending()` sends it FIRST through the same
+  checked path (`emit_event()` true = a client with an action subscription received it) and only when it was delivered flushes the
+  latches, in the order the story happened: `ota_rollback`, `safe_recovery_entered`, `ota_trial_started`, `profile_mismatch`,
+  `ota_rejected` (after reboot), `trial_extended`, then `flash_stability_sealed`, then `recipe_changed` (`brand_switch`; it happens at the
+  commit, after the seal). There is no settle timer: delivery is confirmed, not guessed, and the delivered callback
+  (`set_device_boot_delivered_callback`) is where the core stamps the firmware history (see
+  [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) section 3.5). `loop()` retries every `FLUSH_RETRY_MS` (500 ms) while a client is
+  connected. Tests: `test_event_dispatcher_flush_order_is_chronological`, `test_event_dispatcher_trial_started_precedes_sealed_through_retries`,
+  `device_boot_is_sent_first_on_every_connect_edge_and_is_acknowledged_each_time`, `device_boot_is_retried_until_delivered_and_holds_back_the_latches`.
 - **Latched** events are never dropped for lack of a connection: they are held until the API is ready, delivered once, and then cleared
   (a later occurrence is latched again). A rollback additionally clears the RTC alert
   (via the injected `set_rollback_ack_callback`, wired to `OtaSlotManager::acknowledge_rollback_alert()` in
   `OpenHVACCore::wire_subsystems()`) when delivered.
-- **`firmware_changed`** is latched like the others and emitted at most once per boot, after the first Home Assistant API
-  connection. Its 8 entries (`mac`, `event`, `kind`, four `from_*`, `slot`) exactly fill the default static payload.
-- **`recipe_cleared`** is its own event (4 entries: `mac`, `event`, `brand`, `reason`), sent when the image commit erases a saved recipe
-  that belongs to another brand. It can arrive about 30 s after `firmware_changed kind=brand_switch`, never earlier.
+- **`device_boot`** carries the change of this boot (`kind`, always present, `none` when nothing changed) and is sent on every connect with
+  the same `boot_id` for the whole boot; Home Assistant dedupes the one-shot work on (`mac`, `boot_id`). It replaces `firmware_changed`.
+- **`recipe_changed`** `service` / `reset` are immediate (they follow a call the user is waiting for); `brand_switch` is latched like the other
+  boot events (it can arrive about 30 s after `device_boot kind=brand_switch`, never earlier) and is informational: the erased record was never applied.
+- **`trial_extended`** is latched (once per trial), because its cause (Wi-Fi not up) usually means HA is not connected at that moment; it is
+  dropped by `dispatch_stability_sealed`, so it is never delivered after a commit.
 - **`ota_rejected` after the reboot.** The live event is usually lost because the device reboots right after a rejection. The
   guard therefore also leaves a note in RTC RAM (`reason`, `found_brand`); the next boot consumes it once and latches the same
   event with `after_reboot: true`. Home Assistant should show one notification per rejection and dedupe the pair.
@@ -152,12 +182,15 @@ flowchart TD
   only records a state as emitted when `emit_event()` reported delivery. A state nobody received (no subscribed client
   yet) stays pending and is retried one cooldown later; a newer settled state replaces it, so the client that finally
   subscribes gets the CURRENT state, once. Without any route (no sink, no API client) the retry costs one boolean, the
-  payload is not built. Side effect, intended: the boot-time `power_fault_cleared` (nominal baseline) is now delivered
-  when Home Assistant first subscribes instead of being sent into the void.
-- **One `bus_connected` per transition.** The HVAC-online callback only prints the banner; the bus state machine
-  (`BusMonitor::set_link_callback`) is the single source of `bus_connected` / `bus_disconnected`. Surviving `reason`:
-  `active` (the state-machine reason); `hvac_online` is gone. Test: `test_event_dispatcher_bus_link_same_state_twice_is_one_event`,
-  `test_event_dispatcher_bus_link_undelivered_state_is_retried_not_marked_emitted`.
+  payload is not built. The boot-time `power_fault_cleared` (nominal baseline sample) is NOT news and is never sent:
+  `power_fault_cleared` goes out only after a `power_fault_triggered` was delivered in this boot (a fault Home Assistant never heard of
+  is not "cleared" either).
+- **One `bus_status_changed` per transition.** The HVAC-online callback only prints the banner; the bus state machine
+  (`BusMonitor::set_status_callback`) is the single source. `operator==` of `BusStatusEvent` compares `status` and `hvac_online` only, so
+  a latency change alone never emits; `previous` is the last status that was DELIVERED (it starts at `boot_grace` and moves only on
+  delivery). `reason` is conditional. Tests: `test_event_dispatcher_bus_status_same_state_twice_is_one_event`,
+  `test_event_dispatcher_bus_status_undelivered_state_is_retried_not_marked_emitted`,
+  `test_event_dispatcher_bus_status_edge_trigger_and_previous`.
 - **`ota_failed`** is immediate and not latched. Stage and reason come from the one error byte ESPHome's `OTA_ERROR`
   notification carries (an `OTAResponseTypes` value; the progress argument is 0.0 at an error, so the listener remembers the
   last `OTA_IN_PROGRESS` percentage). There is no separate write/verify notification: `write` is the flash-write error,
@@ -213,7 +246,7 @@ sequenceDiagram
     EV->>LC: rollback_ack_callback() -> acknowledge_rollback_alert()
 ```
 
-**Console twin of the events.** Each lifecycle event is also written as a one-line `[OPENHVAC:*]` token on the UART console and the live TCP stream (`CHANGE`, `TRIAL`, `COMMIT`, `ROLLBACK`, `SWAP`, `OTA`, `RECOVERY`; plus `SLOTS`, which has no event twin and reports the other OTA slot; see `telemetry_and_diagnostics.md` section 3.5), at the moment the fact happens, independent of whether Home Assistant is connected. Comparing the token with the event shows delivery delay and loss.
+**Console twin of the events.** Each lifecycle event is also written as a one-line `[OPENHVAC:*]` token on the UART console and the live TCP stream (`CHANGE` = the `kind` / `from_*` of `device_boot`, `DEVICE_BOOT` = it was delivered, `TRIAL`, `COMMIT`, `ROLLBACK`, `SWAP`, `OTA`, `RECOVERY`; plus `SLOTS`, which has no event twin and reports the other OTA slot; see `telemetry_and_diagnostics.md` section 3.5), at the moment the fact happens, independent of whether Home Assistant is connected. Comparing the token with the event shows delivery delay and loss.
 
 **Delivery contract (closes the event-drop race).** ESPHome sends an event only to clients that subscribed to HA actions
 (`service_call_subscription`, set by `SubscribeHomeAssistantServicesRequest`), a different and private flag from the state
@@ -227,8 +260,11 @@ are dropped silently when nobody is subscribed.
 
 ### 3.2 Payload Construction
 
-`emit()` builds a bounded `StaticEventPayload<8>` on the stack (`mac`, `event`, then the typed fields), converts it with
-`to_map()` and sends it with `emit_event()`. Names without a `.` get the `esphome.` prefix.
+`emit()` clears the shared `KvPayload<48>` member, puts `mac` and `event`, lets the event's `populate_event_payload` overload put its keys and
+hands the payload to `emit_event()`, which builds the API request from it (strings are views into the payload and into literals). `device_boot`
+is built the same way by the provider (`OpenHVACCore::fill_device_boot`): one `PlatformSnapshot` (asserted < 512 B) and a `SystemVerdict` on
+the stack, then a sequence of `write_*` groups; the payload itself never lives on the stack. Entry 49 or a value over 39 characters sets
+`overflow()` and logs one warning per boot; the tests assert no current event overflows (device_boot: 39 entries maximum today, 47 with the WP-ID-1c identity keys).
 
 ### 3.3 LED Ownership
 
@@ -244,9 +280,9 @@ while Wi-Fi is down** (by design: the native LED already shows the connection pr
 | :--- | :--- | :--- |
 | **Execution context** | Main loop | `loop()` is a few comparisons; emission only on state change |
 | **Pin** | `GPIO2` (strapping pin) | Output only after boot; `ignore_strapping_warning: true` in the board YAML |
-| **Heap** | `to_map()` allocates a `std::map` per emitted event | Rare by construction (latched or debounced), see §6 |
-| **Stack** | `StaticEventPayload<8>` | Fixed capacity, no heap while building |
-| **NVS / flash** | None | Latches are RAM only; the rollback alert is cleared in RTC |
+| **Heap** | none in the domain; `emit_event()` allocates the request's key/value vector (about 16 B per entry, 0.6 KB for a full `device_boot`) | transient, freed on return; no `std::map` any more |
+| **Stack** | none for the payload (`KvPayload<48>` member, 2.7 KB static, shared by all events); `fill_device_boot` holds one `PlatformSnapshot` (< 512 B) and a `SystemVerdict` (about 60 B) | Main loop only, one event at a time |
+| **NVS / flash** | One NVS `u64` write per DELIVERED firmware change (the history stamp, after `device_boot`); none per connect | Latches are RAM only; the rollback alert is cleared in RTC |
 | **RTC** | Reads/clears `pending_alert` through `OtaSlotManager` | |
 | **Interrupt context** | Unsafe | |
 
@@ -262,11 +298,14 @@ void EventDispatcher::dispatch_profile_mismatch(const ProfileMismatchEvent &e);
 
 // Recurring, rate-limited
 void EventDispatcher::dispatch_power_fault(const PowerFaultEvent &e, uint32_t now = 0);
-void EventDispatcher::dispatch_bus_link(const BusLinkEvent &e, uint32_t now = 0);
+void EventDispatcher::dispatch_bus_status(const BusStatusEvent &e, uint32_t now = 0);
+void EventDispatcher::dispatch_recipe_changed(const RecipeChangedEvent &e);
+void EventDispatcher::dispatch_verbose_debug_changed(const VerboseDebugChangedEvent &e);
+void EventDispatcher::set_device_boot_provider(DeviceBootProvider p);  // void(EventPayload &)
 
 // Tuning
 void EventDispatcher::set_power_fault_cooldown(uint32_t ms);   // default timeouts::POWER_FAULT_DEBOUNCE_MS = 2000
-void EventDispatcher::set_bus_link_cooldown(uint32_t ms);      // default timeouts::BUS_LINK_DEBOUNCE_MS = 1000
+void EventDispatcher::set_bus_status_cooldown(uint32_t ms);    // default timeouts::BUS_STATUS_DEBOUNCE_MS = 1000
 
 // Status LED
 void StatusLedManager::set_mode_override(StatusLedMode mode);  // factory jig
@@ -287,17 +326,15 @@ trigger:
 
 ## 6. Known Decoupling Opportunities & Future Improvements
 
-- **Heap in the event path.** `StaticEventPayload` removed the map from construction, but `to_map()` still builds a
-  `std::map<std::string, std::string>` per emit, and `emit_event` takes one. Passing the bounded payload to the API call
-  directly would make the path allocation-free.
-- **Duplicate payload overloads.** `populate_event_payload` exists for both `StaticEventPayload` and
-  `std::map` for every event type. Once the map path is gone, delete the map overloads so there is one definition per event.
-- **`POLARITY_INVERTED` event is never emitted.** The enum value and string exist, but polarity is carried inside
-  `bus_connected`/`bus_disconnected` (`polarity_inverted` field). Remove the enum value or emit it.
+- **Heap in the event path.** Gone: no `std::map`, no per-entry strings. The remaining transient allocation is the request's key/value
+  vector inside `emit_event()` (about 0.6 KB for the largest event).
+- **`POLARITY_INVERTED` event is never emitted.** Polarity is the `polarity_inverted` value of `bus_status`; there is no such event type any more.
 - **Debounce asymmetry.** Each recurring topic keeps a single `emitted_state_`; if power and bus both flap, they are
   independent (intended), but there is no global rate limit on total events per second.
 - **LED silent without Wi-Fi.** A bench technician without Wi-Fi sees no hardware-fault pattern. If that matters for
   the factory flow, use `set_mode_override` from the jig path (already supported) or add a boot-time exemption.
 - **Boot alerts depend on an action-subscribed client.** Latched events are held until a client with a service-call
   subscription exists (see 3.1). A client that never subscribes (for example a bare ESPHome dashboard log connection) does not
-  consume them. Latches are RAM only: a reboot before delivery loses all of them except the `ota_rollback` RTC alert.
+  consume them. Latches are RAM only: a reboot before delivery loses all of them except the `ota_rollback` RTC alert, and every
+  fact that matters is re-sent by the next `device_boot` (`kind`, other slot, OTA state, bus verdict); the firmware-history stamp is
+  written only after `device_boot` was delivered, so an undelivered change is reported again on the next boot.

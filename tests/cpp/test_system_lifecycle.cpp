@@ -328,6 +328,10 @@ TEST_CASE(test_trial_rollback_and_fallback_slot_token_diversity_clean_slate) {
   s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
   s_system_rtc.firmware_token = candidate_token;
   OtaSlotManager::arm_trial_rollback(0x10000);  // Fallback to ota_0
+  {
+    SystemLifecycle candidate;  // the trial image boots (and flags "on probation" for the boot after a rollback)
+    candidate.init(candidate_token);
+  }
 
   BootQualificationMetrics starved{};
   starved.uptime_ms = ota_constants::PROBATION_MS;
@@ -340,7 +344,8 @@ TEST_CASE(test_trial_rollback_and_fallback_slot_token_diversity_clean_slate) {
   CHECK(OtaSlotManager::process_trial_qualification(starved) == QualificationFailureReason::DRAM_STARVATION);
   CHECK_EQ(s_system_rtc.pending_alert, 1u);
   CHECK_EQ(s_system_rtc.trial_active, 0u);
-  CHECK_EQ(s_system_rtc.rollback_count, 1u);
+  CHECK_EQ(s_system_rtc.rollback_count, 0u);  // counted by the boot of the old image, like every other rollback
+  CHECK_EQ(s_system_rtc.trial_seen, 1u);
 
   // 2. Hardware bootloader rolls back and boots Golden Baseline (Token 0xDEADBEEF).
   // Golden slot's SystemLifecycle::init() evaluates is_fresh_image via natural token diversity.

@@ -2,6 +2,41 @@
 
 Restore point for the next agent session.
 
+## Status 2026-11-29 (late): WP-ID-1b (event contract v2) implemented, uncommitted, board test pending
+Base `0953d04` (1a committed). Contract version 2. Spec: `docs/indepth/identity_and_events_wp_id1.md` section 12.7 (what was built, deviations). Handoffs:
+`ha-openhvac/docs/identity_and_events_handoff.md` (addendum "WP-ID-1b landed", test rows for HA) and `docs/indepth/handoff_bench_wp_id1b.md` (token to event
+mapping for the jig bench's `expected_ha_events` table and fixtures).
+- **Events:** `device_boot` (sent on EVERY API connect with a per-boot random `boot_id`, first, checked delivery, no settle timer; payload 26 to 39 keys,
+  identity keys stay for 1c, capacity 48 leaves room), `bus_status_changed`, `recipe_changed` (`service` / `reset` / `brand_switch`), `verbose_debug_changed`,
+  `trial_extended` (latched, once per trial, dropped by the seal). Deleted without aliases: `firmware_changed`, `bus_connected`, `bus_disconnected`,
+  `recipe_cleared`; `profile_mismatch.expected` is `newest_known`. `KvPayload<48>` + shared field writers (`modules/telemetry/field_groups.h`,
+  `device_boot.h`), `StaticEventPayload` and the map overloads deleted; `system` telemetry has `verbose_debug`.
+- **Stamp after delivery (owner decision):** the NVS `fw_history/last_sha` is written by the first delivery of `device_boot` of a boot
+  (`OpenHVACCore::on_device_boot_delivered`), one write per delivered change, never per connect. An undelivered change is reported again at the next boot
+  (new `boot_id`; HA dedupes). Classification order is now: unreported rollback, same stamp -> none, manual revert, ... An undelivered rollback stays
+  `rollback`; `none` stays `none` (host-tested sequences in `tests/cpp/test_wp_id1b.cpp`). The revert note (RTC `revert_pending`) is kept until delivery and bound to the
+  image that applied it (1 -> 2). Documented limits: a power cut before the trial image delivered its `device_boot` leaves no trace; a power cut loses an undelivered revert.
+- **Rollback count:** counts EVERY rollback exactly once (the boot of the old image counts; RTC `trial_seen` is set by every trial boot and cleared by the commit /
+  OTA seal; RTC `rollback_counted` carries the count across reboots until delivery; otadata evidence for the power-cut case). A bootloader rollback of a trial that never
+  reached HA is now reported (before it was `kind=none`): this also keeps the BOOT_PANIC rogue case reportable although the stamp is no longer written at boot.
+- **Small fixes:** `[OPENHVAC:SWAP] state=refused` fills `from` / `target` / `target_version`; `[OPENHVAC:COMMIT] reason=ota_started` reports the live `wifi_gate`;
+  `power_fault_cleared` only after a `power_fault_triggered` of the boot. New token `[OPENHVAC:DEVICE_BOOT]` (`boot_id kind delivered=1 stamped=0|1`).
+- **Tests:** C++ host 371 (was 344; 32 in the new `test_wp_id1b.cpp`), Python 174 (was 170). `tests/test_ha_contract.py` reads `field_groups.h` and `device_boot.h` and
+  covers every new event and enumerated value.
+- **Builds (all with `--allow-dirty`, official_build=false):** Mitsubishi 0.1.0-alpha.6 RAM 69856 B (38.7 %), Flash 1043315 B (51.4 %) (before WP-ID-1b: RAM 66336 B, Flash 1035687 B: +3.5 KB RAM for the 2.7 KB `KvPayload`, +7.6 KB Flash); Hisense 0.1.0-alpha.1 RAM 67864 B (37.5 %), Flash 980279 B (48.3 %); rogue suite (6 fault images, `dist/mitsubishi/test_suite/`) built. Images are in the MAIN tree's `dist/` (worktree build); the final bench run needs all of them.
+- **Heap per `device_boot`:** no `std::map` any more; transient is the request's key/value vector (about 0.6 KB for 39 entries) plus the API encode buffer (about 1.5 KB):
+  estimated 2 to 3 KB, not the spec's 7 to 9 KB. Not measured on a board: the device logs `free` / `min` heap before and after each delivery (`Dispatched device_boot ... heap free A -> B B,
+  min C -> D B`); read it from the first board log (acceptance test 3).
+- **Files the owner must add to the commit (new):** `components/openhvac_core/modules/events/kv_payload.h`, `components/openhvac_core/modules/telemetry/field_groups.h`,
+  `components/openhvac_core/modules/telemetry/device_boot.h`, `tests/cpp/key_recorder.h`, `tests/cpp/test_wp_id1b.cpp`, `docs/indepth/handoff_bench_wp_id1b.md`
+  (and the HA repo doc change `ha-openhvac/docs/identity_and_events_handoff.md`).
+- **Board checks to run first (1b):** (1) power-cycle: `device_boot` in the HA log, no "dropped; client has not subscribed" line, `[OPENHVAC:DEVICE_BOOT] stamped=1` once per boot;
+  (2) reset the board BEFORE HA subscribes after an OTA: the next boot repeats the same `kind` (no `[OPENHVAC:DEVICE_BOOT]` line in between), then stamps; (3) restart HA: same `boot_id`;
+  (4) B6 and R1 to R5 with `count=` previous + 1; (5) Hisense OTA with a saved recipe: `device_boot kind=brand_switch` then `recipe_changed source=brand_switch`; (6) heap log line; (7) two OTAs rule.
+- **Next:** 1c (identity: `id_block`, `key_id`, `identity` subpath, `hw_sku_name`, `identity_source_name`, generator writes zeros when unsigned) on top of this `device_boot` (add the keys in
+  `write_device_boot()` via new field groups, payload capacity already 48), then HA signature verification and the jig MAC-bound signing.
+
+
 ## Status 2026-11-29: Bench audit fixes: Gate 3 caps, failed_ver source
 - Gate 3 (`boot_qualifier.cpp`) and the DRAM_STARVATION injector (`fault_injector.cpp`) now use `MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT`
   (plain INTERNAL counts IRAM-only memory malloc cannot use: the gate read 51 KB while byte DRAM was exhausted). `system_health.cpp`

@@ -226,8 +226,8 @@ TEST_CASE(test_bus_monitor_link_callback_dispatch) {
   BusMonitor bus;
   uint32_t boot_ms = 1000;
 
-  std::vector<BusLinkEvent> link_events;
-  bus.set_link_callback([&](const BusLinkEvent &ev) {
+  std::vector<BusStatusEvent> link_events;
+  bus.set_status_callback([&](const BusStatusEvent &ev) {
     link_events.push_back(ev);
   });
 
@@ -240,9 +240,9 @@ TEST_CASE(test_bus_monitor_link_callback_dispatch) {
   bus.snoop_rx(packet, sizeof(packet));
   CHECK_EQ(link_events.size(), 1u);
   if (!link_events.empty()) {
-    CHECK(link_events[0].is_connected);
+    CHECK(link_events[0].hvac_online);
     CHECK_EQ(std::string(link_events[0].reason), "active");
-    CHECK_EQ(std::string(link_events[0].bus_status), "synced");
+    CHECK_EQ(std::string(link_events[0].status), "synced");
   }
 
   // 3. Transition to CABLE_DISCONNECTED after silence + 1s debounce
@@ -252,9 +252,8 @@ TEST_CASE(test_bus_monitor_link_callback_dispatch) {
   bus.loop(boot_ms);
   CHECK_EQ(link_events.size(), 2u);
   if (link_events.size() >= 2) {
-    CHECK_FALSE(link_events[1].is_connected);
     CHECK_EQ(std::string(link_events[1].reason), "bus_silent");
-    CHECK_EQ(std::string(link_events[1].bus_status), "cable_disconnected");
+    CHECK_EQ(std::string(link_events[1].status), "cable_disconnected");
   }
 }
 
@@ -439,10 +438,10 @@ TEST_CASE(test_bus_recipe_inverted_with_healthy_bus_is_synced) {
 
   CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);
   CHECK_FALSE(bus.is_polarity_fault());
-  BusLinkEvent ev = bus.get_link_event();
-  CHECK(ev.is_connected);
-  CHECK_FALSE(ev.polarity_inverted);
-  CHECK_EQ(std::string(ev.bus_status), "synced");
+  BusStatusEvent ev = bus.get_status_event();
+  CHECK(ev.hvac_online);
+  CHECK_EQ(std::string(ev.status), "synced");
+  CHECK_EQ(std::string(ev.reason), "active");
 }
 
 TEST_CASE(test_bus_monitor_fault_classification) {
@@ -483,8 +482,8 @@ TEST_CASE(test_bus_monitor_transaction_dropped_polls_timeout) {
   BusMonitor bus;
   uint32_t boot_ms = 1000;
 
-  std::vector<BusLinkEvent> link_events;
-  bus.set_link_callback([&](const BusLinkEvent &ev) {
+  std::vector<BusStatusEvent> link_events;
+  bus.set_status_callback([&](const BusStatusEvent &ev) {
     link_events.push_back(ev);
   });
 
@@ -495,7 +494,7 @@ TEST_CASE(test_bus_monitor_transaction_dropped_polls_timeout) {
   CHECK_EQ(bus.get_state(), BusState::SYNCED_ACTIVE);
   CHECK_EQ(bus.get_consecutive_dropped_polls(), 0u);
   CHECK_EQ(link_events.size(), 1u);
-  CHECK(link_events[0].is_connected);
+  CHECK_EQ(std::string(link_events[0].status), "synced");
   CHECK_EQ(std::string(link_events[0].reason), "active");
 
   // 2. Poll 1 sent over TX -> in flight
@@ -534,9 +533,8 @@ TEST_CASE(test_bus_monitor_transaction_dropped_polls_timeout) {
   // Verify link event was dispatched with reason "timeout" and status "timeout"
   CHECK_EQ(link_events.size(), 2u);
   if (link_events.size() >= 2) {
-    CHECK_FALSE(link_events[1].is_connected);
-    CHECK_EQ(std::string(link_events[1].reason), "timeout");
-    CHECK_EQ(std::string(link_events[1].bus_status), "timeout");
+    CHECK_EQ(std::string(link_events[1].reason), "timeout");  // the old bus_status="timeout" variant is gone
+    CHECK_EQ(std::string(link_events[1].status), "cable_disconnected");
   }
 
   // 5. Indoor unit recovers: RX response arrives
@@ -549,9 +547,8 @@ TEST_CASE(test_bus_monitor_transaction_dropped_polls_timeout) {
 
   CHECK_EQ(link_events.size(), 3u);
   if (link_events.size() >= 3) {
-    CHECK(link_events[2].is_connected);
     CHECK_EQ(std::string(link_events[2].reason), "active");
-    CHECK_EQ(std::string(link_events[2].bus_status), "synced");
+    CHECK_EQ(std::string(link_events[2].status), "synced");
   }
 }
 

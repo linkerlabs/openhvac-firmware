@@ -88,13 +88,15 @@ classDiagram
         +inspect_inactive_slot()
     }
     class SystemRtcStore {
-        <<RTC_NOINIT, 44 B>>
+        <<RTC_NOINIT, 92 B>>
         magic, firmware_token
         boot_count, unstable_reboot_count
         brownout_count, prev_uptime_sec
         trial_active, fallback_address
         rollback_count, pending_alert
         last_fail_reset_code
+        revert_pending, rejection_*
+        trial_seen, rollback_counted
     }
     class SystemEvaluator {
         <<pure>>
@@ -335,7 +337,7 @@ slice never reports `prev_status: pending` (Home Assistant can drop its `history
 slot label, status `pending | bootable | empty | invalid | condemned`, and brand, version, commit, build time, official flag
 when an OpenHVAC descriptor was read) through `PlatformSnapshot::history` into the `history` telemetry subpath and the boot
 banner. A condemned slot is still reported with its brand details (its headers are read; it is just never safe to boot): after a
-rollback it holds the image that failed, and `firmware_changed kind=rollback` names it in `from_*`.
+rollback it holds the image that failed, and `device_boot` with `kind=rollback` names it in `from_*`.
 
 ### 3.4 RTC Store Semantics
 
@@ -346,9 +348,19 @@ firmware identity (first 4 bytes of the app ELF SHA-256) also counts as a fresh 
 
 Consequence: `rollback_count` and `boot_count` are **per power session**, not lifetime totals.
 
+**Rollback counting (WP-ID-1b).** `rollback_count` counts EVERY rollback, whatever caused it, exactly once: the trial image that condemns
+itself (gate failure) no longer counts its own rollback; the boot of the OLD image counts it in `OtaSlotManager::detect_rollback()`, from
+pure `decide_rollback_signal()`. Evidence: `trial_seen` (RTC flag set by every OTA trial boot and cleared by the commit, the seal for
+an OTA, or the rollback detection; it counts only on a boot of a different image, so a trial image rebooting itself is never a rollback),
+the otadata state "running VALID, other slot ABORTED / INVALID" for an image the history has not handled (the only evidence left after a
+power cut), and the RTC alert. `rollback_counted` carries the count across reboots: a rollback detected again before `device_boot` delivered
+it is not counted again; `acknowledge_rollback_report()` clears it at delivery. A boot that is itself an OTA trial supersedes any older
+evidence. A power cut loses the RTC, so the count restarts at 1 for that rollback.
+
 Two hand-over notes also live in the RTC store and survive the image change (the fresh-image branch of
-`SystemLifecycle::init` keeps them): `revert_pending` (set by `execute_safe_slot_swap` just before the reboot, consumed once at
-the next boot so it reports `revert`) and `rejection_pending` with `rejection_reason` / `rejection_found_brand` (set by the
+`SystemLifecycle::init` keeps them): `revert_pending` (set to 1 by `execute_safe_slot_swap` just before the reboot; the boot that
+applies it turns it into 2 = "applied to this image"; it is kept, so every boot of that image reports `revert`, until `device_boot`
+is delivered and `clear_manual_revert()` runs; an OTA to another image drops a 2 written by the earlier image) and `rejection_pending` with `rejection_reason` / `rejection_found_brand` (set by the
 OTA guard, consumed once at the next boot to re-send `ota_rejected` with `after_reboot: true`).
 
 ### 3.5 Firmware History & Change Classification (`firmware_history.h`)
@@ -357,30 +369,35 @@ OpenHVAC is a universal multi-brand dongle, so after every firmware change Home 
 
 **One NVS value.** Namespace `fw_history`, key `last_sha`, a native `u64` (`nvs_set_u64` / `nvs_get_u64`): the first 8 bytes of the
 running image's `esp_app_desc_t::app_elf_sha256` (the same SHA as `FirmwareIdentity::sha`, 16 lowercase hex chars; the banner prints
-it as "Firmware Build SHA"). It means only "which image did I already handle?", so a one-shot event is not repeated. There is no
+it as "Firmware Build SHA"). It means "which image's change did Home Assistant already receive?": since WP-ID-1b it is written when `device_boot` has been DELIVERED
+(`OpenHVACCore::on_device_boot_delivered`), not at boot, so a change is reported at least once and never repeated after delivery. There is no
 record, no version byte and no CRC; never add record versioning. Everything else ("from" brand, version, commit, SHA, build time)
 comes from the **other OTA slot**, which always holds the previous firmware: after an OTA it is the old image, after a bootloader
 rollback it is the image that failed, after `rollback_boot_slot` it is the image the user left. The other slot is read with headers
 only (`OtaSlotManager::read_other_slot_identity`, app descriptor + the 80-byte descriptor at 0x120, a few hundred bytes of stack) and
 **only when the stored SHA differs from the running SHA or the key does not exist**; a normal reboot reads one NVS key and nothing else.
 The key is read first in `OpenHVACCore::setup()` (`load_firmware_history()`, because the lifecycle needs the verdict during its own
-setup), classified in `detect_firmware_change()` (after `wire_subsystems`, before the boot banner), and written only when it differs,
-so a normal reboot never touches flash.
+setup) and classified in `detect_firmware_change()` (after `wire_subsystems`, before the boot banner; the other slot is the boot's kept
+inspection, no flash read). The stamp is written by the first delivery of `device_boot` of a boot, only when it differs from the stored one:
+**one NVS write per delivered change, never per connect, and a normal reboot never touches flash.** Later deliveries (reconnects) find the
+stamp current. The classification of a boot is fixed for that boot (every `device_boot` of it carries the same `kind` and `boot_id`).
 
 **Classification** (`classify_firmware_change`, pure and table-tested in `tests/cpp/test_firmware_history.cpp`), first match wins:
 
 | # | Rule | Kind | `from` |
 | :-: | :--- | :--- | :--- |
-| 1 | stored SHA == running SHA (already handled) | `none` (no event; rollback / revert flags are NOT reported again) | none |
-| 2 | the lifecycle detected a rollback | `rollback` | other slot (the image that failed) |
-| 3 | RTC `revert_pending` (manual `rollback_boot_slot`) | `revert` | other slot (the image the user left) |
+| 1 | the lifecycle detected a rollback that `device_boot` has not delivered yet (`SystemLifecycle::is_rollback_unreported()`) | `rollback` | other slot (the image that failed) |
+| 2 | stored SHA == running SHA (its change was delivered) | `none` (`none` stays `none`) | none |
+| 3 | RTC `revert_pending` (manual `rollback_boot_slot`, not delivered yet) | `revert` | other slot (the image the user left) |
 | 4 | other slot holds no OpenHVAC image (fresh device, empty or foreign slot) | `first_install` | none |
 | 5 | brand differs (normalized: lower case, `openhvac-` stripped) | `brand_switch` (wins even if the version also differs) | other slot |
 | 6 | SemVer greater / lower (full SemVer 2.0 precedence, `v` prefix and build metadata ignored) | `update` / `downgrade` | other slot |
 | 7 | same version (or not SemVer), and (different commit **or** different SHA) | `rebuild` | other slot |
 | 8 | identical | `none` (no event) | none |
 
-Rule 1 is the dedupe. "No key but the other slot holds a valid image" (a board that ran older firmware) is rules 5 to 8 against that
+Rule 2 is the dedupe, and rule 1 comes first on purpose: a trial image that fails before its own `device_boot` was delivered never moved
+the stamp, so the rolled-back image looks "already handled"; the unreported-rollback flag (RTC `rollback_counted`, or the otadata evidence for a new
+image) keeps the classification at `rollback` on every boot until `device_boot` is delivered, then it ends. "No key but the other slot holds a valid image" (a board that ran older firmware) is rules 5 to 8 against that
 slot. The SHA is always known for the running image and for any OpenHVAC image in the other slot, so there is no "unknown SHA" case.
 
 `0.1.0-alpha.6 < 0.1.0-alpha.10 < 0.1.0-beta < 0.1.0`. Versions that do not parse as SemVer fall through to the commit check.
@@ -388,13 +405,25 @@ slot. The SHA is always known for the running image and for any OpenHVAC image i
 **Brand switch cleanup.** The history does not touch the saved recipe. The new brand runs its trial on the compiled base (a recipe
 of another brand is never applied: brand tag mismatch). When the image is committed (probation passed), the one call site
 `OpenHVACCore::on_image_committed()` (the lifecycle's stability callback) runs `bus_monitor_.erase_recipe_of_other_brand()`: a record
-whose brand tag differs from the running brand is erased and the separate `recipe_cleared` event is latched; a recipe applied from
+whose brand tag differs from the running brand is erased and `recipe_changed source=brand_switch` is latched; a recipe applied from
 Home Assistant during the trial carries the new tag and survives. This is self-healing and independent of the history kind (see
 `hvac_bus_monitor_and_recipes.md`).
 
-**Reporting.** The change is announced by the latched `firmware_changed` event (once per boot, held until a Home Assistant client
-that subscribed to actions receives it; see 3.8.1 for what is lost across a reboot), stored in `PlatformSnapshot::history.last_change` for the `history` telemetry subpath, and printed in the boot banner
-as `Firmware Change` and `Other Slot` lines after `Active Boot Slot`.
+**Reporting.** The change is announced by the `kind` (and `from_*`) of the `device_boot` event, sent on every connect through the checked
+delivery path and held back until a client that subscribed to actions received it (see 3.8.1 for what is lost across a reboot). It is stored in
+`PlatformSnapshot::history.last_change` for the `history` telemetry subpath, and printed in the boot banner as `Firmware Change` and
+`Other Slot` lines after `Active Boot Slot`, and as the `[OPENHVAC:CHANGE]` token at every boot.
+
+**At-least-once, by sequence (host-tested in `test_wp_id1b.cpp`).**
+
+| Sequence | Boot N | Boot N+1 |
+| :--- | :--- | :--- |
+| update, HA never reached before a reset | `update` (stamp unchanged) | `update` again (same `from_*`, new `boot_id`); after delivery one NVS write, then `none` |
+| brand switch, reset before delivery | `brand_switch` | `brand_switch` again |
+| rollback of a trial that delivered its own `device_boot`, reset before delivery | `rollback` | `rollback`, `rollback_count` unchanged; after delivery `none` |
+| bootloader rollback of a trial that never delivered (RTC survived) | `rollback`, reason `reset_during_trial`, counted once | `rollback` again; delivery needs no NVS write (the stamp already equals the running image) |
+| revert, reset before delivery (RTC survived) | `revert` | `revert` again; cleared at delivery |
+| a boot whose change was delivered | `none` | `none`, no flash write |
 
 ### 3.6 Wi-Fi Gate of the Probation (`wifi_gate.h`)
 
@@ -551,23 +580,24 @@ a power loss (RTC RAM is `RTC_NOINIT`) drops it.
 
 | Situation | What Home Assistant sees | Why |
 | :--- | :--- | :--- |
-| Power cut during the trial (board test B6) | `ota_rollback` with `reason: reset_during_trial` plus `firmware_changed kind=rollback`, each once | Otadata says "running VALID, other ABORTED" and the history says the running image is new (the NVS stamp still names the trial image), so `accept_rollback_signal()` passes without an RTC alert |
-| A **second** power cut before that `ota_rollback` was delivered | `ota_rollback` and `firmware_changed` are both lost | The RTC alert is gone and the stamp now equals the running image (rule 1) |
-| Trial image crashes **before** it wrote its SHA stamp | `ota_rollback` fires if the RTC alert or the otadata state survived, but `firmware_changed` is `none` | Stored stamp == running image (the old one) satisfies rule 1 of the classification, so no change is reported |
-| Reboot or power cut after the stamp but before HA subscribed | `firmware_changed` and `trial_started` are lost; `ota_rollback` survives a soft reset only | The stamp is written at boot, the latches are RAM only: the event is at-most-once per image |
-| Two reboots in a row after one OTA | exactly one `firmware_changed` | Second boot: stored stamp == running image, rule 1 |
-| Rollback state persists across later boots | not re-reported | `accept_rollback_signal()` requires the RTC alert or a new image per the history |
-| `rollback_boot_slot` (revert) | `firmware_changed kind=revert`, never `rollback` | RTC `revert_pending`, consumed once |
-| HA client connected but not subscribed | nothing yet, then all latched events together once it subscribes | delivery contract above |
+| Power cut during the trial, after the trial image delivered `device_boot` (board test B6) | `ota_rollback` with `reason: reset_during_trial` plus `device_boot kind=rollback`, each once; `rollback_count` restarts at 1 (RTC lost) | Otadata says "running VALID, other ABORTED" and the history says the running image is new (the NVS stamp names the trial image), so `decide_rollback_signal()` accepts and counts it without RTC flags |
+| Crash or reset during the trial BEFORE it delivered `device_boot` (RTC survived: panic, watchdog, reset) | `device_boot kind=rollback` (reason `reset_during_trial`), and `ota_rollback` | The RTC `trial_seen` flag is the evidence: the stamp still equals the old image (before WP-ID-1b this case reported `none`) |
+| Power cut during a trial that never delivered `device_boot` | **nothing**: `device_boot kind=none` | RTC lost, otadata evidence needs the stamp to differ from the running image, and it does not. Documented limit; the trial image is `condemned` in `prev_status` and HA sees the failed OTA only as the unchanged version |
+| A **second** power cut before the rollback was delivered | `ota_rollback` is lost, `device_boot kind=rollback` still arrives (the stamp is unchanged until delivery) | RTC alert gone, otadata evidence stays while the stamp differs |
+| Reboot or power cut before HA subscribed (any change) | `device_boot` with the same `kind` again at the next boot; `trial_started` lost | The stamp is written only after delivery; latches are RAM only |
+| Two reboots in a row after one OTA, after delivery | exactly one `kind=update`, then `none` | Second boot: stored stamp == running image, rule 2 |
+| Rollback state persists across later boots | not re-reported | the RTC flags are cleared at delivery and the otadata state counts only for a new image per the history |
+| `rollback_boot_slot` (revert), reset before delivery | `kind=revert` again | RTC `revert_pending`, kept until delivery; a power cut before delivery turns it into the plain image comparison |
+| HA client connected but not subscribed | nothing yet, then `device_boot` and all latched events together once it subscribes | delivery contract in `events_and_status_led.md` 3.1 |
 
-`ota_rollback` is therefore the reliable signal after a soft reset or a self-condemned trial, and `firmware_changed` is the
-reliable signal for "what image is running now". Neither is a guaranteed-delivery channel across a power loss; HA should treat
+`ota_rollback` is therefore the reliable signal after a soft reset or a self-condemned trial, and `device_boot` is the
+reliable signal for "what image is running now and what changed". Neither is a guaranteed-delivery channel across a power loss; HA should treat
 the `ota` / `history` telemetry slices as the source of truth and the events as hints to refresh them.
 
 ### 3.8.2 Console markers for the OTA lifecycle
 
 Every step above is also written as a one-line `[OPENHVAC:*]` token on the UART0 console (and to a connected TCP diagnostic
-client): `CHANGE` (every boot), `TRIAL`, `COMMIT`, `ROLLBACK`, `SWAP` (`initiated`, `refused`, `failed`), `OTA` (`started`,
+client): `CHANGE` (every boot; the `kind` / `from_*` of the `device_boot` event of that boot), `DEVICE_BOOT` (the event was delivered; `stamped=1` on the delivery that wrote the history stamp), `TRIAL`, `COMMIT`, `ROLLBACK`, `SWAP` (`initiated`, `refused`, `failed`), `OTA` (`started`,
 `rejected`, `failed`), `RECOVERY` and `SLOTS` (the running slot and what the other slot holds: one settled line at the end of `setup()`, again only when it changes, for example `invalid` after a failed swap verify). They carry the same facts as the Home Assistant events plus `up_ms`, so tools can follow an OTA from
 the console alone, even with Wi-Fi or HA down, and can compare the console with the events HA received. Format, key order and
 rules: `telemetry_and_diagnostics.md` section 3.5; formatter and tests: `lifecycle_tokens.h`, `test_lifecycle_tokens.cpp`.
@@ -663,7 +693,7 @@ commit), because the unstable counter is cleared at 30 s of stable runtime; the 
 
 - **Rollback threshold is gone (F-10, F-32).** The "2 unstable boots during a trial" rule could never run under strict rollback
   and was deleted; `UNSTABLE_BOOT_THRESHOLD` (3) now only drives Safe Recovery on a committed image.
-- **Counters are per power session.** `rollback_count` and `boot_count` reset on power loss because they live in
+- **Counters are per power session.** `rollback_count` (every rollback, counted once, see 3.4) and `boot_count` reset on power loss because they live in
   `RTC_NOINIT`. If lifetime totals matter for fleet analytics, persist a rate-limited copy to NVS on rollback only.
 - **State is shared across two classes (reduced).** The 300 s ceiling now goes through `process_trial_qualification` like every
   other critical failure; the remaining direct `s_system_rtc` writes in `OtaSlotManager` could move behind one `condemn_trial(reason)`.

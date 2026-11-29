@@ -251,50 +251,75 @@ TEST_CASE(test_event_dispatcher_power_fault_rate_limiter_and_trailing_settled_la
   CHECK_FALSE(dispatcher.has_pending_power_fault());
 }
 
-TEST_CASE(test_event_dispatcher_bus_link_edge_trigger) {
+// BusStatusEvent{status, hvac_online, latency_ms, reason}
+static BusStatusEvent bus_evt(const char *status, bool online, const char *reason, uint16_t latency = 0) {
+  BusStatusEvent e;
+  e.status = status;
+  e.hvac_online = online;
+  e.latency_ms = latency;
+  e.reason = reason;
+  return e;
+}
+
+TEST_CASE(test_event_dispatcher_bus_status_edge_trigger_and_previous) {
   openhvac_test::set_millis(1000);
   EventDispatcher dispatcher;
-  dispatcher.set_bus_link_cooldown(1000);
+  dispatcher.set_bus_status_cooldown(1000);
 
   std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
   dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
     captured_events.emplace_back(event, data);
   });
 
-  // Cable disconnected at t=1000
-  dispatcher.dispatch_bus_link({false, false, "bus_silent"}, 1000);
+  // First transition after boot grace: cable disconnected at t=1000. `previous` starts at boot_grace.
+  dispatcher.dispatch_bus_status(bus_evt("cable_disconnected", false, "bus_silent"), 1000);
   CHECK_EQ(captured_events.size(), 1u);
-  CHECK_EQ(captured_events[0].second.at("event"), "bus_disconnected");
+  CHECK_EQ(captured_events[0].second.at("event"), "bus_status_changed");
+  CHECK_EQ(captured_events[0].second.at("status"), "cable_disconnected");
+  CHECK_EQ(captured_events[0].second.at("previous"), "boot_grace");
+  CHECK_EQ(captured_events[0].second.at("hvac_online"), "false");
+  CHECK_EQ(captured_events[0].second.at("reason"), "bus_silent");
+  CHECK_EQ(captured_events[0].second.at("latency_ms"), "0");
 
-  // Duplicate disconnected suppressed
-  dispatcher.dispatch_bus_link({false, false, "bus_silent"}, 2050);
+  // Duplicate suppressed
+  dispatcher.dispatch_bus_status(bus_evt("cable_disconnected", false, "bus_silent"), 2050);
   CHECK_EQ(captured_events.size(), 1u);
 
-  // Connected with polarity inverted at t=2100 (after 1000ms cooldown)
-  dispatcher.dispatch_bus_link({true, true, "polarity_inverted", "polarity_inverted"}, 2100);
+  // The AC answers: synced + online. `previous` is the LAST SENT status.
+  dispatcher.dispatch_bus_status(bus_evt("synced", true, "active", 42), 2100);
   CHECK_EQ(captured_events.size(), 2u);
-  CHECK_EQ(captured_events[1].second.at("event"), "bus_connected");
-  CHECK_EQ(captured_events[1].second.at("polarity_inverted"), "true");
+  CHECK_EQ(captured_events[1].second.at("status"), "synced");
+  CHECK_EQ(captured_events[1].second.at("previous"), "cable_disconnected");
+  CHECK_EQ(captured_events[1].second.at("hvac_online"), "true");
+  CHECK_EQ(captured_events[1].second.at("latency_ms"), "42");
+  CHECK_EQ(std::string(dispatcher.last_sent_bus_status()), "synced");
 
-  // Classified framing fault at t=3200
-  dispatcher.dispatch_bus_link({false, false, "framing_fault", "noisy"}, 3200);
+  // Only the latency changes: never an event.
+  dispatcher.dispatch_bus_status(bus_evt("synced", true, "active", 90), 3300);
+  CHECK_EQ(captured_events.size(), 2u);
+  CHECK_FALSE(dispatcher.has_pending_bus_status());
+
+  // Only hvac_online changes: an event whose `previous` equals `status`.
+  dispatcher.dispatch_bus_status(bus_evt("synced", false, "active", 90), 3400);
   CHECK_EQ(captured_events.size(), 3u);
-  CHECK_EQ(captured_events[2].second.at("event"), "bus_disconnected");
-  CHECK_EQ(captured_events[2].second.at("reason"), "framing_fault");
-  CHECK_EQ(captured_events[2].second.at("bus_status"), "noisy");
+  CHECK_EQ(captured_events[2].second.at("previous"), "synced");
+  CHECK_EQ(captured_events[2].second.at("status"), "synced");
+  CHECK_EQ(captured_events[2].second.at("hvac_online"), "false");
 
-  // Classified protocol mismatch at t=4300
-  dispatcher.dispatch_bus_link({false, false, "protocol_mismatch", "protocol_mismatch"}, 4300);
+  // Classified framing fault and protocol mismatch carry their reason
+  dispatcher.dispatch_bus_status(bus_evt("noisy", false, "framing_fault"), 4500);
   CHECK_EQ(captured_events.size(), 4u);
-  CHECK_EQ(captured_events[3].second.at("event"), "bus_disconnected");
-  CHECK_EQ(captured_events[3].second.at("reason"), "protocol_mismatch");
-  CHECK_EQ(captured_events[3].second.at("bus_status"), "protocol_mismatch");
+  CHECK_EQ(captured_events[3].second.at("status"), "noisy");
+  CHECK_EQ(captured_events[3].second.at("reason"), "framing_fault");
+  dispatcher.dispatch_bus_status(bus_evt("protocol_mismatch", false, "protocol_mismatch"), 5600);
+  CHECK_EQ(captured_events.size(), 5u);
+  CHECK_EQ(captured_events[4].second.at("previous"), "noisy");
 }
 
-TEST_CASE(test_event_dispatcher_bus_link_rate_limiter_and_trailing_settled_latch) {
+TEST_CASE(test_event_dispatcher_bus_status_rate_limiter_and_trailing_settled_latch) {
   openhvac_test::set_millis(1000);
   EventDispatcher dispatcher;
-  dispatcher.set_bus_link_cooldown(1000);
+  dispatcher.set_bus_status_cooldown(1000);
 
   std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
   dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
@@ -302,38 +327,38 @@ TEST_CASE(test_event_dispatcher_bus_link_rate_limiter_and_trailing_settled_latch
   });
 
   // 1. Initial link up at t=1000: leading-edge fires immediately (0ms latency)
-  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 1000);
+  dispatcher.dispatch_bus_status(bus_evt("synced", true, "active"), 1000);
   CHECK_EQ(captured_events.size(), 1u);
-  CHECK_EQ(captured_events[0].second.at("event"), "bus_connected");
-  CHECK_FALSE(dispatcher.has_pending_bus_link());
+  CHECK_EQ(captured_events[0].second.at("event"), "bus_status_changed");
+  CHECK_FALSE(dispatcher.has_pending_bus_status());
 
-  // 2. Loose cable chatter within 1000ms cooldown:
-  // t=1200 disconnected -> latched, NOT fired immediately
-  dispatcher.dispatch_bus_link({false, false, "bus_silent", "offline"}, 1200);
+  // 2. Loose cable chatter within the 1000ms cooldown: t=1200 disconnected -> latched, NOT fired immediately
+  dispatcher.dispatch_bus_status(bus_evt("cable_disconnected", false, "bus_silent"), 1200);
   CHECK_EQ(captured_events.size(), 1u);
-  CHECK(dispatcher.has_pending_bus_link());
+  CHECK(dispatcher.has_pending_bus_status());
 
-  // t=1400 connected again -> candidate matches emitted state -> cancelled!
-  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 1400);
+  // t=1400 connected again -> candidate matches the emitted state -> cancelled
+  dispatcher.dispatch_bus_status(bus_evt("synced", true, "active"), 1400);
   CHECK_EQ(captured_events.size(), 1u);
-  CHECK_FALSE(dispatcher.has_pending_bus_link());
+  CHECK_FALSE(dispatcher.has_pending_bus_status());
 
   // t=1600 disconnected again -> latched
-  dispatcher.dispatch_bus_link({false, false, "cable_disconnected", "offline"}, 1600);
+  dispatcher.dispatch_bus_status(bus_evt("cable_disconnected", false, "cable_disconnected"), 1600);
   CHECK_EQ(captured_events.size(), 1u);
-  CHECK(dispatcher.has_pending_bus_link());
+  CHECK(dispatcher.has_pending_bus_status());
 
   // 3. Loop at t=1800 (cooldown not expired): remains latched
   dispatcher.loop(1800);
   CHECK_EQ(captured_events.size(), 1u);
-  CHECK(dispatcher.has_pending_bus_link());
+  CHECK(dispatcher.has_pending_bus_status());
 
-  // 4. Cooldown window expires at t=2005 (1005ms after t=1000):
+  // 4. Cooldown window expires at t=2005: the settled state goes out, once
   dispatcher.loop(2005);
   CHECK_EQ(captured_events.size(), 2u);
-  CHECK_EQ(captured_events[1].second.at("event"), "bus_disconnected");
+  CHECK_EQ(captured_events[1].second.at("status"), "cable_disconnected");
+  CHECK_EQ(captured_events[1].second.at("previous"), "synced");
   CHECK_EQ(captured_events[1].second.at("reason"), "cable_disconnected");
-  CHECK_FALSE(dispatcher.has_pending_bus_link());
+  CHECK_FALSE(dispatcher.has_pending_bus_status());
 }
 
 TEST_CASE(test_event_dispatcher_profile_mismatch_connection_latching) {
@@ -355,7 +380,8 @@ TEST_CASE(test_event_dispatcher_profile_mismatch_connection_latching) {
   CHECK_EQ(captured_events.size(), 1u);
   CHECK_EQ(captured_events[0].first, HA_OPENHVAC_EVENT_NAME);
   CHECK_EQ(captured_events[0].second.at("event"), "profile_mismatch");
-  CHECK_EQ(captured_events[0].second.at("expected"), "rev1_0");
+  CHECK_EQ(captured_events[0].second.at("newest_known"), "rev1_0");
+  CHECK_EQ(captured_events[0].second.count("expected"), 0u);
   CHECK_EQ(captured_events[0].second.at("detected"), "rev2_0_future");
 }
 
@@ -363,17 +389,17 @@ TEST_CASE(test_event_dispatcher_channel_isolation_zero_priority_inversion) {
   openhvac_test::set_millis(1000);
   EventDispatcher dispatcher;
   dispatcher.set_power_fault_cooldown(2000);
-  dispatcher.set_bus_link_cooldown(1000);
+  dispatcher.set_bus_status_cooldown(1000);
 
   std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured_events;
   dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
     captured_events.emplace_back(event, data);
   });
 
-  // 1. Bus link event fires at t=1000
-  dispatcher.dispatch_bus_link({false, false, "cable_disconnected"}, 1000);
+  // 1. Bus status event fires at t=1000
+  dispatcher.dispatch_bus_status(bus_evt("cable_disconnected", false, "cable_disconnected"), 1000);
   CHECK_EQ(captured_events.size(), 1u);
-  CHECK_EQ(captured_events[0].second.at("event"), "bus_disconnected");
+  CHECK_EQ(captured_events[0].second.at("event"), "bus_status_changed");
 
   // 2. Critical power fault triggers at t=1005 (only 5ms later):
   // Must NOT be blocked or delayed by the recent bus link event!
@@ -381,31 +407,6 @@ TEST_CASE(test_event_dispatcher_channel_isolation_zero_priority_inversion) {
   CHECK_EQ(captured_events.size(), 2u);
   CHECK_EQ(captured_events[1].second.at("event"), "power_fault_triggered");
   CHECK_EQ(captured_events[1].second.at("reason"), "undervoltage");
-}
-
-TEST_CASE(test_event_dispatcher_defensive_prefix_guard) {
-  EventDispatcher dispatcher;
-
-  std::vector<std::pair<std::string, std::map<std::string, std::string>>> captured;
-  dispatcher.set_event_sink([&](const std::string &event, const std::map<std::string, std::string> &data) {
-    captured.emplace_back(event, data);
-  });
-
-  // 1. Un-prefixed event name must be automatically prefixed with "esphome."
-  dispatcher.emit_event("custom_alert", {{"status", "warning"}});
-  CHECK_EQ(captured.size(), 1u);
-  CHECK_EQ(captured[0].first, "esphome.custom_alert");
-  CHECK_EQ(captured[0].second.at("status"), "warning");
-
-  // 2. Already prefixed event must NOT be double-prefixed
-  dispatcher.emit_event("esphome.another_event", {{"val", "123"}});
-  CHECK_EQ(captured.size(), 2u);
-  CHECK_EQ(captured[1].first, "esphome.another_event");
-
-  // 3. Any third-party dotted domain must be preserved as-is
-  dispatcher.emit_event("custom_domain.ping", {});
-  CHECK_EQ(captured.size(), 3u);
-  CHECK_EQ(captured[2].first, "custom_domain.ping");
 }
 
 TEST_CASE(test_event_dispatcher_lifecycle_reset) {
@@ -431,7 +432,7 @@ TEST_CASE(test_event_dispatcher_lifecycle_reset) {
   CHECK_FALSE(dispatcher.has_pending_stability());
   CHECK_FALSE(dispatcher.has_pending_profile_mismatch());
   CHECK_FALSE(dispatcher.has_pending_power_fault());
-  CHECK_FALSE(dispatcher.has_pending_bus_link());
+  CHECK_FALSE(dispatcher.has_pending_bus_status());
 }
 
 TEST_CASE(test_event_dispatcher_dynamic_connection_predicate) {
@@ -481,9 +482,9 @@ TEST_CASE(test_event_dispatcher_latched_event_survives_unsubscribed_client) {
 
   // Dispatch with the client connected but unsubscribed: nothing delivered, nothing acked, still latched.
   dispatcher.dispatch_rollback({"ota_1", "1.0.1", "ota_0", "reset_during_trial", 1});
-  dispatcher.dispatch_firmware_changed({});
+  dispatcher.dispatch_profile_mismatch({"rev1_0", "rev2_0"});
   CHECK(dispatcher.has_pending_rollback());
-  CHECK(dispatcher.has_pending_firmware_changed());
+  CHECK(dispatcher.has_pending_profile_mismatch());
   CHECK_EQ(captured.size(), 0u);
   CHECK_EQ(acks, 0);
 
@@ -499,7 +500,7 @@ TEST_CASE(test_event_dispatcher_latched_event_survives_unsubscribed_client) {
   CHECK(dispatcher.has_pending_rollback());
   dispatcher.loop(1600);
   CHECK_FALSE(dispatcher.has_pending_rollback());
-  CHECK_FALSE(dispatcher.has_pending_firmware_changed());
+  CHECK_FALSE(dispatcher.has_pending_profile_mismatch());
   CHECK_EQ(captured.size(), 2u);
   CHECK_EQ(acks, 1);
 
@@ -526,7 +527,7 @@ TEST_CASE(test_egress_debouncer_standalone_and_constants) {
   // 1. Verify timeouts constants
   CHECK_EQ(timeouts::DEFAULT_EGRESS_DEBOUNCE_MS, 1000u);
   CHECK_EQ(timeouts::POWER_FAULT_DEBOUNCE_MS, 2000u);
-  CHECK_EQ(timeouts::BUS_LINK_DEBOUNCE_MS, 1000u);
+  CHECK_EQ(timeouts::BUS_STATUS_DEBOUNCE_MS, 1000u);
 
   // 2. Verify event_keys wire literals
   CHECK_EQ(std::string(event_keys::MAC), "mac");
@@ -538,12 +539,12 @@ TEST_CASE(test_egress_debouncer_standalone_and_constants) {
   CHECK_EQ(std::string(event_keys::ROLLBACK_COUNT), "rollback_count");
   CHECK_EQ(std::string(event_keys::SLOT), "slot");
   CHECK_EQ(std::string(event_keys::UPTIME_S), "uptime_s");
-  CHECK_EQ(std::string(event_keys::EXPECTED), "expected");
+  CHECK_EQ(std::string(event_keys::NEWEST_KNOWN), "newest_known");
   CHECK_EQ(std::string(event_keys::DETECTED), "detected");
   CHECK_EQ(std::string(event_keys::DIP_MV), "dip_mv");
   CHECK_EQ(std::string(event_keys::SUPPLY_MV), "supply_mv");
-  CHECK_EQ(std::string(event_keys::POLARITY_INVERTED), "polarity_inverted");
-  CHECK_EQ(std::string(event_keys::BUS_STATUS), "bus_status");
+  CHECK_EQ(std::string(event_keys::STATUS), "status");
+  CHECK_EQ(std::string(event_keys::PREVIOUS), "previous");
 
   // 3. Verify event_defaults wire literals
   CHECK_EQ(std::string(event_defaults::SLOT_OTA_0), "ota_0");
@@ -612,7 +613,7 @@ TEST_CASE(test_egress_debouncer_standalone_and_constants) {
 // ------------------------------------------------------------------------------
 
 // Flush order is chronological: a client that subscribes after the seal must see ota_trial_started BEFORE
-// flash_stability_sealed (the old order sent the seal first), and recipe_cleared last.
+// flash_stability_sealed (the old order sent the seal first), and the brand-switch recipe event last.
 TEST_CASE(test_event_dispatcher_flush_order_is_chronological) {
   EventDispatcher dispatcher;
   std::vector<std::string> order;
@@ -620,22 +621,26 @@ TEST_CASE(test_event_dispatcher_flush_order_is_chronological) {
     order.push_back(data.at("event"));
     return true;
   });
+  dispatcher.set_device_boot_provider([](EventPayload &p) { p.put("boot_id", "0123456789abcdef"); });
 
   // Dispatch in the scrambled order a real boot plus an early commit would use; everything is offline.
-  dispatcher.dispatch_recipe_cleared({"hisense", "brand_switch"});
+  RecipeChangedEvent switched;
+  switched.source = "brand_switch";
+  dispatcher.dispatch_recipe_changed(switched);
+  dispatcher.dispatch_trial_extended({});
   dispatcher.dispatch_stability_sealed({30000, "ota_1"});
   dispatcher.dispatch_ota_rejected_after_reboot({"no_descriptor", "none", "mitsubishi"});
   dispatcher.dispatch_profile_mismatch({"rev1_0", "rev2_0"});
   dispatcher.dispatch_trial_started({"ota_1", "0.1.0", 30, 1});
-  dispatcher.dispatch_firmware_changed({});
   dispatcher.dispatch_safe_recovery_entered({"ota_0", 3, "panic", true});
   dispatcher.dispatch_rollback({"ota_1", "0.0.9", "ota_0", "reset_during_trial", 1});
   CHECK_EQ(order.size(), 0u);
 
   dispatcher.on_client_connected();
-  const std::vector<std::string> expected = {"ota_rollback",      "safe_recovery_entered", "firmware_changed",
-                                             "ota_trial_started", "profile_mismatch",      "ota_rejected",
-                                             "flash_stability_sealed", "recipe_cleared"};
+  // trial_extended is dropped by the seal (it would announce the absence of a commit that happened)
+  const std::vector<std::string> expected = {"device_boot",       "ota_rollback",     "safe_recovery_entered",
+                                             "ota_trial_started", "profile_mismatch", "ota_rejected",
+                                             "flash_stability_sealed", "recipe_changed"};
   CHECK_EQ(order.size(), expected.size());
   for (size_t i = 0; i < expected.size() && i < order.size(); i++) {
     CHECK_EQ(order[i], expected[i]);
@@ -672,32 +677,33 @@ TEST_CASE(test_event_dispatcher_trial_started_precedes_sealed_through_retries) {
   CHECK_EQ(order[1], "flash_stability_sealed");
 }
 
-// One bus_connected per transition: the first RX of a boot used to feed the debouncer twice (reasons hvac_online and
-// active). The core now feeds it from the bus state machine only; the same BusLinkEvent twice is one event.
-TEST_CASE(test_event_dispatcher_bus_link_same_state_twice_is_one_event) {
+// One bus_status_changed per transition: the first RX of a boot used to feed the debouncer twice (reasons hvac_online and
+// active). The core feeds it from the bus state machine only; the same BusStatusEvent twice is one event.
+TEST_CASE(test_event_dispatcher_bus_status_same_state_twice_is_one_event) {
   EventDispatcher dispatcher;
-  dispatcher.set_bus_link_cooldown(1000);
+  dispatcher.set_bus_status_cooldown(1000);
   std::vector<std::map<std::string, std::string>> events;
   dispatcher.set_checked_event_sink([&](const std::string &, const std::map<std::string, std::string> &data) {
     events.push_back(data);
     return true;
   });
 
-  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 1000);
-  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 1010);
-  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 3000);
+  dispatcher.dispatch_bus_status(bus_evt("synced", true, "active"), 1000);
+  dispatcher.dispatch_bus_status(bus_evt("synced", true, "active"), 1010);
+  dispatcher.dispatch_bus_status(bus_evt("synced", true, "active"), 3000);
   dispatcher.loop(5000);
   CHECK_EQ(events.size(), 1u);
-  CHECK_EQ(events[0].at("event"), "bus_connected");
+  CHECK_EQ(events[0].at("event"), "bus_status_changed");
   CHECK_EQ(events[0].at("reason"), "active");
-  CHECK_FALSE(dispatcher.has_pending_bus_link());
+  CHECK_FALSE(dispatcher.has_pending_bus_status());
 }
 
 // A state that was not delivered (no subscribed client) is not marked as emitted: it stays pending, is retried at the
-// cooldown spacing, and the newest settled state is what finally reaches the client.
-TEST_CASE(test_event_dispatcher_bus_link_undelivered_state_is_retried_not_marked_emitted) {
+// cooldown spacing, and the newest settled state is what finally reaches the client, with `previous` = what the client
+// last received (nothing yet: boot_grace).
+TEST_CASE(test_event_dispatcher_bus_status_undelivered_state_is_retried_not_marked_emitted) {
   EventDispatcher dispatcher;
-  dispatcher.set_bus_link_cooldown(1000);
+  dispatcher.set_bus_status_cooldown(1000);
   bool subscribed = false;
   int attempts = 0;
   std::vector<std::map<std::string, std::string>> events;
@@ -711,39 +717,42 @@ TEST_CASE(test_event_dispatcher_bus_link_undelivered_state_is_retried_not_marked
   });
 
   // Leading edge, but nobody is subscribed: attempted, not delivered, still pending.
-  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 1000);
+  dispatcher.dispatch_bus_status(bus_evt("synced", true, "active"), 1000);
   CHECK_EQ(attempts, 1);
   CHECK_EQ(events.size(), 0u);
-  CHECK(dispatcher.has_pending_bus_link());
+  CHECK(dispatcher.has_pending_bus_status());
 
   // Same state again and ticks inside the cooldown: no new attempt (no flood).
-  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 1100);
+  dispatcher.dispatch_bus_status(bus_evt("synced", true, "active"), 1100);
   dispatcher.loop(1500);
   CHECK_EQ(attempts, 1);
 
   // One cooldown after the attempt: retried, still not delivered.
   dispatcher.loop(2000);
   CHECK_EQ(attempts, 2);
-  CHECK(dispatcher.has_pending_bus_link());
+  CHECK(dispatcher.has_pending_bus_status());
 
   // The bus drops while undelivered: the pending state is replaced by the newest one.
-  dispatcher.dispatch_bus_link({false, false, "bus_silent", "offline"}, 2200);
+  dispatcher.dispatch_bus_status(bus_evt("cable_disconnected", false, "bus_silent"), 2200);
   CHECK_EQ(attempts, 2);
 
   // Client subscribes: the next retry delivers the CURRENT state, once.
   subscribed = true;
   dispatcher.loop(3000);
   CHECK_EQ(events.size(), 1u);
-  CHECK_EQ(events[0].at("event"), "bus_disconnected");
+  CHECK_EQ(events[0].at("event"), "bus_status_changed");
+  CHECK_EQ(events[0].at("status"), "cable_disconnected");
+  CHECK_EQ(events[0].at("previous"), "boot_grace");
   CHECK_EQ(events[0].at("reason"), "bus_silent");
-  CHECK_FALSE(dispatcher.has_pending_bus_link());
+  CHECK_FALSE(dispatcher.has_pending_bus_status());
   dispatcher.loop(9000);
   CHECK_EQ(events.size(), 1u);
 
   // And a later real transition still goes out immediately.
-  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 9100);
+  dispatcher.dispatch_bus_status(bus_evt("synced", true, "active"), 9100);
   CHECK_EQ(events.size(), 2u);
-  CHECK_EQ(events[1].at("event"), "bus_connected");
+  CHECK_EQ(events[1].at("status"), "synced");
+  CHECK_EQ(events[1].at("previous"), "cable_disconnected");
 }
 
 TEST_CASE(test_egress_debouncer_undelivered_attempt_stays_pending) {

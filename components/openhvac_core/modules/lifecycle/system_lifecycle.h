@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <functional>
 #include "ota_slot_manager.h"
 #include "lifecycle_snapshot.h"
 #include "wifi_gate.h"
@@ -99,7 +100,7 @@ class SystemLifecycle {
 
   // Early boot supervisor: starts the boot clock, initializes diagnostics and decodes the reset reason.
   // image_is_new: the firmware history says the running image has not been handled yet (stored SHA != running SHA).
-  // The persistent otadata rollback state is accepted only then; see OtaSlotManager::accept_rollback_signal().
+  // The persistent otadata rollback state is accepted only then; see decide_rollback_signal().
   void setup(bool image_is_new = true);
 
   // Records the radio mode decided by the boot window (ProvisioningGuard, called by the platform core).
@@ -127,6 +128,10 @@ class SystemLifecycle {
   void record_wifi_connected(uint16_t assoc_ms, int8_t rssi);
   void set_stability_callback(StabilityQualifiedCallback cb) { this->stability_callback_ = std::move(cb); }
   void set_recovery_cleared_callback(SafeRecoveryClearedCallback cb) { this->recovery_cleared_callback_ = std::move(cb); }
+  // Called once per trial when PROBATION_MS passed without a commit (the Wi-Fi gate keeps waiting).
+  void set_trial_extended_callback(std::function<void(const TrialExtendedEvent &)> cb) {
+    this->trial_extended_callback_ = std::move(cb);
+  }
 
   // Silicon RTC Crash & Reboot Counters (survives soft reboots)
   static uint32_t get_boot_count();
@@ -155,6 +160,9 @@ class SystemLifecycle {
   // OTA Trial & Rollback status (evaluated once at boot, cached in RAM)
   bool is_ota_trial() const { return this->ota_state_.is_trial; }
   bool is_ota_rolled_back() const { return this->ota_state_.is_rolled_back; }
+  // This boot is a rollback that device_boot has not delivered yet (stays true on every boot until it is). Feeds the
+  // firmware change classification; is_ota_rolled_back() also stays true for a rollback that only awaits its ota_rollback ack.
+  bool is_rollback_unreported() const { return this->rollback_unreported_; }
   bool is_boot_marked_stable() const { return this->ota_state_.is_stable; }
   const OtaBootState &get_ota_boot_state() const { return this->ota_state_; }
   const std::string &get_failed_slot() const { return this->failed_slot_; }
@@ -182,6 +190,11 @@ class SystemLifecycle {
   LifecycleSnapshot snapshot() const;
 
  private:
+  // The Wi-Fi gate verdict from the evidence right now (the same evaluation the `ota` slice shows while on trial).
+  WifiGateVerdict live_wifi_verdict() const;
+  bool trial_extended_sent_{false};
+  bool rollback_unreported_{false};
+  std::function<void(const TrialExtendedEvent &)> trial_extended_callback_{nullptr};
   LifecycleState state_{LifecycleState::BOOT_INIT};
   OtaBootState ota_state_{};
   ResetInfo reset_info_{};

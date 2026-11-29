@@ -130,7 +130,8 @@ TEST_CASE(test_multi_boot_scenario_condemned_trial_and_rollback) {
     CHECK_EQ(std::string(v.status), "rolled_back");
     CHECK_EQ(std::string(v.fail_reason), "scheduler_starvation");
 
-    // Home Assistant connects and acknowledges the alert; the next boot is clean
+    // Home Assistant connects: device_boot (kind=rollback) is delivered and the alert acknowledged; the next boot is clean
+    OtaSlotManager::acknowledge_rollback_report();
     OtaSlotManager::acknowledge_rollback_alert();
     SystemLifecycle boot4;
     boot4.init(token_ota0);
@@ -258,7 +259,7 @@ TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
   // 1. First boot after rollback incident: pending latch set
   test::simulate_rollback_incident("ota_1", "v0.2.0", 1, 4);
   CHECK(OtaSlotManager::is_rollback_pending());
-  CHECK_EQ(OtaSlotManager::get_rollback_count(), 1u);
+  CHECK_EQ(OtaSlotManager::get_rollback_count(), 0u);  // not counted yet: the boot of the old image counts it
 
   {
     SystemLifecycle boot1;
@@ -282,10 +283,11 @@ TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
     CHECK_EQ(boot2.get_rollback_count(), 1u);
   }
 
-  // 3. Home Assistant connects and acknowledges the alert
+  // 3. Home Assistant connects: device_boot (kind=rollback) and ota_rollback are delivered and acknowledged
+  OtaSlotManager::acknowledge_rollback_report();
   OtaSlotManager::acknowledge_rollback_alert();
   CHECK_FALSE(OtaSlotManager::is_rollback_pending());
-  CHECK_EQ(OtaSlotManager::get_rollback_count(), 1u);  // Lifetime counter preserved!
+  CHECK_EQ(OtaSlotManager::get_rollback_count(), 1u);  // Lifetime counter preserved, and counted exactly once
 
   // 4. Subsequent boot after acknowledgment
   {

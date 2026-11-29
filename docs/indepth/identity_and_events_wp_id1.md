@@ -1,6 +1,6 @@
 # WP-ID-1: Device identity, `device_boot` and event contract v2
 
-Status: **specified 2026-11-28, not implemented.** Firmware work-package for a coding agent. Follows `MODULE_TEMPLATE.md`
+Status: **specified 2026-11-28; 1a done 2026-11-29; 1b (event contract v2) implemented 2026-11-29 (uncommitted, see section 12.7); 1c (identity) open.** Firmware work-package for a coding agent. Follows `MODULE_TEMPLATE.md`
 (sections 1 to 6; section 7 and 8 are the package-specific parts). Companion handoff for Home Assistant:
 `ha-openhvac/docs/identity_and_events_handoff.md`. Inputs: `docs/ha_integration_event_requests.md`,
 `docs/indepth/device_authenticity_v2.md` §4, `docs/indepth/events_and_status_led.md`.
@@ -337,6 +337,8 @@ constant time; the jig uses a real library). Test it with the RFC 8032 §7.1 vec
 
 ## 9. Implementation order (each step builds and passes `--test`)
 
+> **Progress 2026-11-29:** steps 2, 3, 5, 6, 7, 8, 9 (and the 12.3 to 12.6 "with step 5" items) are DONE as WP-ID-1b, see section 12.7 for what was built and the deviations. Step 1 (limit citation) is done in `bounded_json_writer.h`; step 4 (identity strings, `id_block`, the `identity` subpath) and 10 belong to WP-ID-1c (only `verbose_debug` in `system` of step 4 landed in 1b); step 11 (board tests) follows both.
+
 1. Re-confirm the 640 B limit (done in this spec, §6) and put the file:line citation in the `bounded_json_writer.h` comment.
 2. `KvPayload` + `FieldSink` convention + `KeyRecorder`; unify `EventDispatcher::emit()` onto the member payload; migrate the
    existing events; delete `StaticEventPayload`. Tests stay green.
@@ -485,12 +487,52 @@ drop its `history` re-poll early) or inside WP-ID-1. Decide at the start of the 
   undelivered state (cheap: no payload is built while no route exists), so Home Assistant learns the current bus state when
   it subscribes.
 - With step 5: `device_boot` additions (§12.3) via the checked path, `trial_extended`, `KvPayload<48>`.
+  **DONE 2026-11-29 as WP-ID-1b, see §12.7.**
 - Tests: flush order with sealed and trial_started both pending; `device_boot` re-armed on every connect edge and retried until
   delivered; `prev_status` never `pending` after setup; banner shows the inspected slot; `trial_extended` fires once at 30 s
   without a commit and never after a commit; `ota_failed` payload; values-list drift test.
 - Board acceptance: restart HA in the middle of a trial and confirm HA resyncs from `device_boot` alone with no `ota` poll;
   HA activity shows no `history keys=4` repeats; one `bus_status_changed` per boot; interrupt an OTA and confirm `ota_failed`
   (or, if the connection died, the next `device_boot` is clean).
+
+### 12.7 WP-ID-1b: what was built, and where it differs from the text above (2026-11-29)
+
+Steps 2, 3, 5, 6, 7, 8, 9 and the "with step 5" items of 12.3 to 12.6 are done; steps 1 and 4 (identity strings, `id_block`, the `identity`
+subpath) and 10 (generator) are WP-ID-1c. Contract version 2, `HA_CONTRACT_VERSION` 2.
+
+- [x] step 2: `KvPayload<48>` (`modules/events/kv_payload.h`, `EventPayload`), FieldSink convention (`put`, `put_ref`), test-only `KeyRecorder`
+  (`tests/cpp/key_recorder.h`); `EventDispatcher::emit()` is on the member payload, `StaticEventPayload`, `to_map()` and the map overloads are deleted.
+- [x] step 3: `modules/telemetry/field_groups.h` (`write_recipe_state`, `write_capabilities`, `write_boot_facts`, `write_running_image`,
+  `write_firmware_change`, `write_other_slot`, `write_ota_state`, `write_bus_verdict`), used by `static` / `live` / `bus` / `ota` / `history` and
+  `device_boot`; the `IdentityTelemetrySlice` alias is deleted (the real slice is 1c).
+- [x] step 5: `device_boot` (`write_device_boot` in `modules/telemetry/device_boot.h`, provider `OpenHVACCore::fill_device_boot`), re-armed on
+  every API connect edge (client count rises), flushed first through the checked path, the other latches only after it was delivered, no settle
+  timer, `boot_id` (`BootId`, RAM only). 26 to 39 keys today; capacity 48 leaves room for the 8 identity keys of 1c (47). `firmware_changed` deleted;
+  `trial_extended` (latched, once per trial, dropped by the seal).
+- [x] steps 6 to 8: `bus_status_changed`, `recipe_changed` (`service`, `reset`, `brand_switch`), `verbose_debug_changed`, `profile_mismatch.newest_known`.
+- [x] step 9: `contract/ha_contract.json` v2, drift tests for every new event and key, the docs of 8.2 (identity docs are 1c).
+- Owner additions: the firmware-history stamp is written only after `device_boot` was delivered (`OpenHVACCore::on_device_boot_delivered`); the
+  rollback count counts every rollback exactly once (the boot of the old image counts it; RTC `trial_seen` and `rollback_counted`);
+  `[OPENHVAC:SWAP] state=refused` fills `from` / `target` / `target_version`; `[OPENHVAC:COMMIT] reason=ota_started` reports the live `wifi_gate`;
+  `power_fault_cleared` only after a `power_fault_triggered` of this boot. New token `[OPENHVAC:DEVICE_BOOT]`.
+
+Deviations from the text above:
+
+1. **Bus status source.** The spec's 1 Hz `tick_bus_status` detector was not built; per the owner decision the bus state machine
+   (`BusMonitor::set_status_callback`, one call per transition, never in boot grace) stays the single source and 1a's checked debouncer is
+   kept. `previous` is the last status that was delivered (it starts at `boot_grace`); there is no silent "priming" sample, `boot_grace -> synced` is
+   an ordinary event. `status` is `bus_state_to_key()` only (the `timeout` variant is gone, `reason=timeout` says it).
+2. **Test sinks.** `EventSink` / `CheckedEventSink` keep their `std::map` signature as test seams (built only when a sink is installed);
+   production never builds a map. The spec's `const KvPayload<48>&` sink would have rewritten about 60 test call sites for no production gain.
+3. **`trial_extended` is latched** (once per trial, checked delivery, dropped by the seal), not immediate: its cause is Wi-Fi that is not up, so
+   an immediate event would almost never reach HA.
+4. **`fill_device_boot` is a sequence of groups in `write_device_boot()`** (a header function the host tests call), the core method only gathers the snapshot.
+5. **Heap per `device_boot`.** There is no `std::map` and no per-entry string any more, so the transient is the request's key/value vector (39 entries of two `StringRef`s,
+   about 0.6 KB) plus the API's encode buffer (about 1.5 KB frame): estimated 2 to 3 KB for a few milliseconds, not the 7 to 9 KB of the map design.
+   The device logs `free` / `min free` before and after each delivery for a bench measurement (acceptance test 3).
+6. **Delayed stamp and rollback classification** (not in the spec): rule order is now rollback (an UNREPORTED one) before "same stamp -> none", because a trial
+   image that fails before its own `device_boot` was delivered never moves the stamp. See `system_lifecycle_and_ota.md` 3.4, 3.5 and 3.8.1. Documented limit: a power
+   cut before a trial image delivered its `device_boot` leaves no trace (`kind=none`).
 
 ## 13. Known Decoupling Opportunities & Risks
 

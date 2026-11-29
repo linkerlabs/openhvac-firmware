@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <string>
+#include <functional>
 #include "diagnostic_tag_filter.h"
 #include "flight_log_buffer.h"
 #include "diag_orchestrator.h"
@@ -36,6 +37,9 @@ class TelemetryStreamer {
 
   bool is_verbose_debug() const { return this->verbose_debug_; }
   void set_verbose_debug(bool enable);
+  // Called after a real change (never for a repeated value): the only setter is set_verbose_debug(), so this is the one
+  // place Home Assistant learns about a verbose-debug change from (the verbose_debug_changed event).
+  void set_verbose_changed_callback(std::function<void(bool)> cb) { this->verbose_changed_callback_ = std::move(cb); }
 
   void set_climate(climate::Climate *climate) { this->climate_ = climate; }
   void setup(DiagServer *diag = nullptr);
@@ -57,6 +61,7 @@ class TelemetryStreamer {
   DiagOrchestrator orchestrator_{};
   climate::Climate *climate_{nullptr};
   bool verbose_debug_{false};
+  std::function<void(bool)> verbose_changed_callback_{nullptr};
   bool in_log_callback_{false};
   RxFrameCoalescer coalescer_{};  // joins the pieces of one bus frame before the log and the sniffer see them
 

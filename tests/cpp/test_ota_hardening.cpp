@@ -542,6 +542,7 @@ TEST_CASE(test_ota_rollback_event_survives_a_reboot_until_delivered) {
     CHECK_EQ(events[0].at("event"), "ota_rollback");
     CHECK_EQ(events[0].at("reason"), "dram_starvation");
     CHECK_FALSE(OtaSlotManager::is_rollback_pending());
+    OtaSlotManager::acknowledge_rollback_report();  // device_boot (kind=rollback) was delivered first
     boot_b.poll_runtime(35000, true, true);  // a healthy session clears the unstable-reboot counter
   }
 

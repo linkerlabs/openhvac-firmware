@@ -152,6 +152,7 @@ SystemTelemetrySlice SystemTelemetrySlice::capture(const PlatformSnapshot &snap)
       snap.lifecycle.unstable_reboots,
       snap.lifecycle.reset_reason,
       snap.identity.unknown_revision,
+      snap.verbose_debug,
       free_heap,
       min_heap,
       free_block,
@@ -168,17 +169,7 @@ HistoryTelemetrySlice HistoryTelemetrySlice::capture(const PlatformSnapshot &sna
   const OtherSlotInfo &other = snap.history.other_slot;
   const FirmwareChange &change = snap.history.last_change;
 
-  copy_text(slice.prev_slot, sizeof(slice.prev_slot), other.slot);
-  slice.prev_status = other_slot_status_str(other.status);
-  if (other.has_image) {
-    slice.has_prev_image = true;
-    copy_text(slice.prev_brand, sizeof(slice.prev_brand), other.image.brand);
-    copy_text(slice.prev_version, sizeof(slice.prev_version), other.image.version);
-    copy_text(slice.prev_commit, sizeof(slice.prev_commit), other.image.commit);
-    copy_text(slice.prev_sha, sizeof(slice.prev_sha), other.image.sha);
-    slice.prev_built = other.image.build_time;
-    slice.prev_official = other.official;
-  }
+  slice.other = other;
 
   slice.last_change = firmware_change_kind_str(change.kind);
   if (change.has_from) {

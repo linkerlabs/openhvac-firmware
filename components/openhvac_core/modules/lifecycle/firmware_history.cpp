@@ -3,7 +3,6 @@
 #include <cstring>
 #include <string>
 #include "partition_inspector.h"
-#include "../events/openhvac_events.h"
 #include "../utils/system_info.h"
 #include "../utils/build_epoch.h"
 
@@ -314,17 +313,18 @@ bool is_new_image_since_last_boot(const uint64_t *stored_stamp, const FirmwareId
 
 FirmwareChange classify_firmware_change(const uint64_t *stored_stamp, const FirmwareIdentity &running,
                                         const FirmwareIdentity *other_slot, bool rolled_back, bool manual_revert) {
-  // Rule 1: this exact image already ran last time. Nothing to report, and a rollback/revert flag from persistent
-  // state must not fire again.
-  if (!is_new_image_since_last_boot(stored_stamp, running)) {
-    return make_change(FirmwareChangeKind::NONE, nullptr);
-  }
-
   const FirmwareIdentity *before = (other_slot != nullptr && !other_slot->is_empty()) ? other_slot : nullptr;
 
-  // Rule 2: the bootloader fell back from an image that failed its trial; that image still sits in the other slot.
+  // Rule 1: the bootloader fell back from an image that failed its trial and nobody was told yet; that image still sits
+  // in the other slot. First, because the stored stamp cannot say it: a trial image that failed before its device_boot was
+  // delivered never moved the stamp, so the rolled-back image looks "already handled".
   if (rolled_back) {
     return make_change(FirmwareChangeKind::ROLLBACK, before);
+  }
+
+  // Rule 2: this exact image's change was already delivered. Nothing to report ("none" stays "none").
+  if (!is_new_image_since_last_boot(stored_stamp, running)) {
+    return make_change(FirmwareChangeKind::NONE, nullptr);
   }
 
   // Rule 3: the user asked for the other slot (rollback_boot_slot); the image they left is in the other slot.
@@ -402,20 +402,6 @@ FirmwareIdentity running_firmware_identity() {
   system_info::get_build_sha(sha, sizeof(sha));
   return make_firmware_identity(system_info::get_brand(), system_info::get_firmware_version(),
                                 system_info::get_git_commit(), system_info::get_build_epoch(), sha);
-}
-
-FirmwareChangedEvent build_firmware_changed_event(const FirmwareChange &change, const char *running_slot) {
-  FirmwareChangedEvent evt;
-  evt.kind = firmware_change_kind_str(change.kind);
-  evt.slot = running_slot;
-  if (change.has_from) {
-    evt.has_from = true;
-    evt.from_brand = change.from.brand;
-    evt.from_version = change.from.version;
-    evt.from_commit = change.from.commit;
-    evt.from_sha = change.from.sha;
-  }
-  return evt;
 }
 
 void format_firmware_change_summary(const FirmwareChange &change, char *buf, size_t cap) {

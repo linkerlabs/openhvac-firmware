@@ -6,6 +6,7 @@
 #include <functional>
 #include "../../openhvac_config.h"
 #include "openhvac_events.h"
+#include "kv_payload.h"
 #include "egress_debouncer.h"
 #include "connection_latch.h"
 
@@ -14,8 +15,12 @@ namespace openhvac_core {
 
 class EventDispatcher {
  public:
+  // Test seams: they receive the payload as a map (built only when a sink is installed). Production sends the shared
+  // EventPayload straight into the API request and never builds a map.
   using EventSink = std::function<void(const std::string &event, const std::map<std::string, std::string> &data)>;
   using ConnectionPredicate = std::function<bool()>;
+  // Fills the device_boot payload (after mac and event) from live state. Called on the main loop only.
+  using DeviceBootProvider = std::function<void(EventPayload &)>;
 
   EventDispatcher() = default;
 
@@ -30,18 +35,24 @@ class EventDispatcher {
   void set_connection_predicate(ConnectionPredicate predicate) { this->connection_predicate_ = std::move(predicate); }
   // Invoked after a latched rollback event has been delivered (lets the owner clear its persistent alert)
   void set_rollback_ack_callback(std::function<void()> cb) { this->rollback_ack_callback_ = std::move(cb); }
+  // device_boot: the provider writes the payload; the callback runs after every DELIVERED device_boot (once per connect),
+  // which is when the owner may stamp the firmware history (at-least-once delivery of the change).
+  void set_device_boot_provider(DeviceBootProvider provider) { this->device_boot_provider_ = std::move(provider); }
+  void set_device_boot_delivered_callback(std::function<void()> cb) { this->device_boot_delivered_callback_ = std::move(cb); }
 
-  // Generic raw event emission (prepends default prefix if no namespace is present)
+  // Sends the shared payload to every API client that subscribed to HA actions (or to the injected sink).
   // Returns true when at least one subscribed client (or the injected sink) received the event.
-  bool emit_event(const std::string &event_name, const std::map<std::string, std::string> &data = {});
+  bool emit_event(const EventPayload &payload);
 
-  // Hook called when Home Assistant Native API client finishes TCP handshake
+  // A Home Assistant API client connected: re-arms device_boot (always flushed first) and flushes what is pending.
   void on_client_connected();
 
   // Typed Domain Event Dispatchers
   void dispatch_rollback(const OtaRollbackEvent &evt);
   void dispatch_stability_sealed(const StabilityQualifiedEvent &evt);
   void dispatch_trial_started(const OtaTrialStartedEvent &evt);
+  // Latched, once per trial; dropped when the image is sealed (never delivered after a commit).
+  void dispatch_trial_extended(const TrialExtendedEvent &evt);
   void dispatch_safe_recovery_entered(const SafeRecoveryEnteredEvent &evt);
   void dispatch_safe_recovery_cleared(const SafeRecoveryClearedEvent &evt);
   void dispatch_slot_swap_initiated(const OtaSlotSwapInitiatedEvent &evt);
@@ -54,57 +65,68 @@ class EventDispatcher {
   // The same rejection re-sent after the reboot, because the live one is usually lost with the connection.
   // Latched until Home Assistant connects; the payload says after_reboot=true.
   void dispatch_ota_rejected_after_reboot(const OtaRejectedEvent &evt);
-  // Firmware change detected at this boot. Latched until Home Assistant connects (at most one per boot).
-  void dispatch_firmware_changed(const FirmwareChangedEvent &evt);
-  // A saved recipe of another brand was erased at the image commit. Latched until Home Assistant connects.
-  void dispatch_recipe_cleared(const RecipeClearedEvent &evt);
+  // source service / reset: immediate. source brand_switch (a saved recipe of the previous brand was erased at the image
+  // commit): latched until Home Assistant connects.
+  void dispatch_recipe_changed(const RecipeChangedEvent &evt);
+  // Immediate: TelemetryStreamer::set_verbose_debug changed the value.
+  void dispatch_verbose_debug_changed(const VerboseDebugChangedEvent &evt);
   // Immediate, fire-and-forget: an OTA transfer failed (from the ESPHome OTA state listener, OTA_ERROR).
   void dispatch_ota_failed(const OtaFailedEvent &evt);
   void dispatch_power_fault(const PowerFaultEvent &evt, uint32_t now = 0);
-  void dispatch_bus_link(const BusLinkEvent &evt, uint32_t now = 0);
+  // Debounced, checked: ONE event per bus verdict / AC link change (the bus state machine is the single source).
+  void dispatch_bus_status(const BusStatusEvent &evt, uint32_t now = 0);
 
   // Status & Latch Accessors
+  bool has_pending_device_boot() const { return this->device_boot_pending_; }
   bool has_pending_rollback() const { return this->rollback_latch_.is_pending(); }
   bool has_pending_stability() const { return this->stability_latch_.is_pending(); }
   bool has_pending_trial_started() const { return this->trial_started_latch_.is_pending(); }
+  bool has_pending_trial_extended() const { return this->trial_extended_latch_.is_pending(); }
   bool has_pending_safe_recovery() const { return this->safe_recovery_latch_.is_pending(); }
   bool has_pending_profile_mismatch() const { return this->mismatch_latch_.is_pending(); }
-  bool has_pending_firmware_changed() const { return this->firmware_changed_latch_.is_pending(); }
   bool has_pending_ota_rejected() const { return this->ota_rejected_latch_.is_pending(); }
-  bool has_pending_recipe_cleared() const { return this->recipe_cleared_latch_.is_pending(); }
+  bool has_pending_recipe_changed() const { return this->recipe_changed_latch_.is_pending(); }
   bool has_pending_boot_alerts() const {
-    return this->has_pending_rollback() || this->has_pending_stability() ||
-           this->has_pending_trial_started() || this->has_pending_safe_recovery() ||
-           this->has_pending_profile_mismatch() || this->has_pending_firmware_changed() ||
-           this->has_pending_ota_rejected() || this->has_pending_recipe_cleared();
+    return this->has_pending_device_boot() || this->has_pending_rollback() || this->has_pending_stability() ||
+           this->has_pending_trial_started() || this->has_pending_trial_extended() || this->has_pending_safe_recovery() ||
+           this->has_pending_profile_mismatch() || this->has_pending_ota_rejected() || this->has_pending_recipe_changed();
   }
   bool has_pending_power_fault() const { return this->power_fault_debouncer_.is_pending(); }
-  bool has_pending_bus_link() const { return this->bus_link_debouncer_.is_pending(); }
+  bool has_pending_bus_status() const { return this->bus_status_debouncer_.is_pending(); }
 
   void set_power_fault_cooldown(uint32_t ms) { this->power_fault_debouncer_.set_cooldown(ms); }
-  void set_bus_link_cooldown(uint32_t ms) { this->bus_link_debouncer_.set_cooldown(ms); }
+  void set_bus_status_cooldown(uint32_t ms) { this->bus_status_debouncer_.set_cooldown(ms); }
 
   const OtaRollbackEvent &get_pending_rollback() const { return this->rollback_latch_.get(); }
   const StabilityQualifiedEvent &get_pending_stability() const { return this->stability_latch_.get(); }
   const OtaTrialStartedEvent &get_pending_trial_started() const { return this->trial_started_latch_.get(); }
+  const TrialExtendedEvent &get_pending_trial_extended() const { return this->trial_extended_latch_.get(); }
   const SafeRecoveryEnteredEvent &get_pending_safe_recovery() const { return this->safe_recovery_latch_.get(); }
   const ProfileMismatchEvent &get_pending_profile_mismatch() const { return this->mismatch_latch_.get(); }
-  const FirmwareChangedEvent &get_pending_firmware_changed() const { return this->firmware_changed_latch_.get(); }
   const OtaRejectedEvent &get_pending_ota_rejected() const { return this->ota_rejected_latch_.get(); }
-  const RecipeClearedEvent &get_pending_recipe_cleared() const { return this->recipe_cleared_latch_.get(); }
+  const RecipeChangedEvent &get_pending_recipe_changed() const { return this->recipe_changed_latch_.get(); }
+  // The last bus status that reached Home Assistant (the `previous` of the next bus_status_changed).
+  const char *last_sent_bus_status() const { return this->last_sent_bus_status_; }
 
  private:
   template <typename T>
   bool emit(OpenHvacEventType type, const T &event);
 
+  // Clients currently connected (the predicate counts as one). A rise is a connect edge.
+  size_t api_client_count() const;
   // True when an API client is connected. It does NOT imply the client subscribed to HA actions;
   // delivery is confirmed only by emit_event() returning true.
   bool is_api_connected() const;
   // True when an emit can reach anything (injected sink or a connected API client).
   bool has_event_route() const;
+  // A rise of the client count arms device_boot (when a provider is installed).
+  void note_connection_edge();
+  // device_boot first (checked delivery), then every latch in chronological order; stops at the first undelivered one.
+  void flush_pending();
+  bool emit_device_boot();
   // Debounced state events: true when delivered (false keeps the state pending in its debouncer, see EgressDebouncer).
   bool emit_power_fault(const PowerFaultEvent &e);
-  bool emit_bus_link(const BusLinkEvent &e);
+  bool emit_bus_status(const BusStatusEvent &e);
 
   // Retry spacing for latched events whose delivery failed (client connected, not yet subscribed).
   static constexpr uint32_t FLUSH_RETRY_MS = 500;
@@ -115,20 +137,33 @@ class EventDispatcher {
   CheckedEventSink checked_sink_{nullptr};
   ConnectionPredicate connection_predicate_{nullptr};
   std::function<void()> rollback_ack_callback_{nullptr};
+  DeviceBootProvider device_boot_provider_{nullptr};
+  std::function<void()> device_boot_delivered_callback_{nullptr};
+
+  // The one payload every event is built in (member, never on the stack: 2.7 KB). Main loop only, one event at a time.
+  EventPayload payload_{};
+  bool overflow_warned_{false};
+
+  size_t last_client_count_{0};
+  bool device_boot_pending_{false};
 
   // Connection-gated one-shot latches for boot/lifecycle events
   ConnectionLatch<OtaRollbackEvent>        rollback_latch_{};
   ConnectionLatch<StabilityQualifiedEvent> stability_latch_{};
   ConnectionLatch<OtaTrialStartedEvent>    trial_started_latch_{};
+  ConnectionLatch<TrialExtendedEvent>      trial_extended_latch_{};
   ConnectionLatch<SafeRecoveryEnteredEvent> safe_recovery_latch_{};
   ConnectionLatch<ProfileMismatchEvent>    mismatch_latch_{};
-  ConnectionLatch<FirmwareChangedEvent>    firmware_changed_latch_{};
   ConnectionLatch<OtaRejectedEvent>        ota_rejected_latch_{};  // only the after-reboot re-send is latched
-  ConnectionLatch<RecipeClearedEvent>      recipe_cleared_latch_{};
+  ConnectionLatch<RecipeChangedEvent>      recipe_changed_latch_{};  // only source=brand_switch is latched
 
   // Modular per-topic egress rate-limiters & debouncers for recurring telemetry
   EgressDebouncer<PowerFaultEvent>         power_fault_debouncer_{timeouts::POWER_FAULT_DEBOUNCE_MS};
-  EgressDebouncer<BusLinkEvent>            bus_link_debouncer_{timeouts::BUS_LINK_DEBOUNCE_MS};
+  EgressDebouncer<BusStatusEvent>          bus_status_debouncer_{timeouts::BUS_STATUS_DEBOUNCE_MS};
+  // `power_fault_cleared` is sent only after a `power_fault_triggered` was sent in this boot: the nominal baseline sample
+  // at boot is not news.
+  bool power_fault_triggered_sent_{false};
+  char last_sent_bus_status_[20]{"boot_grace"};
 };
 
 }  // namespace openhvac_core

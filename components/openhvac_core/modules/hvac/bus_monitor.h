@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <string>
+#include <functional>
 #include "esphome/core/hal.h"
 #include "../../openhvac_config.h"
 #include "hvac_config.h"
@@ -53,6 +54,10 @@ struct UartErrorCounters {
   void reset() { *this = {}; }
 };
 
+// Why the effective recipe changed (RecipeChangedEvent::source "service" / "reset"; "brand_switch" comes from the core).
+enum class RecipeChangeSource : uint8_t { SERVICE, RESET };
+using RecipeChangedCallback = std::function<void(RecipeChangeSource source, bool persisted)>;
+
 class BusMonitor {
  public:
   BusMonitor() = default;
@@ -70,10 +75,13 @@ class BusMonitor {
 
   // Event & Observation Subscriptions
   void set_frame_callback(BusFrameCallback cb) { this->frame_callback_ = std::move(cb); }
-  void set_link_callback(BusLinkCallback cb) { this->link_callback_ = std::move(cb); }
+  // The single source of bus verdict / AC link changes (one call per state transition, never in boot grace).
+  void set_status_callback(BusStatusCallback cb) { this->status_callback_ = std::move(cb); }
+  // Called after apply_recipe() / reset_config() changed the effective recipe (UART already reconfigured).
+  void set_recipe_changed_callback(RecipeChangedCallback cb) { this->recipe_changed_callback_ = std::move(cb); }
   void set_hvac_online_callback(HvacOnlineCallback cb) { this->hvac_online_callback_ = std::move(cb); }
 
-  BusLinkEvent get_link_event() const;
+  BusStatusEvent get_status_event() const;
 
   // Layered recipe configuration. The compiled brand profile is the immutable base.
   // Compiled base from the brand YAML (codegen). parity: 0 None, 1 Even, 2 Odd.
@@ -161,11 +169,12 @@ class BusMonitor {
   void apply_live();
   HvacRecipeStore &store() { return this->store_ != nullptr ? *this->store_ : HvacConfigManager::nvs_store(); }
   BusFrameCallback frame_callback_{nullptr};
-  BusLinkCallback link_callback_{nullptr};
+  BusStatusCallback status_callback_{nullptr};
+  RecipeChangedCallback recipe_changed_callback_{nullptr};
   HvacOnlineCallback hvac_online_callback_{nullptr};
   uint32_t init_time_ms_{0};
 
-  void notify_link_state_change();
+  void notify_status_change();
   BusState classify_pre_activity_fault() const;
 
 #ifdef USE_ESP32

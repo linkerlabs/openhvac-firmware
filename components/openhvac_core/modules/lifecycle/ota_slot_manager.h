@@ -19,6 +19,7 @@ namespace openhvac_core {
 
 struct RollbackDetectionResult {
   bool has_rolled_back{false};
+  bool unreported{false};  // device_boot has not delivered this rollback yet (see decide_rollback_signal)
   std::string failed_slot{""};
   std::string failed_version{""};
   std::string reason{""};
@@ -47,12 +48,33 @@ const char *rollback_reason_for_boot(bool rtc_alert_pending, uint32_t fail_code)
 // "inactive_slot_invalid" when the other slot failed its pre-flight inspection).
 const char *slot_swap_refusal_reason(bool running_image_on_trial, bool inactive_slot_safe);
 
-// Pure decision: is a rollback signal real news for this boot?
-//  - rtc_pending: the RTC alert set by a failed trial (cleared once Home Assistant received the event).
+// Pure decision: is a rollback signal real news for this boot, and does it count?
+//  - rtc_alert: the RTC alert set by a trial image that condemned itself (cleared once the ota_rollback event reached HA).
+//  - trial_seen: the previous boot was an OTA trial that never committed (RTC flag). This is the evidence for EVERY
+//    rollback that left RTC RAM alive: a gate failure, a crash or reset during the trial (reason reset_during_trial).
+//  - counted: this rollback was already counted and device_boot has not delivered it yet (RTC flag).
 //  - other_slot_failed: otadata says the running image is VALID and the other slot is INVALID / ABORTED. That is
 //    persistent state: it stays true on EVERY later boot until the next OTA, so on its own it proves nothing about
 //    this boot. It counts only when the firmware history says the running image is new (stored SHA != running SHA).
-bool accept_rollback_signal(bool rtc_pending, bool image_is_new, bool other_slot_failed);
+//    It is the only evidence left after a power cut (RTC lost) that came after the trial image delivered its device_boot.
+//  - running_is_trial: this boot is itself an OTA trial, so nothing it finds in RTC is a rollback of THIS boot.
+// accepted: a rollback is in progress (the ota_rollback event is due). unreported: device_boot has not told Home Assistant
+// yet (the classification says `rollback`). count_it: add one to rollback_count: exactly once per rollback, however many
+// reboots happen before it is delivered (the counted flag carries it across them).
+struct RollbackSignalInputs {
+  bool rtc_alert{false};
+  bool trial_seen{false};
+  bool counted{false};
+  bool image_is_new{true};
+  bool other_slot_failed{false};
+  bool running_is_trial{false};
+};
+struct RollbackSignalDecision {
+  bool accepted{false};
+  bool unreported{false};
+  bool count_it{false};
+};
+RollbackSignalDecision decide_rollback_signal(const RollbackSignalInputs &in);
 
 // Pure decision for the OTA-completed guard: should the boot partition be reverted to the running slot?
 //  - boot_points_at_inactive_slot: otadata selects the slot the inspection looked at (an image was just activated).
@@ -128,7 +150,10 @@ class OtaSlotManager {
   // Hand-over notes to the next boot (RTC RAM). The boot after a manual swap reports "revert", and the boot after a
   // rejected OTA re-sends the rejection, because the live event is usually lost with the connection.
   static void note_manual_revert();
-  static bool consume_manual_revert();  // true once, then cleared
+  // The boot after a manual swap reports `revert` until device_boot is delivered (at-least-once): peek at boot, clear on
+  // delivery. The note is bound to the image that applied it (see SystemRtcStore::revert_pending).
+  static bool manual_revert_pending();
+  static void clear_manual_revert();
   static void note_ota_rejection(const char *reason, const char *found_brand);
   static bool consume_ota_rejection(char *reason, size_t reason_cap, char *found_brand, size_t brand_cap);
 
@@ -152,13 +177,24 @@ class OtaSlotManager {
   // otadata already points at another image: esp_ota_mark_app_valid_cancel_rollback() marks the ACTIVE otadata entry, which
   // after an OTA or swap is the new, unverified image.
   static bool commit_stable_slot();
-  // image_is_new: the firmware history says the running image has not been handled yet (see accept_rollback_signal).
-  // Read-only: the RTC alert stays set until the event reached Home Assistant (EventDispatcher rollback ack callback ->
+  // image_is_new: the firmware history says the running image has not been handled yet (see decide_rollback_signal).
+  // running_is_trial: this boot is itself an OTA trial (otadata PENDING_VERIFY / NEW).
+  // fresh_image: this boot runs a different image than the previous one (new firmware token). The trial flag is evidence
+  // only then: the bootloader rolls a trial image back to the OTHER slot, so a second boot of the same image is not a
+  // rollback (host simulations that reboot a trial image must not invent one).
+  // Counts the rollback (rollback_count, RTC) exactly once, whatever caused it (a gate failure of the trial image, a crash
+  // or reset during the trial, a power cut): the boot of the old image counts it, then marks it counted until device_boot
+  // delivers it. The RTC alert stays set until the event reached Home Assistant (EventDispatcher rollback ack callback ->
   // acknowledge_rollback_alert()), so a reboot before the connection does not lose it.
-  static RollbackDetectionResult detect_rollback(bool image_is_new = true);
+  static RollbackDetectionResult detect_rollback(bool image_is_new = true, bool running_is_trial = false,
+                                                 bool fresh_image = true);
   static uint32_t get_rollback_count();
   static bool is_rollback_pending();
   static void acknowledge_rollback_alert();
+  // device_boot delivered the rollback: from now on it is not "unreported" any more (clears the counted flag).
+  static void acknowledge_rollback_report();
+  // The running image is on OTA probation (RTC flag the NEXT boot reads: a reset before the commit is a rollback).
+  static void mark_trial_boot();
 
   // Evaluates the 5-gate qualification, logs the scorecard, then commits (pass) or condemns (critical fail) the slot.
   // A condemned slot records fail_code_for_qualification(reason) so the rolled-back image can name the cause.

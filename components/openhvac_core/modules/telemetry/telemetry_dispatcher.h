@@ -12,6 +12,7 @@
 #include "../lifecycle/system_evaluator.h"
 #include "../utils/bounded_json_writer.h"
 #include "../utils/build_epoch.h"
+#include "field_groups.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -54,8 +55,7 @@ struct StaticTelemetrySlice {
     if (this->hvac_lib_version && this->hvac_lib_version[0] != '\0') {
       w.put("hvac_lib_version", this->hvac_lib_version);
     }
-    w.put("recipe_caps", this->recipe_caps);
-    w.put("contract_version", this->contract_version);
+    write_capabilities({this->recipe_caps, this->contract_version}, w);
     w.put("board_name", this->board_name);
     w.put("board_rev", this->board_rev);
     w.put("hw_sku", this->hw_sku);
@@ -73,8 +73,7 @@ struct StaticTelemetrySlice {
     if (this->v_post_rf_mv > 0) {
       w.put("v_post_rf_mv", this->v_post_rf_mv);
     }
-    w.put("reset_reason", this->reset_reason);
-    w.put("boot_count", this->boot_count);
+    write_boot_facts({this->reset_reason, this->boot_count}, w);
     w.put("build_time", this->build_time);
   }
 };
@@ -123,18 +122,13 @@ struct LiveTelemetrySlice {
     w.put("power_status", this->power_status);
     w.put("power_fault", this->power_fault);
 
-    w.put("bus_status", this->bus_status);
+    write_bus_verdict(this->bus_status, this->hvac_online, w);
     w.put("cable_disconnected", this->cable_disconnected);
     w.put("polarity_reversed", this->polarity_reversed);
-    w.put("hvac_online", this->hvac_online);
     w.put("latency_ms", this->latency_ms);
     w.put("framing_errors", this->framing_errors);
     w.put("parity_errors", this->parity_errors);
-    w.put("recipe", this->recipe);
-    w.put("recipe_src", this->recipe_src);
-    w.put("recipe_ovr", this->recipe_ovr);
-    w.put("uart_cfg", this->uart_cfg);
-    w.put("baud", this->baud);
+    write_recipe_state({this->recipe, this->recipe_src, this->recipe_ovr, this->uart_cfg, this->baud}, w);
     w.put("official_build", this->official_build);
 
     if (this->free_heap_kb > 0.0f) {
@@ -180,13 +174,10 @@ struct OtaTelemetrySlice {
 
   template <typename W>
   void serialize(W &w) const {
-    w.put("flash_status", this->flash_status);
+    write_ota_state({this->flash_status, this->trial_active, this->trial_remaining_s, this->seal_reason, this->wifi_gate}, w);
     w.put("running_slot", this->running_slot);
     w.put("firmware_version", this->firmware_version);
     w.put("commit", this->commit);
-    if (this->trial_remaining_s > 0) {
-      w.put("trial_remaining_s", this->trial_remaining_s);
-    }
     w.put("fail_reason", this->fail_reason);
     if (this->failed_slot && this->failed_slot[0] != '\0') {
       w.put("failed_slot", this->failed_slot);
@@ -199,12 +190,7 @@ struct OtaTelemetrySlice {
     }
     w.put("official_build", this->official_build);
     w.put("rollback_pending", this->rollback_pending);
-    w.put("trial_active", this->trial_active);
-    if (this->seal_reason && this->seal_reason[0] != '\0') {
-      w.put("seal_reason", this->seal_reason);
-    }
     if (this->wifi_gate && this->wifi_gate[0] != '\0') {
-      w.put("wifi_gate", this->wifi_gate);
       w.put("wifi_aps", this->wifi_aps);
       w.put("wifi_own_ssid", this->wifi_own_ssid_seen);
       w.put("wifi_last_reason", this->wifi_last_reason);
@@ -262,15 +248,10 @@ struct BusTelemetrySlice {
 
   template <typename W>
   void serialize(W &w) const {
-    w.put("bus_status", this->bus_status);
-    w.put("recipe", this->recipe);
-    w.put("recipe_src", this->recipe_src);
-    w.put("recipe_ovr", this->recipe_ovr);
-    w.put("uart_cfg", this->uart_cfg);
-    w.put("baud", this->baud);
+    write_bus_verdict(this->bus_status, this->hvac_online, w);
+    write_recipe_state({this->recipe, this->recipe_src, this->recipe_ovr, this->uart_cfg, this->baud}, w);
     w.put("cable_disconnected", this->cable_disconnected);
     w.put("polarity_reversed", this->polarity_reversed);
-    w.put("hvac_online", this->hvac_online);
     w.put("latency_ms", this->latency_ms);
     w.put("framing_errors", this->framing_errors);
     w.put("parity_errors", this->parity_errors);
@@ -286,6 +267,7 @@ struct SystemTelemetrySlice {
   uint32_t unstable_boots{0};
   const char *reset_reason{"Unknown"};
   bool profile_mismatch{false};  // True for an unknown (future) board revision; not a hardware fault
+  bool verbose_debug{false};     // RAM only: false after every reboot
   float free_heap_kb{0.0f};
   float min_heap_kb{0.0f};
   float free_block_kb{0.0f};
@@ -303,6 +285,7 @@ struct SystemTelemetrySlice {
     w.put("unstable_boots", this->unstable_boots);
     w.put("reset_reason", this->reset_reason);
     w.put("profile_mismatch", this->profile_mismatch);
+    w.put("verbose_debug", this->verbose_debug);
     if (this->free_heap_kb > 0.0f) {
       w.put("free_heap_kb", this->free_heap_kb);
       w.put("min_heap_kb", this->min_heap_kb);
@@ -320,16 +303,8 @@ struct SystemTelemetrySlice {
 // 7. Firmware History & Other-Slot Slice (~370B worst case)
 // What is installed in the other OTA slot, and what changed at this boot. On demand only.
 struct HistoryTelemetrySlice {
-  // The other OTA slot
-  char prev_slot[8]{"?"};
-  const char *prev_status{"pending"};
-  bool has_prev_image{false};  // an OpenHVAC image was read from the other slot
-  char prev_brand[FW_BRAND_LEN]{};
-  char prev_version[FW_VERSION_LEN]{};
-  char prev_commit[FW_COMMIT_LEN]{};
-  char prev_sha[FW_SHA_LEN]{};
-  uint32_t prev_built{0};
-  bool prev_official{false};
+  // The other OTA slot (written by the shared write_other_slot group, the same one device_boot uses)
+  OtherSlotInfo other{};
 
   // The change detected at this boot
   const char *last_change{"none"};
@@ -344,16 +319,7 @@ struct HistoryTelemetrySlice {
 
   template <typename W>
   void serialize(W &w) const {
-    w.put("prev_slot", this->prev_slot);
-    w.put("prev_status", this->prev_status);
-    if (this->has_prev_image) {
-      w.put("prev_brand", this->prev_brand);
-      w.put("prev_version", this->prev_version);
-      w.put("prev_commit", this->prev_commit);
-      w.put("prev_sha", this->prev_sha);
-      w.put("prev_built", this->prev_built);
-      w.put("prev_official", this->prev_official);
-    }
+    write_other_slot(this->other, w);
     w.put("last_change", this->last_change);
     if (this->has_changed_from) {
       w.put("changed_from_brand", this->changed_from_brand);
@@ -364,10 +330,6 @@ struct HistoryTelemetrySlice {
     w.put("recipe_cleared", this->recipe_cleared);
   }
 };
-
-// Clean Backward-Compatibility Type Alias
-using BuildTelemetrySlice = OtaTelemetrySlice;
-using IdentityTelemetrySlice = StaticTelemetrySlice;
 
 class TelemetryDispatcher {
  public:

@@ -184,8 +184,8 @@ A recipe is a model-specific **override** of the brand's compiled UART profile. 
   The trial boot of the new brand does **not** erase anything: the foreign record is simply never applied, so the new brand runs on
   the compiled base. At the probation commit (the lifecycle's stability callback, one call site:
   `OpenHVACCore::on_image_committed()`), `erase_recipe_of_other_brand()` erases the record (namespace `hvac_cfg`, key `recipe`) if
-  and only if it exists and does not belong to the running brand; it returns whether it erased, and then the `recipe_cleared`
-  event (`brand`, `reason: brand_switch`) is latched and the `history` telemetry key `recipe_cleared` is true for this boot. A
+  and only if it exists and does not belong to the running brand; it returns whether it erased, and then the `recipe_changed`
+  event (`source=brand_switch`, the effective state, `persisted=true`; informational, the effective recipe does not change) is latched and the `history` telemetry key `recipe_cleared` is true for this boot. A
   recipe applied from Home Assistant during the 30 s trial carries the new brand's tag and survives. No history kind is involved,
   so the cleanup is self-healing. Host tests: `test_erase_recipe_of_other_brand_only_erases_a_foreign_record`,
   `test_recipe_applied_during_the_trial_survives_the_commit`.

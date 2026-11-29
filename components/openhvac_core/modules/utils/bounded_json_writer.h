@@ -16,6 +16,14 @@ namespace openhvac_core {
  * 1. Guarantees subpath payloads remain strictly within ESPHome's 640B SerializationBuffer stack limit.
  * 2. Enforces pointer aliasing for string literals (const char*) with zero heap copying.
  * 3. Flags immediate warnings if any payload threatens to spill onto the heap or split TCP frames.
+ *
+ * Why 640: ESPHome 2026.10.2 `json::SerializationBuffer<STACK_SIZE = 640>` (components/json/json_util.h:23) keeps the
+ * serialised JSON on the stack only when `size + 1 <= 640`, and otherwise does `new char[size + 1]` (json_util.h:30-33);
+ * `api.respond` serialises with it (api/user_services.h:287). A subpath must therefore serialise to at most 639
+ * characters to stay off the heap. The estimate below is deliberately conservative. This limit applies to telemetry
+ * responses, not to events (events are protobuf fields, only the 32 KB API frame limit applies).
+ *
+ * The writer is also a FieldSink (put / put_ref), the same concept KvPayload implements for events.
  */
 template <typename T, size_t CAPACITY = 512>
 class BoundedJsonWriter {
@@ -33,6 +41,10 @@ class BoundedJsonWriter {
       this->root_[key] = val ? val : "";
     }
   }
+
+  // Long string value (a FieldSink method, see telemetry/field_groups.h): ArduinoJson aliases the pointer here too, so
+  // the caller keeps the text alive until the response has been serialised.
+  void put_ref(const char *key, const char *val) { this->put(key, val); }
 
   // Integer types
   void put(const char *key, int32_t val) {

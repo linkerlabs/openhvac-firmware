@@ -78,8 +78,18 @@ const char *slot_swap_refusal_reason(bool running_image_on_trial, bool inactive_
   return inactive_slot_safe ? nullptr : "inactive_slot_invalid";
 }
 
-bool accept_rollback_signal(bool rtc_pending, bool image_is_new, bool other_slot_failed) {
-  return rtc_pending || (image_is_new && other_slot_failed);
+RollbackSignalDecision decide_rollback_signal(const RollbackSignalInputs &in) {
+  RollbackSignalDecision d;
+  if (in.running_is_trial) {
+    return d;  // a new OTA supersedes whatever the earlier boot left behind
+  }
+  const bool otadata_news = in.image_is_new && in.other_slot_failed;
+  d.accepted = in.rtc_alert || in.trial_seen || in.counted || otadata_news;
+  d.unreported = in.trial_seen || in.counted || otadata_news;
+  // A rollback is counted when its evidence first shows up: the trial flag (always one new rollback) or the otadata
+  // evidence of one that was not counted yet (a power cut wiped the RTC). A second boot before delivery sees `counted`.
+  d.count_it = in.trial_seen || (!in.counted && otadata_news);
+  return d;
 }
 
 OtaGuardDecision decide_ota_guard(const SlotInspectionResult &inspection, bool boot_points_at_inactive_slot) {
@@ -431,12 +441,14 @@ void OtaSlotManager::note_manual_revert() {
   s_system_rtc.revert_pending = 1;
 }
 
-bool OtaSlotManager::consume_manual_revert() {
-  const bool pending = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) && (s_system_rtc.revert_pending == 1);
-  if (pending) {
+bool OtaSlotManager::manual_revert_pending() {
+  return (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) && (s_system_rtc.revert_pending != 0);
+}
+
+void OtaSlotManager::clear_manual_revert() {
+  if (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) {
     s_system_rtc.revert_pending = 0;
   }
-  return pending;
 }
 
 void OtaSlotManager::note_ota_rejection(const char *reason, const char *found_brand) {
@@ -475,6 +487,13 @@ void OtaSlotManager::cancel_trial_rollback() {
   if (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) {
     s_system_rtc.trial_active = 0;
     s_system_rtc.fallback_address = 0;
+    s_system_rtc.trial_seen = 0;  // the trial ended (committed, sealed for an OTA, or rolled back and consumed)
+  }
+}
+
+void OtaSlotManager::mark_trial_boot() {
+  if (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) {
+    s_system_rtc.trial_seen = 1;
   }
 }
 
@@ -507,6 +526,8 @@ void OtaSlotManager::record_fail_reset_code(uint32_t reset_code) {
     s_system_rtc.fallback_address = 0;
     s_system_rtc.rollback_count = 0;
     s_system_rtc.pending_alert = 0;
+    s_system_rtc.trial_seen = 0;
+    s_system_rtc.rollback_counted = 0;
   }
   s_system_rtc.last_fail_reset_code = reset_code;
 }
@@ -529,27 +550,40 @@ void OtaSlotManager::acknowledge_rollback_alert() {
   }
 }
 
+void OtaSlotManager::acknowledge_rollback_report() {
+  if (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) {
+    s_system_rtc.rollback_counted = 0;
+  }
+}
+
 std::string failed_version_from_inspection(const SlotInspectionResult &inspection, const char *running_label) {
   const OtherSlotInfo info = other_slot_info_from_inspection(inspection, running_label);
   if (!info.has_image || info.image.version[0] == '\0') return std::string();
   return std::string(info.image.version);
 }
 
-RollbackDetectionResult OtaSlotManager::detect_rollback(bool image_is_new) {
+RollbackDetectionResult OtaSlotManager::detect_rollback(bool image_is_new, bool running_is_trial, bool fresh_image) {
+  RollbackDetectionResult res;
+  const bool rtc_ok = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC);
+  RollbackSignalInputs in;
+  in.rtc_alert = is_rollback_pending();
+  in.trial_seen = rtc_ok && s_system_rtc.trial_seen == 1 && fresh_image;
+  in.counted = rtc_ok && s_system_rtc.rollback_counted == 1;
+  in.image_is_new = image_is_new;
+  in.running_is_trial = running_is_trial;
+
 #ifndef USE_ESP32
-  (void) image_is_new;  // host builds have no otadata: the RTC alert is the only signal
-  RollbackDetectionResult res;
-  if (is_rollback_pending()) {
-    res.has_rolled_back = true;
-    res.is_pending = true;
-    res.rollback_count = get_rollback_count();
-    res.failed_slot = (s_system_rtc.fallback_address == 0x00010000u) ? "ota_1" : "ota_0";
-    res.failed_version = "v0.2.0";
-    res.reason = rollback_reason_for_boot(true, get_fail_reset_code());
+  // Host builds have no otadata: the RTC flags are the only signal.
+  const RollbackSignalDecision d = decide_rollback_signal(in);
+  if (!d.accepted) {
+    return res;
   }
-  return res;
+  res.has_rolled_back = true;
+  res.is_pending = in.rtc_alert;
+  res.failed_slot = (s_system_rtc.fallback_address == 0x00010000u) ? "ota_1" : "ota_0";
+  res.failed_version = "v0.2.0";
+  res.reason = rollback_reason_for_boot(in.rtc_alert, get_fail_reset_code());
 #else
-  RollbackDetectionResult res;
   const esp_partition_t *running = esp_ota_get_running_partition();
   if (running == nullptr) return res;
 
@@ -558,46 +592,54 @@ RollbackDetectionResult OtaSlotManager::detect_rollback(bool image_is_new) {
     return res;
   }
 
-  // The RTC alert (set by a failed trial) is always news. The otadata state is persistent (running VALID, other slot
-  // INVALID / ABORTED stays true on every later boot until the next OTA), so it counts only for a new image.
+  const esp_partition_t *failed_part = nullptr;
+  if (strcmp(running->label, "ota_0") == 0) {
+    failed_part = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr);
+  } else {
+    failed_part = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr);
+  }
+  if (failed_part == nullptr) {
+    return res;
+  }
+  esp_ota_img_states_t failed_state = ESP_OTA_IMG_UNDEFINED;
+  if (esp_ota_get_state_partition(failed_part, &failed_state) == ESP_OK) {
+    in.other_slot_failed =
+        ota_state == ESP_OTA_IMG_VALID && (failed_state == ESP_OTA_IMG_INVALID || failed_state == ESP_OTA_IMG_ABORTED);
+  }
+  const RollbackSignalDecision d = decide_rollback_signal(in);
+  if (!d.accepted) {
+    return res;
+  }
+  res.has_rolled_back = true;
+  res.is_pending = in.rtc_alert;
+  res.failed_slot = failed_part->label;
+  // Headers-only inspection of the failed slot (the inactive one); same stack budget as read_other_slot_identity():
+  // one SlotInspectionResult (~400 B) plus the inspector frame, in setup(). desc.version of esp_app_desc is the ESPHome
+  // version, so it is deliberately not used.
   {
-    const esp_partition_t *failed_part = nullptr;
-    if (strcmp(running->label, "ota_0") == 0) {
-      failed_part = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr);
-    } else {
-      failed_part = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr);
+    const SlotInspectionResult inspection = PartitionInspector::inspect_inactive_slot();
+    res.failed_version = failed_version_from_inspection(inspection, running->label);
+  }
+  res.reason = rollback_reason_for_boot(in.rtc_alert, get_fail_reset_code());
+#endif
+
+  // Bookkeeping (RTC): count once, remember that it was counted until device_boot delivers it, consume the trial flag.
+  // The RTC alert is NOT cleared here: it is cleared when the ota_rollback event was delivered to Home Assistant
+  // (EventDispatcher rollback ack callback), so a reboot before the API connects keeps it.
+  res.unreported = d.unreported;
+  if (rtc_ok) {
+    if (d.count_it) {
+      s_system_rtc.rollback_count++;
     }
-
-    if (failed_part != nullptr) {
-      esp_ota_img_states_t failed_state;
-      if (esp_ota_get_state_partition(failed_part, &failed_state) == ESP_OK) {
-        const bool other_slot_failed =
-            ota_state == ESP_OTA_IMG_VALID && (failed_state == ESP_OTA_IMG_INVALID || failed_state == ESP_OTA_IMG_ABORTED);
-        if (accept_rollback_signal(is_rollback_pending(), image_is_new, other_slot_failed)) {
-          const bool rtc_alert = is_rollback_pending();
-          res.has_rolled_back = true;
-          res.failed_slot = failed_part->label;
-          res.is_pending = rtc_alert;
-          res.rollback_count = get_rollback_count();
-
-          // Headers-only inspection of the failed slot (the inactive one); same stack budget as
-          // read_other_slot_identity(): one SlotInspectionResult (~400 B) plus the inspector frame, in setup().
-          // desc.version of esp_app_desc is the ESPHome version, so it is deliberately not used.
-          {
-            const SlotInspectionResult inspection = PartitionInspector::inspect_inactive_slot();
-            res.failed_version = failed_version_from_inspection(inspection, running->label);
-          }
-
-          res.reason = rollback_reason_for_boot(rtc_alert, get_fail_reset_code());
-          // The RTC alert is NOT cleared here: it is cleared when the ota_rollback event was delivered to Home
-          // Assistant (EventDispatcher rollback ack callback), so a reboot before the API connects keeps it.
-          return res;
-        }
-      }
+    if (d.unreported) {
+      s_system_rtc.rollback_counted = 1;
+    }
+    if (in.trial_seen) {
+      s_system_rtc.trial_seen = 0;  // consumed: this rollback is counted once
     }
   }
+  res.rollback_count = get_rollback_count();
   return res;
-#endif
 }
 
 bool OtaSlotManager::commit_stable_slot() {
@@ -653,7 +695,8 @@ QualificationFailureReason OtaSlotManager::process_trial_qualification(const Boo
   } else if (is_critical_qualification_failure(failure)) {
     record_fail_reset_code(fail_code_for_qualification(failure));
     if (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) {
-      s_system_rtc.rollback_count++;
+      // The rollback itself is counted by the boot of the old image (detect_rollback), the same way as every other
+      // rollback; trial_seen stays set so that boot finds it.
       s_system_rtc.pending_alert = 1;
       s_system_rtc.trial_active = 0;
     }

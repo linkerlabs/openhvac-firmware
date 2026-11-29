@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "services": {
     "request_telemetry": {
       "variables": {"subpath": "string"},
@@ -58,9 +58,9 @@
     },
     "ota": {
       "keys": [
-        "flash_status", "running_slot", "firmware_version", "commit", "trial_remaining_s", "fail_reason",
-        "failed_slot", "failed_ver", "rollback_cnt", "official_build", "rollback_pending", "trial_active",
-        "seal_reason", "wifi_gate", "wifi_aps", "wifi_own_ssid", "wifi_last_reason", "uptime_s"
+        "flash_status", "running_slot", "firmware_version", "commit", "trial_remaining_s", "fail_reason", "failed_slot",
+        "failed_ver", "rollback_cnt", "official_build", "rollback_pending", "trial_active", "seal_reason", "wifi_gate",
+        "wifi_aps", "wifi_own_ssid", "wifi_last_reason", "uptime_s"
       ],
       "conditional": [
         "trial_remaining_s", "failed_slot", "failed_ver", "rollback_cnt", "seal_reason", "wifi_gate", "wifi_aps",
@@ -72,8 +72,8 @@
         "fail_reason": [
           "none", "power_fault", "ota_rollback_triggered", "brownout_reset", "bootloop_detected", "panic_crash",
           "interrupt_watchdog", "task_watchdog", "other_watchdog", "supply_brownout", "wifi_cannot_associate",
-          "ota_component_failed", "scheduler_starvation", "dram_starvation", "dram_fragmentation",
-          "stack_headroom_low", "reset_during_trial"
+          "ota_component_failed", "scheduler_starvation", "dram_starvation", "dram_fragmentation", "stack_headroom_low",
+          "reset_during_trial"
         ],
         "failed_slot": ["ota_0", "ota_1"],
         "seal_reason": ["probation_passed", "ota_started", "credentials_changed", "router_absent", "setup_ap_ok"],
@@ -84,8 +84,8 @@
     },
     "power": {
       "keys": [
-        "power_status", "supply_voltage", "voltage_dip_mv", "peak_noise_mv", "power_fault", "v_cold_mv",
-        "v_post_rf_mv", "adc_divider"
+        "power_status", "supply_voltage", "voltage_dip_mv", "peak_noise_mv", "power_fault", "v_cold_mv", "v_post_rf_mv",
+        "adc_divider"
       ],
       "conditional": ["v_post_rf_mv"],
       "values": {"power_status": ["nominal", "rf_sag_warning", "brownout_risk"]}
@@ -107,8 +107,8 @@
     },
     "system": {
       "keys": [
-        "boot_count", "brownouts", "unstable_boots", "reset_reason", "profile_mismatch", "free_heap_kb",
-        "min_heap_kb", "free_block_kb", "heap_frag_pct", "internal_temp_c", "wifi_rssi", "uptime_s"
+        "boot_count", "brownouts", "unstable_boots", "reset_reason", "profile_mismatch", "verbose_debug",
+        "free_heap_kb", "min_heap_kb", "free_block_kb", "heap_frag_pct", "internal_temp_c", "wifi_rssi", "uptime_s"
       ],
       "conditional": ["free_heap_kb", "min_heap_kb", "free_block_kb", "heap_frag_pct", "internal_temp_c"],
       "values": {
@@ -131,7 +131,9 @@
       "values": {
         "prev_slot": ["ota_0", "ota_1"],
         "prev_status": ["bootable", "empty", "invalid", "condemned"],
-        "last_change": ["none", "first_install", "update", "downgrade", "rebuild", "brand_switch", "rollback", "revert"]
+        "last_change": [
+          "none", "first_install", "update", "downgrade", "rebuild", "brand_switch", "rollback", "revert"
+        ]
       }
     }
   },
@@ -159,8 +161,7 @@
           "slot": ["ota_0", "ota_1"],
           "reason": ["probation_passed", "ota_started", "credentials_changed", "router_absent", "setup_ap_ok"],
           "wifi_gate": [
-            "connected", "credentials_changed", "wifi_cannot_associate", "router_absent", "setup_ap_ok",
-            "no_evidence"
+            "connected", "credentials_changed", "wifi_cannot_associate", "router_absent", "setup_ap_ok", "no_evidence"
           ]
         }
       },
@@ -205,54 +206,11 @@
         "conditional": ["reason"],
         "values": {"reason": ["nominal", "undervoltage", "overvoltage", "unpowered", "sensor_floating", "unknown"]}
       },
-      "bus_disconnected": {
-        "keys": ["polarity_inverted", "reason", "bus_status"],
-        "conditional": ["bus_status"],
-        "values": {
-          "reason": [
-            "active", "bus_silent", "timeout", "framing_fault", "boot_grace", "cable_disconnected",
-            "polarity_inverted", "parity_error", "protocol_mismatch", "unknown"
-          ],
-          "bus_status": [
-            "boot_grace", "synced", "cable_disconnected", "polarity_inverted", "noisy", "parity_error",
-            "protocol_mismatch", "unknown", "timeout"
-          ]
-        }
-      },
-      "bus_connected": {
-        "keys": ["polarity_inverted", "reason", "bus_status"],
-        "conditional": ["bus_status"],
-        "values": {
-          "reason": [
-            "active", "bus_silent", "timeout", "framing_fault", "boot_grace", "cable_disconnected",
-            "polarity_inverted", "parity_error", "protocol_mismatch", "unknown"
-          ],
-          "bus_status": [
-            "boot_grace", "synced", "cable_disconnected", "polarity_inverted", "noisy", "parity_error",
-            "protocol_mismatch", "unknown", "timeout"
-          ]
-        }
-      },
-      "profile_mismatch": {"keys": ["expected", "detected"], "conditional": []},
+      "profile_mismatch": {"keys": ["newest_known", "detected"], "conditional": []},
       "ota_rejected": {
         "keys": ["reason", "found_brand", "running_brand", "after_reboot"],
         "conditional": [],
         "values": {"reason": ["no_descriptor", "invalid_image"]}
-      },
-      "firmware_changed": {
-        "keys": ["kind", "from_brand", "from_version", "from_commit", "from_sha", "slot"],
-        "conditional": ["from_brand", "from_version", "from_commit", "from_sha"],
-        "values": {
-          "kind": [
-            "none", "first_install", "update", "downgrade", "rebuild", "brand_switch", "rollback", "revert"
-          ],
-          "slot": ["ota_0", "ota_1"]
-        }
-      },
-      "recipe_cleared": {
-        "keys": ["brand", "reason"],
-        "conditional": [],
-        "values": {"reason": ["brand_switch"]}
       },
       "ota_failed": {
         "keys": ["stage", "reason", "progress_pct"],
@@ -264,6 +222,74 @@
             "wrong_current_flash", "wrong_new_flash", "not_enough_space", "no_update_partition", "md5_mismatch",
             "signature_invalid", "unsupported_type", "partition_table_verify", "partition_table_update",
             "bootloader_verify", "bootloader_update", "version_downgrade", "encryption_required", "unknown_error"
+          ]
+        }
+      },
+      "device_boot": {
+        "keys": [
+          "boot_id", "contract_version", "recipe_caps", "brand", "firmware_version", "commit", "slot", "official_build",
+          "build_time", "kind", "from_brand", "from_version", "from_commit", "from_sha", "recipe", "recipe_src",
+          "recipe_ovr", "uart_cfg", "baud", "reset_reason", "boot_count", "verbose_debug", "bus_status", "hvac_online",
+          "prev_slot", "prev_status", "prev_brand", "prev_version", "prev_commit", "prev_sha", "prev_built",
+          "prev_official", "flash_status", "trial_active", "trial_remaining_s", "seal_reason", "wifi_gate"
+        ],
+        "conditional": [
+          "from_brand", "from_version", "from_commit", "from_sha", "prev_brand", "prev_version", "prev_commit",
+          "prev_sha", "prev_built", "prev_official", "trial_remaining_s", "seal_reason", "wifi_gate"
+        ],
+        "values": {
+          "slot": ["ota_0", "ota_1"],
+          "kind": ["none", "first_install", "update", "downgrade", "rebuild", "brand_switch", "rollback", "revert"],
+          "recipe_src": ["compiled", "nvs"],
+          "reset_reason": [
+            "Power On", "Supply Brownout", "Software Crash (Panic)", "Interrupt Watchdog", "Task Watchdog",
+            "Software Reboot", "Deep Sleep Wakeup", "External Pin Reset", "Standard Boot"
+          ],
+          "bus_status": [
+            "boot_grace", "synced", "cable_disconnected", "polarity_inverted", "noisy", "parity_error",
+            "protocol_mismatch", "unknown"
+          ],
+          "prev_slot": ["ota_0", "ota_1"],
+          "prev_status": ["bootable", "empty", "invalid", "condemned"],
+          "flash_status": ["verifying", "verified", "rolled_back", "degraded"],
+          "seal_reason": ["probation_passed", "ota_started", "credentials_changed", "router_absent", "setup_ap_ok"],
+          "wifi_gate": [
+            "connected", "credentials_changed", "wifi_cannot_associate", "router_absent", "setup_ap_ok", "no_evidence"
+          ]
+        }
+      },
+      "bus_status_changed": {
+        "keys": ["status", "previous", "hvac_online", "latency_ms", "reason"],
+        "conditional": ["reason"],
+        "values": {
+          "status": [
+            "boot_grace", "synced", "cable_disconnected", "polarity_inverted", "noisy", "parity_error",
+            "protocol_mismatch", "unknown"
+          ],
+          "previous": [
+            "boot_grace", "synced", "cable_disconnected", "polarity_inverted", "noisy", "parity_error",
+            "protocol_mismatch", "unknown"
+          ],
+          "reason": [
+            "active", "bus_silent", "timeout", "framing_fault", "boot_grace", "cable_disconnected", "polarity_inverted",
+            "parity_error", "protocol_mismatch", "unknown"
+          ]
+        }
+      },
+      "recipe_changed": {
+        "keys": ["source", "recipe", "recipe_src", "recipe_ovr", "uart_cfg", "baud", "persisted"],
+        "conditional": [],
+        "values": {"source": ["service", "reset", "brand_switch"], "recipe_src": ["compiled", "nvs"]}
+      },
+      "verbose_debug_changed": {"keys": ["enabled"], "conditional": []},
+      "trial_extended": {
+        "keys": ["slot", "reason", "wifi_gate", "ceiling_s"],
+        "conditional": [],
+        "values": {
+          "slot": ["ota_0", "ota_1"],
+          "reason": ["wifi_waiting"],
+          "wifi_gate": [
+            "connected", "credentials_changed", "wifi_cannot_associate", "router_absent", "setup_ap_ok", "no_evidence"
           ]
         }
       }

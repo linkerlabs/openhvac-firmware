@@ -63,6 +63,9 @@ void TelemetryStreamer::set_verbose_debug(bool enable) {
   if (live != nullptr) {
     live->send(buf);
   }
+  if (this->verbose_changed_callback_) {
+    this->verbose_changed_callback_(enable);
+  }
 }
 
 void TelemetryStreamer::log_uart_frame(const char *direction, const uint8_t *data, size_t len) {

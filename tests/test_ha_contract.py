@@ -15,6 +15,9 @@ CONTRACT_PATH = REPO_ROOT / "contract" / "ha_contract.json"
 COMMON_YAML = REPO_ROOT / "yaml" / "services" / "common.yaml"
 CORE = REPO_ROOT / "components" / "openhvac_core"
 TELEMETRY_H = CORE / "modules" / "telemetry" / "telemetry_dispatcher.h"
+FIELD_GROUPS_H = CORE / "modules" / "telemetry" / "field_groups.h"
+DEVICE_BOOT_H = CORE / "modules" / "telemetry" / "device_boot.h"
+KV_PAYLOAD_H = CORE / "modules" / "events" / "kv_payload.h"
 TELEMETRY_CPP = CORE / "modules" / "telemetry" / "telemetry_dispatcher.cpp"
 EVENTS_H = CORE / "modules" / "events" / "openhvac_events.h"
 EVENTS_CPP = CORE / "modules" / "events" / "event_dispatcher.cpp"
@@ -60,6 +63,8 @@ def _if_block_keys(body, extract):
 
     A put is conditional when it sits inside an `if (...) {` block: we track the indent of
     the opening line and close the block at the first line that is `}` at that indent.
+    `extract(line)` returns the keys the line puts: plain names, or (name, True) for a key that is conditional inside a
+    field group it calls.
     """
     keys, cond, if_indent = [], [], None
     for line in body.splitlines():
@@ -70,22 +75,45 @@ def _if_block_keys(body, extract):
         if if_indent is None and re.match(r"\s*if \(.*\) \{\s*$", line):
             if_indent = indent
             continue
-        m = extract(line)
-        if m:
-            keys.append(m)
-            if if_indent is not None:
-                cond.append(m)
+        for item in extract(line):
+            key, intrinsic = item if isinstance(item, tuple) else (item, False)
+            keys.append(key)
+            if if_indent is not None or intrinsic:
+                cond.append(key)
     return keys, cond
 
 
-def parse_telemetry(header_text):
+def parse_field_groups(groups_h):
+    """{write_x: (keys, conditional)} from the shared field writers (modules/telemetry/field_groups.h)."""
+    out = {}
+    for name, body in re.findall(r"inline void (write_\w+)\([^)]*\) \{\n(.*?)\n\}\n", groups_h, re.DOTALL):
+        out[name] = _if_block_keys(body, lambda l: re.findall(r'\bw\.put(?:_ref)?\("(\w+)"', l))
+    return out
+
+
+def _writer_extract(groups, put_pattern, key_of=lambda k: k):
+    """Line extractor: direct puts (`put_pattern`) plus the keys of every field group the line calls."""
+    def extract(line):
+        out = []
+        for g in re.findall(r"\b(write_\w+)\(", line):
+            keys, cond = groups.get(g, ([], []))
+            out += [(k, k in cond) for k in keys]
+        m = re.search(put_pattern, line)
+        if m:
+            out.append(key_of(m.group(1)))
+        return out
+    return extract
+
+
+def parse_telemetry(header_text, groups_text=None):
     """{subpath: (keys, conditional)} using populate_response's subpath -> Slice map + each serialize()."""
+    groups = parse_field_groups(_read(FIELD_GROUPS_H) if groups_text is None else groups_text)
     subpath_to_struct = dict(re.findall(r'subpath == "(\w+)"\) \{.*?(\w+Slice)::capture', header_text, re.DOTALL))
     out = {}
     for struct in set(subpath_to_struct.values()):
         m = re.search(r"struct %s \{.*?void serialize\(W &w\) const \{\n(.*?)\n  \}\n" % struct, header_text, re.DOTALL)
         body = m.group(1) if m else ""
-        out[struct] = _if_block_keys(body, lambda l: (re.search(r'w\.put\("(\w+)"', l) or [None, None])[1])
+        out[struct] = _if_block_keys(body, _writer_extract(groups, r'\bw\.put\("(\w+)"'))
     return {sub: out.get(struct, ([], [])) for sub, struct in subpath_to_struct.items()}
 
 
@@ -101,16 +129,23 @@ def parse_event_type_strings(events_h):
 
 
 def parse_event_payloads(events_h):
-    """{PayloadStruct: (keys, conditional)} from the StaticEventPayload populate_event_payload overloads."""
+    """{PayloadStruct: (keys, conditional)} from the populate_event_payload overloads (EventPayload sink)."""
     consts = parse_event_keys_map(events_h)
+    groups = parse_field_groups(_read(FIELD_GROUPS_H))
     out = {}
-    pat = r"inline void populate_event_payload\(const (\w+) &e, StaticEventPayload<N> &data\) \{\n(.*?)\n\}\n"
+    pat = r"inline void populate_event_payload\(const (\w+) &e, EventPayload &data\) \{\n(.*?)\n\}\n"
     for struct, body in re.findall(pat, events_h, re.DOTALL):
-        def extract(line):
-            m = re.search(r"data\.put\(event_keys::(\w+)", line)
-            return consts[m.group(1)] if m else None
-        out[struct] = _if_block_keys(body, extract)
+        out[struct] = _if_block_keys(body, _writer_extract(groups, r"data\.put\(event_keys::(\w+)", lambda k: consts[k]))
     return out
+
+
+def parse_device_boot(device_boot_h, groups_h=None):
+    """(keys, conditional) of the device_boot event from write_device_boot() (mac and event are the common keys)."""
+    groups = parse_field_groups(_read(FIELD_GROUPS_H) if groups_h is None else groups_h)
+    m = re.search(r"inline void write_device_boot\([^)]*\) \{\n(.*?)\n\}\n", device_boot_h, re.DOTALL)
+    body = m.group(1) if m else ""
+    keys, cond = _if_block_keys(body, _writer_extract(groups, r'\bw\.put\("(\w+)"'))
+    return keys, cond
 
 
 def parse_emitted_events(events_cpp):
@@ -165,7 +200,7 @@ def diff_telemetry(contract, header_text):
     return out
 
 
-def diff_events(contract, events_h, events_cpp):
+def diff_events(contract, events_h, events_cpp, device_boot_h=None):
     ev = contract["events"]
     prefix, tag, full = parse_event_names(events_h)
     out = []
@@ -174,6 +209,10 @@ def diff_events(contract, events_h, events_cpp):
     emitted = parse_emitted_events(events_cpp)
     wire = parse_event_type_strings(events_h)
     payloads = parse_event_payloads(events_h)
+    # device_boot is written by the provider (write_device_boot), not by a populate_event_payload overload
+    if "OpenHvacEventType::DEVICE_BOOT" in events_cpp:
+        emitted["DEVICE_BOOT"] = "__device_boot__"
+        payloads["__device_boot__"] = parse_device_boot(_read(DEVICE_BOOT_H) if device_boot_h is None else device_boot_h)
     fw = {wire[e]: payloads.get(s, ([], [])) for e, s in emitted.items() if e in wire}
     out += [f"event type: enum {e} is emitted but has no string in openhvac_event_type_to_str" for e in emitted if e not in wire]
     out += _set_diff("event type", ev["types"], fw)
@@ -287,10 +326,14 @@ def producer_registry():
     bus_reason = lambda: ((bus_state() - {"synced", "noisy"})
                           | assigned_literals(BUS_MONITOR_CPP, r"disconnect_reason_|\breason")
                           | assigned_literals(BUS_MONITOR_H, "disconnect_reason_"))
-    bus_event_status = lambda: bus_state() | assigned_literals(BUS_MONITOR_CPP, "status_str")
     power_rail = lambda: fn_literals(POWER_MONITOR_H, "power_rail_state_to_str")
     power_status = lambda: fn_literals(SYSTEM_EVALUATOR_CPP, "evaluate_power_verdict")
     change_kinds = lambda: fn_literals(FIRMWARE_HISTORY_CPP, "firmware_change_kind_str")
+    # recipe_changed.source: the ternary in the core's recipe callback (service / reset) and the brand_switch assignment
+    recipe_source = lambda: (assigned_literals(OPENHVAC_CORE_CPP, r"evt\.source")
+                             | regex_literals(OPENHVAC_CORE_CPP, r'evt\.source = \(.*?\) \? "(\w+)"')
+                             | regex_literals(OPENHVAC_CORE_CPP, r'evt\.source = \(.*?\) \? "\w+" : "(\w+)"'))
+    trial_extended_reason = lambda: regex_literals(EVENTS_H, r'FixedText<16> reason\{"(wifi_waiting)"\}')
     reset_brief = lambda: fn_literals(SYSTEM_LIFECYCLE_CPP, "reset_reason_text", 0)
     ota_stage = lambda: fn_literals(OTA_FAILURE_H, "classify_ota_error", 0)
     ota_reason = lambda: fn_literals(OTA_FAILURE_H, "classify_ota_error", 1)
@@ -310,13 +353,22 @@ def producer_registry():
         ("event", "slot_swap_refused", "reason"): [swap],
         ("event", "power_fault_triggered", "reason"): [power_rail],
         ("event", "power_fault_cleared", "reason"): [power_rail],
-        ("event", "bus_connected", "reason"): [bus_reason],
-        ("event", "bus_disconnected", "reason"): [bus_reason],
-        ("event", "bus_connected", "bus_status"): [bus_event_status],
-        ("event", "bus_disconnected", "bus_status"): [bus_event_status],
+        ("event", "bus_status_changed", "status"): [bus_state],
+        ("event", "bus_status_changed", "previous"): [bus_state],
+        ("event", "bus_status_changed", "reason"): [bus_reason],
         ("event", "ota_rejected", "reason"): [reject_codes],
-        ("event", "firmware_changed", "kind"): [change_kinds],
-        ("event", "recipe_cleared", "reason"): [lambda: assigned_literals(OPENHVAC_CORE_CPP, r"evt\.reason")],
+        ("event", "device_boot", "kind"): [change_kinds],
+        ("event", "device_boot", "reset_reason"): [reset_brief],
+        ("event", "device_boot", "recipe_src"): [recipe_src],
+        ("event", "device_boot", "bus_status"): [bus_state],
+        ("event", "device_boot", "prev_status"): [prev_status],
+        ("event", "device_boot", "flash_status"): [flash_status],
+        ("event", "device_boot", "seal_reason"): [seal],
+        ("event", "device_boot", "wifi_gate"): [gate],
+        ("event", "recipe_changed", "source"): [recipe_source],
+        ("event", "recipe_changed", "recipe_src"): [recipe_src],
+        ("event", "trial_extended", "reason"): [trial_extended_reason],
+        ("event", "trial_extended", "wifi_gate"): [gate],
         ("event", "ota_failed", "stage"): [ota_stage],
         ("event", "ota_failed", "reason"): [ota_reason],
         ("telemetry", "static", "identity_status"): [identity],
@@ -362,7 +414,7 @@ def diff_values(contract):
 
 # Names whose literal assignments are scanned across ALL firmware sources (the registry-free net).
 ENUM_FIELDS = ("reason", "kind", "stage", "seal_reason", "fail_reason", "flash_status", "bus_status", "power_status",
-               "identity_status")
+               "identity_status", "source")
 
 
 def all_contract_values(contract, field):
@@ -430,25 +482,37 @@ class TestHaContract(unittest.TestCase):
         self.assertEqual(diff_events(self.contract, _read(EVENTS_H), _read(EVENTS_CPP)), [])
 
     def test_event_payload_capacity_covers_every_event(self):
-        """mac + event + every documented key must fit the static payload (put() silently drops overflow)."""
-        events_h = _read(EVENTS_H)
-        default = int(re.search(r"struct EventPayloadCapacity \{\s*static constexpr size_t value = (\d+);", events_h).group(1))
-        special = {k: int(v) for k, v in re.findall(
-            r"struct EventPayloadCapacity<(\w+)> \{\s*static constexpr size_t value = (\d+);", events_h)}
-        for struct, (keys, _cond) in parse_event_payloads(events_h).items():
-            capacity = special.get(struct, default)
+        """mac + event + every documented key must fit the shared payload (put() drops overflow and flags it)."""
+        capacity = int(re.search(r"using EventPayload = KvPayload<(\d+)>;", _read(KV_PAYLOAD_H)).group(1))
+        for struct, (keys, _cond) in parse_event_payloads(_read(EVENTS_H)).items():
             self.assertLessEqual(2 + len(keys), capacity, f"{struct}: {2 + len(keys)} entries exceed payload capacity {capacity}")
-        # firmware_changed fits the default capacity (8): recipe_cleared is its own event now
-        self.assertIsNone(special.get("FirmwareChangedEvent"))
+        keys, _cond = parse_device_boot(_read(DEVICE_BOOT_H))
+        self.assertLessEqual(2 + len(keys), capacity, f"device_boot: {2 + len(keys)} entries exceed payload capacity {capacity}")
+        # WP-ID-1c adds 8 identity keys (board_name, board_rev, hw_sku_name, identity_status, identity_source_name,
+        # id_source, key_id, id_block) to device_boot: they must still fit without growing the payload.
+        self.assertLessEqual(2 + len(keys) + 8, capacity)
 
-    def test_firmware_changed_and_history_carry_the_build_sha(self):
-        self.assertIn("from_sha", self.contract["events"]["types"]["firmware_changed"]["keys"])
+    def test_device_boot_carries_the_change_and_the_build_sha(self):
+        keys = self.contract["events"]["types"]["device_boot"]["keys"]
+        for key in ("kind", "from_sha", "boot_id", "prev_sha"):
+            self.assertIn(key, keys)
         for key in ("prev_sha", "changed_from_sha"):
             self.assertIn(key, self.contract["telemetry"]["history"]["keys"])
             self.assertIn(key, self.contract["telemetry"]["history"]["conditional"])
 
+    def test_removed_events_are_gone_and_new_ones_are_listed(self):
+        types = self.contract["events"]["types"]
+        for gone in ("firmware_changed", "bus_connected", "bus_disconnected", "recipe_cleared"):
+            self.assertNotIn(gone, types)
+        for new in ("device_boot", "bus_status_changed", "recipe_changed", "verbose_debug_changed", "trial_extended",
+                    "ota_failed"):
+            self.assertIn(new, types)
+        self.assertEqual(types["profile_mismatch"]["keys"], ["newest_known", "detected"])
+        self.assertIn("verbose_debug", self.contract["telemetry"]["system"]["keys"])
+
     def test_contract_version_matches_cpp_constant(self):
         self.assertEqual(self.contract["contract_version"], parse_contract_version(_read(CONFIG_H)))
+        self.assertEqual(self.contract["contract_version"], 2)
 
     def test_static_slice_reports_contract_version(self):
         self.assertIn("contract_version", self.contract["telemetry"]["static"]["keys"])
@@ -472,9 +536,15 @@ class TestHaContract(unittest.TestCase):
                          ["auth", "prepare", "write", "verify", "finish", "unknown"])
         # prev_status is never `pending` on the wire after setup() (the other slot is inspected before the banner)
         self.assertNotIn("pending", contract_values(self.contract, "telemetry", "history", "prev_status"))
-        self.assertEqual(contract_values(self.contract, "event", "bus_connected", "reason"),
-                         contract_values(self.contract, "event", "bus_disconnected", "reason"))
-        self.assertNotIn("hvac_online", contract_values(self.contract, "event", "bus_connected", "reason"))
+        self.assertNotIn("hvac_online", contract_values(self.contract, "event", "bus_status_changed", "reason"))
+        self.assertNotIn("timeout", contract_values(self.contract, "event", "bus_status_changed", "status"))  # reason only
+        self.assertIn("timeout", contract_values(self.contract, "event", "bus_status_changed", "reason"))
+        self.assertEqual(contract_values(self.contract, "event", "recipe_changed", "source"),
+                         ["service", "reset", "brand_switch"])
+        self.assertEqual(contract_values(self.contract, "event", "trial_extended", "reason"), ["wifi_waiting"])
+        self.assertNotIn("pending", contract_values(self.contract, "event", "device_boot", "prev_status"))
+        self.assertEqual(contract_values(self.contract, "event", "device_boot", "kind"),
+                         contract_values(self.contract, "telemetry", "history", "last_change"))
 
     # -- the checks must actually catch drift ---------------------------------
 
@@ -493,6 +563,29 @@ class TestHaContract(unittest.TestCase):
     def test_detects_new_event_key(self):
         drifted = _read(EVENTS_H).replace("data.put(event_keys::SLOT, (!e.active_slot", "data.put(event_keys::MAC, 1);\n  data.put(event_keys::SLOT, (!e.active_slot", 1)
         self.assertTrue(any("event[flash_stability_sealed]" in d for d in diff_events(self.contract, drifted, _read(EVENTS_CPP))))
+
+    def test_detects_a_new_device_boot_key(self):
+        drifted = _read(DEVICE_BOOT_H).replace('w.put("boot_id", boot_id);', 'w.put("boot_id", boot_id);\n  w.put("zzz_new", 1);')
+        self.assertTrue(any("zzz_new" in d for d in diff_events(self.contract, _read(EVENTS_H), _read(EVENTS_CPP), drifted)))
+
+    def test_detects_a_new_key_inside_a_shared_field_group(self):
+        drifted = _read(FIELD_GROUPS_H).replace('w.put("baud", v.baud);', 'w.put("baud", v.baud);\n  w.put("zzz_group", 1);')
+        telemetry = parse_telemetry(_read(TELEMETRY_H), drifted)
+        self.assertIn("zzz_group", telemetry["live"][0])
+        self.assertIn("zzz_group", telemetry["bus"][0])
+
+    def test_field_groups_expand_into_telemetry_and_events(self):
+        telemetry = parse_telemetry(_read(TELEMETRY_H))
+        for key in ("recipe", "recipe_src", "recipe_ovr", "uart_cfg", "baud", "bus_status", "hvac_online"):
+            self.assertIn(key, telemetry["live"][0])
+            self.assertIn(key, telemetry["bus"][0])
+        for key in ("recipe_caps", "contract_version", "reset_reason", "boot_count"):
+            self.assertIn(key, telemetry["static"][0])
+        self.assertIn("wifi_gate", telemetry["ota"][1])  # conditional inside write_ota_state
+        self.assertIn("trial_active", telemetry["ota"][0])
+        recipe_changed = parse_event_payloads(_read(EVENTS_H))["RecipeChangedEvent"]
+        self.assertEqual(sorted(recipe_changed[0]),
+                         sorted(["source", "recipe", "recipe_src", "recipe_ovr", "uart_cfg", "baud", "persisted"]))
 
     def test_detects_a_missing_value_in_a_list(self):
         drifted = json.loads(json.dumps(self.contract))

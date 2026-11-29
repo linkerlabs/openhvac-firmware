@@ -26,6 +26,9 @@
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include "esphome/components/wifi/wifi_component.h"
+#ifdef USE_ESP32
+#include <esp_random.h>
+#endif
 
 namespace esphome {
 namespace openhvac_core {
@@ -74,8 +77,9 @@ void OpenHVACCore::setup() {
   this->wifi_observer_installed_ = WifiGateObserver::install();
   this->dispatch_boot_verdicts();
   this->emit_slots_token();  // one settled line: running identity and the inspected other slot (never `pending`)
-  // Fault-injection images only (compiled out otherwise): after the history stamp and the boot tokens, so a BOOT_PANIC
-  // image is a rollback the surviving image can report (before the stamp it would roll back silently).
+  // Fault-injection images only (compiled out otherwise): after the boot tokens. A BOOT_PANIC image resets before Home
+  // Assistant can receive its device_boot (the history stamp is written only after delivery), but the rollback is still
+  // reported: the lifecycle flagged the trial in RTC (`trial_seen`), and the boot of the surviving image classifies it.
   FaultInjector::on_setup_stage();
 #endif
 }
@@ -173,8 +177,8 @@ void OpenHVACCore::wire_subsystems() {
 
   // 2. HVAC Online Latched Confirmation: banner
   this->bus_monitor_.set_hvac_online_callback([this](const HvacOnlineEvent &) {
-    // Banner only. The `bus_connected` event comes from the bus state machine (set_link_callback below), the single
-    // source of link transitions: feeding the debouncer from here too sent two events per boot (reasons hvac_online, active).
+    // Banner only. `bus_status_changed` comes from the bus state machine (set_status_callback below), the single
+    // source of bus transitions: feeding the debouncer from here too sent two events per boot.
     BootBanner::dump_hvac_connected(this->snapshot(), this->telemetry_.live_diag());
   });
 
@@ -205,9 +209,36 @@ void OpenHVACCore::wire_subsystems() {
     this->emit_token(line, lifecycle_tokens::format_recovery_cleared(line, sizeof(line), cleared, millis()));
   });
 
-  this->bus_monitor_.set_link_callback([this](const BusLinkEvent &e) {
-    this->event_dispatcher_.dispatch_bus_link(e);
+  // The bus state machine is the single source of `bus_status_changed` (one event per verdict / AC link change).
+  this->bus_monitor_.set_status_callback([this](const BusStatusEvent &e) {
+    this->event_dispatcher_.dispatch_bus_status(e);
   });
+
+  // `recipe_changed` (service / reset): the effective state AFTER the change, read from the bus snapshot.
+  this->bus_monitor_.set_recipe_changed_callback([this](RecipeChangeSource source, bool persisted) {
+    const BusSnapshot bus = this->bus_monitor_.snapshot();
+    RecipeChangedEvent evt;
+    evt.source = (source == RecipeChangeSource::SERVICE) ? "service" : "reset";
+    evt.recipe = bus.recipe_id;
+    evt.recipe_src = bus.recipe_src;
+    evt.recipe_ovr = bus.recipe_ovr;
+    evt.uart_cfg = bus.uart_cfg;
+    evt.baud = bus.baud;
+    evt.persisted = persisted;
+    this->event_dispatcher_.dispatch_recipe_changed(evt);
+  });
+
+  this->telemetry_.set_verbose_changed_callback([this](bool enabled) {
+    this->event_dispatcher_.dispatch_verbose_debug_changed({enabled});
+  });
+
+  this->lifecycle_.set_trial_extended_callback([this](const TrialExtendedEvent &e) {
+    this->event_dispatcher_.dispatch_trial_extended(e);
+  });
+
+  // device_boot: re-armed on every API connect, flushed first (checked delivery). The history stamp follows its delivery.
+  this->event_dispatcher_.set_device_boot_provider([this](EventPayload &payload) { this->fill_device_boot(payload); });
+  this->event_dispatcher_.set_device_boot_delivered_callback([this]() { this->on_device_boot_delivered(); });
 
   // 6. Persistent rollback alert is cleared once the event has reached Home Assistant
   this->event_dispatcher_.set_rollback_ack_callback([]() {
@@ -230,9 +261,14 @@ bool OpenHVACCore::request_slot_swap() {
     SlotSwapRefusedEvent evt;
     evt.reason = refusal;
     this->event_dispatcher_.dispatch_slot_swap_refused(evt);
+    // The token names the swap that was refused: from the running slot to the other one and the image that sits there
+    // (the boot's kept inspection, no flash read). OtherSlotInfo ~100 B + 224 B token buffer on the 8 KB loop task.
+    const OtherSlotInfo refused_target = this->ota_manager_.get_other_slot_info();
     char token[lifecycle_tokens::TOKEN_BUF_LEN];
-    this->emit_token(token, lifecycle_tokens::format_swap(token, sizeof(token), "refused", nullptr, nullptr, nullptr,
-                                                          refusal, millis()));
+    this->emit_token(token, lifecycle_tokens::format_swap(
+                                token, sizeof(token), "refused", this->ota_manager_.get_running_partition_name(),
+                                refused_target.slot, refused_target.has_image ? refused_target.image.version : "unknown",
+                                refusal, millis()));
     return false;
   }
   fputs("[SYSTEM] User requested slot swap via API. Executing guarded switch...\n", stdout);
@@ -296,22 +332,67 @@ void OpenHVACCore::load_firmware_history() {
 void OpenHVACCore::detect_firmware_change() {
   const uint64_t *stored = this->has_stored_stamp_ ? &this->stored_stamp_ : nullptr;
 
-  // Why: a user-requested slot swap leaves a note in RTC RAM; consuming it makes only this boot report "revert".
-  const bool manual_revert = OtaSlotManager::consume_manual_revert();
+  // Why: a user-requested slot swap leaves a note in RTC RAM; the boot that applies it reports "revert", and so does
+  // every later boot until device_boot is delivered (the note is cleared there, see on_device_boot_delivered).
+  const bool manual_revert = OtaSlotManager::manual_revert_pending();
 
-  // Only an image the history has not handled needs the other slot (headers only, a few hundred bytes of stack).
+  // The other slot always holds the previous image; it is the boot's kept inspection (made in setup(), no flash read here).
   FirmwareIdentity other_slot_image;
-  bool has_other_slot_image = false;
-  if (this->image_is_new_) {
-    has_other_slot_image = this->ota_manager_.read_other_slot_identity(other_slot_image);
-  }
+  const bool has_other_slot_image = this->ota_manager_.read_other_slot_identity(other_slot_image);
 
   this->boot_change_ = classify_firmware_change(stored, this->running_image_,
                                                 has_other_slot_image ? &other_slot_image : nullptr,
-                                                this->lifecycle_.is_ota_rolled_back(), manual_revert);
+                                                this->lifecycle_.is_rollback_unreported(), manual_revert);
+  // The stamp is NOT written here any more. It is written when Home Assistant has received the change (device_boot
+  // delivered), so a reset before HA subscribes reports the same change again on the next boot.
+}
 
-  // Why only now: the write happens after classification, and only if this image differs from the stored one.
-  this->firmware_history_.remember_running(this->running_image_, stored);
+// Home Assistant received device_boot (once per API connect). The first delivery of a boot stamps the firmware history
+// (one NVS write per delivered change, never per connect: later deliveries find the stamp current) and clears the
+// hand-over notes that were kept until delivery (manual revert, rollback counted).
+// Stack: one 224-byte token buffer on the loop task (delivery runs from EventDispatcher::loop / dispatch_*).
+void OpenHVACCore::on_device_boot_delivered() {
+#ifdef USE_ESP32
+  bool stamped = false;
+  if (!this->change_acknowledged_) {
+    this->change_acknowledged_ = true;
+    const uint64_t *stored = this->has_stored_stamp_ ? &this->stored_stamp_ : nullptr;
+    stamped = this->firmware_history_.remember_running(this->running_image_, stored);
+    if (stamped && sha_hex_to_stamp(this->running_image_.sha, this->stored_stamp_)) {
+      this->has_stored_stamp_ = true;
+    }
+    OtaSlotManager::clear_manual_revert();
+    OtaSlotManager::acknowledge_rollback_report();
+  }
+  char line[lifecycle_tokens::TOKEN_BUF_LEN];
+  this->emit_token(line, lifecycle_tokens::format_device_boot(line, sizeof(line), this->boot_id_.c_str(),
+                                                              firmware_change_kind_str(this->boot_change_.kind), stamped,
+                                                              millis()));
+#endif
+}
+
+// 64 random bits, once per boot, lazily at the first connect (Wi-Fi is up by then, so esp_random() is hardware random).
+// RAM only: a reset, panic or OTA reboot always produces a new id, which is what Home Assistant dedupes on.
+void OpenHVACCore::ensure_boot_id() {
+#ifdef USE_ESP32
+  if (!this->boot_id_.valid()) {
+    this->boot_id_.ensure(esp_random(), esp_random());
+  }
+#endif
+}
+
+// Everything Home Assistant used to poll after a connect, built from live state on every connect. The payload is the
+// dispatcher's member (nothing large on the stack): PlatformSnapshot (asserted < 512 B) + SystemVerdict (~60 B) here.
+// Heap: none in this function; the request vector inside EventDispatcher::emit_event is the only transient allocation.
+void OpenHVACCore::fill_device_boot(EventPayload &payload) {
+#ifdef USE_ESP32
+  this->ensure_boot_id();
+  const PlatformSnapshot snap = this->snapshot();
+  const SystemVerdict verdict = SystemVerdict::evaluate(snap);
+  write_device_boot(snap, verdict, this->boot_id_.c_str(), payload);
+#else
+  (void) payload;
+#endif
 }
 
 // The image passed its probation and is sealed valid. The one place a saved recipe of another brand is erased: after a
@@ -322,10 +403,18 @@ void OpenHVACCore::on_image_committed() {
     return;
   }
   this->recipe_cleared_ = true;
-  RecipeClearedEvent evt;
-  evt.brand = system_info::get_brand();
-  evt.reason = "brand_switch";
-  this->event_dispatcher_.dispatch_recipe_cleared(evt);
+  // The erased record was never applied (brand tag mismatch), so the effective recipe did not change: report the
+  // current (compiled) state. Informational, latched until Home Assistant connects.
+  const BusSnapshot bus = this->bus_monitor_.snapshot();
+  RecipeChangedEvent evt;
+  evt.source = "brand_switch";
+  evt.recipe = bus.recipe_id;
+  evt.recipe_src = bus.recipe_src;
+  evt.recipe_ovr = bus.recipe_ovr;
+  evt.uart_cfg = bus.uart_cfg;
+  evt.baud = bus.baud;
+  evt.persisted = true;  // the erase of the foreign record succeeded (erase_recipe_of_other_brand returned true)
+  this->event_dispatcher_.dispatch_recipe_changed(evt);
 }
 
 // Re-emits [OPENHVAC:SLOTS] whenever the kept inspection is overwritten (a failed swap verify marks the other slot
@@ -387,11 +476,7 @@ void OpenHVACCore::dispatch_boot_verdicts() {
     this->event_dispatcher_.dispatch_rollback(rollback);
   }
 
-  // The firmware differs from the one that ran before: tell Home Assistant once it connects.
-  const FirmwareChangedEvent change = build_firmware_changed_event(this->boot_change_, slot);
-  if (this->boot_change_.kind != FirmwareChangeKind::NONE) {
-    this->event_dispatcher_.dispatch_firmware_changed(change);
-  }
+  // What this boot changed (kind, from_*) reaches Home Assistant in device_boot, built at every connect from boot_change_.
 
   // An OTA was rejected just before this reboot: the live event is usually lost, so send it again (after_reboot).
   char rejected_reason[16];
@@ -421,7 +506,7 @@ void OpenHVACCore::dispatch_boot_verdicts() {
   // count boots by it. Stack: one 224-byte buffer, setup() runs on the 8 KB loop task.
   char line[lifecycle_tokens::TOKEN_BUF_LEN];
   const uint32_t up_ms = millis();
-  this->emit_token(line, lifecycle_tokens::format_change(line, sizeof(line), change, up_ms));
+  this->emit_token(line, lifecycle_tokens::format_change(line, sizeof(line), this->boot_change_, slot, up_ms));
   if (on_trial) {
     this->emit_token(line, lifecycle_tokens::format_trial(line, sizeof(line), trial, up_ms));
   }
@@ -499,6 +584,7 @@ PlatformSnapshot OpenHVACCore::snapshot() const {
   s.history.other_slot = this->ota_manager_.get_other_slot_info();
   s.history.last_change = this->boot_change_;
   s.history.recipe_cleared = this->recipe_cleared_;
+  s.verbose_debug = this->telemetry_.is_verbose_debug();
   return s;
 }
 

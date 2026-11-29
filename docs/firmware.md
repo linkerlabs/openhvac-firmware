@@ -88,7 +88,7 @@ The `openhvac_core` C++ component runs as an active supervisor (`setup_priority:
 
 ### 3.3 UART Bus Monitor & Health Watchdogs
 - **Hardware error counters:** framing, parity, break and FIFO-overflow flags are read from the ESP32 UART peripheral and exposed in telemetry.
-- **Bus state machine:** `BOOT_GRACE` (30 s) then `SYNCED_ACTIVE`, or a fault state: `CABLE_DISCONNECTED` (no activity for 5 s, or three unanswered polls), `POLARITY_INVERTED`, `NOISY_OR_BAUD_FAULT`, `PARITY_ERROR`. Faults are debounced for 1 s. The state is published in the `bus` and `live` telemetry slices and as `bus_connected` / `bus_disconnected` events.
+- **Bus state machine:** `BOOT_GRACE` (30 s) then `SYNCED_ACTIVE`, or a fault state: `CABLE_DISCONNECTED` (no activity for 5 s, or three unanswered polls), `POLARITY_INVERTED`, `NOISY_OR_BAUD_FAULT`, `PARITY_ERROR`. Faults are debounced for 1 s. The state is published in the `bus` and `live` telemetry slices and as `bus_status_changed` events (one per verdict or AC link change).
 - **Polarity is never changed automatically.** Inversion comes from the brand default or a recipe pushed by Home Assistant.
 - Details: [`indepth/hvac_bus_monitor_and_recipes.md`](indepth/hvac_bus_monitor_and_recipes.md), [`indepth/uart_sandbox.md`](indepth/uart_sandbox.md).
 
