@@ -183,5 +183,21 @@ HistoryTelemetrySlice HistoryTelemetrySlice::capture(const PlatformSnapshot &sna
   return slice;
 }
 
+// 8. Device Identity & Authenticity Slice
+IdentityTelemetrySlice IdentityTelemetrySlice::capture(const PlatformSnapshot &snap, const SystemVerdict &v) {
+  IdentityTelemetrySlice slice;
+  slice.board_name = snap.identity.board_name;
+  slice.board_rev = snap.identity.board_rev;
+  slice.hw_sku_name = openhvac_core::hw_sku_name(snap.identity);
+  slice.identity_status = v.identity_status;
+  slice.identity_source_name = openhvac_core::identity_source_name(snap.identity.source);
+  slice.id_source = snap.identity.source;
+  slice.key_id = snap.identity.key_id;
+  // The same function the events use and the jig signs (ESP32: the eFuse base MAC, AA:BB:CC:DD:EE:FF)
+  snprintf(slice.mac, sizeof(slice.mac), "%s", system_info::get_mac_address().c_str());
+  slice.id_block = snap.identity.id_block;
+  return slice;
+}
+
 }  // namespace openhvac_core
 }  // namespace esphome

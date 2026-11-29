@@ -63,6 +63,11 @@ api:
     - service: reset_hvac_config
       then:
         - lambda: 'id(core_system)->bus().reset_config();'
+    - service: resend_device_boot
+      then:
+        # Home Assistant calls this when it suspects it missed the device_boot of a connect (the event can fire before its
+        # listener exists). Same boot_id, rebuilt from live state, delivered through the normal checked path.
+        - lambda: 'id(core_system)->events().request_device_boot();'
     - service: rollback_boot_slot
       then:
         # Refused (slot_swap_refused event) while the running image is on OTA probation or the other slot is unsafe.

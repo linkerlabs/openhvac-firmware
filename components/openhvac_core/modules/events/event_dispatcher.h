@@ -47,6 +47,11 @@ class EventDispatcher {
   // A Home Assistant API client connected: re-arms device_boot (always flushed first) and flushes what is pending.
   void on_client_connected();
 
+  // resend_device_boot service: Home Assistant may have missed the event of a connect (ESPHome can fire it before the listener
+  // exists). Re-arms device_boot (same boot_id, rebuilt from live state) and flushes it through the normal checked path;
+  // idempotent, and it stays pending until a subscribed client exists.
+  void request_device_boot() { this->on_client_connected(); }
+
   // Typed Domain Event Dispatchers
   void dispatch_rollback(const OtaRollbackEvent &evt);
   void dispatch_stability_sealed(const StabilityQualifiedEvent &evt);

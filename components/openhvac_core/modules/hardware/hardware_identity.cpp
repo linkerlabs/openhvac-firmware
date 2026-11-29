@@ -17,12 +17,17 @@ void HardwareIdentity::resolve(const IdentityInputs &in) {
   this->board_rev_[0] = '\0';
   this->mfg_batch_[0] = '\0';
   this->auth_sig_[0] = '\0';
+  this->id_block_hex_[0] = '\0';
   if (!this->desc_.is_provisioned()) {
     return;
   }
 
   format_board_rev(this->desc_.rev_major, this->desc_.rev_minor, this->board_rev_, sizeof(this->board_rev_));
   format_factory_batch_string(this->desc_.mfg_year, this->desc_.mfg_week, this->mfg_batch_, sizeof(this->mfg_batch_));
+  if (this->desc_.has_factory_block) {
+    format_factory_signature_hex(reinterpret_cast<const uint8_t *>(&this->desc_.factory_block),
+                                 sizeof(this->desc_.factory_block), this->id_block_hex_, sizeof(this->id_block_hex_));
+  }
   if (this->desc_.has_signature) {
     format_factory_signature_hex(this->desc_.signature, kAuthSigPrefixBytes,
                                  this->auth_sig_, sizeof(this->auth_sig_));
@@ -44,6 +49,8 @@ IdentitySnapshot HardwareIdentity::snapshot() const {
   s.newest_known_rev = this->newest_rev_;
   s.mfg_batch = this->mfg_batch_;
   s.auth_sig = this->auth_sig_;
+  s.id_block = this->id_block_hex_;
+  s.key_id = this->get_key_id();
   s.source_label = this->get_source_label();
   s.profile = this->get_profile();
   s.crc = this->get_identity_crc();

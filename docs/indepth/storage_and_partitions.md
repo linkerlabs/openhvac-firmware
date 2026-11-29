@@ -67,7 +67,7 @@ Layout (little endian, 96 bytes, padded with `0xFF` to the 4 KB sector):
 | 14 | 2 | `sku = "OH"` |
 | 16 | 4 | `hw_flags` (inverting shifter, RS-485, GPIO36 VIN sense, external antenna, opto isolation) |
 | 20 | 12 | reserved |
-| 32 | 64 | `signature` (tool default: SHA-512 digest of bytes 0-31; not verified on device) |
+| 32 | 64 | `signature` (written by the jig: Ed25519 over `"OHVC-DEV-ID-MAC" \|\| block[0:32] \|\| MAC`; 64 zero bytes when unsigned; never verified on the device) |
 
 Producing and flashing it:
 

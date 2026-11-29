@@ -80,6 +80,24 @@ class TestFactoryDataGenerator(unittest.TestCase):
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
+    def test_unsigned_block_carries_64_zero_bytes_and_a_given_signature_is_kept(self):
+        """Unsigned dev blocks must not look signed (no digest placeholder); the jig's signature passes through."""
+        temp_dir = tempfile.mkdtemp()
+        try:
+            out_bin = Path(temp_dir) / "factory_data.bin"
+            raw = generate_factory_data_binary(board="rev1_0", output_bin=out_bin).read_bytes()
+            self.assertEqual(raw[32:96], b"\x00" * 64)
+            self.assertEqual(inspect_factory_data_sector(raw)["signature_hex"], "00" * 64)
+
+            jig_sig = bytes(range(1, 65))
+            raw = generate_factory_data_binary(board="rev1_0", output_bin=out_bin, signature_bytes=jig_sig).read_bytes()
+            self.assertEqual(raw[32:96], jig_sig)
+
+            with self.assertRaises(ValueError):
+                generate_factory_data_binary(board="rev1_0", output_bin=out_bin, signature_bytes=bytes(63))
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

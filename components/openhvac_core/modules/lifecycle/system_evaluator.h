@@ -27,7 +27,8 @@ const char *evaluate_bus_verdict(bool bus_silent, bool polarity_inverted, uint32
 
 const char *evaluate_power_verdict(bool power_fault, int32_t max_dip_mv);
 
-// "unknown_revision" > "signed" / "unsigned". Signature presence is reported, never verified on device.
+// "unknown_revision" > "signed" / "unsigned". `signed` means ONLY that the 64-byte signature field of the factory block is
+// non-zero. The device does no crypto and never verifies it: Home Assistant verifies the `identity` stream (id_block, key_id, mac).
 const char *evaluate_identity_verdict(bool unknown_revision, bool has_signature);
 
 // Hardware safety is about the power rail only. Board identity (including an unknown future

@@ -18,6 +18,7 @@ All are ESPHome native API services (`homeassistant_services: true`), called as 
 | `request_telemetry` | `subpath: string` | Returns one bounded JSON slice via `api.respond` (§2) | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) |
 | `apply_hvac_recipe` | `recipe: string, overrides: int, baud: int, parity: int, stop_bits: int, inv_rx: bool, inv_tx: bool` | `bus().apply_recipe(...)`: layered override on the compiled brand profile (`overrides` bit0 baud .. bit4 inv_tx; only inversion supported, otherwise rejected) | [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) |
 | `reset_hvac_config` | none | Erase the NVS recipe and apply the compiled brand profile | same |
+| `resend_device_boot` | none | Re-sends `device_boot` (same `boot_id`, rebuilt from live state) to the connected client(s) through the normal checked delivery. For Home Assistant to call when it suspects it missed the event of a connect (ESPHome can fire it before the listener exists); idempotent, safe to repeat, never changes any state. Nothing is sent when no client is subscribed (it stays pending until one is) | [`events_and_status_led.md`](events_and_status_led.md) |
 | `rollback_boot_slot` | none | Guarded swap to the other OTA slot if it passes inspection; emits `ota_slot_swap_initiated`, then restarts. **Refused** (event `slot_swap_refused`, nothing changes) while the running image is on OTA probation (`trial_active`) or the other slot failed pre-flight (`inactive_slot_invalid`) | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) |
 | `set_verbose_debug` | `enable: bool` | Raises the logger to DEBUG and turns on per-frame logging; or restores INFO | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) |
 
@@ -38,13 +39,14 @@ Each slice is serialized into a fixed stack buffer (no heap). Unknown subpaths r
 | `power` | `power_status, supply_voltage, voltage_dip_mv, peak_noise_mv, power_fault, v_cold_mv, [v_post_rf_mv], adc_divider` | On demand |
 | `bus` | `bus_status, recipe, recipe_src, recipe_ovr, uart_cfg, baud, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, fifo_overflows, break_detects` | On demand |
 | `system` | `boot_count, brownouts, unstable_boots, reset_reason, profile_mismatch, verbose_debug, [heap fields], [internal_temp_c], wifi_rssi, uptime_s` | On demand |
+| `identity` | `board_name, board_rev, hw_sku_name, identity_status, identity_source_name, mac, id_source, key_id, [id_block]` | On connect (WP-ID-1c): the signed factory block for Home Assistant to verify. `id_block` is the 96-byte block as 192 lowercase hex chars (header 8 + body 24 + signature 64), absent without a factory block; `mac` is the eFuse base MAC the jig signs; `id_source` 1 eFuse, 2 factory_data. About 394 B serialised (budget 640 B) |
 | `history` | `prev_slot, prev_status, [prev_brand, prev_version, prev_commit, prev_sha, prev_built, prev_official], last_change, [changed_from_brand, changed_from_version, changed_from_commit, changed_from_sha], recipe_cleared` | On demand (diagnostics; the normal path is `device_boot`, which carries the same `prev_*` and the change) |
 
 The slices share their field writers with the events (`modules/telemetry/field_groups.h`: recipe state, capabilities, boot facts, bus verdict,
 other slot, OTA state), so a telemetry key and the same event key cannot drift. `ota`, `history` and `static` are pull-on-demand views for
 diagnostics; the normal OTA path is push-first (§3). `verbose_debug` is RAM state (false after every reboot).
 
-Fields in brackets are omitted when empty or unavailable. Writer budgets: `static` and `live` 640 B, others 512 B. `recipe_caps` bit0 = layered recipes. `uart_cfg` is the effective line profile (bit0 inv_rx, bit1 inv_tx, bit2-3 parity, bit4 2 stop bits); `recipe_ovr` is the override mask (bit0 baud .. bit4 inv_tx). `polarity_reversed` comes from break-detect only.
+Fields in brackets are omitted when empty or unavailable. Writer budgets: `static`, `live` and `identity` 640 B, others 512 B. `recipe_caps` bit0 = layered recipes. `uart_cfg` is the effective line profile (bit0 inv_rx, bit1 inv_tx, bit2-3 parity, bit4 2 stop bits); `recipe_ovr` is the override mask (bit0 baud .. bit4 inv_tx). `polarity_reversed` comes from break-detect only.
 
 ### Verdict vocabularies
 
@@ -57,7 +59,8 @@ Fields in brackets are omitted when empty or unavailable. Writer budgets: `stati
 | `wifi_gate` | Wi-Fi gate verdict of the probation (present on trial boots): `connected`, `credentials_changed`, `router_absent`, `setup_ap_ok`, `wifi_cannot_associate`, `no_evidence`; with `wifi_aps` (APs in the latest scan), `wifi_own_ssid` (own SSID listed) and `wifi_last_reason` (last disconnect reason code) |
 | `bus_status` | `boot_grace`, `synced`, `cable_disconnected`, `polarity_inverted`, `noisy`, `parity_error`, `protocol_mismatch`. The `bus_status_changed` event also carries `reason` values `active`, `bus_silent`, `timeout`, `framing_fault` (the old `bus_status=timeout` variant is gone: `status=cable_disconnected` with `reason=timeout`) |
 | `power_status` | `nominal`, `rf_sag_warning`, `brownout_risk` (rail states: `undervoltage`, `overvoltage`, `unpowered`, `sensor_floating`) |
-| `identity_status` | `unknown_revision` (board revision newer than the firmware table), `signed` (signature bytes present, not verified on device), `unsigned` |
+| `identity_status` | `unknown_revision` (board revision newer than the firmware table), `signed` (the 64-byte signature field is non-zero: NOT verified, the device does no crypto; Home Assistant verifies the `identity` stream), `unsigned` (signature field all zero) |
+| `identity_source_name` | `eFuse (locked)`, `Factory data`, `Unprovisioned`, `Unknown` (numeric `id_source` / `identity_source`: 1, 2, 3) |
 
 ---
 
@@ -78,7 +81,7 @@ in [`events_and_status_led.md`](events_and_status_led.md) §2.2. **Contract vers
 | `ota_rejected` | live: immediate; re-sent after the reboot (latched) with `after_reboot=true` | `reason, found_brand, running_brand, after_reboot` |
 | `trial_extended` | latched, once per trial, dropped by the seal | `slot, reason` (`wifi_waiting`), `wifi_gate`, `ceiling_s` (300) |
 | `flash_stability_sealed` | latched | `slot, uptime_s, reason, [wifi_gate]` |
-| `recipe_changed` | `source=service`/`reset`: immediate; `source=brand_switch`: latched | `source, recipe, recipe_src, recipe_ovr, uart_cfg, baud` (the effective state after the change), `persisted` |
+| `recipe_changed` | `source=service`/`reset`: immediate; `source=brand_switch`: latched | `source, brand` (the RUNNING brand that reports it; for `brand_switch` the discarded recipe belonged to the previous brand, named by `from_brand` of that boot's `device_boot`), `recipe, recipe_src, recipe_ovr, uart_cfg, baud` (the effective state after the change), `persisted` |
 | `bus_status_changed` | debounced (1 s, leading edge immediate, latest wins), checked delivery | `status, previous` (the last status that reached HA, `boot_grace` at first), `hvac_online, latency_ms, [reason]` |
 | `verbose_debug_changed` | immediate | `enabled` |
 | `power_fault_triggered`, `power_fault_cleared` | debounced; `power_fault_cleared` only after a `power_fault_triggered` in this boot | `dip_mv, supply_mv, [reason]` |
@@ -89,8 +92,7 @@ in [`events_and_status_led.md`](events_and_status_led.md) §2.2. **Contract vers
 ### `device_boot`
 
 One flat map of strings (booleans `true`/`false`, integers decimal). `kind` is always present (`none` when nothing changed); a key
-in brackets exists only under its condition. 26 keys minimum, 39 maximum (including `mac` and `event`); WP-ID-1c adds the
-identity keys (up to 47, payload capacity 48).
+in brackets exists only under its condition. 33 keys minimum, 47 maximum (including `mac` and `event`; payload capacity 48).
 
 | Key | Meaning |
 | :--- | :--- |
@@ -98,6 +100,8 @@ identity keys (up to 47, payload capacity 48).
 | `contract_version`, `recipe_caps` | capabilities (bit0 LAYERED, bit1 UART_FORMAT) |
 | `brand, firmware_version, commit, slot, official_build, build_time` | the running image (`slot` `ota_0`/`ota_1`, `build_time` unix s) |
 | `kind`, `[from_brand, from_version, from_commit, from_sha]` | what this boot changed: `none`, `first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`; `from_*` only when `kind` has a previous image |
+| `board_name, board_rev, hw_sku_name, identity_status, identity_source_name` | identity strings (`hw_sku_name` is the part number of the resolved board profile, `unknown` without one; `identity_status` `signed` means a signature field is present, NOT verified) |
+| `id_source, key_id, [id_block]` | authenticity stream: numeric source, public-key selector, the 96-byte factory block as 192 hex chars (absent without a factory block). Home Assistant verifies `"OHVC-DEV-ID-MAC" \|\| block[0:32] \|\| MAC` (Ed25519, public key by `key_id`); the device never does |
 | `recipe, recipe_src, recipe_ovr, uart_cfg, baud` | the effective recipe now |
 | `reset_reason, boot_count` | why / how often it booted |
 | `verbose_debug` | RAM state |
@@ -195,6 +199,9 @@ Required substitutions: `hvac_brand_name`, `hvac_protocol_port`, `hvac_integrati
 `external_components` entry. See [`../adding-brands.md`](../adding-brands.md).
 
 ## Machine-readable contract (`contract/ha_contract.json`)
+
+**Wire types of events.** Every event value travels as a STRING (the ESPHome native-API action carries `string -> string` data). `events.wire_types` lists, per event, the
+keys whose string is a decimal integer (`int`) or the text `true` / `false` (`bool`); a key not listed is a plain string. Telemetry (`request_telemetry`) is JSON with real numbers and booleans.
 
 The firmware/HA interface (API services and their variable types, telemetry keys per subpath with the conditional
 ones marked, HA event names and data keys) is pinned in `contract/ha_contract.json`, the single source of truth.

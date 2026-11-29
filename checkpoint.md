@@ -17,6 +17,23 @@ Accepted limit: a power cut before a trial image delivers device_boot leaves no 
 
 Restore point for the next agent session.
 
+## Status 2026-11-29 (night): WP-ID-1c (device identity fields) implemented, uncommitted, base `f0f5068` (1a + 1b committed)
+Spec: `docs/indepth/identity_and_events_wp_id1.md` section 12.8. HA handoff appended: `ha-openhvac/docs/identity_and_events_handoff.md` ("WP-ID-1c landed").
+- **Identity strings and the authenticity stream:** `hw_sku_name` (`BoardProfile::hw_sku`, `unknown` without a profile), `identity_source_name` (`eFuse (locked)`,
+  `Factory data`, `Unprovisioned`, `Unknown`), raw 96-byte block in `BoardDescriptor` (`factory_block`, `has_factory_block`, `key_id`), hex (192 chars) in
+  `HardwareIdentity`. Field groups `write_identity_names` and `write_authenticity` (`modules/telemetry/field_groups.h`). `device_boot` gains 8 keys (33 minimum,
+  47 maximum, capacity 48; `id_block` goes by pointer). New telemetry subpath `identity` (`IdentityTelemetrySlice`, 394 bytes serialised, limit 639).
+- **Honest `identity_status`:** `signed` = the 64-byte signature field is non-zero, NOT verified; the device does no crypto and never will. Home Assistant verifies
+  `"OHVC-DEV-ID-MAC" || block[0:32] || MAC` (Ed25519, public key by `key_id`); the jig signs (jig repo, `cryptography`).
+- **Generator (owner decision, reduced):** `production/ops/factory_data_generator.py` writes 64 zero bytes when unsigned (the `sha512` placeholder is gone), copies a
+  given 64-byte signature unchanged. No Ed25519 and no signing path in this repo. `device_authenticity_v2.md` and spec 8.3 updated.
+- **Contract:** `identity` subpath, the 8 keys in `device_boot`, `values` for `identity_status`, `identity_source_name`, `id_source`; contract_version stays 2; drift test green.
+- **HA additions:** service `resend_device_boot` (re-sends `device_boot` on demand; contract `services`), `recipe_changed.brand` (running brand), `events.wire_types` / `wire_encoding` in the contract.
+- **Tests:** C++ host 383 (was 371; 12 new in `tests/cpp/test_wp_id1c.cpp`, registered in `toolchain/test_runner_cpp.py`), Python 178 (was 174).
+- **New files for the commit:** `tests/cpp/test_wp_id1c.cpp` (and the HA repo doc change).
+- **Board checks (1c):** `device_boot` in the HA log carries the 8 identity keys (`id_block` 192 chars on a provisioned board); `request_telemetry identity` returns 9 keys; a bench
+  board still has a payload-only signature until the jig full-chip reflash, so HA verification needs a freshly provisioned board.
+
 ## Status 2026-11-29 (late): WP-ID-1b (event contract v2) implemented, uncommitted, board test pending
 Base `0953d04` (1a committed). Contract version 2. Spec: `docs/indepth/identity_and_events_wp_id1.md` section 12.7 (what was built, deviations). Handoffs:
 `ha-openhvac/docs/identity_and_events_handoff.md` (addendum "WP-ID-1b landed", test rows for HA) and `docs/indepth/handoff_bench_wp_id1b.md` (token to event
@@ -200,7 +217,8 @@ mapping for the jig bench's `expected_ha_events` table and fixtures).
 ## 2. Working mode (owner's rules)
 - Opus orchestrates: specs, review, merge via `git apply`, tests, builds, investigation. Sonnet subagents write ALL changes
   (code, tests, docs, handoffs, this file), in isolated worktrees. Discuss designs with the owner before starting a package.
-- **Never commit or push.** The owner commits after a board test.
+- **Commits (owner authorisation 2026-11-29):** the orchestrator commits per merged package (after tests and builds are green) and also orchestrates the HA repo
+  (`ha-openhvac`). **Never push.** Sonnet subagents never commit or push.
 - Verification before merge: `python production/build_production.py --test` and
   `python production/build_production.py -b mitsubishi -y --allow-dirty` (the owner currently asks for Mitsubishi only).
   Only via `build_production.py`; `build.py` is the DIY CLI. Build once per change (worktree builds land in main `dist/`; no rebuild after merge).
@@ -271,40 +289,18 @@ TCP UTF-8 cut at the health box border (item 3), and a 112 ms loop stall at diag
 gone with 2b's batched send; re-check on the board). Items 1-3 are fixed in WP-OTA-2c (uncommitted); final validation in section 7.
 
 ## 7. Next steps, in order
-1. **OTA bench implementation (jig repo, via Sonnet)**: spec jig doc 18 section 14 task list; cases `docs/indepth/ota_bench_cases.md`; HA read side `ha-openhvac/docs/ota_bench_ha_integration_plan.md` (incl. optional install via HA: `POST /api/linkerlabs/ota_upload` + ws `linkerlabs/fleet/flash_manual`). Start with the hardware "verify first" checks, then P1 (`check`, `record`).
-2. **Owner's validation round runs as `ota_bench.py run all` (+ `rogue all`)**; the analyst verdict per case ID is recorded here. `production/ops/test_rollback_bench.py` is retired once `rogue all` passes.
-3. **Then WP-ID-1** (event-driven / push-first refactor) via Sonnet, see item 7.
-4. (Manual fallback, superseded by 1-2) final validation round on the images in `dist/`:
-**Owner: final validation round on the FINAL images** (`dist/mitsubishi`, `dist/hisense`, built 19:49 / 19:50; the 19:02 / 19:04
-   set is superseded).
-   Suggested order (every OTA step needs two OTAs, onto and from the new firmware):
-   Mitsubishi first: A1 -> A2 -> A3 -> A5 -> A4 -> B6 -> B7 (B8 alongside) -> then Hisense: C10, C11 -> C9 (same-brand OTA keeps recipe).
-   Extra check for the race fix: open the API connection slowly (client connected, HA not yet subscribed) and confirm the latched
-   `firmware_changed` / `ota_trial_started` arrive once HA subscribes, and that B6 delivers `ota_rollback` exactly once.
-   - A: A1 OTA checks; A2 sniff + LifeMax under ~70 ms with no broken characters; A3 revert during a trial is refused; A4 revert after
-     commit shows the correct banner (OpenHVAC version); A5 OTA during a trial gives `ota_started`.
-   - B: B6 power cut during a trial -> rollback and `ota_rollback` exactly once; B7 two reboots -> no second `firmware_changed`;
-     B8 three HA restarts.
-   - C: C9 recipe survives an OTA; C10 Hisense OTA with a saved recipe -> `recipe_cleared` at commit; C11 Hisense sniffer shows one
-     82-byte frame.
-   - D: Wi-Fi gate tests (router off / password changed / no credentials via setup hotspot): later, before testers.
-   - Rule: an OTA change is board-tested only after two OTAs, onto and from the new firmware.
-   - Accepted limit: one ESPHome "took a long time" warning (84-97 ms) at the trial commit; no optimisation.
-5. **Owner: commit WP-OTA-2c + toolchain fix** (closes the OTA work). Include the new files listed in the status section.
-6. **HA tab:** section 8 and section 9 fixes in parallel.
-7. **WP-ID-1 via Sonnet** (the event-drop race fix is already in; read section 12 of its spec for the push-first addendum: standalone
-   items first = flush order, one `bus_connected`, `setup()` inspection, `ota_failed`, contract `values` + drift test); then HA signature verification, jig MAC-bound signing, full-chip
-   reflash of all bench boards. Device authenticity (doc `docs/indepth/device_authenticity_v2.md`; "v2" is only the file name): the device
-   does NO crypto and never verifies. The jig signs `"OHVC-DEV-ID-MAC" || block[0:32] || MAC` with Ed25519; the firmware only streams
-   it; HA verifies with the public key. `struct_version` stays 1; clone hint on duplicate MAC. Firmware work (small, no crypto): new
-   `identity` telemetry subpath (`id_block` 96 B hex, `key_id`, `mac`, `id_source`); `factory_data_generator.py` writes zeros when
-   unsigned (not a SHA-512); honest `identity_status` doc. Owner decided: clean slate full-chip jig reflash of ALL bench boards; no OTA
-   identity writing, ever.
-   **Owner decisions 2026-11-29: WP-ID-1 is split.** Order: bench rerun (E1, rogue all, recipe_brand_switch) -> owner commit -> 1a.
-   - **1a** (standalone, contract v1): chronological flush order, one `bus_connected` per transition, other-slot inspection in `setup()`, `ota_failed`, contract `values` lists + drift test.
-   - **1b** (contract v2): FieldSink/KvPayload, `device_boot` with `boot_id` + `prev_*` + OTA state, `trial_extended`, `firmware_changed`/`bus_*`/`recipe_cleared` replaced. Also: firmware-history stamp written only after HA delivery of `device_boot` (at-least-once, HA dedupes by `boot_id`); rollback count counts every rollback incl. bootloader ones; SWAP refused fields filled; `wifi_gate` on `ota_started` commits.
-   - **1c** (identity): `id_block`, `key_id`, `identity` subpath, generator writes zeros when unsigned.
-8. **Testers late December; WP7 cleanup after.**
+1. **Jig bench v2 table + HA v2 handlers** (in progress): the jig bench's `expected_ha_events` table and fixtures follow event contract v2 (`docs/indepth/handoff_bench_wp_id1b.md`);
+   HA handles `device_boot` (dedupe on `boot_id`), `bus_status_changed`, `recipe_changed`, `verbose_debug_changed`, `trial_extended` and the identity keys of 1c.
+2. **Commit all repos** (firmware, HA, jig; the orchestrator commits per merged package, never pushes), then deploy HA with `ha-openhvac/scripts/deploy.py --no-logs`.
+3. **Full bench run:** `ota_bench.py run all` + `rogue all`, analyst verdict per case ID recorded here (`production/ops/test_rollback_bench.py` stays retired once `rogue all` passes).
+4. **Then OTA and the HA sync are frozen for testers.** Still to do before testers (late December):
+   - D: Wi-Fi gate manual cases (router off / password changed / no credentials via the setup hotspot).
+   - Decide the OTA password and the API encryption key (affects pairing).
+   - Fix `build_production.py --sync-ha`: the path `releases/v<ver>/` is never read by HA's installer.
+   - Official tagged `--release` builds per brand.
+   - Jig full-chip reflash of all tester boards with the MAC-bound signed identity (firmware + `factory_data`); HA then shows "Authentic LinkerLabs hardware". Bench boards lose Wi-Fi
+     credentials and firmware history and come up as `first_install`; no OTA identity writing, ever.
+5. **After the testers:** WP7 cleanup.
 
 ## 8. HA side (owner's HA tab; do NOT edit HA code from the firmware session)
 Handoffs in `ha-openhvac/docs/`:

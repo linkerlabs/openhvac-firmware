@@ -250,6 +250,7 @@ SYSTEM_EVALUATOR_CPP = LIFECYCLE / "system_evaluator.cpp"
 WIFI_GATE_CPP = LIFECYCLE / "wifi_gate.cpp"
 FIRMWARE_HISTORY_CPP = LIFECYCLE / "firmware_history.cpp"
 PARTITION_INSPECTOR_H = LIFECYCLE / "partition_inspector.h"
+IDENTITY_SNAPSHOT_H = CORE / "modules" / "hardware" / "identity_snapshot.h"
 BUS_MONITOR_CPP = CORE / "modules" / "hvac" / "bus_monitor.cpp"
 BUS_MONITOR_H = CORE / "modules" / "hvac" / "bus_monitor.h"
 POWER_MONITOR_H = CORE / "modules" / "power" / "power_monitor.h"
@@ -344,6 +345,7 @@ def producer_registry():
     reject_codes = lambda: regex_literals(PARTITION_INSPECTOR_H, r"REJECT_CODE_\w+\s*=\s*" + _LITERAL)
     recipe_src = lambda: set(re.findall(_LITERAL, function_body(_read(BUS_MONITOR_H), "get_recipe_source")))
     identity = lambda: fn_literals(SYSTEM_EVALUATOR_CPP, "evaluate_identity_verdict")
+    identity_source = lambda: fn_literals(IDENTITY_SNAPSHOT_H, "identity_source_name")
 
     reg = {
         ("event", "ota_rollback", "reason"): [rollback_all],
@@ -372,6 +374,10 @@ def producer_registry():
         ("event", "ota_failed", "stage"): [ota_stage],
         ("event", "ota_failed", "reason"): [ota_reason],
         ("telemetry", "static", "identity_status"): [identity],
+        ("telemetry", "identity", "identity_status"): [identity],
+        ("telemetry", "identity", "identity_source_name"): [identity_source],
+        ("event", "device_boot", "identity_status"): [identity],
+        ("event", "device_boot", "identity_source_name"): [identity_source],
         ("telemetry", "static", "reset_reason"): [reset_brief],
         ("telemetry", "system", "reset_reason"): [reset_brief],
         ("telemetry", "live", "bus_status"): [bus_state],
@@ -488,9 +494,11 @@ class TestHaContract(unittest.TestCase):
             self.assertLessEqual(2 + len(keys), capacity, f"{struct}: {2 + len(keys)} entries exceed payload capacity {capacity}")
         keys, _cond = parse_device_boot(_read(DEVICE_BOOT_H))
         self.assertLessEqual(2 + len(keys), capacity, f"device_boot: {2 + len(keys)} entries exceed payload capacity {capacity}")
-        # WP-ID-1c adds 8 identity keys (board_name, board_rev, hw_sku_name, identity_status, identity_source_name,
-        # id_source, key_id, id_block) to device_boot: they must still fit without growing the payload.
-        self.assertLessEqual(2 + len(keys) + 8, capacity)
+        # the 8 identity keys of WP-ID-1c (board_name, board_rev, hw_sku_name, identity_status, identity_source_name,
+        # id_source, key_id, id_block) are part of the count above: the full device_boot must fit
+        for key in ("board_name", "board_rev", "hw_sku_name", "identity_status", "identity_source_name", "id_source", "key_id",
+                    "id_block"):
+            self.assertIn(key, keys)
 
     def test_device_boot_carries_the_change_and_the_build_sha(self):
         keys = self.contract["events"]["types"]["device_boot"]["keys"]
@@ -513,6 +521,43 @@ class TestHaContract(unittest.TestCase):
     def test_contract_version_matches_cpp_constant(self):
         self.assertEqual(self.contract["contract_version"], parse_contract_version(_read(CONFIG_H)))
         self.assertEqual(self.contract["contract_version"], 2)
+
+    def test_identity_subpath_and_device_boot_carry_the_authenticity_stream(self):
+        identity = self.contract["telemetry"]["identity"]
+        for key in ("mac", "id_source", "key_id", "id_block", "hw_sku_name", "identity_source_name"):
+            self.assertIn(key, identity["keys"])
+        self.assertEqual(identity["conditional"], ["id_block"])
+        boot = self.contract["events"]["types"]["device_boot"]
+        for key in ("id_source", "key_id", "id_block", "hw_sku_name", "identity_source_name"):
+            self.assertIn(key, boot["keys"])
+        self.assertIn("id_block", boot["conditional"])
+        self.assertEqual(identity["values"]["id_source"], [1, 2, 3])
+        self.assertEqual(boot["values"]["id_source"], ["1", "2", "3"])
+        self.assertEqual(identity["values"]["identity_source_name"], boot["values"]["identity_source_name"])
+        self.assertEqual(self.contract["contract_version"], 2)  # announced as part of v2, no bump
+
+    def test_wire_types_name_real_keys_and_only_int_or_bool(self):
+        """Event values travel as strings; wire_types says which keys are int / bool so HA coerces knowingly."""
+        events = self.contract["events"]
+        self.assertIn("STRING", events["wire_encoding"])
+        for name, types in events["wire_types"].items():
+            self.assertIn(name, events["types"], f"wire_types names unknown event {name}")
+            for key, kind in types.items():
+                self.assertIn(key, events["types"][name]["keys"], f"{name}.{key} is not a key of the event")
+                self.assertIn(kind, ("int", "bool"), f"{name}.{key}: {kind}")
+        # keys that are bool / int in firmware (spot checks of every family)
+        boot = events["wire_types"]["device_boot"]
+        for key in ("official_build", "verbose_debug", "hvac_online", "prev_official", "trial_active"):
+            self.assertEqual(boot[key], "bool")
+        for key in ("build_time", "id_source", "key_id", "baud", "boot_count", "prev_built", "contract_version"):
+            self.assertEqual(boot[key], "int")
+        self.assertNotIn("id_block", boot)
+        self.assertNotIn("brand", boot)
+
+    def test_recipe_changed_names_the_brand_and_device_boot_can_be_resent(self):
+        self.assertIn("brand", self.contract["events"]["types"]["recipe_changed"]["keys"])
+        self.assertNotIn("brand", self.contract["events"]["types"]["recipe_changed"]["conditional"])
+        self.assertEqual(self.contract["services"]["resend_device_boot"], {"variables": {}})
 
     def test_static_slice_reports_contract_version(self):
         self.assertIn("contract_version", self.contract["telemetry"]["static"]["keys"])
@@ -585,7 +630,7 @@ class TestHaContract(unittest.TestCase):
         self.assertIn("trial_active", telemetry["ota"][0])
         recipe_changed = parse_event_payloads(_read(EVENTS_H))["RecipeChangedEvent"]
         self.assertEqual(sorted(recipe_changed[0]),
-                         sorted(["source", "recipe", "recipe_src", "recipe_ovr", "uart_cfg", "baud", "persisted"]))
+                         sorted(["source", "brand", "recipe", "recipe_src", "recipe_ovr", "uart_cfg", "baud", "persisted"]))
 
     def test_detects_a_missing_value_in_a_list(self):
         drifted = json.loads(json.dumps(self.contract))

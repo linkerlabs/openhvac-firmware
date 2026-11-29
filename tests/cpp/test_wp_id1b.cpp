@@ -9,6 +9,7 @@
 #include "modules/events/event_dispatcher.h"
 #include "modules/events/kv_payload.h"
 #include "modules/events/openhvac_events.h"
+#include "modules/hardware/board_descriptor.h"
 #include "modules/hvac/bus_monitor.h"
 #include "modules/lifecycle/boot_qualifier.h"
 #include "modules/lifecycle/firmware_history.h"
@@ -65,7 +66,14 @@ void check_sinks_agree(F writer) {
 }
 
 PlatformSnapshot full_snapshot() {
+  static const std::string kBlockHex(192, 'a');  // the 96-byte factory block as hex (WP-ID-1c)
   PlatformSnapshot s;
+  s.identity.board_name = "openhvac";
+  s.identity.board_rev = "1.0";
+  s.identity.profile = find_board_profile(1, 0);
+  s.identity.source = 2;
+  s.identity.key_id = 0;
+  s.identity.id_block = kBlockHex.c_str();
   s.bus.recipe_id = "AS-12UW4RYDTV02";
   s.bus.recipe_src = "nvs";
   s.bus.recipe_ovr = 24;
@@ -293,12 +301,11 @@ TEST_CASE(kv_payload_put_ref_keeps_a_192_character_value_intact) {
 TEST_CASE(event_payload_capacity_is_48_and_fits_the_1b_device_boot_with_room_for_the_1c_identity_keys) {
   CHECK_EQ(EventPayload::CAPACITY, 48u);
   const EventPayload full = device_boot_payload(full_snapshot(), full_verdict());
-  // mac, event, boot_id, 2 capabilities, 6 running image, kind + 4 from, 5 recipe, 2 boot facts, verbose_debug, 2 bus,
-  // 8 other slot (2 + 6), 5 OTA state (2 + 3) = 39
-  CHECK_EQ(full.size(), 39u);
+  // mac, event, boot_id, 2 capabilities, 6 running image, kind + 4 from, 5 identity names, 3 authenticity (id_source, key_id,
+  // id_block), 5 recipe, 2 boot facts, verbose_debug, 2 bus, 8 other slot (2 + 6), 5 OTA state (2 + 3) = 47
+  CHECK_EQ(full.size(), 47u);
   CHECK_FALSE(full.overflow());
-  // WP-ID-1c adds board_name, board_rev, hw_sku_name, identity_status, identity_source_name, id_source, key_id, id_block
-  CHECK(full.size() + 8u <= EventPayload::CAPACITY);
+  CHECK(full.size() <= EventPayload::CAPACITY);
 }
 
 // ==================================================================================================================
@@ -413,7 +420,7 @@ TEST_CASE(device_boot_payload_full_and_minimal_key_sets) {
   copy_text(snap.history.other_slot.slot, sizeof(snap.history.other_slot.slot), "ota_1");
   SystemVerdict v;
   const EventPayload minimal = device_boot_payload(snap, v);
-  CHECK_EQ(minimal.size(), 26u);
+  CHECK_EQ(minimal.size(), 33u);  // 26 + the 7 identity keys (no id_block without a factory block)
   CHECK_EQ(std::string(minimal.find("kind")), "none");  // `kind` is always present
   for (const char *k : {"from_brand", "from_version", "from_commit", "from_sha", "prev_brand", "prev_version", "prev_commit",
                         "prev_sha", "prev_built", "prev_official", "trial_remaining_s", "seal_reason", "wifi_gate"}) {
@@ -869,6 +876,7 @@ TEST_CASE(recipe_changed_service_and_reset_are_immediate_with_the_effective_stat
 
   RecipeChangedEvent svc;
   svc.source = "service";
+  svc.brand = "mitsubishi";
   svc.recipe = "AS-12UW4RYDTV02";
   svc.recipe_src = "nvs";
   svc.recipe_ovr = 24;
@@ -885,7 +893,8 @@ TEST_CASE(recipe_changed_service_and_reset_are_immediate_with_the_effective_stat
   CHECK_EQ(events[0].at("uart_cfg"), "3");
   CHECK_EQ(events[0].at("baud"), "9600");
   CHECK_EQ(events[0].at("persisted"), "true");
-  CHECK_EQ(events[0].size(), 9u);  // mac, event + 7
+  CHECK_EQ(events[0].at("brand"), "mitsubishi");
+  CHECK_EQ(events[0].size(), 10u);  // mac, event + 8
 
   RecipeChangedEvent reset;
   reset.source = "reset";
@@ -894,6 +903,7 @@ TEST_CASE(recipe_changed_service_and_reset_are_immediate_with_the_effective_stat
   CHECK_EQ(events[1].at("source"), "reset");
   CHECK_EQ(events[1].at("persisted"), "false");
   CHECK_EQ(events[1].at("recipe"), "");
+  CHECK_EQ(events[1].at("brand"), "unknown");  // never empty on the wire
 }
 
 TEST_CASE(recipe_changed_brand_switch_is_latched_until_home_assistant_connects) {
@@ -902,6 +912,7 @@ TEST_CASE(recipe_changed_brand_switch_is_latched_until_home_assistant_connects) 
   d.set_event_sink([&](const std::string &, const Event &data) { events.push_back(data); });
   RecipeChangedEvent evt;
   evt.source = "brand_switch";
+  evt.brand = "hisense";
   d.dispatch_recipe_changed(evt);
   CHECK(d.has_pending_recipe_changed());
   CHECK(d.has_pending_boot_alerts());
@@ -909,6 +920,7 @@ TEST_CASE(recipe_changed_brand_switch_is_latched_until_home_assistant_connects) 
   d.on_client_connected();
   CHECK_EQ(events.size(), 1u);
   CHECK_EQ(events[0].at("source"), "brand_switch");
+  CHECK_EQ(events[0].at("brand"), "hisense");  // the running (new) brand
   CHECK_FALSE(d.has_pending_recipe_changed());
   d.on_client_connected();
   CHECK_EQ(events.size(), 1u);  // once

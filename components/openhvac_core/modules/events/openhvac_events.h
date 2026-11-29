@@ -109,6 +109,7 @@ static constexpr const char *PREVIOUS          = "previous";
 static constexpr const char *HVAC_ONLINE       = "hvac_online";
 static constexpr const char *LATENCY_MS        = "latency_ms";
 static constexpr const char *SOURCE            = "source";
+static constexpr const char *BRAND             = "brand";
 static constexpr const char *PERSISTED         = "persisted";
 }  // namespace event_keys
 
@@ -365,6 +366,7 @@ struct OtaFailedEvent {
  */
 struct RecipeChangedEvent {
   FixedText<16> source{"service"};
+  FixedText<16> brand{};   // the RUNNING brand (for brand_switch the erased recipe belonged to the previous brand: device_boot `from_brand`)
   FixedText<24> recipe{};  // "" on the compiled base
   FixedText<12> recipe_src{"compiled"};
   uint8_t recipe_ovr{0};
@@ -485,6 +487,7 @@ inline void populate_event_payload(const BusStatusEvent &e, EventPayload &data) 
 
 inline void populate_event_payload(const RecipeChangedEvent &e, EventPayload &data) {
   data.put(event_keys::SOURCE, e.source.c_str());
+  data.put(event_keys::BRAND, (!e.brand.empty()) ? e.brand.c_str() : event_defaults::UNKNOWN);
   write_recipe_state({e.recipe.c_str(), e.recipe_src.c_str(), e.recipe_ovr, e.uart_cfg, e.baud}, data);
   data.put(event_keys::PERSISTED, e.persisted);
 }

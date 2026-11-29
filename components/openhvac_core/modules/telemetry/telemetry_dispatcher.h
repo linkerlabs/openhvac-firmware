@@ -331,6 +331,31 @@ struct HistoryTelemetrySlice {
   }
 };
 
+// 8. Device Identity & Authenticity Slice (about 394B with a factory block, about 190B without)
+// The signed factory block for Home Assistant to verify (WP-ID-1c). The device does no crypto and never verifies it:
+// `identity_status` `signed` only means a signature field is present. `mac` is exactly what the jig signs.
+struct IdentityTelemetrySlice {
+  const char *board_name{identity::CANONICAL_PROJECT_NAME};
+  const char *board_rev{""};
+  const char *hw_sku_name{"unknown"};
+  const char *identity_status{"unsigned"};      // "signed" (present, NOT verified), "unsigned", "unknown_revision"
+  const char *identity_source_name{"Unknown"};
+  uint8_t id_source{0};                          // 1 = eFuse, 2 = factory_data, 3 = unprovisioned
+  uint8_t key_id{0};
+  char mac[18]{};                                // "AA:BB:CC:DD:EE:FF"
+  const char *id_block{""};                      // 192 lowercase hex chars, "" without a factory block
+
+  static IdentityTelemetrySlice capture(const PlatformSnapshot &snap, const SystemVerdict &v);
+
+  template <typename W>
+  void serialize(W &w) const {
+    write_identity_names({this->board_name, this->board_rev, this->hw_sku_name, this->identity_status,
+                          this->identity_source_name}, w);
+    w.put("mac", this->mac);
+    write_authenticity({this->id_source, this->key_id, this->id_block}, w);
+  }
+};
+
 class TelemetryDispatcher {
  public:
   /**
@@ -350,6 +375,7 @@ class TelemetryDispatcher {
    *     "bus"    -> Granular HVAC Bus Diagnostics (on-demand).
    *     "system" -> Granular System & Memory Diagnostics (on-demand).
    *     "history" -> Other-slot image and last firmware change (on-demand).
+   *     "identity" -> Identity strings and the signed factory block for HA to verify (on connect).
    * - Zero Monolithic Bloat: The anti-pattern "all" composite is eliminated.
    */
   template <typename T>
@@ -395,6 +421,13 @@ class TelemetryDispatcher {
     if (subpath == "history") {
       auto w = make_bounded_writer<512>(root, "history");
       HistoryTelemetrySlice::capture(snap).serialize(w);
+      return;
+    }
+
+    if (subpath == "identity") {
+      // 640B: the 96-byte factory block alone is 192 hex characters; the whole slice serialises to about 394 B.
+      auto w = make_bounded_writer<640>(root, "identity");
+      IdentityTelemetrySlice::capture(snap, verdict).serialize(w);
       return;
     }
 

@@ -18,6 +18,7 @@
     },
     "reset_hvac_config": {"variables": {}},
     "rollback_boot_slot": {"variables": {}},
+    "resend_device_boot": {"variables": {}},
     "set_verbose_debug": {
       "variables": {"enable": "bool"}
     }
@@ -135,11 +136,40 @@
           "none", "first_install", "update", "downgrade", "rebuild", "brand_switch", "rollback", "revert"
         ]
       }
+    },
+    "identity": {
+      "keys": [
+        "board_name", "board_rev", "hw_sku_name", "identity_status", "identity_source_name", "mac", "id_source", "key_id",
+        "id_block"
+      ],
+      "conditional": ["id_block"],
+      "values": {
+        "identity_status": ["signed", "unsigned", "unknown_revision"],
+        "identity_source_name": ["eFuse (locked)", "Factory data", "Unprovisioned", "Unknown"],
+        "id_source": [1, 2, 3]
+      }
     }
   },
   "events": {
     "ha_event_name": "esphome.openhvac_event",
     "common_keys": ["mac", "event"],
+    "wire_encoding": "Every event value travels as a STRING. Keys listed in wire_types are a decimal integer (int) or the text true/false (bool); every key not listed is a plain string. Telemetry (request_telemetry) is JSON with real numbers and booleans.",
+    "wire_types": {
+      "ota_rollback": {"rollback_count": "int"},
+      "flash_stability_sealed": {"uptime_s": "int"},
+      "ota_trial_started": {"probation_s": "int", "boot_count": "int"},
+      "safe_recovery_entered": {"unstable_boots": "int", "bus_suppressed": "bool"},
+      "safe_recovery_cleared": {"uptime_s": "int"},
+      "power_fault_triggered": {"dip_mv": "int", "supply_mv": "int"},
+      "power_fault_cleared": {"dip_mv": "int", "supply_mv": "int"},
+      "ota_rejected": {"after_reboot": "bool"},
+      "ota_failed": {"progress_pct": "int"},
+      "device_boot": {"contract_version": "int", "recipe_caps": "int", "official_build": "bool", "build_time": "int", "id_source": "int", "key_id": "int", "recipe_ovr": "int", "uart_cfg": "int", "baud": "int", "boot_count": "int", "verbose_debug": "bool", "hvac_online": "bool", "prev_built": "int", "prev_official": "bool", "trial_active": "bool", "trial_remaining_s": "int"},
+      "bus_status_changed": {"hvac_online": "bool", "latency_ms": "int"},
+      "recipe_changed": {"recipe_ovr": "int", "uart_cfg": "int", "baud": "int", "persisted": "bool"},
+      "verbose_debug_changed": {"enabled": "bool"},
+      "trial_extended": {"ceiling_s": "int"}
+    },
     "types": {
       "ota_rollback": {
         "keys": ["failed_slot", "failed_ver", "reverted_slot", "reason", "rollback_count"],
@@ -228,17 +258,21 @@
       "device_boot": {
         "keys": [
           "boot_id", "contract_version", "recipe_caps", "brand", "firmware_version", "commit", "slot", "official_build",
-          "build_time", "kind", "from_brand", "from_version", "from_commit", "from_sha", "recipe", "recipe_src",
+          "build_time", "kind", "from_brand", "from_version", "from_commit", "from_sha", "board_name", "board_rev",
+          "hw_sku_name", "identity_status", "identity_source_name", "id_source", "key_id", "id_block", "recipe", "recipe_src",
           "recipe_ovr", "uart_cfg", "baud", "reset_reason", "boot_count", "verbose_debug", "bus_status", "hvac_online",
           "prev_slot", "prev_status", "prev_brand", "prev_version", "prev_commit", "prev_sha", "prev_built",
           "prev_official", "flash_status", "trial_active", "trial_remaining_s", "seal_reason", "wifi_gate"
         ],
         "conditional": [
-          "from_brand", "from_version", "from_commit", "from_sha", "prev_brand", "prev_version", "prev_commit",
+          "from_brand", "from_version", "from_commit", "from_sha", "id_block", "prev_brand", "prev_version", "prev_commit",
           "prev_sha", "prev_built", "prev_official", "trial_remaining_s", "seal_reason", "wifi_gate"
         ],
         "values": {
           "slot": ["ota_0", "ota_1"],
+          "identity_status": ["signed", "unsigned", "unknown_revision"],
+          "identity_source_name": ["eFuse (locked)", "Factory data", "Unprovisioned", "Unknown"],
+          "id_source": ["1", "2", "3"],
           "kind": ["none", "first_install", "update", "downgrade", "rebuild", "brand_switch", "rollback", "revert"],
           "recipe_src": ["compiled", "nvs"],
           "reset_reason": [
@@ -277,7 +311,7 @@
         }
       },
       "recipe_changed": {
-        "keys": ["source", "recipe", "recipe_src", "recipe_ovr", "uart_cfg", "baud", "persisted"],
+        "keys": ["source", "brand", "recipe", "recipe_src", "recipe_ovr", "uart_cfg", "baud", "persisted"],
         "conditional": [],
         "values": {"source": ["service", "reset", "brand_switch"], "recipe_src": ["compiled", "nvs"]}
       },

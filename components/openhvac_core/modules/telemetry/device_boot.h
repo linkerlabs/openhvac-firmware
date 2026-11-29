@@ -7,8 +7,8 @@
 // the other slot, the OTA probation state, the effective recipe and the bus verdict. Home Assistant dedupes the one-shot
 // work (logbook entry, brand reconciliation) on (mac, boot_id) and only refreshes live state when it has seen the id.
 //
-// The payload is a sequence of shared field groups (field_groups.h), no logic. WP-ID-1c adds the identity keys
-// (hw_sku_name, identity_source_name, id_block, key_id, id_source, board names) here without touching anything else.
+// The payload is a sequence of shared field groups (field_groups.h), no logic. The identity groups (board names, id_source,
+// key_id, id_block) are the same writers the `identity` telemetry subpath uses; the device never verifies the block.
 // tests/test_ha_contract.py reads write_device_boot() and the groups it calls.
 
 #include <cstdint>
@@ -57,6 +57,9 @@ inline void write_device_boot(const PlatformSnapshot &snap, const SystemVerdict 
   write_running_image({system_info::get_brand(), v.app_version, v.commit, v.running_slot,
                        is_official_build(G_OPENHVAC_DESCRIPTOR), system_info::get_build_epoch()}, w);
   write_firmware_change(snap.history.last_change, w);
+  write_identity_names({snap.identity.board_name, snap.identity.board_rev, hw_sku_name(snap.identity), v.identity_status,
+                        identity_source_name(snap.identity.source)}, w);
+  write_authenticity({snap.identity.source, snap.identity.key_id, snap.identity.id_block}, w);
   write_recipe_state({snap.bus.recipe_id, snap.bus.recipe_src, snap.bus.recipe_ovr, snap.bus.uart_cfg, snap.bus.baud}, w);
   write_boot_facts({snap.lifecycle.reset_reason, snap.lifecycle.boot_count}, w);
   w.put("verbose_debug", snap.verbose_debug);

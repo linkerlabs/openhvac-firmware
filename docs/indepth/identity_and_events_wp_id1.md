@@ -1,6 +1,6 @@
 # WP-ID-1: Device identity, `device_boot` and event contract v2
 
-Status: **specified 2026-11-28; 1a done 2026-11-29; 1b (event contract v2) implemented 2026-11-29 (uncommitted, see section 12.7); 1c (identity) open.** Firmware work-package for a coding agent. Follows `MODULE_TEMPLATE.md`
+Status: **specified 2026-11-28; 1a done 2026-11-29; 1b (event contract v2) implemented 2026-11-29 (see section 12.7); 1c (identity) implemented 2026-11-29 (uncommitted, see section 12.8).** Firmware work-package for a coding agent. Follows `MODULE_TEMPLATE.md`
 (sections 1 to 6; section 7 and 8 are the package-specific parts). Companion handoff for Home Assistant:
 `ha-openhvac/docs/identity_and_events_handoff.md`. Inputs: `docs/ha_integration_event_requests.md`,
 `docs/indepth/device_authenticity_v2.md` §4, `docs/indepth/events_and_status_led.md`.
@@ -331,9 +331,9 @@ file (`field_groups.h`: `w.put("key", ...)` lines, `if` blocks = conditional) an
 
 ### 8.3 Authenticity tasks (`device_authenticity_v2.md` §4)
 `production/ops/factory_data_generator.py`: unsigned writes 64 zero bytes (remove `hashlib.sha512(payload)` at line 119);
-with a key it signs the 53-byte message `b"OHVC-DEV-ID-MAC" + block[0:32] + mac(6)` and needs `--mac`. The toolchain may not
-use pip, so signing needs a pure-stdlib Ed25519 (RFC 8032 §6 reference, `production/ops/ed25519_ref.py`, dev only, not
-constant time; the jig uses a real library). Test it with the RFC 8032 §7.1 vectors, not with values copied from this file.
+**Reduced by owner decision 2026-11-29:** the generator never signs and this repository gets no Ed25519 implementation (no
+`ed25519_ref.py`, no `--mac`). It copies a given 64-byte signature unchanged; signing the 53-byte message
+`b"OHVC-DEV-ID-MAC" + block[0:32] + mac(6)` is done by the jig (jig repo, `cryptography` package).
 
 ## 9. Implementation order (each step builds and passes `--test`)
 
@@ -351,7 +351,7 @@ constant time; the jig uses a real library). Test it with the RFC 8032 §7.1 vec
 7. `recipe_changed` (BusMonitor callback, brand-switch latch); delete `recipe_cleared`.
 8. `verbose_debug_changed`; `profile_mismatch` rename.
 9. Contract, `HA_CONTRACT_VERSION`, Python drift test, docs (§8).
-10. Generator fix and Ed25519 reference (independent; can land first).
+10. Generator fix (zeros when unsigned; no Ed25519 in this repository, see 8.3).
 11. Board tests (§11), then the owner commits.
 
 ## 10. Tests to add
@@ -533,6 +533,35 @@ Deviations from the text above:
 6. **Delayed stamp and rollback classification** (not in the spec): rule order is now rollback (an UNREPORTED one) before "same stamp -> none", because a trial
    image that fails before its own `device_boot` was delivered never moves the stamp. See `system_lifecycle_and_ota.md` 3.4, 3.5 and 3.8.1. Documented limit: a power
    cut before a trial image delivered its `device_boot` leaves no trace (`kind=none`).
+
+### 12.8 WP-ID-1c: identity strings and the authenticity stream (2026-11-29)
+
+Steps 1, 4 and 10 are done. Contract version stays 2 (the keys were announced as part of v2).
+
+- [x] step 4: `BoardDescriptor` keeps the raw 96-byte block (`factory_block`, `has_factory_block`, `key_id`), independent of which source won the identity;
+  `HardwareIdentity` formats it once in `resolve()` into `id_block_hex_[193]`; `IdentitySnapshot` gains `id_block` (pointer into that buffer) and `key_id`.
+  `hw_sku_name(const IdentitySnapshot&)` (`BoardProfile::hw_sku`, `unknown` without a profile) and `identity_source_name(uint8_t)` (`eFuse (locked)`,
+  `Factory data`, `Unprovisioned`, `Unknown`) are pure inline functions in `identity_snapshot.h`.
+- [x] Field groups `write_identity_names` (5 keys) and `write_authenticity` (`id_source`, `key_id`, conditional `id_block` through `put_ref`) in `field_groups.h`.
+  `device_boot` gains the 8 keys: 33 keys minimum, 47 maximum, payload capacity 48 (the `id_block` goes by pointer, never through a 40-byte slot).
+- [x] Telemetry subpath `identity` (`IdentityTelemetrySlice`, `BoundedJsonWriter<640>`): the 5 names, `mac`, `id_source`, `key_id`, `[id_block]`.
+  Serialised length with a block: **394 bytes** (test asserts it exactly; limit 639); without a block about 190 bytes. `mac` is `system_info::get_mac_address()`, the
+  function the events use (test asserts the equality).
+- [x] `identity_status` wording: `signed` = the signature field is non-zero, NOT verified; the device does no crypto. Wire values unchanged. Documented in
+  `system_evaluator.h`, `ha_interface_reference.md`, `hardware_identity_and_provisioning.md`, `device_authenticity_v2.md`.
+- [x] step 10 (reduced, owner decision 2026-11-29): `factory_data_generator.py` writes 64 zero bytes when unsigned and keeps a given 64-byte signature unchanged
+  (wrong length raises). No Ed25519 in this repository; signing is the jig's job.
+- [x] Contract: `identity` subpath, the 8 keys in `device_boot`, `values` for `identity_status`, `identity_source_name` (producers registered in the drift
+  test), `id_source` (telemetry `[1, 2, 3]` as numbers, `device_boot` `["1", "2", "3"]` as strings).
+
+- [x] HA additions (coordinator, same day): (1) service `resend_device_boot` (no variables): `EventDispatcher::request_device_boot()` re-arms `device_boot` (same `boot_id`,
+  rebuilt from live state) and flushes it through the checked path; idempotent, stays pending until a client subscribes; chosen over re-sending from `request_telemetry` because
+  the device cannot know whether HA's listener existed (delivery to the API client is all it can observe). (2) `recipe_changed` carries `brand` (the RUNNING brand; for
+  `brand_switch` the discarded recipe belonged to the previous brand, whose name is `from_brand` of that boot's `device_boot`: the NVS record stores only a brand tag, not the name).
+  (3) `contract/ha_contract.json`: `events.wire_encoding` and `events.wire_types` (per event, the keys that are `int` or `bool`; everything else is a string).
+
+Deviations: the two name functions live in `identity_snapshot.h` (included by `hardware_identity.h`) so `device_boot.h` needs no hardware header; the `identity`
+`id_source` and the `static` `identity_source` are the same number. `key_id` is `0` when there is no factory block (nothing to verify then; `id_block` is absent).
 
 ## 13. Known Decoupling Opportunities & Risks
 

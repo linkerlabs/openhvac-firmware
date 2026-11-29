@@ -1,6 +1,6 @@
 # Device Authenticity (MAC-bound factory signature)
 
-Status: **specified 2026-11-27, not implemented.** Canonical definition shared by three repos:
+Status: **specified 2026-11-27; firmware side (section 4) implemented 2026-11-29 as WP-ID-1c.** Canonical definition shared by three repos:
 - Jig (signs): `RP2040_HVAC_Jig/docs/device_authenticity_v2_jig_handoff.md`
 - Firmware (streams, never verifies): this document, §4
 - Home Assistant (verifies): `ha-openhvac/docs/device_authenticity_v2_ha_handoff.md`
@@ -25,8 +25,9 @@ defeat copying, not a determined attacker.
    the 640-byte static payload). A verifier needs the full 64-byte signature and the 32 signed bytes.
 4. **Nobody verifies.** HA has no Ed25519 code; `_has_openhvac_signature()` is a name match. Firmware
    `identity_status: signed` only means "64 non-zero signature bytes are present".
-5. **Unsigned dev blocks look signed.** `production/ops/factory_data_generator.py` writes `sha512(payload)` as the
-   "signature" when no real signature is given, so `identity_status` reports `signed` for unsigned dev boards.
+5. **Unsigned dev blocks look signed.** `production/ops/factory_data_generator.py` wrote `sha512(payload)` as the
+   "signature" when no real signature was given, so `identity_status` reported `signed` for unsigned dev boards. Fixed in
+   WP-ID-1c: the generator writes 64 zero bytes.
 
 ## 3. Format (canonical)
 - On-flash block **unchanged**: 96 bytes = header (8) + body (24) + signature (64) at the start of the `factory_data`
@@ -42,17 +43,20 @@ defeat copying, not a determined attacker.
 - **Key selection:** `body.key_id` selects the public key. `key_id 0` = LinkerLabs Production Root Key v1. Public keys are
   published (hex) in the HA integration and the jig; the private key never leaves the jig's KeyStore.
 
-## 4. Firmware tasks (to be implemented by a coding agent; device never verifies)
-1. **New telemetry subpath `identity`** (outside the 640-byte `static` slice):
+## 4. Firmware tasks (done in WP-ID-1c, 2026-11-29; device never verifies)
+1. **New telemetry subpath `identity`** (outside the 640-byte `static` slice; also in `device_boot`):
    - `id_block`: the full 96-byte block as lowercase hex (192 chars), absent when there is no factory block
    - `key_id`: integer
    - `mac`: base MAC from eFuse as `AA:BB:CC:DD:EE:FF` (exactly what is signed)
    - `id_source`: same meaning as `identity_source` (eFuse / factory_data)
-   Add it to `contract/ha_contract.json`. Keep the existing `auth_sig` prefix in `static` (display only).
+   Plus the display strings `board_name`, `board_rev`, `hw_sku_name`, `identity_status`, `identity_source_name`. In
+   `contract/ha_contract.json` (contract_version stays 2). The existing `auth_sig` prefix stays in `static` (display only).
+   Size: about 394 B serialised of the 640 B limit (`tests/cpp/test_wp_id1c.cpp` asserts the exact length).
 2. **Honest local status:** `identity_status` `signed` means "a signature field is present", documented as *not
    verified*; the banner already says "not verified on device".
-3. **Generator fix:** `production/ops/factory_data_generator.py` writes 64 zero bytes when unsigned (never a SHA-512
-   digest), and signs the 53-byte MAC-bound message when given a key (dev parity with the jig).
+3. **Generator fix (reduced by owner decision 2026-11-29):** `production/ops/factory_data_generator.py` writes 64 zero bytes
+   when unsigned (never a SHA-512 digest) and copies a given 64-byte signature unchanged. **This repository contains no
+   Ed25519 and no signing path**: signing the 53-byte MAC-bound message is the jig's job (jig repo, `cryptography` package).
 4. Docs: `hardware_identity_and_provisioning.md` (format, who verifies), `ha_interface_reference.md` (`identity`
    subpath), register rows in `architecture_audit_status.md`.
 

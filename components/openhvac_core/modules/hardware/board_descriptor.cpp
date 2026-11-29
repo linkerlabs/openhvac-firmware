@@ -69,6 +69,9 @@ BoardDescriptor resolve_board_descriptor(const IdentityInputs &in) {
   }
 
   if (factory_ok) {
+    d.factory_block = in.factory;
+    d.has_factory_block = true;
+    d.key_id = in.factory.body.key_id;
     d.hw_flags = in.factory.body.hw_flags;
     for (size_t i = 0; i < sizeof(d.signature); i++) {
       d.signature[i] = in.factory.signature[i];

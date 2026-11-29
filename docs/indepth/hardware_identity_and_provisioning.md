@@ -155,9 +155,12 @@ revision that exists in the table (`tests/test_board_variant_consistency.py`).
 | 8-31 | body: `pcb_major, pcb_minor, hw_variant, mfg_year, mfg_week, key_id, sku[2], hw_flags (u32), reserved[12]` |
 | 32-95 | `signature[64]` |
 
-> **The device does not verify the signature.** The factory jig does. The device reports only whether signature bytes
-> are present: `identity_status "signed"` when any byte is non-zero, `"unsigned"` otherwise. Unknown revision takes
-> precedence: `unknown_revision` > `signed` / `unsigned`. Never read "signed" as "genuine".
+> **The device does not verify the signature, and never will.** The factory jig signs, Home Assistant verifies. The jig signs
+> the 53-byte message `b"OHVC-DEV-ID-MAC" || block[0:32] || MAC` (Ed25519, `key_id` selects the public key; MAC = eFuse base MAC),
+> see `device_authenticity_v2.md`. The device only reports whether signature bytes are present: `identity_status "signed"` when
+> any of the 64 bytes is non-zero, `"unsigned"` otherwise (the tools write 64 zero bytes when unsigned, never a digest). Unknown
+> revision takes precedence: `unknown_revision` > `signed` / `unsigned`. Never read "signed" as "genuine": the device streams the
+> whole block (`id_block`, `key_id`, `mac`, `id_source`) in `device_boot` and the `identity` telemetry subpath so Home Assistant can check it.
 
 ### 3.2 Boot Sequence
 
@@ -241,10 +244,13 @@ const char *get_mfg_batch() const;                // "20YY-Www"
 ```
 
 ```yaml
-# Identity reaches Home Assistant through the `static` telemetry slice:
-#   board_name, board_rev, hw_sku, identity_status, auth_sig (8-byte prefix), identity_source,
-#   rev_conflict (only when true), mfg_batch
-# service: esphome.<node>_request_telemetry   data: { subpath: "static" }
+# Identity reaches Home Assistant through the `static` telemetry slice (display) and the `identity` slice (authenticity):
+#   static:   board_name, board_rev, hw_sku, identity_status, auth_sig (8-byte prefix), identity_source,
+#             rev_conflict (only when true), mfg_batch
+#   identity: board_name, board_rev, hw_sku_name, identity_status, identity_source_name, mac, id_source, key_id,
+#             [id_block] (the 96-byte block as 192 hex chars, for Home Assistant to verify)
+# service: esphome.<node>_request_telemetry   data: { subpath: "static" | "identity" }
+# `device_boot` carries the same identity keys on every API connect.
 ```
 
 `openhvac_core:` no longer takes `board_name`, `board_rev` or `board_version`; nothing about the board is compiled in.
@@ -253,10 +259,10 @@ const char *get_mfg_batch() const;                // "20YY-Www"
 
 ## 6. Known Decoupling Opportunities & Future Improvements
 
-- **Signature is reported, not verified on the device.** Verifying Ed25519 on the device (public key in firmware,
-  `key_id` selecting it) would allow a stronger status than `signed`.
+- **Signature is reported, not verified on the device.** Owner decision: the device does no crypto (no Ed25519 in this
+  repository); Home Assistant verifies the streamed block.
 - **Self-calibration result is dropped.** Persist the divider and let `PowerMonitor` prefer it, or remove the mode.
 - **The `profile_mismatch` event name and the `profile_mismatch` key in the `system` slice** now mean "unknown (future)
   revision". They keep their names for Home Assistant compatibility.
-- **Telemetry carries an 8-byte signature prefix** because the full 128 hex characters do not fit the 640-byte
-  `static` slice budget.
+- **`static` carries an 8-byte signature prefix** (display only) because the full 128 hex characters do not fit its 640-byte
+  budget; the full block is in the `identity` subpath.

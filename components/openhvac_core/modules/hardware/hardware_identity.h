@@ -46,6 +46,8 @@ class HardwareIdentity {
   const char *get_newest_known_rev() const { return this->newest_rev_; }  // newest revision in the table
   const char *get_mfg_batch() const { return this->mfg_batch_; }          // "20YY-Www" or ""
   const char *get_auth_sig() const { return this->auth_sig_; }            // first 8 signature bytes as hex, or ""
+  const char *get_id_block_hex() const { return this->id_block_hex_; }    // 96-byte block as 192 hex chars, or ""
+  uint8_t get_key_id() const { return this->desc_.key_id; }
   const char *get_source_label() const;                                    // "factory_data", "eFuse (locked)", ...
   std::string get_auth_sig_short() const;
 
@@ -61,6 +63,8 @@ class HardwareIdentity {
   char newest_rev_[8]{};
   char mfg_batch_[16]{};
   char auth_sig_[kAuthSigPrefixBytes * 2 + 1]{};
+  // The whole factory block (header + body + signature) for the `identity` stream: Home Assistant verifies it, the device never does.
+  char id_block_hex_[sizeof(OpenHVACFactoryV1Block) * 2 + 1]{};
 };
 
 }  // namespace openhvac_core

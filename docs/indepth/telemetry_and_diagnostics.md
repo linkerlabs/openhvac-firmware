@@ -225,6 +225,7 @@ Request/response only: `api.respond` with the subpath as the key. Every slice is
 | `power` | Rail, dip, noise, calibration | 512 B | On demand |
 | `bus` | Bus verdict, baud, error counters | 512 B | On demand |
 | `system` | Boot/brownout counts, heap, RSSI, temperature | 512 B | On demand |
+| `identity` | Identity strings and the signed factory block for Home Assistant to verify (`id_block` 192 hex chars, `key_id`, `mac`, `id_source`); about 394 B | 640 B | On connect |
 | `history` | Other-slot image (slot, status, brand, version, commit, build time, official) and the firmware change detected at this boot (`last_change`, `changed_from_*`, `recipe_cleared` = this boot's commit-time erase); about 380 B worst case | 512 B | On demand |
 
 An unknown subpath returns `{"error": "unknown_subpath", "requested": ...}` and logs a warning. There is

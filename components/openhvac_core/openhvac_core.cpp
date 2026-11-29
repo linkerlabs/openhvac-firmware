@@ -219,6 +219,7 @@ void OpenHVACCore::wire_subsystems() {
     const BusSnapshot bus = this->bus_monitor_.snapshot();
     RecipeChangedEvent evt;
     evt.source = (source == RecipeChangeSource::SERVICE) ? "service" : "reset";
+    evt.brand = system_info::get_brand();
     evt.recipe = bus.recipe_id;
     evt.recipe_src = bus.recipe_src;
     evt.recipe_ovr = bus.recipe_ovr;
@@ -408,6 +409,7 @@ void OpenHVACCore::on_image_committed() {
   const BusSnapshot bus = this->bus_monitor_.snapshot();
   RecipeChangedEvent evt;
   evt.source = "brand_switch";
+  evt.brand = system_info::get_brand();
   evt.recipe = bus.recipe_id;
   evt.recipe_src = bus.recipe_src;
   evt.recipe_ovr = bus.recipe_ovr;

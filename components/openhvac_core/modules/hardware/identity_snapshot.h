@@ -14,6 +14,7 @@ struct IdentitySnapshot {
   const char *newest_known_rev{""};
   const char *mfg_batch{""};
   const char *auth_sig{""};  // Signature prefix as hex, "" when absent
+  const char *id_block{""};  // The 96-byte factory block as 192 lowercase hex chars, "" without a factory block
   const char *source_label{"unprovisioned"};
   const BoardProfile *profile{nullptr};  // Static table entry; nullptr when unprovisioned
   uint16_t crc{0};
@@ -22,11 +23,29 @@ struct IdentitySnapshot {
   uint8_t hw_variant{0};
   uint8_t hw_sku{0};
   uint8_t source{0};          // IdentitySource: 1 = eFuse, 2 = factory_data, 3 = unprovisioned
+  uint8_t key_id{0};          // Public key selector of the factory block (0 = LinkerLabs Production Root Key v1)
   bool has_signature{false};  // Present, NOT verified on device
   bool unknown_revision{false};
   bool rev_conflict{false};
   bool provisioned{false};
 };
+
+// Display strings of the identity (device_boot and the `identity` telemetry subpath). Pure, no allocation.
+// hw_sku_name: the commercial part number of the resolved profile, "unknown" without one.
+inline const char *hw_sku_name(const IdentitySnapshot &s) {
+  return (s.profile != nullptr && s.profile->hw_sku != nullptr && s.profile->hw_sku[0] != '\0') ? s.profile->hw_sku
+                                                                                                : "unknown";
+}
+
+// identity_source_name: where the identity came from (the numeric `id_source` / `identity_source` is 1, 2, 3).
+inline const char *identity_source_name(uint8_t source) {
+  switch (static_cast<IdentitySource>(source)) {
+    case IdentitySource::EFUSE_OTP:     return "eFuse (locked)";
+    case IdentitySource::FACTORY_DATA:  return "Factory data";
+    case IdentitySource::UNPROVISIONED: return "Unprovisioned";
+    default:                            return "Unknown";
+  }
+}
 
 }  // namespace openhvac_core
 }  // namespace esphome

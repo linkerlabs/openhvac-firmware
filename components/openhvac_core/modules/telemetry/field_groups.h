@@ -84,6 +84,41 @@ inline void write_running_image(const RunningImageView &v, W &w) {
   w.put("build_time", v.build_time);
 }
 
+// -- identity strings (device_boot, identity) -----------------------------------------------------------------------------
+// `identity_status` `signed` only means a signature field is present: the device does no crypto and never verifies it.
+struct IdentityNamesView {
+  const char *board_name{""};
+  const char *board_rev{""};
+  const char *hw_sku_name{"unknown"};
+  const char *identity_status{"unsigned"};       // signed | unsigned | unknown_revision
+  const char *identity_source_name{"Unknown"};   // eFuse (locked) | Factory data | Unprovisioned | Unknown
+};
+
+template <typename W>
+inline void write_identity_names(const IdentityNamesView &v, W &w) {
+  w.put("board_name", v.board_name);
+  w.put("board_rev", v.board_rev);
+  w.put("hw_sku_name", v.hw_sku_name);
+  w.put("identity_status", v.identity_status);
+  w.put("identity_source_name", v.identity_source_name);
+}
+
+// -- authenticity stream (device_boot, identity): the signed block as the device holds it, for Home Assistant to verify --
+struct AuthenticityView {
+  uint8_t id_source{0};         // 1 eFuse, 2 factory_data, 3 unprovisioned
+  uint8_t key_id{0};            // public key selector
+  const char *id_block{""};     // 96 bytes as 192 lowercase hex chars, "" without a factory block (key omitted)
+};
+
+template <typename W>
+inline void write_authenticity(const AuthenticityView &v, W &w) {
+  w.put("id_source", v.id_source);
+  w.put("key_id", v.key_id);
+  if (v.id_block != nullptr && v.id_block[0] != '\0') {
+    w.put_ref("id_block", v.id_block);
+  }
+}
+
 // -- firmware change at this boot (device_boot): `kind` is always present ------------------------------------------------
 template <typename W>
 inline void write_firmware_change(const FirmwareChange &c, W &w) {
