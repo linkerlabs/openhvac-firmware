@@ -1,5 +1,20 @@
 # Checkpoint: firmware pre-release work (2026-11-28, end of day)
 
+## IN FLIGHT 2026-11-29 evening (read this first)
+Committed (not pushed): jig `6119497` (bench waits for HA delivery/reconnect, stimulus_not_delivered, re-push B after cut);
+firmware `1745748` (Gate 3 uses MALLOC_CAP_INTERNAL|8BIT, failed_ver = OpenHVAC version), `0953d04` (WP-ID-1 1a),
+`f0f5068` (WP-ID-1 1b, contract v2: device_boot + boot_id, stamp after delivery, every rollback counted). Nothing board-tested.
+Running as Sonnet worktree agents (uncommitted; if lost, re-spawn from these lines):
+- firmware `.claude/worktrees/agent-*`: WP-ID-1 1c identity keys (+ identity subpath, generator zeros, no Ed25519 here,
+  checkpoint section 7 rewrite), builds mitsubishi + hisense + rogue suite.
+- jig `.claude/worktrees/bench-contract-v2`: bench event table / tokens / fixtures for contract v2.
+- ha-openhvac `.claude/worktrees/contract-v2`: HA v2 handlers (device_boot dedupe per boot_id + per change, new events,
+  polling removed). Both 1c and HA append to `ha-openhvac/docs/identity_and_events_handoff.md` (merge by hand).
+Then: orchestrator merges + commits each repo (owner authorised commits, never push), runs
+`ha-openhvac/scripts/deploy.py --no-logs` once all repos are committed, then the jig bench `run all` + `rogue all`,
+verdicts per case. After a pass, OTA + HA sync are frozen for testers (pre-tester list: checkpoint section 7).
+Accepted limit: a power cut before a trial image delivers device_boot leaves no trace (kind=none).
+
 Restore point for the next agent session.
 
 ## Status 2026-11-29 (late): WP-ID-1b (event contract v2) implemented, uncommitted, board test pending
