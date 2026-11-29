@@ -130,9 +130,9 @@ BootQualificationMetrics BootQualifier::gather_metrics(
   m.wifi_component_ready = wifi_proven;
 #endif
 
-  // 2. Memory caps (Internal DRAM)
-  m.min_free_dram = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
-  m.largest_free_block = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  // 2. Memory caps (byte-addressable internal DRAM; plain MALLOC_CAP_INTERNAL also counts IRAM-only 32-bit memory malloc cannot use)
+  m.min_free_dram = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  m.largest_free_block = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 
   // 3. FreeRTOS loopTask stack watermark
   UBaseType_t stack_words = uxTaskGetStackHighWaterMark(nullptr);

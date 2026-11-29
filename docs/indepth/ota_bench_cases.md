@@ -258,7 +258,7 @@ End token: `[OPENHVAC:ROLLBACK] reason=dram_starvation` (about 33 to 38 s after 
 Max duration: 45 s (plus bench margin).
 Expect:
 1. Fault image: CHANGE `rebuild`, TRIAL, SLOTS pending; at about 3.5 s `[FAULT INJECTION] Executing Profile 3: DRAM_STARVATION`.
-2. At the first probation evaluation (about 30 s) the scorecard shows `[Gate 3] Internal DRAM : FAIL`, `VERDICT: QUALIFICATION FAILED [Low Internal DRAM Headroom]`
+2. At the first probation evaluation (about 30 s) the scorecard shows `[Gate 3] Internal DRAM : FAIL` (measured on byte-addressable internal DRAM, `MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT`; the fault injector leaks with the same caps), `VERDICT: QUALIFICATION FAILED [Low Internal DRAM Headroom]`
    and `ACTION: Marking slot ... invalid and commanding hardware rollback`; the board resets with reason `SOFTWARE REBOOT`.
 3. A boots: `[OPENHVAC:ROLLBACK] ... reason=dram_starvation count=<previous + 1>`; HA `ota_rollback {reason: dram_starvation}` once.
 4. No `[OPENHVAC:COMMIT]` from the fault image at any time.

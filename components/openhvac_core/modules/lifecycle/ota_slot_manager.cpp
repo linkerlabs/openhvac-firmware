@@ -500,6 +500,12 @@ void OtaSlotManager::acknowledge_rollback_alert() {
   }
 }
 
+std::string failed_version_from_inspection(const SlotInspectionResult &inspection, const char *running_label) {
+  const OtherSlotInfo info = other_slot_info_from_inspection(inspection, running_label);
+  if (!info.has_image || info.image.version[0] == ' ') return std::string();
+  return std::string(info.image.version);
+}
+
 RollbackDetectionResult OtaSlotManager::detect_rollback(bool image_is_new) {
 #ifndef USE_ESP32
   (void) image_is_new;  // host builds have no otadata: the RTC alert is the only signal
@@ -545,9 +551,12 @@ RollbackDetectionResult OtaSlotManager::detect_rollback(bool image_is_new) {
           res.is_pending = rtc_alert;
           res.rollback_count = get_rollback_count();
 
-          esp_app_desc_t desc;
-          if (esp_ota_get_partition_description(failed_part, &desc) == ESP_OK) {
-            res.failed_version = desc.version;
+          // Headers-only inspection of the failed slot (the inactive one); same stack budget as
+          // read_other_slot_identity(): one SlotInspectionResult (~400 B) plus the inspector frame, in setup().
+          // desc.version of esp_app_desc is the ESPHome version, so it is deliberately not used.
+          {
+            const SlotInspectionResult inspection = PartitionInspector::inspect_inactive_slot();
+            res.failed_version = failed_version_from_inspection(inspection, running->label);
           }
 
           res.reason = rollback_reason_for_boot(rtc_alert, get_fail_reset_code());

@@ -143,7 +143,7 @@ trial stays `TRIAL_QUALIFYING`, an unsafe board is `DEGRADED_OPERATION`, otherwi
 | `LOOP_SETTLE_MS` | 5 000 | Boot-burst loop jitter is discarded after this |
 | `UNSTABLE_BOOT_THRESHOLD` | 3 | Reboots before Safe Recovery on a committed image (not used for trials: see 3.8) |
 | `MAX_LOOP_DELTA_MS` | 250 | Scheduler starvation limit |
-| `MIN_FREE_DRAM` / `MIN_LARGEST_BLOCK` / `MIN_STACK_HEADROOM` | 25 600 B / 16 384 B / 1 024 B | Memory gates |
+| `MIN_FREE_DRAM` / `MIN_LARGEST_BLOCK` / `MIN_STACK_HEADROOM` | 25 600 B / 16 384 B / 1 024 B | Memory gates; measured with `MALLOC_CAP_INTERNAL \| MALLOC_CAP_8BIT` (byte-addressable DRAM only; plain `MALLOC_CAP_INTERNAL` also counts IRAM-only memory that `malloc` cannot use) |
 
 ---
 

@@ -2,6 +2,17 @@
 
 Restore point for the next agent session.
 
+## Status 2026-11-29: Bench audit fixes: Gate 3 caps, failed_ver source
+- Gate 3 (`boot_qualifier.cpp`) and the DRAM_STARVATION injector (`fault_injector.cpp`) now use `MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT`
+  (plain INTERNAL counts IRAM-only memory malloc cannot use: the gate read 51 KB while byte DRAM was exhausted). `system_health.cpp`
+  uses default/8BIT caps and is not judged against MIN_FREE_DRAM: left alone.
+- `failed_ver` (`ota_slot_manager.cpp`, new `failed_version_from_inspection`) is the OpenHVAC version from the headers-only slot
+  inspection; empty (event default `unknown`) when unreadable; never the ESPHome version.
+- Tests: C++ host 334 passed (1 new in `test_ota_rollback.cpp`), Python 161. Docs: telemetry_and_diagnostics 3.5, system_lifecycle_and_ota, ota_bench_cases R3.
+- Bench audit of 2026-11-29 found F4/F5/E1 to be bench bugs (fixed in the jig repo); R3 was a real gate bug (fixed here).
+  Deferred to WP-ID-1: write the firmware-history stamp only after HA delivery, rollback count semantics, SWAP refused `-` fields,
+  `wifi_gate=no_evidence` on `ota_started` commits.
+
 ## Status 2026-11-28 (end of day)
 **Committed by owner:**
 - `6ed5696` WP-OTA-2 + 2b. Board-confirmed: 280 ms post-commit stall gone; `Unstable: 0` after OTA reboot; banner shows `pending` until
@@ -102,7 +113,7 @@ Restore point for the next agent session.
 
 **Open owner decisions:**
 1. ~~Fix the event-drop race~~ DONE with WP-OTA-2c (see above); no longer part of WP-ID-1.
-2. Accept pure-stdlib Ed25519 (`production/ops/ed25519_ref.py`, dev signing only, RFC 8032 test vectors)? Recommended: yes.
+2. ~~Accept pure-stdlib Ed25519~~ CLOSED (2026-11-29): signing already lives in the jig repo with the `cryptography` package (jig commits 51b6bde, 8c5353f, 7fee411); the firmware repo needs no Ed25519 implementation.
 
 **Next steps:** see section 7 (in order). Repo state: `git worktree list` shows only main at `b707310`; no agents running.
 
@@ -212,6 +223,10 @@ gone with 2b's batched send; re-check on the board). Items 1-3 are fixed in WP-O
    `identity` telemetry subpath (`id_block` 96 B hex, `key_id`, `mac`, `id_source`); `factory_data_generator.py` writes zeros when
    unsigned (not a SHA-512); honest `identity_status` doc. Owner decided: clean slate full-chip jig reflash of ALL bench boards; no OTA
    identity writing, ever.
+   **Owner decisions 2026-11-29: WP-ID-1 is split.** Order: bench rerun (E1, rogue all, recipe_brand_switch) -> owner commit -> 1a.
+   - **1a** (standalone, contract v1): chronological flush order, one `bus_connected` per transition, other-slot inspection in `setup()`, `ota_failed`, contract `values` lists + drift test.
+   - **1b** (contract v2): FieldSink/KvPayload, `device_boot` with `boot_id` + `prev_*` + OTA state, `trial_extended`, `firmware_changed`/`bus_*`/`recipe_cleared` replaced. Also: firmware-history stamp written only after HA delivery of `device_boot` (at-least-once, HA dedupes by `boot_id`); rollback count counts every rollback incl. bootloader ones; SWAP refused fields filled; `wifi_gate` on `ota_started` commits.
+   - **1c** (identity): `id_block`, `key_id`, `identity` subpath, generator writes zeros when unsigned.
 8. **Testers late December; WP7 cleanup after.**
 
 ## 8. HA side (owner's HA tab; do NOT edit HA code from the firmware session)

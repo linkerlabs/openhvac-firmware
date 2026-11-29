@@ -26,6 +26,10 @@ struct RollbackDetectionResult {
   bool is_pending{false};
 };
 
+// OpenHVAC version of the failed image, from a headers-only inspection of its slot. Empty when no OpenHVAC descriptor was
+// read, so the caller falls back to its "unknown" default. Never the ESPHome version of esp_app_desc.
+std::string failed_version_from_inspection(const SlotInspectionResult &inspection, const char *running_label);
+
 // Rollback reasons. The failure code kept in RTC RAM (OtaSlotManager::record_fail_reset_code) is either an
 // esp_reset_reason_t (< 0x100) or FAIL_CODE_QUALIFICATION_BASE + QualificationFailureReason, so a qualification failure can
 // never be mistaken for a silicon reset reason.

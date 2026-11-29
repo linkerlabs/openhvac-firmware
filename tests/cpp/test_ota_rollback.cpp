@@ -189,3 +189,17 @@ TEST_CASE(test_inactive_slot_status_resolution) {
   SlotInspectionResult fallback{};
   CHECK_EQ(resolve_inactive_slot_status(fallback), "Invalid / Incompatible");
 }
+
+TEST_CASE(test_failed_version_is_openhvac_version_not_esphome) {
+  // The failed image's OpenHVAC descriptor version is reported (the same value the SWAP token shows as target_version).
+  SlotInspectionResult insp{};
+  insp.inactive_slot = "ota_1";
+  insp.found_brand = "mitsubishi";
+  insp.desc_version = "0.3.1";
+  CHECK_EQ(failed_version_from_inspection(insp, "ota_0"), "0.3.1");
+
+  // No OpenHVAC descriptor read: empty, so the caller keeps its "unknown" default (never the ESPHome version).
+  SlotInspectionResult no_desc{};
+  no_desc.inactive_slot = "ota_1";
+  CHECK_EQ(failed_version_from_inspection(no_desc, "ota_0"), "");
+}

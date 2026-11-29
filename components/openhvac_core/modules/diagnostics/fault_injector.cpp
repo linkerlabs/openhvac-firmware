@@ -108,8 +108,10 @@ void FaultInjector::on_loop_tick(uint32_t now_ms, bool is_safe_recovery) {
         fputs("\n[FAULT INJECTION] Executing Profile 3: DRAM_STARVATION (Leaking Heap < 24KB)\n", stdout);
         fflush(stdout);
         // Leak DRAM down to ~22KB (below 25.6KB MIN_FREE_DRAM threshold, but leaving lwIP breathing room)
-        while (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > 22528) {
-          volatile void *p = malloc(1024);
+        // Same caps as Gate 3 (boot_qualifier): byte-addressable internal DRAM only.
+        constexpr uint32_t kCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+        while (heap_caps_get_free_size(kCaps) > 22528) {
+          volatile void *p = heap_caps_malloc(1024, kCaps);
           if (!p) break;
           (void)p;
         }
