@@ -1,21 +1,15 @@
 # Checkpoint: firmware pre-release work (2026-11-28, end of day)
 
-## IN FLIGHT 2026-11-29 evening (read this first)
-Committed (not pushed): jig `6119497` (bench waits for HA delivery/reconnect, stimulus_not_delivered, re-push B after cut);
-firmware `1745748` (Gate 3 uses MALLOC_CAP_INTERNAL|8BIT, failed_ver = OpenHVAC version), `0953d04` (WP-ID-1 1a),
-`f0f5068` (WP-ID-1 1b, contract v2: device_boot + boot_id, stamp after delivery, every rollback counted). Nothing board-tested.
-Running as Sonnet worktree agents (uncommitted; if lost, re-spawn from these lines):
-- firmware `.claude/worktrees/agent-*`: WP-ID-1 1c identity keys (+ identity subpath, generator zeros, no Ed25519 here,
-  checkpoint section 7 rewrite), builds mitsubishi + hisense + rogue suite.
-- jig `.claude/worktrees/bench-contract-v2`: bench event table / tokens / fixtures for contract v2.
-- ha-openhvac `.claude/worktrees/contract-v2`: HA v2 handlers (device_boot dedupe per boot_id + per change, new events,
-  polling removed). Both 1c and HA append to `ha-openhvac/docs/identity_and_events_handoff.md` (merge by hand).
-Then: orchestrator merges + commits each repo (owner authorised commits, never push), runs
-`ha-openhvac/scripts/deploy.py --no-logs` once all repos are committed, then the jig bench `run all` + `rogue all`,
-verdicts per case. After a pass, OTA + HA sync are frozen for testers (pre-tester list: checkpoint section 7).
-Accepted limit: a power cut before a trial image delivers device_boot leaves no trace (kind=none).
-
-Restore point for the next agent session.
+## READY FOR THE FINAL BENCH RUN 2026-11-29 night (read this first)
+All committed (not pushed). Firmware: `1745748` (Gate 3 caps, failed_ver), `0953d04` (WP-ID-1 1a), `f0f5068` (1b, contract v2),
+`589fba1` (1c identity + `resend_device_boot`, recipe_changed.brand, contract wire_types). Jig: `6119497` (bench audit fixes),
+`73594e4` (bench on contract v2). HA (`ha-openhvac`, branch `react_boilerplate`): `a658b19` (contract v2 handlers, polling removed),
+`546bdf2` (handoff docs). HA deployed to the bench HA (`scripts/deploy.py --no-logs`), running.
+Images in `dist/` (built from the 1c worktree, unofficial): mitsubishi 0.1.0-alpha.6, hisense 0.1.0-alpha.1, rogue suite (6).
+Nothing board-tested since 1a. NEXT: wait for the owner's start signal, then jig `ota_bench.py run all` + `rogue all`,
+then the analyst verdicts per case (A1-A5, B6-B8, C9-C11, E1, R1-R6) and the first real v2 captures for the bench fixtures.
+Known/accepted: power cut before a trial image delivers device_boot leaves no trace (kind=none); HA keeps a 20 s fallback
+read until it calls `resend_device_boot`. After a pass: OTA + HA sync frozen for testers (pre-tester list: section 7).
 
 ## Status 2026-11-29 (night): WP-ID-1c (device identity fields) implemented, uncommitted, base `f0f5068` (1a + 1b committed)
 Spec: `docs/indepth/identity_and_events_wp_id1.md` section 12.8. HA handoff appended: `ha-openhvac/docs/identity_and_events_handoff.md` ("WP-ID-1c landed").
