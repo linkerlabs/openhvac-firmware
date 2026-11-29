@@ -11,6 +11,30 @@ then the analyst verdicts per case (A1-A5, B6-B8, C9-C11, E1, R1-R6) and the fir
 Known/accepted: power cut before a trial image delivers device_boot leaves no trace (kind=none); HA keeps a 20 s fallback
 read until it calls `resend_device_boot`. After a pass: OTA + HA sync frozen for testers (pre-tester list: section 7).
 
+## Day summary 2026-11-29 and plan for 2026-11-30
+**Done today.** Audited the jig agent's first OTA bench runs (jig doc 19): F4/F5 (missing HA events after rogue/recover) and the
+E1 revert were bench bugs (reset before HA delivery; service call into HA's stale socket), fixed in jig `6119497`; R3 sealed a
+broken image because Gate 3 measured `MALLOC_CAP_INTERNAL` (incl. IRAM), fixed in `1745748` with `failed_ver`. Then WP-ID-1 in
+three parts: 1a `0953d04` (chronological flush, one bus event per transition with checked debouncer, other slot inspected in
+setup(), `ota_failed`, contract `values` + drift test), 1b `f0f5068` (contract v2: `device_boot` + `boot_id` on every connect,
+event renames, stamp written after delivery, every rollback counted, `trial_extended`), 1c `589fba1` (identity keys + `identity`
+subpath, `resend_device_boot`, wire types). Bench moved to v2 (jig `73594e4`), HA v2 handlers with polling removed (HA `a658b19`),
+HA deployed. Owner decisions: WP-ID-1 split 1a/1b/1c; stamp after delivery; count every rollback; Ed25519 stays in the jig;
+orchestrator commits per package (never push) and orchestrates the HA repo; final bench run only on the owner's start signal.
+
+**Next phases, in order.**
+1. Final bench run on the owner's signal: jig `ota_bench.py run all` + `rogue all` (about 90 min + rogue). Board checks first
+   (from 1b): reset before HA subscribes after an OTA repeats the same `kind` until `[OPENHVAC:DEVICE_BOOT] stamped=1`; HA
+   restart returns the same `boot_id`; `ROLLBACK count=` previous + 1; read the `Dispatched device_boot ... heap` line.
+2. Analyst verdicts per case (A1-A5, B6-B8 incl. B8 with `delay_s=1.5`, C9-C11, E1, R1-R6); fixes via Sonnet if anything fails;
+   replace the bench's synthetic v2 fixtures with scrubbed real v2 captures; re-pin `HA_NODE_KEYS_USED` from a v2 node dump.
+3. Small HA follow-up: call `resend_device_boot` instead of the 20 s fallback read; HA `installed_version` stale after a rollback
+   (H1) if it shows again.
+4. Freeze OTA + HA sync for testers. Still before testers: D Wi-Fi gate manual cases; OTA password + API encryption key decision
+   (affects pairing); fix `build_production.py --sync-ha` path (HA never reads `releases/v<ver>/`); official tagged `--release`
+   builds per brand; jig full-chip reflash + MAC-bound signed identity of the tester boards; HA signature verification.
+5. Testers late December; WP7 cleanup after.
+
 ## Status 2026-11-29 (night): WP-ID-1c (device identity fields) implemented, uncommitted, base `f0f5068` (1a + 1b committed)
 Spec: `docs/indepth/identity_and_events_wp_id1.md` section 12.8. HA handoff appended: `ha-openhvac/docs/identity_and_events_handoff.md` ("WP-ID-1c landed").
 - **Identity strings and the authenticity stream:** `hw_sku_name` (`BoardProfile::hw_sku`, `unknown` without a profile), `identity_source_name` (`eFuse (locked)`,
