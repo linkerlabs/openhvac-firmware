@@ -603,18 +603,37 @@ TEST_CASE(test_other_slot_is_inspected_once_per_boot) {
   CHECK_EQ(ota.get_other_slot_info().image.brand[0], 'm');
 }
 
-TEST_CASE(test_other_slot_identity_is_a_header_read_and_not_the_boots_inspection) {
+TEST_CASE(test_other_slot_identity_shares_the_boots_headers_only_inspection) {
   g_inspections = 0;
   OtaSlotManager ota;
   ota.set_slot_inspector(&counting_inspector);
+
+  // setup() inspects first (OpenHVACCore::inspect_other_slot) ...
+  ota.inspect_inactive_slot();
+  CHECK_EQ(g_inspections, 1);
+  CHECK(ota.is_other_slot_inspected());
+  CHECK_EQ(ota.other_slot_generation(), 1u);
+
+  // ... and detect_firmware_change() then reads the identity from that kept result: no second flash read.
   FirmwareIdentity other;
   CHECK(ota.read_other_slot_identity(other));
   CHECK_EQ(std::string(other.version), "0.1.0-alpha.6");
   CHECK_EQ(std::string(other.sha), "0123456789abcdef");
   CHECK_EQ(g_inspections, 1);
-  // The synchronous setup read does not count as the once-per-boot full inspection.
-  CHECK_FALSE(ota.is_other_slot_inspected());
-  CHECK(ota.get_other_slot_info().status == OtherSlotStatus::PENDING);
+  CHECK_EQ(ota.other_slot_generation(), 1u);  // one settled [OPENHVAC:SLOTS] line, not a second one
+  // After setup the status is never pending.
+  CHECK(ota.get_other_slot_info().status != OtherSlotStatus::PENDING);
+}
+
+TEST_CASE(test_other_slot_identity_first_caller_inspects_once) {
+  g_inspections = 0;
+  OtaSlotManager ota;
+  ota.set_slot_inspector(&counting_inspector);
+  FirmwareIdentity other;
+  CHECK(ota.read_other_slot_identity(other));
+  CHECK(ota.read_other_slot_identity(other));
+  CHECK_EQ(g_inspections, 1);
+  CHECK(ota.is_other_slot_inspected());
 }
 
 TEST_CASE(test_other_slot_identity_is_absent_for_empty_or_foreign_slots) {

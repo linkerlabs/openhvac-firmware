@@ -90,8 +90,9 @@ class OtaSlotManager {
   // The owner compares it with the value it last announced to emit one [OPENHVAC:SLOTS] token per change.
   uint32_t other_slot_generation() const { return this->inspection_gen_; }
   // Identity of the image in the other slot, read from its headers only (no esp_image_verify, no SHA over the image).
-  // Used synchronously in setup, only when the firmware history says this image is new. Not kept as the boot's
-  // inspection (that one runs ~3 s after Wi-Fi). False if the slot holds no OpenHVAC image.
+  // Used synchronously in setup, only when the firmware history says this image is new. It reads the boot's kept
+  // inspection (made in setup() before the banner), so the flash is read once in total. False if the slot holds no
+  // OpenHVAC image.
   bool read_other_slot_identity(FirmwareIdentity &out) const;
 
   // Checks whether the inactive slot is valid, compatible, and safe to boot
@@ -104,8 +105,11 @@ class OtaSlotManager {
   // `on_started` (optional) is invoked on OTA_STARTED, before the backend touches flash: the owner seals a trial image
   // there (see SystemLifecycle::seal_trial_for_ota). It runs inside ESPHome's OTA handler on the loop task.
   using OtaRejectSink = std::function<void(const OtaRejectedEvent &)>;
+  // `on_failed` (optional) is invoked on OTA_ERROR with the stage / reason derived from ESPHome's error byte
+  // (ota_failure.h) and the last transfer percentage; fire-and-forget, the connection is usually gone.
   using OtaStartedSink = std::function<void()>;
-  void install_ota_guard(OtaRejectSink sink, OtaStartedSink on_started = nullptr);
+  using OtaFailedSink = std::function<void(const OtaFailedEvent &)>;
+  void install_ota_guard(OtaRejectSink sink, OtaStartedSink on_started = nullptr, OtaFailedSink on_failed = nullptr);
   const std::string &brand() const { return this->brand_; }
 
   // Why a slot swap is not allowed right now (nullptr = allowed); see slot_swap_refusal_reason(). Inspects the other slot.

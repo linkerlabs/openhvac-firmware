@@ -14,7 +14,7 @@
 //   [OPENHVAC:COMMIT]   the running image was sealed VALID (probation passed, or sealed because an OTA started)
 //   [OPENHVAC:ROLLBACK] this boot is the result of a rollback
 //   [OPENHVAC:SWAP]     user-requested slot swap: initiated | refused | failed
-//   [OPENHVAC:OTA]      an update started or was rejected
+//   [OPENHVAC:OTA]      an update started, was rejected or failed
 //   [OPENHVAC:RECOVERY] Safe Recovery entered | cleared
 //   [OPENHVAC:SLOTS]    the running slot and what the other OTA slot holds (once per inspection / status change)
 //
@@ -154,6 +154,19 @@ inline size_t format_ota_rejected(char *dst, size_t cap, const OtaRejectedEvent 
   Line l(dst, cap, "OTA");
   l.s("state", "rejected").s("reason", e.reason.c_str()).s("found_brand", e.found_brand.c_str());
   l.s("running_brand", e.running_brand.c_str()).u("after_reboot", e.after_reboot ? 1u : 0u);
+  return l.end(up_ms);
+}
+
+// An update failed (ESPHome OTA_ERROR). stage and reason come from classify_ota_error(); progress_pct is the last transfer
+// percentage seen, `-` when no data had been received yet.
+inline size_t format_ota_failed(char *dst, size_t cap, const OtaFailedEvent &e, uint32_t up_ms) {
+  Line l(dst, cap, "OTA");
+  l.s("state", "failed").s("stage", e.stage.c_str()).s("reason", e.reason.c_str());
+  if (e.has_progress) {
+    l.u("progress_pct", e.progress_pct);
+  } else {
+    l.s("progress_pct", nullptr);
+  }
   return l.end(up_ms);
 }
 

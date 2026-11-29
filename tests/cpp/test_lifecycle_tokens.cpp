@@ -2,6 +2,7 @@
 // The format is a contract with the OTA bench recorder (jig doc 18): key order, `-` for absent, trailing up_ms, CRLF.
 #include "framework/test_framework.h"
 #include "modules/telemetry/lifecycle_tokens.h"
+#include "modules/lifecycle/ota_failure.h"
 #include <cstring>
 #include <string>
 
@@ -185,4 +186,48 @@ TEST_CASE(lifecycle_token_slots_longest_line_fits_the_buffer) {
   CHECK(n < SLOTS_BUF_LEN - 8);  // not truncated: up_ms is still there
   CHECK(SLOTS_BUF_LEN < 512);
   CHECK(std::string(buf).find(" up_ms=4294967295\r\n") != std::string::npos);
+}
+
+// WP-ID-1a: [OPENHVAC:OTA] state=failed, same key style as state=started / state=rejected.
+TEST_CASE(lifecycle_token_ota_failed) {
+  OtaFailedEvent e;
+  e.stage = "write";
+  e.reason = "flash_write";
+  e.progress_pct = 42;
+  e.has_progress = true;
+  char buf[TOKEN_BUF_LEN];
+  const size_t n = format_ota_failed(buf, sizeof(buf), e, 123456);
+  CHECK_EQ(std::string(buf), "[OPENHVAC:OTA] state=failed stage=write reason=flash_write progress_pct=42 up_ms=123456\r\n");
+  CHECK_EQ(n, std::strlen(buf));
+
+  // No transfer data seen: the key stays, the value is `-`
+  OtaFailedEvent early;
+  early.stage = "prepare";
+  early.reason = "not_enough_space";
+  format_ota_failed(buf, sizeof(buf), early, 900);
+  CHECK_EQ(std::string(buf), "[OPENHVAC:OTA] state=failed stage=prepare reason=not_enough_space progress_pct=- up_ms=900\r\n");
+}
+
+// The ESPHome OTAResponseTypes error byte (components/ota/ota_backend.h) is the only thing the OTA_ERROR listener gets.
+// These literals pin the wire values the mapping depends on.
+TEST_CASE(ota_failure_classifies_the_esphome_error_byte) {
+  auto check = [](uint8_t code, const char *stage, const char *reason) {
+    const OtaFailureClass c = classify_ota_error(code);
+    CHECK_EQ(std::string(c.stage), stage);
+    CHECK_EQ(std::string(c.reason), reason);
+  };
+  check(0x80, "prepare", "bad_magic");
+  check(0x81, "prepare", "prepare_failed");
+  check(0x82, "auth", "auth_invalid");
+  check(0x83, "write", "flash_write");
+  check(0x84, "finish", "update_end");
+  check(0x89, "prepare", "not_enough_space");
+  check(0x8A, "prepare", "no_update_partition");
+  check(0x8B, "verify", "md5_mismatch");
+  check(0x8D, "verify", "signature_invalid");
+  check(0x93, "verify", "version_downgrade");
+  check(0x94, "prepare", "encryption_required");
+  check(0xFF, "unknown", "unknown_error");  // also: client lost / timeout mid-transfer, any web_server upload failure
+  check(0x00, "unknown", "unknown_error");  // not an error code at all
+  check(0x55, "unknown", "unknown_error");
 }

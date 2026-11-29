@@ -62,7 +62,15 @@ Fired as `esphome.openhvac_event` with `mac` and `event` plus per-event fields; 
 debounced) and payloads in [`events_and_status_led.md`](events_and_status_led.md) §2.2:
 `ota_rollback`, `flash_stability_sealed`, `ota_trial_started`, `safe_recovery_entered`, `safe_recovery_cleared`,
 `ota_slot_swap_initiated`, `slot_swap_refused` (`reason`: `trial_active` | `inactive_slot_invalid` | `image_verify_failed`; immediate. `image_verify_failed` follows `ota_slot_swap_initiated`: the board stays up, no reboot comes), `power_fault_triggered`, `power_fault_cleared`, `bus_connected`, `bus_disconnected`, `profile_mismatch`,
-`ota_rejected` (now also re-sent after the reboot with `after_reboot: true`), `firmware_changed`, `recipe_cleared`.
+`ota_rejected` (now also re-sent after the reboot with `after_reboot: true`), `firmware_changed`, `recipe_cleared`, `ota_failed`
+(immediate, fire-and-forget: `stage` = `auth` | `prepare` | `write` | `verify` | `finish` | `unknown`, `reason` = short code, `[progress_pct]`;
+from ESPHome's `OTA_ERROR`, so it covers HA, CLI and web OTA; the connection usually dies with the transfer, so it may never arrive).
+
+Delivery order (WP-ID-1a). Latched events that were pending when HA subscribed arrive in chronological order: `ota_rollback`,
+`safe_recovery_entered`, `firmware_changed`, `ota_trial_started`, `profile_mismatch`, `ota_rejected`, `flash_stability_sealed`,
+`recipe_cleared`. `bus_connected` / `bus_disconnected` are sent once per bus state transition (`bus_connected` has `reason=active`;
+the former second event with `reason=hvac_online` is gone); an undelivered state is retried and the current one is sent when HA
+subscribes. The `values` lists in `contract/ha_contract.json` enumerate every `reason`, `kind`, `stage`, `bus_status`, slot and similar key.
 
 `flash_stability_sealed` now carries `reason` (`probation_passed`, `ota_started`, `router_absent`, `credentials_changed`, `setup_ap_ok`) and, when known, `wifi_gate`.
 `ota_rollback.reason` adds `reset_during_trial` (no RTC alert: the trial image was reset and the bootloader rolled it back) and
@@ -70,7 +78,8 @@ debounced) and payloads in [`events_and_status_led.md`](events_and_status_led.md
 
 `history` and `firmware_changed` tell Home Assistant what is installed in the other slot and what changed at this boot
 (`kind`: `first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`). `prev_status` is
-`pending` (not inspected yet, about 3 s after Wi-Fi; HA should re-request `history` every second or two while it reads `pending`), `bootable`, `empty`, `invalid` or `condemned`. `bootable` is a
+`bootable`, `empty`, `invalid` or `condemned` (never `pending` on the wire any more: the other slot is inspected in `setup()`, before the
+first connection, so HA needs no `history` re-poll for it). `bootable` is a
 headers-only verdict (OpenHVAC headers valid and otadata not `ABORTED` / `INVALID`), not a full image verification; the
 image is fully verified only when a swap is requested; the `prev_*` details
 exist only when the other slot holds an OpenHVAC image. `recipe_cleared` (history telemetry) is always present and says whether this boot's image commit erased a saved recipe of another

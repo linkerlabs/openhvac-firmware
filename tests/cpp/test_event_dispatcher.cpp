@@ -553,7 +553,6 @@ TEST_CASE(test_egress_debouncer_standalone_and_constants) {
   CHECK_EQ(std::string(event_defaults::NOMINAL), "nominal");
   CHECK_EQ(std::string(event_defaults::ACTIVE), "active");
   CHECK_EQ(std::string(event_defaults::SYNCED), "synced");
-  CHECK_EQ(std::string(event_defaults::HVAC_ONLINE), "hvac_online");
   CHECK_EQ(std::string(event_defaults::BOOL_TRUE), "true");
   CHECK_EQ(std::string(event_defaults::BOOL_FALSE), "false");
 
@@ -606,6 +605,197 @@ TEST_CASE(test_egress_debouncer_standalone_and_constants) {
   debouncer.reset();
   CHECK_FALSE(debouncer.is_initialized());
   CHECK_FALSE(debouncer.is_pending());
+}
+
+// ------------------------------------------------------------------------------
+// WP-ID-1a
+// ------------------------------------------------------------------------------
+
+// Flush order is chronological: a client that subscribes after the seal must see ota_trial_started BEFORE
+// flash_stability_sealed (the old order sent the seal first), and recipe_cleared last.
+TEST_CASE(test_event_dispatcher_flush_order_is_chronological) {
+  EventDispatcher dispatcher;
+  std::vector<std::string> order;
+  dispatcher.set_checked_event_sink([&](const std::string &, const std::map<std::string, std::string> &data) {
+    order.push_back(data.at("event"));
+    return true;
+  });
+
+  // Dispatch in the scrambled order a real boot plus an early commit would use; everything is offline.
+  dispatcher.dispatch_recipe_cleared({"hisense", "brand_switch"});
+  dispatcher.dispatch_stability_sealed({30000, "ota_1"});
+  dispatcher.dispatch_ota_rejected_after_reboot({"no_descriptor", "none", "mitsubishi"});
+  dispatcher.dispatch_profile_mismatch({"rev1_0", "rev2_0"});
+  dispatcher.dispatch_trial_started({"ota_1", "0.1.0", 30, 1});
+  dispatcher.dispatch_firmware_changed({});
+  dispatcher.dispatch_safe_recovery_entered({"ota_0", 3, "panic", true});
+  dispatcher.dispatch_rollback({"ota_1", "0.0.9", "ota_0", "reset_during_trial", 1});
+  CHECK_EQ(order.size(), 0u);
+
+  dispatcher.on_client_connected();
+  const std::vector<std::string> expected = {"ota_rollback",      "safe_recovery_entered", "firmware_changed",
+                                             "ota_trial_started", "profile_mismatch",      "ota_rejected",
+                                             "flash_stability_sealed", "recipe_cleared"};
+  CHECK_EQ(order.size(), expected.size());
+  for (size_t i = 0; i < expected.size() && i < order.size(); i++) {
+    CHECK_EQ(order[i], expected[i]);
+  }
+  CHECK_FALSE(dispatcher.has_pending_boot_alerts());
+}
+
+// Sealed and trial_started both pending, client connected but not subscribed yet: nothing is sent, nothing is marked
+// delivered; once subscribed, trial_started still goes out before the seal (checked delivery unchanged).
+TEST_CASE(test_event_dispatcher_trial_started_precedes_sealed_through_retries) {
+  EventDispatcher dispatcher;
+  bool subscribed = false;
+  std::vector<std::string> order;
+  dispatcher.set_connection_predicate([]() { return true; });
+  dispatcher.set_checked_event_sink([&](const std::string &, const std::map<std::string, std::string> &data) {
+    if (!subscribed) {
+      return false;
+    }
+    order.push_back(data.at("event"));
+    return true;
+  });
+
+  dispatcher.dispatch_stability_sealed({30000, "ota_1"});
+  dispatcher.dispatch_trial_started({"ota_1", "0.1.0", 30, 1});
+  dispatcher.loop(1000);
+  CHECK_EQ(order.size(), 0u);
+  CHECK(dispatcher.has_pending_trial_started());
+  CHECK(dispatcher.has_pending_stability());
+
+  subscribed = true;
+  dispatcher.loop(1600);
+  CHECK_EQ(order.size(), 2u);
+  CHECK_EQ(order[0], "ota_trial_started");
+  CHECK_EQ(order[1], "flash_stability_sealed");
+}
+
+// One bus_connected per transition: the first RX of a boot used to feed the debouncer twice (reasons hvac_online and
+// active). The core now feeds it from the bus state machine only; the same BusLinkEvent twice is one event.
+TEST_CASE(test_event_dispatcher_bus_link_same_state_twice_is_one_event) {
+  EventDispatcher dispatcher;
+  dispatcher.set_bus_link_cooldown(1000);
+  std::vector<std::map<std::string, std::string>> events;
+  dispatcher.set_checked_event_sink([&](const std::string &, const std::map<std::string, std::string> &data) {
+    events.push_back(data);
+    return true;
+  });
+
+  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 1000);
+  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 1010);
+  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 3000);
+  dispatcher.loop(5000);
+  CHECK_EQ(events.size(), 1u);
+  CHECK_EQ(events[0].at("event"), "bus_connected");
+  CHECK_EQ(events[0].at("reason"), "active");
+  CHECK_FALSE(dispatcher.has_pending_bus_link());
+}
+
+// A state that was not delivered (no subscribed client) is not marked as emitted: it stays pending, is retried at the
+// cooldown spacing, and the newest settled state is what finally reaches the client.
+TEST_CASE(test_event_dispatcher_bus_link_undelivered_state_is_retried_not_marked_emitted) {
+  EventDispatcher dispatcher;
+  dispatcher.set_bus_link_cooldown(1000);
+  bool subscribed = false;
+  int attempts = 0;
+  std::vector<std::map<std::string, std::string>> events;
+  dispatcher.set_checked_event_sink([&](const std::string &, const std::map<std::string, std::string> &data) {
+    attempts++;
+    if (!subscribed) {
+      return false;
+    }
+    events.push_back(data);
+    return true;
+  });
+
+  // Leading edge, but nobody is subscribed: attempted, not delivered, still pending.
+  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 1000);
+  CHECK_EQ(attempts, 1);
+  CHECK_EQ(events.size(), 0u);
+  CHECK(dispatcher.has_pending_bus_link());
+
+  // Same state again and ticks inside the cooldown: no new attempt (no flood).
+  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 1100);
+  dispatcher.loop(1500);
+  CHECK_EQ(attempts, 1);
+
+  // One cooldown after the attempt: retried, still not delivered.
+  dispatcher.loop(2000);
+  CHECK_EQ(attempts, 2);
+  CHECK(dispatcher.has_pending_bus_link());
+
+  // The bus drops while undelivered: the pending state is replaced by the newest one.
+  dispatcher.dispatch_bus_link({false, false, "bus_silent", "offline"}, 2200);
+  CHECK_EQ(attempts, 2);
+
+  // Client subscribes: the next retry delivers the CURRENT state, once.
+  subscribed = true;
+  dispatcher.loop(3000);
+  CHECK_EQ(events.size(), 1u);
+  CHECK_EQ(events[0].at("event"), "bus_disconnected");
+  CHECK_EQ(events[0].at("reason"), "bus_silent");
+  CHECK_FALSE(dispatcher.has_pending_bus_link());
+  dispatcher.loop(9000);
+  CHECK_EQ(events.size(), 1u);
+
+  // And a later real transition still goes out immediately.
+  dispatcher.dispatch_bus_link({true, false, "active", "synced"}, 9100);
+  CHECK_EQ(events.size(), 2u);
+  CHECK_EQ(events[1].at("event"), "bus_connected");
+}
+
+TEST_CASE(test_egress_debouncer_undelivered_attempt_stays_pending) {
+  EgressDebouncer<int> debouncer(1000);
+  bool deliver = false;
+  int sent = -1;
+  auto emit_fn = [&](const int &v) {
+    if (deliver) {
+      sent = v;
+    }
+    return deliver;
+  };
+  CHECK_FALSE(debouncer.update(7, 100, emit_fn));
+  CHECK_FALSE(debouncer.is_initialized());  // nothing was delivered, so no baseline exists
+  CHECK(debouncer.is_pending());
+  CHECK_FALSE(debouncer.loop(500, emit_fn));  // inside the cooldown since the attempt
+  deliver = true;
+  CHECK(debouncer.loop(1100, emit_fn));
+  CHECK_EQ(sent, 7);
+  CHECK(debouncer.is_initialized());
+  CHECK_EQ(debouncer.get_emitted_state(), 7);
+  CHECK_FALSE(debouncer.is_pending());
+}
+
+TEST_CASE(test_event_dispatcher_ota_failed_is_immediate_and_not_latched) {
+  EventDispatcher dispatcher;
+  std::vector<std::map<std::string, std::string>> events;
+  dispatcher.set_event_sink([&](const std::string &name, const std::map<std::string, std::string> &data) {
+    CHECK_EQ(name, HA_OPENHVAC_EVENT_NAME);
+    events.push_back(data);
+  });
+
+  OtaFailedEvent evt;
+  evt.stage = "verify";
+  evt.reason = "md5_mismatch";
+  evt.progress_pct = 100;
+  evt.has_progress = true;
+  dispatcher.dispatch_ota_failed(evt);
+  CHECK_EQ(events.size(), 1u);
+  CHECK_EQ(events[0].at("event"), "ota_failed");
+  CHECK_EQ(events[0].at("stage"), "verify");
+  CHECK_EQ(events[0].at("reason"), "md5_mismatch");
+  CHECK_EQ(events[0].at("progress_pct"), "100");
+  CHECK_FALSE(dispatcher.has_pending_boot_alerts());
+
+  // No transfer data seen: the key is absent, not 0.
+  OtaFailedEvent early;
+  early.stage = "prepare";
+  early.reason = "not_enough_space";
+  dispatcher.dispatch_ota_failed(early);
+  CHECK_EQ(events.size(), 2u);
+  CHECK_EQ(events[1].count("progress_pct"), 0u);
 }
 
 TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {

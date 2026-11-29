@@ -29,19 +29,16 @@ void EventDispatcher::loop(uint32_t now) {
     this->on_client_connected();
   }
 
-  // Trailing-edge settled dispatch for rate-limited dynamic telemetry
-  this->power_fault_debouncer_.loop(now, [this](const PowerFaultEvent &settled_evt) {
-    this->emit(settled_evt.in_fault ? OpenHvacEventType::POWER_FAULT_TRIGGERED
-                                    : OpenHvacEventType::POWER_FAULT_CLEARED, settled_evt);
-  });
-
-  this->bus_link_debouncer_.loop(now, [this](const BusLinkEvent &settled_evt) {
-    this->emit(settled_evt.is_connected ? OpenHvacEventType::BUS_CONNECTED
-                                        : OpenHvacEventType::BUS_DISCONNECTED, settled_evt);
-  });
+  // Trailing-edge settled dispatch (and retry of an undelivered state) for rate-limited dynamic telemetry
+  this->power_fault_debouncer_.loop(now, [this](const PowerFaultEvent &e) { return this->emit_power_fault(e); });
+  this->bus_link_debouncer_.loop(now, [this](const BusLinkEvent &e) { return this->emit_bus_link(e); });
 }
 
 void EventDispatcher::on_client_connected() {
+  // Chronological order, so a client that subscribes late still sees the story in the order it happened: what the
+  // previous run ended with (rollback, safe recovery), what this boot is (firmware change, trial start, profile
+  // mismatch, rejected OTA), then the verdicts that come later (the seal after the probation, then the recipe erase,
+  // which happens at the commit). `flash_stability_sealed` must never overtake `ota_trial_started`.
   // Each lambda returns whether a subscribed client received the event; on false the latch keeps it
   // pending (so the rollback ack, which clears the RTC alert, only runs after real delivery).
   this->rollback_latch_.flush([this](const OtaRollbackEvent &e) -> bool {
@@ -59,28 +56,6 @@ void EventDispatcher::on_client_connected() {
     return true;
   });
 
-  this->stability_latch_.flush([this](const StabilityQualifiedEvent &e) -> bool {
-    const bool sent = this->emit(OpenHvacEventType::FLASH_STABILITY_SEALED, e);
-    if (!sent) {
-      return false;
-    }
-#ifdef USE_ESP32
-    ESP_LOGI(TAG, "Dispatched pending flash stability sealed event to Home Assistant");
-#endif
-    return true;
-  });
-
-  this->trial_started_latch_.flush([this](const OtaTrialStartedEvent &e) -> bool {
-    const bool sent = this->emit(OpenHvacEventType::OTA_TRIAL_STARTED, e);
-    if (!sent) {
-      return false;
-    }
-#ifdef USE_ESP32
-    ESP_LOGI(TAG, "Dispatched pending OTA trial started event to Home Assistant (slot: %s, ver: %s)", e.slot.c_str(), e.version.c_str());
-#endif
-    return true;
-  });
-
   this->safe_recovery_latch_.flush([this](const SafeRecoveryEnteredEvent &e) -> bool {
     const bool sent = this->emit(OpenHvacEventType::SAFE_RECOVERY_ENTERED, e);
     if (!sent) {
@@ -89,17 +64,6 @@ void EventDispatcher::on_client_connected() {
 #ifdef USE_ESP32
     ESP_LOGW(TAG, "Dispatched pending safe recovery entered event to Home Assistant (slot: %s, crashes: %u)",
              e.slot.c_str(), (unsigned int) e.unstable_boots);
-#endif
-    return true;
-  });
-
-  this->mismatch_latch_.flush([this](const ProfileMismatchEvent &e) -> bool {
-    const bool sent = this->emit(OpenHvacEventType::PROFILE_MISMATCH, e);
-    if (!sent) {
-      return false;
-    }
-#ifdef USE_ESP32
-    ESP_LOGW(TAG, "Dispatched pending hardware profile mismatch event to Home Assistant");
 #endif
     return true;
   });
@@ -115,13 +79,24 @@ void EventDispatcher::on_client_connected() {
     return true;
   });
 
-  this->recipe_cleared_latch_.flush([this](const RecipeClearedEvent &e) -> bool {
-    const bool sent = this->emit(OpenHvacEventType::RECIPE_CLEARED, e);
+  this->trial_started_latch_.flush([this](const OtaTrialStartedEvent &e) -> bool {
+    const bool sent = this->emit(OpenHvacEventType::OTA_TRIAL_STARTED, e);
     if (!sent) {
       return false;
     }
 #ifdef USE_ESP32
-    ESP_LOGI(TAG, "Dispatched pending recipe cleared event to Home Assistant (brand: %s)", e.brand.c_str());
+    ESP_LOGI(TAG, "Dispatched pending OTA trial started event to Home Assistant (slot: %s, ver: %s)", e.slot.c_str(), e.version.c_str());
+#endif
+    return true;
+  });
+
+  this->mismatch_latch_.flush([this](const ProfileMismatchEvent &e) -> bool {
+    const bool sent = this->emit(OpenHvacEventType::PROFILE_MISMATCH, e);
+    if (!sent) {
+      return false;
+    }
+#ifdef USE_ESP32
+    ESP_LOGW(TAG, "Dispatched pending hardware profile mismatch event to Home Assistant");
 #endif
     return true;
   });
@@ -133,6 +108,28 @@ void EventDispatcher::on_client_connected() {
     }
 #ifdef USE_ESP32
     ESP_LOGW(TAG, "Dispatched pending OTA rejection (after reboot) to Home Assistant (reason: %s)", e.reason.c_str());
+#endif
+    return true;
+  });
+
+  this->stability_latch_.flush([this](const StabilityQualifiedEvent &e) -> bool {
+    const bool sent = this->emit(OpenHvacEventType::FLASH_STABILITY_SEALED, e);
+    if (!sent) {
+      return false;
+    }
+#ifdef USE_ESP32
+    ESP_LOGI(TAG, "Dispatched pending flash stability sealed event to Home Assistant");
+#endif
+    return true;
+  });
+
+  this->recipe_cleared_latch_.flush([this](const RecipeClearedEvent &e) -> bool {
+    const bool sent = this->emit(OpenHvacEventType::RECIPE_CLEARED, e);
+    if (!sent) {
+      return false;
+    }
+#ifdef USE_ESP32
+    ESP_LOGI(TAG, "Dispatched pending recipe cleared event to Home Assistant (brand: %s)", e.brand.c_str());
 #endif
     return true;
   });
@@ -218,20 +215,40 @@ void EventDispatcher::dispatch_power_fault(const PowerFaultEvent &evt, uint32_t 
   if (now == 0) {
     now = millis();
   }
-  this->power_fault_debouncer_.update(evt, now, [this](const PowerFaultEvent &settled_evt) {
-    this->emit(settled_evt.in_fault ? OpenHvacEventType::POWER_FAULT_TRIGGERED
-                                    : OpenHvacEventType::POWER_FAULT_CLEARED, settled_evt);
-  });
+  this->power_fault_debouncer_.update(evt, now, [this](const PowerFaultEvent &e) { return this->emit_power_fault(e); });
 }
 
 void EventDispatcher::dispatch_bus_link(const BusLinkEvent &evt, uint32_t now) {
   if (now == 0) {
     now = millis();
   }
-  this->bus_link_debouncer_.update(evt, now, [this](const BusLinkEvent &settled_evt) {
-    this->emit(settled_evt.is_connected ? OpenHvacEventType::BUS_CONNECTED
-                                        : OpenHvacEventType::BUS_DISCONNECTED, settled_evt);
-  });
+  this->bus_link_debouncer_.update(evt, now, [this](const BusLinkEvent &e) { return this->emit_bus_link(e); });
+}
+
+void EventDispatcher::dispatch_ota_failed(const OtaFailedEvent &evt) {
+  // Immediate and fire-and-forget: a failed transfer usually kills the connection, so there is nothing to wait for.
+  this->emit(OpenHvacEventType::OTA_FAILED, evt);
+}
+
+bool EventDispatcher::has_event_route() const {
+  return this->checked_sink_ || this->sink_ || this->is_api_connected();
+}
+
+// Debounced state events report whether a client received them (the debouncer keeps an undelivered state pending and
+// retries). Without any route the payload is not even built, so a long wait for Home Assistant costs one boolean per
+// retry instead of a heap map per second.
+bool EventDispatcher::emit_power_fault(const PowerFaultEvent &e) {
+  if (!this->has_event_route()) {
+    return false;
+  }
+  return this->emit(e.in_fault ? OpenHvacEventType::POWER_FAULT_TRIGGERED : OpenHvacEventType::POWER_FAULT_CLEARED, e);
+}
+
+bool EventDispatcher::emit_bus_link(const BusLinkEvent &e) {
+  if (!this->has_event_route()) {
+    return false;
+  }
+  return this->emit(e.is_connected ? OpenHvacEventType::BUS_CONNECTED : OpenHvacEventType::BUS_DISCONNECTED, e);
 }
 
 template <typename T>
@@ -255,6 +272,7 @@ template bool EventDispatcher::emit<ProfileMismatchEvent>(OpenHvacEventType, con
 template bool EventDispatcher::emit<OtaRejectedEvent>(OpenHvacEventType, const OtaRejectedEvent &);
 template bool EventDispatcher::emit<FirmwareChangedEvent>(OpenHvacEventType, const FirmwareChangedEvent &);
 template bool EventDispatcher::emit<RecipeClearedEvent>(OpenHvacEventType, const RecipeClearedEvent &);
+template bool EventDispatcher::emit<OtaFailedEvent>(OpenHvacEventType, const OtaFailedEvent &);
 template bool EventDispatcher::emit<PowerFaultEvent>(OpenHvacEventType, const PowerFaultEvent &);
 template bool EventDispatcher::emit<BusLinkEvent>(OpenHvacEventType, const BusLinkEvent &);
 

@@ -39,6 +39,7 @@ enum class OpenHvacEventType : uint8_t {
   OTA_REJECTED,
   FIRMWARE_CHANGED,
   RECIPE_CLEARED,
+  OTA_FAILED,
 };
 
 inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
@@ -58,6 +59,7 @@ inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
     case OpenHvacEventType::OTA_REJECTED:           return "ota_rejected";
     case OpenHvacEventType::FIRMWARE_CHANGED:       return "firmware_changed";
     case OpenHvacEventType::RECIPE_CLEARED:         return "recipe_cleared";
+    case OpenHvacEventType::OTA_FAILED:             return "ota_failed";
     default:                                        return "unknown";
   }
 }
@@ -103,6 +105,8 @@ static constexpr const char *FROM_COMMIT       = "from_commit";
 static constexpr const char *FROM_SHA          = "from_sha";
 static constexpr const char *BRAND             = "brand";
 static constexpr const char *WIFI_GATE         = "wifi_gate";
+static constexpr const char *STAGE             = "stage";
+static constexpr const char *PROGRESS_PCT      = "progress_pct";
 }  // namespace event_keys
 
 // Wire default fallback strings, partition labels & diagnostic sentinels
@@ -114,7 +118,6 @@ static constexpr const char *BOOTLOOP_DETECTED = "bootloop_detected";
 static constexpr const char *NOMINAL           = "nominal";
 static constexpr const char *ACTIVE            = "active";
 static constexpr const char *SYNCED            = "synced";
-static constexpr const char *HVAC_ONLINE       = "hvac_online";
 static constexpr const char *BOOL_TRUE         = "true";
 static constexpr const char *BOOL_FALSE        = "false";
 }  // namespace event_defaults
@@ -338,6 +341,21 @@ struct OtaRejectedEvent {
   bool after_reboot{false};  // true when this is the re-send after the reboot that followed the rejection
 };
 
+/**
+ * Emitted when an OTA transfer fails (ESPHome OTA state listener, OTA_ERROR; covers Home Assistant, CLI and web OTA).
+ * Immediate and fire-and-forget: the failure usually kills the connection, so the live event may be lost.
+ * stage: "auth" | "prepare" | "write" | "verify" | "finish" | "unknown" (see ota_failure.h for the mapping from the
+ *        ESPHome OTAResponseTypes error byte, which is all the listener gets)
+ * reason: short snake_case code of that error byte ("flash_write", "md5_mismatch", ...)
+ * progress_pct: the last transfer percentage the listener saw (0..100); only when a transfer had started.
+ */
+struct OtaFailedEvent {
+  FixedText<12> stage{event_defaults::UNKNOWN};
+  FixedText<24> reason{event_defaults::UNKNOWN};
+  uint8_t progress_pct{0};
+  bool has_progress{false};
+};
+
 // Entries a wire payload may hold for an event type, including the two common keys (mac, event). Most events fit in 8;
 // an event type whose worst case is larger specialises this (never drop a documented key to make it fit).
 template <typename T>
@@ -509,6 +527,15 @@ inline void populate_event_payload(const OtaRejectedEvent &e, StaticEventPayload
 }
 
 template <size_t N>
+inline void populate_event_payload(const OtaFailedEvent &e, StaticEventPayload<N> &data) {
+  data.put(event_keys::STAGE, (!e.stage.empty()) ? e.stage.c_str() : event_defaults::UNKNOWN);
+  data.put(event_keys::REASON, (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN);
+  if (e.has_progress) {
+    data.put(event_keys::PROGRESS_PCT, static_cast<uint32_t>(e.progress_pct));
+  }
+}
+
+template <size_t N>
 inline void populate_event_payload(const OtaSlotSwapInitiatedEvent &e, StaticEventPayload<N> &data) {
   data.put(event_keys::FROM_SLOT, (e.from_slot && e.from_slot[0]) ? e.from_slot : event_defaults::SLOT_OTA_0);
   data.put(event_keys::TARGET_SLOT, (e.target_slot && e.target_slot[0]) ? e.target_slot : event_defaults::SLOT_OTA_1);
@@ -599,6 +626,14 @@ inline void populate_event_payload(const OtaRejectedEvent &e, std::map<std::stri
   data[event_keys::FOUND_BRAND] = (!e.found_brand.empty()) ? e.found_brand.c_str() : event_defaults::UNKNOWN;
   data[event_keys::RUNNING_BRAND] = (!e.running_brand.empty()) ? e.running_brand.c_str() : event_defaults::UNKNOWN;
   data[event_keys::AFTER_REBOOT] = e.after_reboot ? event_defaults::BOOL_TRUE : event_defaults::BOOL_FALSE;
+}
+
+inline void populate_event_payload(const OtaFailedEvent &e, std::map<std::string, std::string> &data) {
+  data[event_keys::STAGE] = (!e.stage.empty()) ? e.stage.c_str() : event_defaults::UNKNOWN;
+  data[event_keys::REASON] = (!e.reason.empty()) ? e.reason.c_str() : event_defaults::UNKNOWN;
+  if (e.has_progress) {
+    data[event_keys::PROGRESS_PCT] = std::to_string(e.progress_pct);
+  }
 }
 
 inline void populate_event_payload(const OtaSlotSwapInitiatedEvent &e, std::map<std::string, std::string> &data) {

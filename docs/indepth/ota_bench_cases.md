@@ -28,9 +28,10 @@ The bench never judges the firmware. An analyst reads the bundle and gives PASS,
 
 `ensure_baseline()` reads `[OPENHVAC:SLOTS]` (running brand and version, `other_status`, `other_brand`, `other_sha`; format in
 `telemetry_and_diagnostics.md` 3.5) to decide whether the board already runs A committed with a valid B in the other slot
-(`other_status=bootable`, `other_brand=hisense`), and otherwise pushes B then A. The first `SLOTS` line of a boot has
-`other_status=pending`; the baseline decision waits for the second one (about 3 s after Wi-Fi). The banner's `Other Slot` line is
-not parsed. A trial is visible as `[OPENHVAC:TRIAL]` without a following `[OPENHVAC:COMMIT]`.
+(`other_status=bootable`, `other_brand=hisense`), and otherwise pushes B then A. The other slot is inspected in `setup()`
+(WP-ID-1a), so the one `SLOTS` line of a boot, written at the end of `setup()`, is already settled (`other_status` is never `pending`);
+a second line follows only when the inspection is overwritten (for example `invalid` after a failed swap verify). The banner's
+`Other Slot` line is not parsed. A trial is visible as `[OPENHVAC:TRIAL]` without a following `[OPENHVAC:COMMIT]`.
 
 ## MACHINE CONTRACT (for the recorder)
 
@@ -182,7 +183,8 @@ Expect:
    the cut shows the half-written slot honestly: `other_status` is `invalid` or `empty` (or `bootable` with the new image's identity
    when only its headers were written: the inspection reads headers only), never a verified image.
 4. After the revert call: `[OPENHVAC:SWAP] state=failed reason=image_verify_failed` and HA `slot_swap_refused
-   {image_verify_failed}` within about 3 s; UART shows `Checksum failed`; a second `[OPENHVAC:SLOTS]` follows with `other_status=invalid`.
+   {image_verify_failed}` within about 3 s; UART shows `Checksum failed`; a second `[OPENHVAC:SLOTS]` follows with `other_status=invalid`
+   (the first line, at the end of `setup()`, already showed the half-written slot as the headers read).
 5. The board stays online and on A (no reboot); node `previous_firmware` (snapshot `history.prev_status`) reads `invalid`.
 Not a failure: a loop stall of a few hundred ms during the failed verify (323 ms seen).
 
@@ -226,7 +228,7 @@ Preconditions: baseline.
 End token: `[OPENHVAC:ROLLBACK] reason=reset_during_trial` (on the surviving image, about 4 to 6 s after the fault image starts).
 Max duration: 8 s (plus bench margin).
 Expect:
-1. Fault image boot: `[OPENHVAC:CHANGE] kind=rebuild`, `[OPENHVAC:TRIAL]`, `[OPENHVAC:SLOTS]` (`running_*` = the fault image, `other_status=pending`), then the
+1. Fault image boot: `[OPENHVAC:CHANGE] kind=rebuild`, `[OPENHVAC:TRIAL]`, `[OPENHVAC:SLOTS]` (`running_*` = the fault image, `other_status=bootable`: the other slot holds the baseline A), then the
    console line `[FAULT INJECTION] Executing Profile 1: BOOT_PANIC` and a panic dump (`abort()` / StoreProhibited) at the end of `setup()`, about 1.5 s after boot.
    The lines before the dump may be cut by the panic (the UART ring is not drained).
 2. The bootloader rolls back on that first reset; A boots with reset reason `CRASH / PANIC EXCEPTION`.
@@ -244,7 +246,7 @@ Preconditions: baseline.
 End token: `[OPENHVAC:ROLLBACK] reason=reset_during_trial` (about 20 s after the fault image starts).
 Max duration: 25 s (plus bench margin).
 Expect:
-1. Fault image: CHANGE `rebuild`, TRIAL, SLOTS pending, then at about 12 s uptime `[FAULT INJECTION] Executing Profile 2: TWDT_FREEZE` and silence.
+1. Fault image: CHANGE `rebuild`, TRIAL, SLOTS (`other_status=bootable`), then at about 12 s uptime `[FAULT INJECTION] Executing Profile 2: TWDT_FREEZE` and silence.
 2. About 5 s later the task watchdog panics (reset reason `TASK WATCHDOG`); the bootloader rolls back; A boots.
 3. As R1 item 3 and 4 (`reason=reset_during_trial`: a watchdog reset leaves no managed reason).
 4. End state: A running, other slot `condemned`.
@@ -257,7 +259,7 @@ Preconditions: baseline.
 End token: `[OPENHVAC:ROLLBACK] reason=dram_starvation` (about 33 to 38 s after the fault image starts).
 Max duration: 45 s (plus bench margin).
 Expect:
-1. Fault image: CHANGE `rebuild`, TRIAL, SLOTS pending; at about 3.5 s `[FAULT INJECTION] Executing Profile 3: DRAM_STARVATION`.
+1. Fault image: CHANGE `rebuild`, TRIAL, SLOTS (`other_status=bootable`); at about 3.5 s `[FAULT INJECTION] Executing Profile 3: DRAM_STARVATION`.
 2. At the first probation evaluation (about 30 s) the scorecard shows `[Gate 3] Internal DRAM : FAIL` (measured on byte-addressable internal DRAM, `MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT`; the fault injector leaks with the same caps), `VERDICT: QUALIFICATION FAILED [Low Internal DRAM Headroom]`
    and `ACTION: Marking slot ... invalid and commanding hardware rollback`; the board resets with reason `SOFTWARE REBOOT`.
 3. A boots: `[OPENHVAC:ROLLBACK] ... reason=dram_starvation count=<previous + 1>`; HA `ota_rollback {reason: dram_starvation}` once.
@@ -271,7 +273,7 @@ Preconditions: baseline.
 End token: `[OPENHVAC:ROLLBACK] reason=scheduler_starvation` (about 33 to 38 s after the fault image starts).
 Max duration: 45 s (plus bench margin).
 Expect:
-1. Fault image: CHANGE `rebuild`, TRIAL, SLOTS pending; from about 3.5 s the console repeats `[FAULT INJECTION] Executing Profile 4: SCHEDULER_PEG (Blocking 350ms)`
+1. Fault image: CHANGE `rebuild`, TRIAL, SLOTS (`other_status=bootable`); from about 3.5 s the console repeats `[FAULT INJECTION] Executing Profile 4: SCHEDULER_PEG (Blocking 350ms)`
    about three times a second.
 2. At about 30 s the scorecard shows `[Gate 2] Loop Scheduler : FAIL (Max latency: 3xx ms >= 250 ms ceiling)`, `QUALIFICATION FAILED [Main Loop Starvation ...]`,
    then a software reset.
@@ -286,7 +288,7 @@ reports a scan that lists the own SSID).
 End token: `[OPENHVAC:ROLLBACK] reason=wifi_cannot_associate` (about 305 to 310 s after the fault image starts).
 Max duration: 340 s (plus bench margin).
 Expect:
-1. Fault image: CHANGE `rebuild`, TRIAL, SLOTS pending. At 30 s the first scorecard shows `[Gate 5] Wi-Fi Link : WAIT (wifi_cannot_associate | APs seen: 3, own SSID seen: yes, last reason: 0)`;
+1. Fault image: CHANGE `rebuild`, TRIAL, SLOTS (`other_status=bootable`). At 30 s the first scorecard shows `[Gate 5] Wi-Fi Link : WAIT (wifi_cannot_associate | APs seen: 3, own SSID seen: yes, last reason: 0)`;
    the image stays on trial, no commit and no rollback before 300 s (`ACTION: Non-critical failure; remaining in extended probation`); a one-line
    `[OTA] Probation waiting` status about every 60 s. The board is really online: the console, TCP and HA stay connected, `[OPENHVAC:WIFI_ONLINE]` is present.
 2. At about 300 to 305 s: `[Gate 5] ... FAIL`, `VERDICT: QUALIFICATION FAILED [Wi-Fi Cannot Associate (own SSID visible)]`, software reset.
@@ -330,11 +332,12 @@ The analyst treats these as normal. Source: `checkpoint.md` unless noted.
 
 From `checkpoint.md`, "Event audit findings still open":
 
-1. Flush order puts `flash_stability_sealed` before `ota_trial_started`.
-2. `bus_connected` is sent twice per boot (`hvac_online`, `active`).
-3. The debouncer marks a state emitted even when it was not delivered.
-4. HA has no handler for `ota_rejected`, `power_fault_triggered` and `power_fault_cleared`.
-5. Reason values are not enumerated in `contract/ha_contract.json`.
+1. ~~Flush order puts `flash_stability_sealed` before `ota_trial_started`.~~ Fixed in WP-ID-1a (chronological order; expect
+   `ota_trial_started` before `flash_stability_sealed` whenever both were pending).
+2. ~~`bus_connected` is sent twice per boot.~~ Fixed in WP-ID-1a: one `bus_connected` (`reason=active`) per boot and transition.
+3. ~~The debouncer marks a state emitted even when it was not delivered.~~ Fixed in WP-ID-1a (undelivered states are retried).
+4. HA has no handler for `ota_rejected`, `power_fault_triggered`, `power_fault_cleared` and the new `ota_failed`.
+5. ~~Reason values are not enumerated in `contract/ha_contract.json`.~~ Fixed in WP-ID-1a (`values` lists plus a drift test).
 
 Also known: a power cut before an `ota_rollback` is delivered loses that event (the rollback stays visible as `firmware_changed
-kind=rollback`); the `history` telemetry reads `pending` for about 3 s after boot.
+kind=rollback`). The `history` telemetry no longer reads `pending` after boot (the other slot is inspected in `setup()`).

@@ -6,6 +6,7 @@ C++/YAML text with regex; each diff function returns human-readable mismatches (
 import json
 import os
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -188,6 +189,229 @@ def diff_events(contract, events_h, events_cpp):
 
 
 # ---------------------------------------------------------------------------
+# Enumerated values ("values" lists)
+# ---------------------------------------------------------------------------
+# The contract lists every value an enumerated string key can carry, per event and per telemetry slice, so the Home
+# Assistant side can map them (labels, translations, "unknown value" handling) without reading firmware. The firmware
+# keeps those strings as literals in a handful of producer functions. The drift test below reads those functions from
+# the C++ text and fails when a literal is missing from the contract list.
+#
+# Why text extraction and not an exported C++ table: the producers are scattered (switch statements, struct defaults,
+# assignments on three modules) and a table would have to be wired into every one of them to stay honest; extraction
+# from a named function body needs no firmware change, and the registry below is checked for staleness (a producer that
+# yields nothing fails the test), so a rename cannot silently turn the check off. A second, registry-free net scans all
+# firmware sources for literals assigned to the enumerated key names, so a new producer in an unlisted file is caught
+# too.
+
+LIFECYCLE = CORE / "modules" / "lifecycle"
+OTA_SLOT_MANAGER_CPP = LIFECYCLE / "ota_slot_manager.cpp"
+OTA_FAILURE_H = LIFECYCLE / "ota_failure.h"
+SYSTEM_LIFECYCLE_CPP = LIFECYCLE / "system_lifecycle.cpp"
+SYSTEM_EVALUATOR_CPP = LIFECYCLE / "system_evaluator.cpp"
+WIFI_GATE_CPP = LIFECYCLE / "wifi_gate.cpp"
+FIRMWARE_HISTORY_CPP = LIFECYCLE / "firmware_history.cpp"
+PARTITION_INSPECTOR_H = LIFECYCLE / "partition_inspector.h"
+BUS_MONITOR_CPP = CORE / "modules" / "hvac" / "bus_monitor.cpp"
+BUS_MONITOR_H = CORE / "modules" / "hvac" / "bus_monitor.h"
+POWER_MONITOR_H = CORE / "modules" / "power" / "power_monitor.h"
+OPENHVAC_CORE_CPP = CORE / "openhvac_core.cpp"
+
+_LITERAL = r'"([^"\\]*)"'
+
+
+def function_body(text, name):
+    """Text of the function `name` (from its `{` to the matching `}`), or '' when it is not defined in `text`."""
+    for m in re.finditer(r"\b%s\s*\([^;{]*\)\s*(?:const\s*)?\{" % re.escape(name), text):
+        depth, i = 0, m.end() - 1
+        while i < len(text):
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[m.end():i]
+            i += 1
+    return ""
+
+
+def fn_literals(path, name, position=None):
+    """String literals returned by function `name`; with `position`, only that element of a `{"a", "b"}` return."""
+    body = function_body(_read(path), name)
+    if position is None:
+        # `return "x";` plus the arms of a ternary (`cond ? "x" : "y"`, `cond ? nullptr : "y"`)
+        arms = re.findall(r"[?:]\s*" + _LITERAL, body)
+        return {v for v in re.findall(r"return\s+" + _LITERAL, body) + arms if v}
+    out = set()
+    for m in re.finditer(r"return\s*\{([^;]*)\};", body):
+        items = re.findall(_LITERAL, m.group(1))
+        if len(items) > position:
+            out.add(items[position])
+    return out
+
+
+def assigned_literals(path, field_regex):
+    """Literals assigned to / default-initialised on a field matching `field_regex` (`x = "lit"` or `x{"lit"}`)."""
+    return {v for v in re.findall(r"(?:%s)\s*(?:=|\{)\s*%s" % (field_regex, _LITERAL), _read(path)) if v}
+
+
+def regex_literals(path, pattern):
+    return set(re.findall(pattern, _read(path)))
+
+
+def wifi_gate_seal_reasons():
+    """Wi-Fi gate verdict strings that can seal an image: wifi_gate_allows_commit()'s verdicts, mapped to their wire name."""
+    text = _read(WIFI_GATE_CPP)
+    names = dict(re.findall(r"case WifiGateVerdict::(\w+):\s*return " + _LITERAL, function_body(text, "wifi_gate_verdict_to_str")))
+    commit = set(re.findall(r"WifiGateVerdict::(\w+)", function_body(text, "wifi_gate_allows_commit")))
+    return {names[n] for n in commit if n in names}
+
+
+SLOTS = {"ota_0", "ota_1"}
+
+
+def producer_registry():
+    """{("event"|"telemetry", type_or_slice, key): [callable returning the set of literals the firmware can produce]}."""
+    # rollback_reason_for_boot() returns "reset_during_trial" as the arm of a ternary (picked up by fn_literals)
+    rollback_all = lambda: (fn_literals(OTA_SLOT_MANAGER_CPP, "qualification_failure_to_rollback_cause")
+                            | fn_literals(OTA_SLOT_MANAGER_CPP, "reset_reason_to_rollback_cause")
+                            | fn_literals(OTA_SLOT_MANAGER_CPP, "rollback_reason_for_boot"))
+    seal = lambda: (assigned_literals(SYSTEM_LIFECYCLE_CPP, "seal_reason_")
+                    | regex_literals(SYSTEM_LIFECYCLE_CPP, r'wifi_component_ready \? "(\w+)"')
+                    | wifi_gate_seal_reasons())
+    gate = lambda: fn_literals(WIFI_GATE_CPP, "wifi_gate_verdict_to_str")
+    swap = lambda: (assigned_literals(OTA_SLOT_MANAGER_CPP, "swap_failure_reason_")
+                    | fn_literals(OTA_SLOT_MANAGER_CPP, "slot_swap_refusal_reason"))
+    bus_state = lambda: fn_literals(BUS_MONITOR_CPP, "bus_state_to_key")
+    # BusMonitor::get_link_event(): the reason is the state key, except SYNCED_ACTIVE -> "active" and NOISY_OR_BAUD_FAULT
+    # -> "framing_fault" (both assigned literally below), so "synced" and "noisy" are never a reason
+    bus_reason = lambda: ((bus_state() - {"synced", "noisy"})
+                          | assigned_literals(BUS_MONITOR_CPP, r"disconnect_reason_|\breason")
+                          | assigned_literals(BUS_MONITOR_H, "disconnect_reason_"))
+    bus_event_status = lambda: bus_state() | assigned_literals(BUS_MONITOR_CPP, "status_str")
+    power_rail = lambda: fn_literals(POWER_MONITOR_H, "power_rail_state_to_str")
+    power_status = lambda: fn_literals(SYSTEM_EVALUATOR_CPP, "evaluate_power_verdict")
+    change_kinds = lambda: fn_literals(FIRMWARE_HISTORY_CPP, "firmware_change_kind_str")
+    reset_brief = lambda: fn_literals(SYSTEM_LIFECYCLE_CPP, "reset_reason_text", 0)
+    ota_stage = lambda: fn_literals(OTA_FAILURE_H, "classify_ota_error", 0)
+    ota_reason = lambda: fn_literals(OTA_FAILURE_H, "classify_ota_error", 1)
+    flash_status = lambda: fn_literals(SYSTEM_EVALUATOR_CPP, "evaluate_flash_verdict", 0)
+    fail_reason = lambda: (fn_literals(SYSTEM_EVALUATOR_CPP, "evaluate_flash_verdict", 1)
+                           | regex_literals(SYSTEM_EVALUATOR_CPP, r': "(ota_rollback_triggered)"') | rollback_all())
+    prev_status = lambda: fn_literals(FIRMWARE_HISTORY_CPP, "other_slot_status_str") - {"pending"}
+    reject_codes = lambda: regex_literals(PARTITION_INSPECTOR_H, r"REJECT_CODE_\w+\s*=\s*" + _LITERAL)
+    recipe_src = lambda: set(re.findall(_LITERAL, function_body(_read(BUS_MONITOR_H), "get_recipe_source")))
+    identity = lambda: fn_literals(SYSTEM_EVALUATOR_CPP, "evaluate_identity_verdict")
+
+    reg = {
+        ("event", "ota_rollback", "reason"): [rollback_all],
+        ("event", "flash_stability_sealed", "reason"): [seal],
+        ("event", "flash_stability_sealed", "wifi_gate"): [gate],
+        ("event", "safe_recovery_entered", "reset_reason"): [reset_brief],
+        ("event", "slot_swap_refused", "reason"): [swap],
+        ("event", "power_fault_triggered", "reason"): [power_rail],
+        ("event", "power_fault_cleared", "reason"): [power_rail],
+        ("event", "bus_connected", "reason"): [bus_reason],
+        ("event", "bus_disconnected", "reason"): [bus_reason],
+        ("event", "bus_connected", "bus_status"): [bus_event_status],
+        ("event", "bus_disconnected", "bus_status"): [bus_event_status],
+        ("event", "ota_rejected", "reason"): [reject_codes],
+        ("event", "firmware_changed", "kind"): [change_kinds],
+        ("event", "recipe_cleared", "reason"): [lambda: assigned_literals(OPENHVAC_CORE_CPP, r"evt\.reason")],
+        ("event", "ota_failed", "stage"): [ota_stage],
+        ("event", "ota_failed", "reason"): [ota_reason],
+        ("telemetry", "static", "identity_status"): [identity],
+        ("telemetry", "static", "reset_reason"): [reset_brief],
+        ("telemetry", "system", "reset_reason"): [reset_brief],
+        ("telemetry", "live", "bus_status"): [bus_state],
+        ("telemetry", "bus", "bus_status"): [bus_state],
+        ("telemetry", "live", "power_status"): [power_status],
+        ("telemetry", "power", "power_status"): [power_status],
+        ("telemetry", "live", "recipe_src"): [recipe_src],
+        ("telemetry", "bus", "recipe_src"): [recipe_src],
+        ("telemetry", "ota", "flash_status"): [flash_status],
+        ("telemetry", "ota", "fail_reason"): [fail_reason],
+        ("telemetry", "ota", "seal_reason"): [seal],
+        ("telemetry", "ota", "wifi_gate"): [gate],
+        ("telemetry", "history", "prev_status"): [prev_status],
+        ("telemetry", "history", "last_change"): [change_kinds],
+    }
+    return reg
+
+
+def contract_values(contract, kind, name, key):
+    section = contract["events"]["types"] if kind == "event" else contract["telemetry"]
+    return section.get(name, {}).get("values", {}).get(key)
+
+
+def diff_values(contract):
+    """Every producer literal must be in the contract's list; every values entry must name a real key."""
+    out = []
+    for (kind, name, key), producers in sorted(producer_registry().items()):
+        listed = contract_values(contract, kind, name, key)
+        if listed is None:
+            out.append(f"{kind} {name}.{key}: no values list in the contract")
+            continue
+        for producer in producers:
+            found = producer()
+            if not found:
+                out.append(f"{kind} {name}.{key}: the firmware producer registry found no literals (stale registry entry?)")
+            out += [f"{kind} {name}.{key}: firmware can produce '{v}' but the contract values list lacks it"
+                    for v in sorted(found - set(listed))]
+    return out
+
+
+# Names whose literal assignments are scanned across ALL firmware sources (the registry-free net).
+ENUM_FIELDS = ("reason", "kind", "stage", "seal_reason", "fail_reason", "flash_status", "bus_status", "power_status",
+               "identity_status")
+
+
+def all_contract_values(contract, field):
+    values = set()
+    for t in contract["events"]["types"].values():
+        values |= set(t.get("values", {}).get(field, []))
+    for s in contract["telemetry"].values():
+        values |= set(s.get("values", {}).get(field, []))
+    return values
+
+
+def scan_assigned_literals(sources):
+    """{field: {literal: first file}} for `field = "lit"` / `field{"lit"}` / `field_ = "lit"` in the given C++ files."""
+    pattern = re.compile(r"(?<![\w])(%s)_?\s*(?:=|\{)\s*%s" % ("|".join(ENUM_FIELDS), _LITERAL))
+    found = {}
+    for path in sources:
+        for field, literal in pattern.findall(_read(path)):
+            if not literal:
+                continue  # "" means "not set yet" (empty values are omitted on the wire)
+            found.setdefault(field, {}).setdefault(literal, Path(path).name)
+    return found
+
+
+def diff_assigned_literals(contract, sources):
+    out = []
+    for field, literals in sorted(scan_assigned_literals(sources).items()):
+        listed = all_contract_values(contract, field)
+        out += [f"{where}: literal '{lit}' is assigned to '{field}' but no contract values list for '{field}' has it"
+                for lit, where in sorted(literals.items()) if lit not in listed]
+    return out
+
+
+def diff_values_structure(contract):
+    out = []
+    for kind, section in (("event", contract["events"]["types"]), ("telemetry", contract["telemetry"])):
+        for name, entry in section.items():
+            for key, listed in entry.get("values", {}).items():
+                if key not in entry["keys"]:
+                    out.append(f"{kind} {name}: values list for '{key}', which is not one of its keys")
+                if not listed or len(set(listed)) != len(listed):
+                    out.append(f"{kind} {name}.{key}: values list is empty or has duplicates")
+    return out
+
+
+def firmware_sources():
+    return sorted(p for p in CORE.rglob("*") if p.suffix in (".h", ".cpp"))
+
+
+# ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
 
@@ -230,6 +454,28 @@ class TestHaContract(unittest.TestCase):
         self.assertIn("contract_version", self.contract["telemetry"]["static"]["keys"])
         self.assertIn("HA_CONTRACT_VERSION", _read(TELEMETRY_CPP))
 
+    def test_values_lists_cover_every_firmware_producer(self):
+        self.assertEqual(diff_values(self.contract), [])
+
+    def test_no_firmware_literal_for_an_enumerated_key_is_missing_anywhere(self):
+        self.assertEqual(diff_assigned_literals(self.contract, firmware_sources()), [])
+
+    def test_values_lists_are_well_formed(self):
+        self.assertEqual(diff_values_structure(self.contract), [])
+
+    def test_contract_values_the_handoffs_rely_on(self):
+        """Values HA acts on by name; each was once missing or added late (image_verify_failed slipped through)."""
+        refused = contract_values(self.contract, "event", "slot_swap_refused", "reason")
+        self.assertEqual(sorted(refused), ["image_verify_failed", "inactive_slot_invalid", "trial_active"])
+        self.assertIn("ota_failed", self.contract["events"]["types"])
+        self.assertEqual(contract_values(self.contract, "event", "ota_failed", "stage"),
+                         ["auth", "prepare", "write", "verify", "finish", "unknown"])
+        # prev_status is never `pending` on the wire after setup() (the other slot is inspected before the banner)
+        self.assertNotIn("pending", contract_values(self.contract, "telemetry", "history", "prev_status"))
+        self.assertEqual(contract_values(self.contract, "event", "bus_connected", "reason"),
+                         contract_values(self.contract, "event", "bus_disconnected", "reason"))
+        self.assertNotIn("hvac_online", contract_values(self.contract, "event", "bus_connected", "reason"))
+
     # -- the checks must actually catch drift ---------------------------------
 
     def test_detects_renamed_service(self):
@@ -247,6 +493,40 @@ class TestHaContract(unittest.TestCase):
     def test_detects_new_event_key(self):
         drifted = _read(EVENTS_H).replace("data.put(event_keys::SLOT, (!e.active_slot", "data.put(event_keys::MAC, 1);\n  data.put(event_keys::SLOT, (!e.active_slot", 1)
         self.assertTrue(any("event[flash_stability_sealed]" in d for d in diff_events(self.contract, drifted, _read(EVENTS_CPP))))
+
+    def test_detects_a_missing_value_in_a_list(self):
+        drifted = json.loads(json.dumps(self.contract))
+        drifted["events"]["types"]["slot_swap_refused"]["values"]["reason"].remove("image_verify_failed")
+        self.assertTrue(any("image_verify_failed" in d for d in diff_values(drifted)))
+
+    def test_detects_a_missing_values_list(self):
+        drifted = json.loads(json.dumps(self.contract))
+        del drifted["telemetry"]["ota"]["values"]["flash_status"]
+        self.assertTrue(any("ota.flash_status" in d and "no values list" in d for d in diff_values(drifted)))
+
+    def test_detects_a_new_literal_in_a_registered_producer(self):
+        text = _read(OTA_SLOT_MANAGER_CPP).replace('return "stack_headroom_low";', 'return "zzz_new_cause";', 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "ota_slot_manager.cpp"
+            fake.write_text(text, encoding="utf-8")
+            produced = fn_literals(fake, "qualification_failure_to_rollback_cause")
+            self.assertIn("zzz_new_cause", produced)
+            listed = set(contract_values(self.contract, "event", "ota_rollback", "reason"))
+            self.assertEqual(produced - listed, {"zzz_new_cause"})
+
+    def test_detects_a_new_assigned_literal_anywhere(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "some_new_module.cpp"
+            fake.write_text('void f(Evt &evt) {\n  evt.reason = "zzz_unlisted";\n  evt.kind = "update";\n}\n', encoding="utf-8")
+            diff = diff_assigned_literals(self.contract, [fake])
+            self.assertEqual(len(diff), 1)
+            self.assertIn("zzz_unlisted", diff[0])
+
+    def test_function_body_extraction_finds_the_producers(self):
+        self.assertIn("reset_during_trial", _read(OTA_SLOT_MANAGER_CPP))
+        self.assertEqual(fn_literals(OTA_FAILURE_H, "classify_ota_error", 0),
+                         {"auth", "prepare", "write", "verify", "finish", "unknown"})
+        self.assertEqual(fn_literals(WIFI_GATE_CPP, "no_such_function"), set())
 
 
 class TestHaIntegration(unittest.TestCase):

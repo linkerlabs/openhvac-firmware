@@ -79,8 +79,9 @@ class OpenHVACCore : public Component {
   void detect_firmware_change();
   void on_image_committed();
   void dispatch_boot_verdicts();
-  void tick_other_slot_inspection(uint32_t now);
-  // [OPENHVAC:SLOTS] once the other slot's inspection exists and again whenever it is overwritten.
+  // Headers-only inspection of the other OTA slot, once, in setup() before the banner.
+  void inspect_other_slot();
+  // [OPENHVAC:SLOTS]: first line at the end of setup() (settled), again whenever the kept inspection is overwritten.
   void tick_slots_token();
   void emit_slots_token();
   void tick_health_telemetry(uint32_t now);
@@ -117,8 +118,6 @@ class OpenHVACCore : public Component {
   FirmwareChange boot_change_{};
   bool recipe_cleared_{false};       // this boot's image commit erased a saved recipe of another brand
   bool wifi_observer_installed_{false};  // Wi-Fi gate evidence subscriptions (retried from loop() until in place)
-  uint32_t wifi_connected_ms_{0};
-  bool other_slot_scan_done_{false};
   uint32_t slots_token_gen_{0};      // OtaSlotManager::other_slot_generation() last announced (0 = none yet)
 };
 

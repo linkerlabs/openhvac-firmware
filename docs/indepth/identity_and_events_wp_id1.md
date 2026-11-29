@@ -468,6 +468,22 @@ drop its `history` re-poll early) or inside WP-ID-1. Decide at the start of the 
 ### 12.6 Implementation order additions (extend §9) and tests (extend §10, §11)
 - Standalone, before or with step 1 (small, no contract change): chronological flush order (§12.4), one `bus_connected` per
   transition, `setup()` inspection (§12.2), `ota_failed`, contract `values` lists plus the drift test.
+  **DONE 2026-11-29 as WP-ID-1a (uncommitted, contract_version stays 1):**
+  - [x] chronological flush order (rollback, safe_recovery_entered, firmware_changed, trial_started, profile_mismatch,
+    ota_rejected, flash_stability_sealed, recipe_cleared; `device_boot` joins the front in 1b); checked delivery unchanged.
+  - [x] one `bus_connected` per transition: single source (the bus state machine), surviving `reason=active`; the debouncer no
+    longer marks an undelivered state as emitted (checked delivery, retry at the cooldown, newest state wins).
+  - [x] other slot inspected in `setup()` before the banner; `tick_other_slot_inspection` and `OTHER_SLOT_SCAN_DELAY_MS`
+    deleted; `[OPENHVAC:SLOTS]` is one settled line at the end of `setup()`; `detect_firmware_change` shares the read.
+  - [x] `ota_failed` event + `[OPENHVAC:OTA] state=failed` token (stages: `auth`, `prepare`, `write`, `verify`, `finish`,
+    `unknown`; see `ota_failure.h` for what ESPHome's single error byte can tell).
+  - [x] contract `values` lists (events and slices) + drift tests in `tests/test_ha_contract.py` (registry of producer
+    functions plus a registry-free scan of every literal assigned to an enumerated key). `image_verify_failed` is listed.
+  Spec corrections found on the way: the spec's `ota_failed.stage` values `write` / `verify` / `finish` are not all separable
+  (ESPHome has one error byte, and `0xFF` also means "client lost"); `auth`, `prepare` and `unknown` were added. The spec's
+  "state-change events are fire-and-forget" no longer holds for `bus_*` and `power_fault_*`: the debouncer now retries an
+  undelivered state (cheap: no payload is built while no route exists), so Home Assistant learns the current bus state when
+  it subscribes.
 - With step 5: `device_boot` additions (§12.3) via the checked path, `trial_extended`, `KvPayload<48>`.
 - Tests: flush order with sealed and trial_started both pending; `device_boot` re-armed on every connect edge and retried until
   delivered; `prev_status` never `pending` after setup; banner shows the inspected slot; `trial_extended` fires once at 30 s

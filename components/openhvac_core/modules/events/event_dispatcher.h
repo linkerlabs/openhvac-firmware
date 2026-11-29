@@ -58,6 +58,8 @@ class EventDispatcher {
   void dispatch_firmware_changed(const FirmwareChangedEvent &evt);
   // A saved recipe of another brand was erased at the image commit. Latched until Home Assistant connects.
   void dispatch_recipe_cleared(const RecipeClearedEvent &evt);
+  // Immediate, fire-and-forget: an OTA transfer failed (from the ESPHome OTA state listener, OTA_ERROR).
+  void dispatch_ota_failed(const OtaFailedEvent &evt);
   void dispatch_power_fault(const PowerFaultEvent &evt, uint32_t now = 0);
   void dispatch_bus_link(const BusLinkEvent &evt, uint32_t now = 0);
 
@@ -98,6 +100,11 @@ class EventDispatcher {
   // True when an API client is connected. It does NOT imply the client subscribed to HA actions;
   // delivery is confirmed only by emit_event() returning true.
   bool is_api_connected() const;
+  // True when an emit can reach anything (injected sink or a connected API client).
+  bool has_event_route() const;
+  // Debounced state events: true when delivered (false keeps the state pending in its debouncer, see EgressDebouncer).
+  bool emit_power_fault(const PowerFaultEvent &e);
+  bool emit_bus_link(const BusLinkEvent &e);
 
   // Retry spacing for latched events whose delivery failed (client connected, not yet subscribed).
   static constexpr uint32_t FLUSH_RETRY_MS = 500;

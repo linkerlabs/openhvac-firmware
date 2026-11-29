@@ -117,6 +117,33 @@ Restore point for the next agent session.
 
 **Next steps:** see section 7 (in order). Repo state: `git worktree list` shows only main at `b707310`; no agents running.
 
+**WP-ID-1a (2026-11-29, Sonnet worktree, UNCOMMITTED, contract_version stays 1; tests green: 344 C++ / 3063 asserts, 170 Python):**
+- Chronological flush order (`EventDispatcher::on_client_connected`): rollback, safe_recovery_entered, firmware_changed,
+  trial_started, profile_mismatch, ota_rejected, flash_stability_sealed, recipe_cleared; checked delivery unchanged.
+- One `bus_connected` per transition: the `hvac_online` callback no longer feeds the debouncer (banner only); surviving reason
+  `active`. `EgressDebouncer` is checked: an undelivered state is not marked emitted, stays pending and is retried per cooldown
+  (newest state wins; no payload built while no route exists). Side effect: the boot-time nominal `power_fault_cleared` now reaches HA
+  at first subscribe. `event_defaults::HVAC_ONLINE` removed.
+- Other slot inspected in `setup()` (`OpenHVACCore::inspect_other_slot`, before `detect_firmware_change` and the banner, logs its
+  duration in us); `tick_other_slot_inspection`, `OTHER_SLOT_SCAN_DELAY_MS`, `wifi_connected_ms_` deleted;
+  `read_other_slot_identity` now reads the kept inspection (one flash read); `[OPENHVAC:SLOTS]` is one settled line at the end of
+  `setup()`. A literal NUL byte in `ota_slot_manager.cpp` (`'\0'`) was fixed on the way.
+- `ota_failed` event + `[OPENHVAC:OTA] state=failed stage reason progress_pct`: stages `auth|prepare|write|verify|finish|unknown`
+  from ESPHome's single `OTA_ERROR` byte (`modules/lifecycle/ota_failure.h`); `0xFF` also means "client lost / timeout" and every
+  web_server failure.
+- `contract/ha_contract.json` `values` lists (events + slices) and drift tests in `tests/test_ha_contract.py` (producer registry from
+  C++ function bodies + a registry-free scan of every literal assigned to an enumerated key; mutation tests included).
+- Files: `egress_debouncer.h`, `event_dispatcher.{h,cpp}`, `openhvac_events.h`, `ota_slot_manager.{h,cpp}`, `ota_failure.h` (NEW, must
+  be added), `firmware_history.h`, `lifecycle_tokens.h`, `openhvac_core.{h,cpp}`, `ha_contract.json`, tests (`test_event_dispatcher`,
+  `test_boot_banner`, `test_firmware_history`, `test_lifecycle_tokens`, `test_ha_contract.py`), docs (`events_and_status_led`,
+  `system_lifecycle_and_ota`, `telemetry_and_diagnostics`, `ha_interface_reference`, `ota_bench_cases`, `identity_and_events_wp_id1` 12.6).
+  HA handoff: addendum 2026-11-29 appended to `ha-openhvac/docs/identity_and_events_handoff.md` (docs only, uncommitted there).
+- Mitsubishi build from the worktree (UNOFFICIAL, lands in main `dist/`): RAM 67400 B (37.3%), Flash 1040419 B (51.2%).
+- Board to check: boot log line `Other OTA slot inspected (headers only) in N us`; one `SLOTS` line per boot with a real
+  `other_status`; one `bus_connected reason=active`; `ota_trial_started` before `flash_stability_sealed` on a late subscribe;
+  interrupted OTA gives `[OPENHVAC:OTA] state=failed` on the console.
+- Next: WP-ID-1b (device_boot, boot_id, FieldSink/KvPayload, renames, contract_version 2).
+
 ## 1. Read first
 `AGENTS.md` (local, gitignored), this file, then `docs/indepth/architecture_audit_status.md` (findings register + roadmap).
 

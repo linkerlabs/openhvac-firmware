@@ -10,6 +10,7 @@
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/lifecycle/firmware_history.h"
 #include "modules/lifecycle/boot_qualifier.h"
+#include "modules/lifecycle/ota_slot_manager.h"
 #include "modules/utils/system_health.h"
 
 #include <cstdio>
@@ -266,7 +267,8 @@ TEST_CASE(test_banner_health_compact_line_is_stable) {
 TEST_CASE(test_banner_shows_firmware_change_and_other_slot_lines) {
   BannerFixture f;
 
-  // Defaults: nothing changed, other slot not inspected yet
+  // Defaults: nothing changed; the bare snapshot type is "not inspected" (never the case on the device after setup(),
+  // see test_banner_shows_the_slot_inspected_in_setup)
   std::string out = tcp_dump(f);
   CHECK(contains(out, " Active Boot Slot : ota_0\r\n Firmware Change  : none\r\n Other Slot       : ? inspection pending (headers only)\r\n"));
 
@@ -299,6 +301,41 @@ TEST_CASE(test_banner_shows_firmware_change_and_other_slot_lines) {
   openhvac_test::clear_diag_capture();
   BootBanner::dump(snap, &diag);
   CHECK(contains(openhvac_test::get_diag_sent_text(), " Firmware Change  : first install\r\n"));
+}
+
+// WP-ID-1a: setup() inspects the other slot (OtaSlotManager::inspect_inactive_slot, headers only) before the banner, so the
+// snapshot the core hands to the banner carries the real slot and the banner never prints "inspection pending".
+static SlotInspectionResult inspector_for_banner() {
+  SlotInspectionResult r;
+  r.inactive_slot = "ota_1";
+  r.is_safe_to_boot = true;
+  r.found_brand = "mitsubishi";
+  r.desc_version = "0.1.0-alpha.6";
+  r.desc_commit = "c71e371";
+  r.short_sha = "50b7150d00000000";
+  return r;
+}
+
+TEST_CASE(test_banner_shows_the_slot_inspected_in_setup) {
+  BannerFixture f;
+  OtaSlotManager ota;
+  ota.set_slot_inspector(&inspector_for_banner);
+
+  // Before setup() has inspected: pending (only possible before the banner)
+  CHECK(ota.get_other_slot_info().status == OtherSlotStatus::PENDING);
+
+  // What OpenHVACCore::inspect_other_slot() does before the banner, and what snapshot() then reads
+  ota.inspect_inactive_slot();
+  PlatformSnapshot snap = f.snap();
+  snap.history.other_slot = ota.get_other_slot_info();
+  CHECK(snap.history.other_slot.status == OtherSlotStatus::BOOTABLE);
+
+  DiagServer diag;
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump(snap, &diag);
+  const std::string out = openhvac_test::get_diag_sent_text();
+  CHECK(contains(out, " Other Slot       : ota_1 bootable mitsubishi 0.1.0-alpha.6 (c71e371) [50b7150d] (headers only)\r\n"));
+  CHECK_FALSE(contains(out, "inspection pending"));
 }
 
 // WP-OTA-2 (4c): values that are measured after the first banner print read "pending", never a misleading 0.

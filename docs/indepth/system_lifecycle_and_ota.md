@@ -299,6 +299,20 @@ Limits: the OTA client already received a success response, so the device simply
 `ota_rejected` is the signal. The event is sent best effort before the reboot and is lost if the API client is not
 connected.
 
+**`OTA_ERROR` -> `ota_failed` (WP-ID-1a).** The same listener also handles `OTA_IN_PROGRESS` (it remembers the last
+percentage, because ESPHome reports progress 0.0 together with an error) and `OTA_ERROR`. On an error it builds one
+`OtaFailedEvent` (`stage`, `reason`, `[progress_pct]`) from the single error byte ESPHome passes (an `OTAResponseTypes`
+value, 2026.10.2 `components/ota/ota_backend.h`) and sends it through the dispatcher as an immediate, fire-and-forget event, plus the
+console token `[OPENHVAC:OTA] state=failed stage=... reason=... progress_pct=...`. What the listener can distinguish:
+`auth` (wrong password), `prepare` (header, space, partition, type or encryption checks before the first byte), `write`
+(flash write error), `verify` (inside `end()`: MD5, signature, downgrade, partition table / bootloader verify), `finish`
+(`end()` or table / bootloader update failed) and `unknown` (`0xFF`). There is no separate write-versus-verify notification;
+`0xFF` is also what the native OTA reports when the CLIENT stops sending or the socket times out mid-transfer, and what every
+web_server upload failure maps to, so a lost connection and an internal error are indistinguishable (the percentage shows how
+far it got). The connection usually dies with the transfer, so the live event may never arrive; HA should treat it as
+informational and rely on the next `device_boot` / state read. Stack: one ~45-byte event on the loop task inside the OTA handler,
+no local buffer beyond the one 224-byte token line. Mapping and test: `modules/lifecycle/ota_failure.h`, `test_lifecycle_tokens.cpp`.
+
 `resolve_inactive_slot_status()` turns the result into `Ready for Swap` (headers valid, not condemned), `Empty / Unwritten`,
 `Condemned ...` or the specific rejection text.
 
@@ -309,12 +323,15 @@ The inactive slot only changes through an OTA, and an OTA reboots, so `OtaSlotMa
 
 | Caller | When | Cost |
 | :--- | :--- | :--- |
-| `OpenHVACCore::tick_other_slot_inspection` | one shot, 3 s after the Wi-Fi RF sample (`OTHER_SLOT_SCAN_DELAY_MS`; was 30 s while the inspection was a 280 ms full verify) | headers only: a few flash reads, no hashing |
-| `detect_firmware_change` | at boot, only when the running image is new to the history (see 3.5) | headers only (app descriptor + 80-byte OpenHVAC descriptor), a few hundred bytes of stack, no `esp_image_verify` |
+| `OpenHVACCore::inspect_other_slot` | `setup()`, after `wire_subsystems()` and before `detect_firmware_change()` and the banner (WP-ID-1a; was a 3 s tick after the Wi-Fi RF sample, and 30 s before that) | headers only: otadata state, app descriptor, 80-byte OpenHVAC descriptor; no hashing. One `SlotInspectionResult` (~400 B) plus the inspector frame (256 B app descriptor, 80 B OpenHVAC descriptor) on the 8 KB loop task. The elapsed time is logged at every boot (`Other OTA slot inspected (headers only) in N us`); a handful of `esp_partition_read` calls, expected well under a millisecond |
+| `detect_firmware_change` | at boot, only when the running image is new to the history (see 3.5) | no flash read of its own any more: `read_other_slot_identity()` reads the boot's kept inspection from the row above |
 | `is_swap_ready()`, `execute_safe_slot_swap()`, slot getters | when the user asks; they inspect now if still pending | one headers-only inspection if not done yet; the swap itself then verifies the image inside `esp_ota_set_boot_partition()` |
 | OTA-completed guard | after an OTA | headers-only, never cached |
 
-Until the first inspection the other slot reports `pending`. The result is exposed as `OtherSlotInfo` (fixed char arrays:
+The status is `pending` only before `setup()` has run the inspection, so on the device it is never `pending` once the banner
+prints: the banner shows the real `Other Slot` line, `[OPENHVAC:SLOTS]` is one settled line at the end of `setup()` (it is
+emitted again only when the kept inspection is overwritten, for example `invalid` after a failed swap verify), and the `history`
+slice never reports `prev_status: pending` (Home Assistant can drop its `history` re-poll). The result is exposed as `OtherSlotInfo` (fixed char arrays:
 slot label, status `pending | bootable | empty | invalid | condemned`, and brand, version, commit, build time, official flag
 when an OpenHVAC descriptor was read) through `PlatformSnapshot::history` into the `history` telemetry subpath and the boot
 banner. A condemned slot is still reported with its brand details (its headers are read; it is just never safe to boot): after a
@@ -551,7 +568,7 @@ the `ota` / `history` telemetry slices as the source of truth and the events as 
 
 Every step above is also written as a one-line `[OPENHVAC:*]` token on the UART0 console (and to a connected TCP diagnostic
 client): `CHANGE` (every boot), `TRIAL`, `COMMIT`, `ROLLBACK`, `SWAP` (`initiated`, `refused`, `failed`), `OTA` (`started`,
-`rejected`), `RECOVERY` and `SLOTS` (the running slot and what the other slot holds, once the other-slot inspection ran and again when it changes, for example `invalid` after a failed swap verify). They carry the same facts as the Home Assistant events plus `up_ms`, so tools can follow an OTA from
+`rejected`, `failed`), `RECOVERY` and `SLOTS` (the running slot and what the other slot holds: one settled line at the end of `setup()`, again only when it changes, for example `invalid` after a failed swap verify). They carry the same facts as the Home Assistant events plus `up_ms`, so tools can follow an OTA from
 the console alone, even with Wi-Fi or HA down, and can compare the console with the events HA received. Format, key order and
 rules: `telemetry_and_diagnostics.md` section 3.5; formatter and tests: `lifecycle_tokens.h`, `test_lifecycle_tokens.cpp`.
 

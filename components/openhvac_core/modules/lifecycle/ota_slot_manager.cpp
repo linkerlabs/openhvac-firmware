@@ -4,6 +4,7 @@
 #include <new>
 #include "partition_inspector.h"
 #include "boot_qualifier.h"
+#include "ota_failure.h"
 #include "system_rtc_store.h"
 #include "../utils/console_uart.h"
 #include <esp_system.h>
@@ -128,8 +129,7 @@ OtherSlotInfo OtaSlotManager::get_other_slot_info() const {
 bool OtaSlotManager::read_other_slot_identity(FirmwareIdentity &out) const {
   // Stack: one SlotInspectionResult (a dozen std::string members, ~400 B) plus the inspector's own frame (the 256-byte
   // app descriptor and the 80-byte OpenHVAC descriptor). Same budget as the OTA-completed guard, and this runs in setup() on the 8 KB loop task, so it is well inside the limit.
-  const SlotInspectionResult inspection =
-      (this->inspector_ != nullptr) ? this->inspector_() : PartitionInspector::inspect_inactive_slot();
+  const SlotInspectionResult inspection = this->inspect_inactive_slot();  // the boot's kept inspection (one flash read in total)
   const OtherSlotInfo info = other_slot_info_from_inspection(inspection, get_running_partition_name());
   if (!info.has_image) {
     return false;
@@ -167,8 +167,11 @@ namespace {
 class OtaCompletedGuard final : public ::esphome::ota::OTAGlobalStateListener {
  public:
   OtaCompletedGuard(const OtaSlotManager *manager, OtaSlotManager::OtaRejectSink sink,
-                    OtaSlotManager::OtaStartedSink on_started)
-      : manager_(manager), sink_(std::move(sink)), on_started_(std::move(on_started)) {}
+                    OtaSlotManager::OtaStartedSink on_started, OtaSlotManager::OtaFailedSink on_failed)
+      : manager_(manager),
+        sink_(std::move(sink)),
+        on_started_(std::move(on_started)),
+        on_failed_(std::move(on_failed)) {}
 
   void on_ota_global_state(::esphome::ota::OTAState state, float progress, uint8_t error,
                            ::esphome::ota::OTAComponent *component) override {
@@ -183,8 +186,30 @@ class OtaCompletedGuard final : public ::esphome::ota::OTAGlobalStateListener {
       // Stack budget (loop task, ~4.5 KB headroom inside the OTA handler): no local here; the sink builds one event
       // (~50 B), esp_ota_mark_app_valid_cancel_rollback() holds two 32-byte otadata entries, the recipe hook one NVS read
       // (a recipe record, < 100 B). Well under 512 B in total, no esp_image_verify, no large buffer.
+      this->progress_pct_ = 0;
+      this->has_progress_ = false;
       if (this->on_started_) {
         this->on_started_();
+      }
+      return;
+    }
+    if (state == ::esphome::ota::OTA_IN_PROGRESS) {
+      // OTA_ERROR carries progress 0.0, so the last percentage is remembered here (two members, no allocation).
+      this->progress_pct_ = progress < 0.0f ? 0 : (progress > 100.0f ? 100 : static_cast<uint8_t>(progress));
+      this->has_progress_ = true;
+      return;
+    }
+    if (state == ::esphome::ota::OTA_ERROR) {
+      // Stack budget (runs inside ESPHome's OTA handler, ~4.5 KB headroom): one OtaFailedEvent (about 45 B) and nothing
+      // else; the sink formats one 224-byte token and one small payload. Fire-and-forget: the connection is usually gone.
+      if (this->on_failed_) {
+        const OtaFailureClass failure = classify_ota_error(error);
+        OtaFailedEvent evt;
+        evt.stage = failure.stage;
+        evt.reason = failure.reason;
+        evt.progress_pct = this->progress_pct_;
+        evt.has_progress = this->has_progress_;
+        this->on_failed_(evt);
       }
       return;
     }
@@ -241,12 +266,15 @@ class OtaCompletedGuard final : public ::esphome::ota::OTAGlobalStateListener {
   const OtaSlotManager *manager_;
   OtaSlotManager::OtaRejectSink sink_;
   OtaSlotManager::OtaStartedSink on_started_;
+  OtaSlotManager::OtaFailedSink on_failed_;
+  uint8_t progress_pct_{0};  // last OTA_IN_PROGRESS percentage of the current transfer
+  bool has_progress_{false};
 };
 
 }  // namespace
 #endif
 
-void OtaSlotManager::install_ota_guard(OtaRejectSink sink, OtaStartedSink on_started) {
+void OtaSlotManager::install_ota_guard(OtaRejectSink sink, OtaStartedSink on_started, OtaFailedSink on_failed) {
 #if defined(USE_ESP32) && defined(USE_OTA_STATE_LISTENER)
   if (this->ota_guard_installed_) {
     return;
@@ -254,10 +282,11 @@ void OtaSlotManager::install_ota_guard(OtaRejectSink sink, OtaStartedSink on_sta
   this->ota_guard_installed_ = true;
   // Lives for the life of the process, like ESPHome's own global OTA listeners.
   ::esphome::ota::get_global_ota_callback()->add_global_state_listener(
-      new OtaCompletedGuard(this, std::move(sink), std::move(on_started)));  // NOLINT(cppcoreguidelines-owning-memory)
+      new OtaCompletedGuard(this, std::move(sink), std::move(on_started), std::move(on_failed)));  // NOLINT(cppcoreguidelines-owning-memory)
 #else
   (void) sink;
   (void) on_started;
+  (void) on_failed;
 #endif
 }
 
@@ -502,7 +531,7 @@ void OtaSlotManager::acknowledge_rollback_alert() {
 
 std::string failed_version_from_inspection(const SlotInspectionResult &inspection, const char *running_label) {
   const OtherSlotInfo info = other_slot_info_from_inspection(inspection, running_label);
-  if (!info.has_image || info.image.version[0] == ' ') return std::string();
+  if (!info.has_image || info.image.version[0] == '\0') return std::string();
   return std::string(info.image.version);
 }
 

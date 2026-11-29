@@ -48,8 +48,9 @@ void OpenHVACCore::setup() {
   this->load_firmware_history();  // first: the lifecycle needs the verdict to dedupe a rollback
   this->bootstrap_hardware();
   this->wire_subsystems();
+  this->inspect_other_slot();  // before detect_firmware_change() (shares the read) and before the banner prints it
   this->detect_firmware_change();
-  // Both sinks run inside ESPHome's OTA handler on the loop task (about 4.5 KB of stack headroom): one 224-byte token
+  // The three sinks run inside ESPHome's OTA handler on the loop task (about 4.5 KB of stack headroom): one 224-byte token
   // buffer each, no esp_image_verify, nothing else large.
   this->ota_manager_.install_ota_guard(
       [this](const OtaRejectedEvent &evt) {
@@ -63,10 +64,16 @@ void OpenHVACCore::setup() {
         this->emit_token(line, lifecycle_tokens::format_ota_started(line, sizeof(line),
                                                                      OtaSlotManager::is_running_image_on_trial(), millis()));
         this->lifecycle_.seal_trial_for_ota(millis() - this->lifecycle_.get_boot_time());
+      },
+      // OTA_ERROR: the transfer failed. Fire-and-forget event (the connection is usually gone) plus the console token.
+      [this](const OtaFailedEvent &evt) {
+        this->event_dispatcher_.dispatch_ota_failed(evt);
+        char line[lifecycle_tokens::TOKEN_BUF_LEN];
+        this->emit_token(line, lifecycle_tokens::format_ota_failed(line, sizeof(line), evt, millis()));
       });
   this->wifi_observer_installed_ = WifiGateObserver::install();
   this->dispatch_boot_verdicts();
-  this->emit_slots_token();  // the running identity as early as possible; the other slot is still `pending`
+  this->emit_slots_token();  // one settled line: running identity and the inspected other slot (never `pending`)
   // Fault-injection images only (compiled out otherwise): after the history stamp and the boot tokens, so a BOOT_PANIC
   // image is a rollback the surviving image can report (before the stamp it would roll back silently).
   FaultInjector::on_setup_stage();
@@ -93,7 +100,6 @@ void OpenHVACCore::loop() {
 
   // 2. Wi-Fi Association & Post-RF Rail Voltage Sampling (One-shot)
   this->handle_wifi_association(now);
-  this->tick_other_slot_inspection(now);
   this->tick_slots_token();
 
   // 3. Physical HVAC Comm Bus & Diagnostic Server Poll (Bypassed in Safe Recovery)
@@ -165,10 +171,11 @@ void OpenHVACCore::wire_subsystems() {
     }
   });
 
-  // 2. HVAC Online Latched Confirmation: banner & bus link dispatch
+  // 2. HVAC Online Latched Confirmation: banner
   this->bus_monitor_.set_hvac_online_callback([this](const HvacOnlineEvent &) {
+    // Banner only. The `bus_connected` event comes from the bus state machine (set_link_callback below), the single
+    // source of link transitions: feeding the debouncer from here too sent two events per boot (reasons hvac_online, active).
     BootBanner::dump_hvac_connected(this->snapshot(), this->telemetry_.live_diag());
-    this->event_dispatcher_.dispatch_bus_link({true, false, event_defaults::HVAC_ONLINE});
   });
 
   this->bus_monitor_.setup();
@@ -258,13 +265,21 @@ bool OpenHVACCore::request_slot_swap() {
 #endif
 }
 
-// How long after Wi-Fi association the other slot is inspected. Why: the full inspection reads the whole image
-// (SHA-256) on the loop task, so it waits until boot-critical work is done. The synchronous read in setup() is
-// different: headers only, and only when the running image is new to the history.
-// Headers-only inspection (a few flash reads, no hashing), so it no longer needs to hide behind the boot burst. 3 s after
-// the Wi-Fi RF sample keeps it clear of the association / rail-dip measurement and lets Home Assistant's first `history`
-// request (right after it connects) usually find a real answer instead of `pending`.
-static constexpr uint32_t OTHER_SLOT_SCAN_DELAY_MS = 3000;
+// Headers-only inspection of the other OTA slot (otadata state, app descriptor, 80-byte OpenHVAC descriptor; never hashed),
+// once per boot, in setup() before the banner. A handful of flash reads: the same reads detect_firmware_change() always
+// did for a new image, now shared through the kept result (OtaSlotManager::inspect_inactive_slot() caches). Because it
+// runs here, the banner prints the real `Other Slot` line, `[OPENHVAC:SLOTS]` is settled at its first line, and
+// `prev_status` / the `history` slice never read `pending` after setup.
+// Stack: one SlotInspectionResult (about 400 B of std::string members) plus the inspector's frame (256-byte app
+// descriptor, 80-byte OpenHVAC descriptor) on the 8 KB loop task, the same budget as read_other_slot_identity() had.
+// The elapsed time is logged so the boot cost is measured on every boot, not guessed.
+void OpenHVACCore::inspect_other_slot() {
+#ifdef USE_ESP32
+  const uint32_t t0 = micros();
+  this->ota_manager_.inspect_inactive_slot();
+  ESP_LOGI(TAG, "Other OTA slot inspected (headers only) in %u us", (unsigned int) (micros() - t0));
+#endif
+}
 
 // Reads the one NVS value ("which image did I already handle?") and decides, before anything else runs, whether the
 // running image is new. The lifecycle needs that verdict during its own setup to dedupe a persistent rollback state.
@@ -313,29 +328,9 @@ void OpenHVACCore::on_image_committed() {
   this->event_dispatcher_.dispatch_recipe_cleared(evt);
 }
 
-// Runs the headers-only inspection of the other slot once, ~3 s after Wi-Fi is up, unless a slot swap already did.
-void OpenHVACCore::tick_other_slot_inspection(uint32_t now) {
-#ifdef USE_ESP32
-  if (this->other_slot_scan_done_ || !this->wifi_rf_sampled_) {
-    return;
-  }
-  if (this->ota_manager_.is_other_slot_inspected()) {
-    this->other_slot_scan_done_ = true;
-    return;
-  }
-  if (now - this->wifi_connected_ms_ < OTHER_SLOT_SCAN_DELAY_MS) {
-    return;
-  }
-  this->other_slot_scan_done_ = true;
-  this->ota_manager_.inspect_inactive_slot();
-#else
-  (void) now;
-#endif
-}
-
-// One [OPENHVAC:SLOTS] line per inspection result: the first one (whoever triggered it: the 3 s tick or a slot swap
-// pre-flight) and every overwrite (a failed swap verify marks the other slot invalid). A bench reads this instead of the
-// banner's "Other Slot" line. Cost per loop: one integer compare.
+// Re-emits [OPENHVAC:SLOTS] whenever the kept inspection is overwritten (a failed swap verify marks the other slot
+// invalid); the first, settled line is written at the end of setup(). A bench reads this instead of the banner's
+// "Other Slot" line. Cost per loop: one integer compare.
 void OpenHVACCore::tick_slots_token() {
 #ifdef USE_ESP32
   if (this->ota_manager_.other_slot_generation() == this->slots_token_gen_) {
@@ -345,8 +340,9 @@ void OpenHVACCore::tick_slots_token() {
 #endif
 }
 
-// First call is from setup() (other slot still `pending`, so a bench knows the running brand before the probation gates
-// run); later calls follow each inspection result. ~100 B OtherSlotInfo + 320 B line buffer on the 8 KB loop task.
+// First call is from setup() (the other slot is already inspected, so the line is settled and a bench knows the running
+// brand before the probation gates run); later calls follow each overwrite. ~100 B OtherSlotInfo + 320 B line buffer on
+// the 8 KB loop task.
 void OpenHVACCore::emit_slots_token() {
 #ifdef USE_ESP32
   this->slots_token_gen_ = this->ota_manager_.other_slot_generation();
@@ -520,7 +516,6 @@ void OpenHVACCore::handle_wifi_association(uint32_t now) {
   uint16_t assoc_ms = static_cast<uint16_t>(now - this->lifecycle_.get_boot_time());
   int8_t rssi = static_cast<int8_t>(wifi::global_wifi_component->wifi_rssi());
   this->lifecycle_.record_wifi_connected(assoc_ms, rssi);
-  this->wifi_connected_ms_ = now;
 
   this->power_monitor_.sample_post_rf();
   this->diag_server_.init(ports::DIAG_SERVER);

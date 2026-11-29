@@ -100,7 +100,8 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | `firmware_changed` | latched | `kind` (`first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert`), `slot`, `from_brand`, `from_version`, `from_commit`, `from_sha` (all four `from_*` absent for `first_install`, `rollback` / `revert` without a readable other slot; `from_sha` is 16 hex chars of the image build SHA); `none` emits nothing | `OpenHVACCore::detect_firmware_change` / `dispatch_boot_verdicts` |
 | `recipe_cleared` | latched | `brand` (the running brand), `reason` (`brand_switch`) | `OpenHVACCore::on_image_committed`, at the probation commit, only when a saved recipe of another brand was erased |
 | `power_fault_triggered` / `power_fault_cleared` | debounced (2 s) | `dip_mv`, `supply_mv`, `reason` | `PowerMonitor::as_event()` every tick |
-| `bus_connected` / `bus_disconnected` | debounced (1 s) | `polarity_inverted`, `reason`, `bus_status` | `BusMonitor` link callback, and the latched HVAC-online confirmation |
+| `bus_connected` / `bus_disconnected` | debounced (1 s), checked | `polarity_inverted`, `reason`, `[bus_status]` | `BusMonitor` link callback only: one source, one event per bus state transition. `bus_connected` always has `reason=active`. (Before WP-ID-1a the HVAC-online confirmation also fed the debouncer, so every boot sent `bus_connected` twice: `hvac_online`, then `active`; that reason value no longer exists.) |
+| `ota_failed` | immediate, fire-and-forget | `stage` (`auth` \| `prepare` \| `write` \| `verify` \| `finish` \| `unknown`), `reason` (short code, see `ota_failure.h`), `[progress_pct]` (last transfer percentage seen; absent when no data had arrived) | OTA state listener in `OtaSlotManager` on ESPHome `OTA_ERROR` (Home Assistant, CLI and web OTA). The connection usually dies with the transfer, so the live event may be lost; it is informational |
 
 ### 2.3 Delivery Policies
 
@@ -123,6 +124,14 @@ flowchart TD
     end
 ```
 
+- **Flush order is chronological** (WP-ID-1a). `EventDispatcher::on_client_connected()` hands the latched events over in the
+  order the story happened, so a client that subscribes late (after the seal) still reads it in order:
+  `ota_rollback`, `safe_recovery_entered`, `firmware_changed`, `ota_trial_started`, `profile_mismatch`, `ota_rejected`
+  (after reboot), then `flash_stability_sealed`, then `recipe_cleared` (it happens at the commit, after the seal). The old order
+  sent `flash_stability_sealed` before `ota_trial_started`. Delivery stays checked: each latch keeps its event until
+  `emit_event()` reports a subscribed client received it, the rollback ack runs only after real delivery, and `loop()` retries
+  every `FLUSH_RETRY_MS` (500 ms) while a client is connected. Tests: `test_event_dispatcher_flush_order_is_chronological`,
+  `test_event_dispatcher_trial_started_precedes_sealed_through_retries`.
 - **Latched** events are never dropped for lack of a connection: they are held until the API is ready, delivered once, and then cleared
   (a later occurrence is latched again). A rollback additionally clears the RTC alert
   (via the injected `set_rollback_ack_callback`, wired to `OtaSlotManager::acknowledge_rollback_alert()` in
@@ -139,7 +148,26 @@ flowchart TD
   `std::string` and printed garbage when Home Assistant connected; `test_latched_events_own_their_text_after_the_source_is_gone`
   guards every latched type.
 - **Debounced** events fire immediately on the first change, absorb chatter, and finally send the settled state. A
-  bounce back to the already-delivered state sends nothing.
+  bounce back to the already-delivered state sends nothing. Delivery is checked here too (WP-ID-1a): `EgressDebouncer`
+  only records a state as emitted when `emit_event()` reported delivery. A state nobody received (no subscribed client
+  yet) stays pending and is retried one cooldown later; a newer settled state replaces it, so the client that finally
+  subscribes gets the CURRENT state, once. Without any route (no sink, no API client) the retry costs one boolean, the
+  payload is not built. Side effect, intended: the boot-time `power_fault_cleared` (nominal baseline) is now delivered
+  when Home Assistant first subscribes instead of being sent into the void.
+- **One `bus_connected` per transition.** The HVAC-online callback only prints the banner; the bus state machine
+  (`BusMonitor::set_link_callback`) is the single source of `bus_connected` / `bus_disconnected`. Surviving `reason`:
+  `active` (the state-machine reason); `hvac_online` is gone. Test: `test_event_dispatcher_bus_link_same_state_twice_is_one_event`,
+  `test_event_dispatcher_bus_link_undelivered_state_is_retried_not_marked_emitted`.
+- **`ota_failed`** is immediate and not latched. Stage and reason come from the one error byte ESPHome's `OTA_ERROR`
+  notification carries (an `OTAResponseTypes` value; the progress argument is 0.0 at an error, so the listener remembers the
+  last `OTA_IN_PROGRESS` percentage). There is no separate write/verify notification: `write` is the flash-write error,
+  `verify` the MD5 / signature / downgrade / table checks inside `end()`, `finish` the `end()` / set-boot-partition failures,
+  `prepare` everything before the first byte, `auth` a wrong password. `0xFF` (`unknown`) is also what ESPHome reports when
+  the CLIENT stops sending (timeout, connection lost mid-transfer) and for every web_server upload failure, so those cannot be
+  told apart. Mapping: `modules/lifecycle/ota_failure.h` (host-tested). The same fact is written as `[OPENHVAC:OTA] state=failed`.
+- **Enumerated values** of `reason`, `kind`, `stage`, `bus_status`, `reset_reason`, slots and so on are listed in
+  `contract/ha_contract.json` under `values` (per event and per telemetry slice); `tests/test_ha_contract.py` fails when the
+  firmware can produce a literal that a list lacks.
 
 ### 2.4 LED Priority (`StatusLedMode`)
 
