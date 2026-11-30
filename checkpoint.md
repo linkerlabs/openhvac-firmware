@@ -1,5 +1,11 @@
 # Checkpoint: firmware pre-release work (2026-11-28, end of day)
 
+## OWNER DECISIONS AND PLAN (2026-11-30 night, read this first)
+Goal reached: a secured, repeatable OTA bench. Runbook on one page: jig `doc/21_OTA_BENCH_RUNBOOK.md` (preconditions, what to rerun after which change, INVALID reasons, audit, after-run steps). Method of the agent audit: jig `doc/20_OTA_BENCH_AGENT_AUDIT.md`.
+**Decided:** no OTA password and no API encryption key (open-source project); the jig is already reflashed with the signed identity; the two small fixes (firmware boot-capture buffer, HA orphaned `rebooting` state) need only a targeted re-check, not a full re-validation
+(rebuild official, deploy HA, `run ota_pair` + `run recipe_brand_switch` + the swap/restart scenarios, see the runbook table), and a full `run all` plus one agent audit just before the first outside tester.
+**Remaining before the first outside tester (about a month away):** HA signature verification; `build_production.py --sync-ha` path (HA never reads `releases/v<ver>/`); official tagged `--release` builds per brand; the manual Wi-Fi gate (D) cases; optionally B6d. Then freeze OTA + HA sync for testers.
+
 ## OFFICIAL VALIDATION DONE 2026-11-30 (read this first)
 Clean official build (commit `789a253`, no `-dirty`, "LinkerLabs Official Release") of mitsubishi 0.1.0-alpha.6, hisense 0.1.0-alpha.1 and the six rogue images; images archived in `archives/bench_official_2026-11-30_789a253.zip` (gitignored,
 SHA256SUMS inside). Jig `run all` on them (`records/ota_bench/2026-11-30T14-05-59Z_all`): 20 cases VALID; audited by a fresh subagent and by me (jig `doc/audits/2026-11-30_official_build_AUDIT.md`): **19 PASS, A2 FAIL (firmware, low)**.
