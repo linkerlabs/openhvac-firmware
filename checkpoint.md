@@ -1,6 +1,25 @@
 # Checkpoint: firmware pre-release work (2026-11-28, end of day)
 
-## READY FOR THE FINAL BENCH RUN 2026-11-29 night (read this first)
+## Final OTA bench run DONE 2026-11-30 (read this first)
+Run `run all` (20 cases incl. R1-R6, 46 min) on mitsubishi 0.1.0-alpha.6 / hisense 0.1.0-alpha.1 (images `f0f5068-dirty`, baseline zipped in `archives/bench_baseline_2026-11-30_5bbbd17.zip`,
+gitignored). Evidence: jig `records/ota_bench/2026-11-30T08-44-36Z_all`. My audit (not the bench's VALID label): A1-A5, B6, B7, B8, C9-C11, R1-R6 PASS; the Gate 3 fix of `1745748` is
+confirmed on hardware (R3: `Min free: 1KB`, `reason=dram_starvation`). No panic, no printf overflow, HA converged every time.
+**Found and closed today (all pushed):**
+- E1 step 4 had never run (bench waited for `SWAP state=initiated`, the jig RESET hit mid-verify). Jig fixed (wait for `state=failed`); rerun PASS: `image_verify_failed`,
+  `Checksum failed`, `slot_swap_refused`, no reboot, `other_status=invalid`. Not checked: HA `prev_status=invalid` (no snapshot between refusal and baseline restore).
+- B6 is now four phase cases anchored to evidence, not seconds (case doc `ota_bench_cases.md`): B6a pre_delivery (TRIAL+1 s; `kind=none` is the accepted corner: the stamp is written after delivery,
+  RTC is lost, the surviving image is already stamped, so a cut before the trial image delivered `device_boot` leaves only the banner's `condemned` slot as a trace), B6b post_delivery,
+  B6c late (commit due - 1.5 s; due = `probation_s - TRIAL.up_ms`), B6d commit_edge (on demand, invariants only, never run yet). Measured: TRIAL->COMMIT 29.29-29.41 s (n=41),
+  earliest delivery TRIAL+2.2 s, cold-boot delivery up to 10.7 s uptime. All three suite phases and B7 verified on the board.
+- B7: bench waits for each reboot's own `DEVICE_BOOT delivered=1` token; digest `device_boot` slack tightened (it credited a late event to the next boot).
+- HA `previous_firmware.recipe_cleared` (null forever: history slice is not re-read): now set by `recipe_changed brand_switch`, reset by a new `boot_id` (HA `cc27760`).
+**Open:** (1) HA with `cc27760` is NOT deployed yet (`python scripts/deploy.py --no-logs` in `ha-openhvac` restarts the live HA); (2) B6d never run on a board; (3) rollback `count=` is RTC-only and
+always 1 after bench resets, so "previous + 1" is untestable there; (4) loop times 77-109 ms seen in B8/C runs (A2 limit 70 ms, not in A2 scope); (5) the pre-tester list below
+(D Wi-Fi gate manual cases, OTA password + API key, `--sync-ha` path, official tagged builds, jig full-chip reflash + signed identity, HA signature verification) is unchanged.
+**Design note for later:** with a power cut before delivery the board holds the evidence (`other=condemned`) but does not report it; a "last failed sha" NVS key written after delivery
+would close it. Owner decision 2026-11-30: accepted as a known corner, no change now.
+
+## READY FOR THE FINAL BENCH RUN 2026-11-29 night (superseded by the block above)
 All committed (not pushed). Firmware: `1745748` (Gate 3 caps, failed_ver), `0953d04` (WP-ID-1 1a), `f0f5068` (1b, contract v2),
 `589fba1` (1c identity + `resend_device_boot`, recipe_changed.brand, contract wire_types). Jig: `6119497` (bench audit fixes),
 `73594e4` (bench on contract v2). HA (`ha-openhvac`, branch `react_boilerplate`): `a658b19` (contract v2 handlers, polling removed),
