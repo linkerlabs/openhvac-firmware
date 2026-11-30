@@ -34,7 +34,7 @@ diagnostic client cannot affect Home Assistant.
 - **Strictly owns**
   - The diagnostic TCP socket, its session and its 10 s inactivity watchdog (`DiagServer`).
   - The *ordering contract* of a diagnostic session: banner → boot log → held frames → live (`DiagOrchestrator`).
-  - The 8 KB frozen boot capture (`FlightLogBuffer`).
+  - The 8 KB frozen boot capture (`FlightLogBuffer`). Bus frames are stored whole, up to 256 bytes (appended in 32-byte chunks; before 2026-11-30 a 256-byte line buffer cut an 82-byte Hisense frame to about 77 bytes).
   - Log-tag admission rules (`DiagnosticTagFilter`).
   - JSON slice shapes (`TelemetryDispatcher`).
 - **Strictly delegated / out of bounds**

@@ -103,37 +103,34 @@ void FlightLogBuffer::record_frame(uint32_t timestamp_ms, const char *direction,
     return;
   }
 
-  char line_buf[256];
+  // The whole frame goes into the capture, not just what fits a 256-byte line: the old `char line_buf[256]` cut an 82-byte Hisense
+  // frame to about 77 bytes (24-character header + 3 characters per byte; final validation audit 2026-11-30, case A2).
+  // Appending in small chunks needs no big stack buffer, and every snprintf stays tiny (nano-printf 256-byte rule).
+  constexpr size_t MAX_FRAME_BYTES = 256;  // same clamp as the live path (DiagOrchestrator::MAX_FRAME_PAYLOAD)
+  constexpr size_t CHUNK_BYTES = 32;       // 32 x 3 characters + NUL
   const char *dir = (direction != nullptr) ? direction : "??";
-  int offset = snprintf(line_buf, sizeof(line_buf), "[+%06.3fs] %s [%02zuB] ",
-                        timestamp_ms / 1000.0f, dir, len);
-  if (offset <= 0 || static_cast<size_t>(offset) >= sizeof(line_buf)) {
+  char hdr[48];
+  int hdr_len = snprintf(hdr, sizeof(hdr), "[+%06.3fs] %s [%02zuB] ", timestamp_ms / 1000.0f, dir, len);
+  if (hdr_len <= 0 || static_cast<size_t>(hdr_len) >= sizeof(hdr)) {
     return;
   }
+  this->boot_zone_.append(hdr, static_cast<size_t>(hdr_len));
 
-  for (size_t i = 0; i < len; i++) {
-    if (static_cast<size_t>(offset) + 4 >= sizeof(line_buf)) {
-      break;
+  const size_t shown = std::min(len, MAX_FRAME_BYTES);
+  char chunk[CHUNK_BYTES * 3 + 1];
+  for (size_t i = 0; i < shown; i += CHUNK_BYTES) {
+    const size_t n = std::min(CHUNK_BYTES, shown - i);
+    size_t used = 0;
+    for (size_t k = 0; k < n; k++) {
+      int written = snprintf(chunk + used, sizeof(chunk) - used, "%02X ", data[i + k]);
+      if (written <= 0) {
+        break;
+      }
+      used += static_cast<size_t>(written);
     }
-    int written = snprintf(line_buf + offset, sizeof(line_buf) - offset, "%02X ", data[i]);
-    if (written <= 0 || static_cast<size_t>(offset + written) >= sizeof(line_buf)) {
-      break;
-    }
-    offset += written;
+    this->boot_zone_.append(chunk, used);
   }
-
-  if (static_cast<size_t>(offset) + 3 <= sizeof(line_buf)) {
-    line_buf[offset++] = '\r';
-    line_buf[offset++] = '\n';
-    line_buf[offset] = '\0';
-  } else if (sizeof(line_buf) >= 3) {
-    line_buf[sizeof(line_buf) - 3] = '\r';
-    line_buf[sizeof(line_buf) - 2] = '\n';
-    line_buf[sizeof(line_buf) - 1] = '\0';
-    offset = sizeof(line_buf) - 1;
-  }
-
-  this->boot_zone_.append(line_buf, offset);
+  this->boot_zone_.append("\r\n", 2);
 }
 
 void FlightLogBuffer::dump_to(DiagServer &stream) {
