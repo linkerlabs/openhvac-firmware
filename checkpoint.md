@@ -1,6 +1,23 @@
 # Checkpoint: firmware pre-release work (2026-11-28, end of day)
 
-## NEXT STEPS (written 2026-11-30 evening, read this first)
+## OFFICIAL VALIDATION DONE 2026-11-30 (read this first)
+Clean official build (commit `789a253`, no `-dirty`, "LinkerLabs Official Release") of mitsubishi 0.1.0-alpha.6, hisense 0.1.0-alpha.1 and the six rogue images; images archived in `archives/bench_official_2026-11-30_789a253.zip` (gitignored,
+SHA256SUMS inside). Jig `run all` on them (`records/ota_bench/2026-11-30T14-05-59Z_all`): 20 cases VALID; audited by a fresh subagent and by me (jig `doc/audits/2026-11-30_official_build_AUDIT.md`): **19 PASS, A2 FAIL (firmware, low)**.
+Rollback and recovery verified for every injected fault (R1-R6, power cuts, interrupted transfer, refused revert, HA restarts). Jig fixes done and board-verified: E1 `after_refusal` snapshot, B8 proven HA restart (retry, INVALID if HA never stops), reset-before-delivery invariant,
+recipe scenario settles before the baseline reset. New invariants in the digest: commit_time, commit_with_gate_fail, rollback_reason, reset_before_delivery, ha_state_stale.
+**Fixed in code the same evening, NOT yet validated on a board (the official images above still contain the old code):** (1) firmware: `flight_log_buffer.cpp` `record_frame` appends the hex line in 32-byte chunks, whole frames up to 256 bytes (2 new C++ tests, 385 C++ and 180 Python tests green);
+(2) HA: `NodeActionsManager.reset_if_orphaned()` ends an orphaned `rebooting` action state on a new `boot_id` or a refused swap unless an HA-driven action holds the lock (2 new tests, HA suite green); **HA is NOT deployed with it**.
+**FIRST THING NEXT SESSION:** rebuild official images from the clean commit that contains these fixes (`ota_bench.py build --rogue`, tree must be clean, confirm "LinkerLabs Official Release"), deploy HA (`python scripts/deploy.py --no-logs`, restarts the live HA), run `ota_bench.py run all`, audit with a fresh subagent
+(`audit-prompt`): expect A2 PASS and no `ha_state_stale` flag. The validated official build `789a253` is archived (`archives/bench_official_2026-11-30_789a253.zip`) if a fallback is wanted.
+**Open, by owner (the first two entries below are the ones fixed above; kept for the record):**
+- **firmware (low, decision for the owner):** boot-capture replay cuts frames longer than about 77 bytes (`components/openhvac_core/modules/telemetry/flight_log_buffer.cpp:106`, `char line_buf[256]`; the hex line needs 24 + 3 x payload bytes, up to about 800 for 256-byte frames;
+  format in small snprintf steps into a larger or static buffer, mind the nano-printf 256-byte rule). Cosmetic (diagnostics only); fixing it means a new commit, a rebuild and a repeat of A2/C11. Safe Recovery still logs "Diagnostic TCP Server active on port 8888" while R6 says the server is off (code or case doc?).
+- **HA (medium, user-visible):** `action_state: rebooting` and `health: maintenance` stay after an OTA/reset cycle for an online, committed node (13 of 16 final snapshots; HA `advanced_telemetry` keeps the boot payload too). Likely fix: a new `boot_id` in `device_boot` must reset the transient action state. Needs an HA change, tests and a deploy.
+- **docs:** R2, R3, R4, R5 timing text in `ota_bench_cases.md` is stale against the measured numbers (R1 about 2 s, R2 about 16 s, R3 and R4 about 31 s, R5 about 302 s); C9 "recipe_cleared stays false" is false after C10 (false in a new boot, true after a brand-switch commit).
+- **bench (low):** B8 never exercises the latch-until-HA-returns path (every event was delivered before each restart); B6d never run; manual D cases.
+**Next:** decide the two small fixes (firmware buffer, HA action_state) before testers; otherwise the OTA is validated. Then the pre-tester list below.
+
+## NEXT STEPS (written 2026-11-30 evening, superseded by the block above)
 State: OTA behaviour is functionally frozen and validated (20/20 on `2026-11-30T10-44-22Z_all`), everything pushed (firmware `0a76841`, jig `8dd4ff4`, HA `cc27760`, HA deployed). NOT release-sealed yet:
 the tested images are unofficial (`f0f5068-dirty`, built from a worktree before 1c was committed).
 1. **Clean official build + repeat validation (about 50 min bench + build).** Build mitsubishi + hisense + rogue suite from a clean HEAD with the official path
