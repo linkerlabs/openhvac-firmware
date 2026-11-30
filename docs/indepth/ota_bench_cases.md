@@ -38,7 +38,7 @@ a second line follows only when the inspection is overwritten (for example `inva
 
 ## MACHINE CONTRACT (for the recorder)
 
-- Each case is a level-3 heading exactly `### <ID>: <title>`. IDs: A1, A2, A3, A4, A5, B6, B7, B8, C10, C9, C11, E1, D, R1, R2, R3, R4, R5, R6.
+- Each case is a level-3 heading exactly `### <ID>: <title>`. IDs: A1, A2, A3, A4, A5, B6a, B6b, B6c, B6d, B7, B8, C10, C9, C11, E1, D, R1, R2, R3, R4, R5, R6.
   Other `###` headings (for example `### Baseline`) are notes, not cases.
 - A case section runs from its heading to the next `###` or `##` heading.
 - Inside a section, in this order: `Scenario:`, `Preconditions:`, `Expect:` (numbered list, each item checkable and naming its
@@ -107,10 +107,21 @@ Expect:
 3. After the reboot a normal trial of A: CHANGE, TRIAL, COMMIT at about 30 s.
 4. No `ota_rollback` event.
 
-### B6: Power cut inside the 30 s trial
+### B6a: Power cut before the trial image delivers its `device_boot`
 
-Scenario: `cut_in_trial` (run with `cut_s` 2, 12 and 28)
-Preconditions: baseline; image B pushed; power cut for 2 s `cut_s` seconds after `[OPENHVAC:TRIAL]`.
+Scenario: `cut_in_trial` with `phase=pre_delivery` (cut 1 s after `[OPENHVAC:TRIAL]`; the earliest delivery measured was 2.2 s after it)
+Preconditions: baseline; image B pushed; power cut for 2 s after the TRIAL token.
+Expect:
+1. UART boot line `POWERON_RESET`; the previous slot (A) boots; `[OPENHVAC:SLOTS]` shows the cut image as `other_status=condemned`.
+2. Known corner (accepted, see below): `[OPENHVAC:CHANGE] kind=none`, no `[OPENHVAC:ROLLBACK]`, no `ota_rollback`; HA gets `device_boot kind=none`.
+3. No `[OPENHVAC:TRIAL]` or `[OPENHVAC:COMMIT]` in that boot; no `flash_stability_sealed` for the cut image; the snapshot shows no stale `trial_active`.
+Not a failure: `kind=none` and no rollback event. The stamp is written after delivery, the RTC is lost with the power, and the surviving image is already
+stamped, so nothing says the cut image failed (the banner's `condemned` slot is the only trace). Reported as `rollback` only when the cut comes after delivery (B6b, B6c).
+
+### B6b: Power cut after the trial image delivered its `device_boot`
+
+Scenario: `cut_in_trial` with `phase=post_delivery` (cut 1 s after the `[OPENHVAC:DEVICE_BOOT] delivered=1` token of the trial boot)
+Preconditions: baseline; image B pushed; power cut for 2 s after that token.
 Expect:
 1. UART boot line `POWERON_RESET`; the previous slot (A) boots.
 2. Tokens `[OPENHVAC:CHANGE] kind=rollback` and `[OPENHVAC:ROLLBACK] reason=reset_during_trial`; no `[OPENHVAC:TRIAL]` or
@@ -119,6 +130,24 @@ Expect:
    `device_boot` before the cut, so the stamp names it and the otadata evidence applies even with the RTC lost). `[OPENHVAC:ROLLBACK] count=` is 1 after a power cut.
 4. HA: no `flash_stability_sealed` for the cut image; snapshot shows no stale `trial_active`.
 Not a failure: the events arrive a few seconds after the boot (latched until HA subscribes).
+
+### B6c: Power cut shortly before the commit
+
+Scenario: `cut_in_trial` with `phase=late` (cut 1.5 s before the commit falls due; due = `probation_s` minus the `up_ms` of the TRIAL token, about 29.3 s after it)
+Preconditions: baseline; image B pushed; power cut for 2 s at that time.
+Expect: as B6b (items 1 to 4).
+Not a failure: as B6b. If the commit already happened the bench marks the run INVALID (`cut_missed_window`), it is not a finding.
+
+### B6d: Power cut around the commit (optional, run on demand)
+
+Scenario: `cut_in_trial` with `phase=commit_edge` (cut at the commit due time, `--param offset_s=<seconds>` moves it; not part of `run all`)
+Preconditions: baseline; image B pushed; the cut lands around the otadata write of the commit (about 80 ms stall).
+Expect (the outcome is a race, so only invariants are judged):
+1. The board boots a valid image after the cut (A or B), on its own, with no manual recovery.
+2. Exactly one coherent story: either B committed (`[OPENHVAC:COMMIT]` seen, B or A running consistently with HA's `installed_version`) or a rollback to A
+   reported as in B6b. Never both, never a half state (`trial_active` stuck, slot status `invalid` on a bootable image).
+3. `SLOTS` and HA's snapshot agree on the running slot and the other slot's status.
+Not a failure: B committed or A rolled back; either is legitimate here. Run it with several offsets (-0.1, 0, +0.1 s) and compare.
 
 ### B7: Two reboots after an OTA of a different build
 
