@@ -17,6 +17,8 @@ confirmed on hardware (R3: `Min free: 1KB`, `reason=dram_starvation`). No panic,
 E1 `image_verify_failed`, C10 `recipe_cleared` false -> true -> false, R1-R6 as expected, R5 `trial_extended`). Older runs packed into `records/archive/ota_bench_archived_2026-11-30T11-32-59Z.zip` (jig, 528 files);
 only `2026-11-30T10-44-22Z_all` stays. Jig has UNCOMMITTED work waiting for the owner's OK: `ota_bench.py archive`, `INVARIANT reset_after_action` + the "verified after a cut trial" digest fix, `doc/20_OTA_BENCH_AGENT_AUDIT.md`
 (how an agent audits a run, lessons table), golden bundles in `host/tests/golden/` (222 bench tests green).
+**Agent audit (decided 2026-11-30):** a fresh Sonnet subagent audits each bench run from the prompt printed by jig `ota_bench.py audit-prompt <run folder>` and writes `AUDIT.md` into the suite folder
+(instructions: jig `doc/20_OTA_BENCH_AGENT_AUDIT.md`). Tested on two golden bundles (`host/tests/golden/`), both passed; re-run them after any change to doc 20. Use it on the next real run.
 **Open (updated):** HA `cc27760` IS deployed now; items below otherwise unchanged. (original list:) (1) HA with `cc27760` was NOT deployed yet (`python scripts/deploy.py --no-logs` in `ha-openhvac` restarts the live HA); (2) B6d never run on a board; (3) rollback `count=` is RTC-only and
 always 1 after bench resets, so "previous + 1" is untestable there; (4) loop times 77-109 ms seen in B8/C runs (A2 limit 70 ms, not in A2 scope); (5) the pre-tester list below
 (D Wi-Fi gate manual cases, OTA password + API key, `--sync-ha` path, official tagged builds, jig full-chip reflash + signed identity, HA signature verification) is unchanged.
