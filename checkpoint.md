@@ -1,5 +1,21 @@
 # Checkpoint: firmware pre-release work (2026-11-28, end of day)
 
+## NEXT STEPS (written 2026-11-30 evening, read this first)
+State: OTA behaviour is functionally frozen and validated (20/20 on `2026-11-30T10-44-22Z_all`), everything pushed (firmware `0a76841`, jig `8dd4ff4`, HA `cc27760`, HA deployed). NOT release-sealed yet:
+the tested images are unofficial (`f0f5068-dirty`, built from a worktree before 1c was committed).
+1. **Clean official build + repeat validation (about 50 min bench + build).** Build mitsubishi + hisense + rogue suite from a clean HEAD with the official path
+   (`python production/build_production.py --release patch --dry-run` first, then the real `--release`/official builds per brand; never `--allow-dirty`), then jig `ota_bench.py run all --build`
+   (or `build --rogue` then `run all`). Expect `official` builds in the bench `Builds` block, no `-dirty`.
+2. **First real agent audit.** `ota_bench.py audit-prompt records/ota_bench/<stamp>_all` -> fresh Sonnet subagent -> `AUDIT.md` in the suite folder; I read its verdict table and spot-check 2-3 quoted lines.
+   Before trusting a new model or after editing jig `doc/20_OTA_BENCH_AGENT_AUDIT.md`, re-run the three golden bundles (two bench bugs + one real firmware failure, R3; doc 20 section 10, log in section 13). Coded invariants now: reset_after_action, dirty_build, trial_ended_silently, digest_truncated. Agent cannot judge the manual D cases.
+3. **B6d once** (`ota_bench.py run cut_in_trial --param phase=commit_edge`, offsets -0.1 / 0 / +0.1 s via `--param offset_s=`); judged by invariants only (case doc B6d). Optional: a snapshot between the E1 refusal and the baseline
+   restore to verify HA `prev_status=invalid` (E1 item 5).
+4. **Manual D cases** (Wi-Fi gate: router off, wrong password, no credentials) before testers.
+5. **Pre-tester list (unchanged, section 7 below):** OTA password + API encryption key decision (affects pairing); `build_production.py --sync-ha` path (HA never reads `releases/v<ver>/`);
+   official tagged `--release` builds per brand; jig full-chip reflash + MAC-bound signed identity of the tester boards; HA signature verification; then freeze OTA + HA sync for testers.
+6. **Testers late December; WP7 cleanup after.** Housekeeping when convenient: archive old runs with `ota_bench.py archive` (keeps the newest), digest/bench lessons go into jig doc 20 section 9.
+Rules that still hold: commits and pushes only on the owner's explicit OK (a push without an explicit ask was denied by the harness); HA deploy restarts the live HA, ask first; bench runs on the owner's signal.
+
 ## Final OTA bench run DONE 2026-11-30 (read this first)
 Run `run all` (20 cases incl. R1-R6, 46 min) on mitsubishi 0.1.0-alpha.6 / hisense 0.1.0-alpha.1 (images `f0f5068-dirty`, baseline zipped in `archives/bench_baseline_2026-11-30_5bbbd17.zip`,
 gitignored). Evidence: jig `records/ota_bench/2026-11-30T08-44-36Z_all`. My audit (not the bench's VALID label): A1-A5, B6, B7, B8, C9-C11, R1-R6 PASS; the Gate 3 fix of `1745748` is
