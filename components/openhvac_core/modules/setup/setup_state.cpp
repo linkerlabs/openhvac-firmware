@@ -24,6 +24,37 @@ FactoryResetScope parse_factory_reset_scope(const char *scope) {
   return FactoryResetScope::INVALID;
 }
 
+FactoryResetRefusal check_factory_reset_request(const char *confirm, const char *scope_text, bool ota_trial_active,
+                                                FactoryResetScope &scope_out) {
+  scope_out = FactoryResetScope::INVALID;
+  if (!is_factory_reset_confirmed(confirm)) {
+    return FactoryResetRefusal::BAD_CONFIRM;
+  }
+  const FactoryResetScope scope = parse_factory_reset_scope(scope_text);
+  if (scope == FactoryResetScope::INVALID) {
+    return FactoryResetRefusal::BAD_SCOPE;
+  }
+  if (scope == FactoryResetScope::FULL && ota_trial_active) {
+    return FactoryResetRefusal::OTA_TRIAL;  // erasing Wi-Fi during a trial would corrupt the Wi-Fi gate verdict
+  }
+  scope_out = scope;
+  return FactoryResetRefusal::NONE;
+}
+
+const char *factory_reset_refusal_text(FactoryResetRefusal r) {
+  switch (r) {
+    case FactoryResetRefusal::NONE:
+      return "none";
+    case FactoryResetRefusal::BAD_CONFIRM:
+      return "confirm token does not match";
+    case FactoryResetRefusal::BAD_SCOPE:
+      return "scope must be 'setup' or 'full'";
+    case FactoryResetRefusal::OTA_TRIAL:
+      return "scope 'full' is refused while the running image is on OTA probation";
+  }
+  return "unknown";
+}
+
 bool nvs_erase_namespace(const char *ns) {
 #ifdef USE_ESP32
   nvs_handle_t handle;

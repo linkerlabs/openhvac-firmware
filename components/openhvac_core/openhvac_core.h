@@ -19,6 +19,7 @@
 #include "modules/utils/system_health.h"
 #include "modules/telemetry/device_boot.h"
 #include "modules/setup/setup_state.h"
+#include "modules/commands/core_commands.h"
 
 #include "openhvac_build_info.h"
 
@@ -122,6 +123,7 @@ class OpenHVACCore : public Component {
   StatusLedManager status_led_{};
   SystemHealthSampler health_{};
   SetupStateManager setup_state_{};
+  CoreCommands commands_{};  // the service handlers; bound to the subsystems above in wire_subsystems()
   HealthPacer health_pacer_{timeouts::PERIODIC_HEALTH_DUMP_MS};  // cadence plus the hold-off after a console burst
   bool wifi_rf_sampled_{false};
 

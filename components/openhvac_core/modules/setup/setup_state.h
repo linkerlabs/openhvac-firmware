@@ -59,6 +59,15 @@ bool is_factory_reset_confirmed(const char *confirm);
 // Exact "setup" or "full"; anything else (null, empty, upper case, "all") is INVALID. There is no default scope.
 FactoryResetScope parse_factory_reset_scope(const char *scope);
 
+// Why a factory_reset call was refused (the call then only logs; nothing is erased).
+enum class FactoryResetRefusal : uint8_t { NONE, BAD_CONFIRM, BAD_SCOPE, OTA_TRIAL };
+
+// The three guards in their fixed order: confirmation token, scope, and (scope FULL only) no OTA probation. On NONE `scope_out` is
+// the parsed scope. A scope SETUP is allowed during a trial: it touches no Wi-Fi, like apply_hvac_recipe.
+FactoryResetRefusal check_factory_reset_request(const char *confirm, const char *scope_text, bool ota_trial_active,
+                                                FactoryResetScope &scope_out);
+const char *factory_reset_refusal_text(FactoryResetRefusal r);
+
 // ESPHome keeps its preferences (the saved Wi-Fi among them) in this NVS namespace (verified for ESPHome 2026.10.2:
 // esp32/preferences.cpp opens "esphome"). Re-check on every ESPHome bump.
 static constexpr const char *ESPHOME_PREFS_NAMESPACE = "esphome";

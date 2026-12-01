@@ -399,3 +399,9 @@ Python: `tests/test_ha_contract.py` (services, `setup_state` keys, `setup_state_
   isolation and the new surface; the `device_boot` full payload is exactly 48 keys (capacity), the minimal one 34.
 - **Not covered by the host tests** (ESP32-only code in `openhvac_core.cpp` and the NVS-backed store): checked by the Docker compile and by
   the board acceptance of section 11.
+- **Handlers extracted (2026-12-01, after the audit).** `complete_setup`, `request_factory_reset` and the slot swap moved from `OpenHVACCore` into
+  `CoreCommands` (`modules/commands/core_commands.{h,cpp}`); the core only binds the ports in `wire_subsystems()` and forwards (YAML unchanged).
+  The factory-reset guards are the pure `check_factory_reset_request()` (confirm, scope, no OTA trial for `full`), and both setup handlers are now
+  host-tested through injected ports (`tests/cpp/test_core_commands.cpp`: refusals erase nothing and emit nothing, scope `setup` never touches
+  Wi-Fi nor restarts, scope `full` erases recipe then Wi-Fi, acknowledges BEFORE the restart is scheduled, failures never restart). The restart
+  itself is a port: the core wires `esp_restart()` after a console flush; the slot-swap body is moved unchanged (still ESP32-only).

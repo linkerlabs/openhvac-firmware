@@ -247,137 +247,39 @@ void OpenHVACCore::wire_subsystems() {
   this->event_dispatcher_.set_rollback_ack_callback([]() {
     OtaSlotManager::acknowledge_rollback_alert();
   });
-#endif
-}
 
-bool OpenHVACCore::request_slot_swap() {
-#ifdef USE_ESP32
-  const char *refusal = this->ota_manager_.swap_refusal_reason();
-  if (refusal != nullptr) {
-    char line[160];
-    snprintf(line, sizeof(line), "[ERROR] Slot swap refused (%s): %s\n", refusal,
-             strcmp(refusal, "trial_active") == 0
-                 ? "the running image is still on OTA probation; wait for the commit, then retry"
-                 : "the other slot failed its pre-flight verification");
-    fputs(line, stdout);
-    fflush(stdout);
-    SlotSwapRefusedEvent evt;
-    evt.reason = refusal;
-    this->event_dispatcher_.dispatch_slot_swap_refused(evt);
-    // The token names the swap that was refused: from the running slot to the other one and the image that sits there
-    // (the boot's kept inspection, no flash read). OtherSlotInfo ~100 B + 224 B token buffer on the 8 KB loop task.
-    const OtherSlotInfo refused_target = this->ota_manager_.get_other_slot_info();
-    char token[lifecycle_tokens::TOKEN_BUF_LEN];
-    this->emit_token(token, lifecycle_tokens::format_swap(
-                                token, sizeof(token), "refused", this->ota_manager_.get_running_partition_name(),
-                                refused_target.slot, refused_target.has_image ? refused_target.image.version : "unknown",
-                                refusal, millis()));
-    return false;
-  }
-  fputs("[SYSTEM] User requested slot swap via API. Executing guarded switch...\n", stdout);
-  fflush(stdout);
-  const std::string inactive_slot = this->ota_manager_.get_inactive_slot_name();
-  // target_version is the OpenHVAC version of the target image (from its descriptor), not the ESPHome/IDF version.
-  // OtherSlotInfo is ~100 B on the stack; the inspection is already cached by the refusal check above.
-  const OtherSlotInfo target = this->ota_manager_.get_other_slot_info();
-  const char *target_version = target.has_image ? target.image.version : "unknown";
-  const char *running_slot = this->ota_manager_.get_running_partition_name();
-  this->event_dispatcher_.dispatch_slot_swap_initiated({running_slot, inactive_slot.c_str(), target_version});
-  char token[lifecycle_tokens::TOKEN_BUF_LEN];
-  this->emit_token(token, lifecycle_tokens::format_swap(token, sizeof(token), "initiated", running_slot,
-                                                        inactive_slot.c_str(), target_version, nullptr, millis()));
-  if (this->ota_manager_.execute_safe_slot_swap()) {
-    return true;  // not reached on the device: a successful swap restarts
-  }
-  // The swap failed AFTER `ota_slot_swap_initiated` went out (typically the full image check inside
-  // esp_ota_set_boot_partition()): say so, otherwise a client waits for a reboot that never comes.
-  const char *failure = this->ota_manager_.swap_failure_reason();
-  SlotSwapRefusedEvent failed;
-  failed.reason = failure != nullptr ? failure : "inactive_slot_invalid";
-  this->event_dispatcher_.dispatch_slot_swap_refused(failed);
-  this->emit_token(token, lifecycle_tokens::format_swap(token, sizeof(token), "failed", running_slot,
-                                                        inactive_slot.c_str(), target_version, failed.reason.c_str(),
-                                                        millis()));
-  return false;
-#else
-  return false;
-#endif
-}
-
-// complete_setup: the answer is `setup_state_changed` (changed=false when the unit was already configured, or when the NVS
-// write failed and the unit stays virgin: persisted tells them apart).
-void OpenHVACCore::complete_setup() {
-#ifdef USE_ESP32
-  const SetupCompleteResult r = this->setup_state_.complete();
-  SetupStateChangedEvent ack;
-  ack.state = setup_state_name(r.state);
-  ack.source = setup_source_name(SetupChangeSource::COMPLETE);
-  ack.changed = r.changed;
-  ack.persisted = r.persisted;
-  this->event_dispatcher_.dispatch_setup_state_changed(ack);
-#endif
-}
-
-namespace {
-
-// The two erases of a reset that belong to other domains. The recipe goes through BusMonitor::reset_config() so the live UART
-// matches the stored state (it also emits `recipe_changed source=reset`); Wi-Fi is the ESPHome preference namespace.
-class CoreResetSink : public ResetSink {
- public:
-  explicit CoreResetSink(BusMonitor &bus) : bus_(bus) {}
-  bool erase_hvac_cfg() override { return this->bus_.reset_config(); }
-  bool erase_esphome_prefs() override { return nvs_erase_namespace(ESPHOME_PREFS_NAMESPACE); }
-
- private:
-  BusMonitor &bus_;
-};
-
-}  // namespace
-
-// factory_reset: three guards (confirm, scope, no OTA trial for scope full), then the ordered plan of SetupStateManager.
-// A refused call only logs (same pattern as a rejected apply_hvac_recipe). Scope full restarts after 1 s (esp_restart: the
-// ESPHome preference sync of a safe_reboot would write pending preferences back into the namespace just erased).
-void OpenHVACCore::request_factory_reset(const std::string &confirm, const std::string &scope_text) {
-#ifdef USE_ESP32
-  if (!is_factory_reset_confirmed(confirm.c_str())) {
-    ESP_LOGW(TAG, "Factory reset refused: confirm token does not match");
-    return;
-  }
-  const FactoryResetScope scope = parse_factory_reset_scope(scope_text.c_str());
-  if (scope == FactoryResetScope::INVALID) {
-    ESP_LOGW(TAG, "Factory reset refused: scope must be 'setup' or 'full'");
-    return;
-  }
-  if (scope == FactoryResetScope::FULL) {
+  // 7. Service handlers (slot swap, complete_setup, factory_reset): everything they touch goes through these ports.
+  CoreCommands::Ports ports;
+  ports.setup = &this->setup_state_;
+  ports.events = &this->event_dispatcher_;
+  ports.ota = &this->ota_manager_;
+  ports.reset_recipe = [this]() { return this->bus_monitor_.reset_config(); };
+  ports.erase_wifi_prefs = []() { return nvs_erase_namespace(ESPHOME_PREFS_NAMESPACE); };
+  ports.ota_trial_active = [this]() {
     const LifecycleSnapshot lc = this->lifecycle_.snapshot();
-    if (lc.ota_trial && !lc.boot_stable) {
-      ESP_LOGW(TAG, "Factory reset (full) refused: the running image is on OTA probation");
-      return;
-    }
-  }
-
-  CoreResetSink sink(this->bus_monitor_);
-  const FactoryResetResult r = this->setup_state_.factory_reset(scope, sink);
-
-  SetupStateChangedEvent ack;
-  ack.state = setup_state_name(r.state);
-  ack.source = setup_source_name(scope == FactoryResetScope::FULL ? SetupChangeSource::RESET_FULL
-                                                                   : SetupChangeSource::RESET_SETUP);
-  ack.changed = r.flag_erased;
-  ack.persisted = r.ok;
-  this->event_dispatcher_.dispatch_setup_state_changed(ack);
-
-  if (r.ok && scope == FactoryResetScope::FULL) {
-    ESP_LOGW(TAG, "Factory reset (full) done: restarting in 1 s, the unit comes back in its setup AP");
+    return lc.ota_trial && !lc.boot_stable;  // the same expression as device_boot.trial_active
+  };
+  // esp_restart after a console flush (the path the slot swap uses; ESP_RST_SW is not an unstable boot). Not App.safe_reboot():
+  // its preference sync would write pending ESPHome preferences back into the namespace just erased.
+  ports.schedule_restart = [this]() {
     this->set_timeout("ohv_factory_reset", 1000, []() {
       console_uart::flush(200);
       esp_restart();
     });
-  }
-#else
-  (void) confirm;
-  (void) scope_text;
+  };
+  ports.emit_token = [this](const char *line, size_t len) { this->emit_token(line, len); };
+  this->commands_.bind(std::move(ports));
 #endif
+}
+
+// The service handlers live in CoreCommands (modules/commands/core_commands.h); the core only forwards. The ports are bound once in
+// wire_subsystems().
+bool OpenHVACCore::request_slot_swap() { return this->commands_.request_slot_swap(); }
+
+void OpenHVACCore::complete_setup() { this->commands_.complete_setup(); }
+
+void OpenHVACCore::request_factory_reset(const std::string &confirm, const std::string &scope_text) {
+  this->commands_.request_factory_reset(confirm, scope_text);
 }
 
 // Headers-only inspection of the other OTA slot (otadata state, app descriptor, 80-byte OpenHVAC descriptor; never hashed),
