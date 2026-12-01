@@ -10,6 +10,8 @@
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/lifecycle/firmware_history.h"
 #include "modules/lifecycle/boot_qualifier.h"
+#include "modules/lifecycle/restart_diagnostics.h"
+#include "esphome/core/hal.h"
 #include "modules/lifecycle/ota_slot_manager.h"
 #include "modules/utils/system_health.h"
 
@@ -469,4 +471,50 @@ TEST_CASE(test_scorecard_gate5_connected_shows_no_scan_evidence) {
   });
   CHECK(contains(out, "APs seen: 3, own SSID seen: yes, last reason: 0"));
   BootQualifier::consume_scorecard_printed();
+}
+
+// Restart diagnostics: Reset Reason gains the raw ROM codes, one compact Previous Boot line every boot, extra lines only when abnormal.
+TEST_CASE(test_banner_reset_reason_gains_rom_codes_and_previous_boot_line) {
+  BannerFixture f;
+
+  // Cold power-on, no ROM codes known (host default): the old text, a compact Previous Boot line, no extra block
+  openhvac_test::set_millis(0);
+  restart_diag::testing_reset();
+  std::string out = tcp_dump(f);
+  CHECK(contains(out, "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF"));  // jig token untouched
+  CHECK_FALSE(contains(out, "(rst 0x"));
+  CHECK(contains(out, " Previous Boot    : ended=power cause=- stage=- last_up_ms=-\r\n"));
+  CHECK_FALSE(contains(out, "Prev Callers"));
+
+  // A requested restart: compact line only
+  restart_diag::begin_boot_with(ESP_RST_POWERON, 0x01, 0x01);
+  restart_diag::set_stage(restart_diag::Stage::STABLE_30S);
+  restart_diag::note_requested(restart_diag::Cause::SLOT_SWAP);
+  restart_diag::begin_boot_with(ESP_RST_SW, 0x0C, 0x0C);
+  out = tcp_dump(f);
+  CHECK(contains(out, "(rst 0xc, cpu0=SW_CPU cpu1=SW_CPU)\r\n"));
+  CHECK(contains(out, " Previous Boot    : ended=requested cause=slot_swap stage=stable_30s last_up_ms=0\r\n"));
+  CHECK_FALSE(contains(out, "Prev Callers"));
+  CHECK_FALSE(contains(out, "Prev Verdict"));
+
+  // An unnamed esp_restart(): the extended block with the caller PCs
+  const uint32_t pcs[2] = {0x400D1234u, 0x400D5678u};
+  restart_diag::set_stage(restart_diag::Stage::BANNER_STARTED);
+  restart_diag::testing_handler_with(pcs, 2);
+  restart_diag::begin_boot_with(ESP_RST_SW, 0x0C, 0x0C);
+  out = tcp_dump(f);
+  CHECK(contains(out, " Previous Boot    : ended=unnamed_restart cause=esp_restart_unnamed stage=banner_started last_up_ms=0\r\n"));
+  CHECK(contains(out, "Prev Reset Codes"));
+  CHECK(contains(out, "ended by rst 0xc (cpu0=SW_CPU cpu1=SW_CPU) | began with rst 0xc (cpu0=SW_CPU cpu1=SW_CPU)"));
+  CHECK(contains(out, "Prev Callers"));
+  CHECK(contains(out, "0x400d1234 0x400d5678 (caller of esp_restart first"));
+  CHECK(contains(out, "Prev Verdict"));
+
+  // Unexplained: block without PCs
+  restart_diag::begin_boot_with(ESP_RST_SW, 0x0C, 0x0C);
+  out = tcp_dump(f);
+  CHECK(contains(out, " Previous Boot    : ended=unexplained cause=none stage=boot_rom last_up_ms=0\r\n"));
+  CHECK(contains(out, "none recorded (no esp_restart() was seen)"));
+
+  restart_diag::testing_reset();  // leave the process-wide snapshot as a cold boot for the other tests
 }

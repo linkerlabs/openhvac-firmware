@@ -11,6 +11,7 @@
 // Kinds (see docs/indepth/telemetry_and_diagnostics.md, "Lifecycle tokens"):
 //   [OPENHVAC:CHANGE]   every boot: what differs from the firmware that ran before (kind=none when nothing); the
 //                       `kind` of the `device_boot` event Home Assistant receives for this boot
+//   [OPENHVAC:PREV]     every boot, right after CHANGE: how the previous boot ended (restart diagnostics)
 //   [OPENHVAC:DEVICE_BOOT] `device_boot` was DELIVERED to Home Assistant (once per API connect): boot_id, kind, and
 //                       stamped=1 on the delivery that wrote the firmware-history stamp (at most once per boot)
 //   [OPENHVAC:TRIAL]    the running image is on OTA probation
@@ -30,6 +31,7 @@
 #include <cstdio>
 #include "../events/openhvac_events.h"
 #include "../lifecycle/firmware_history.h"
+#include "../lifecycle/restart_diagnostics.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -193,6 +195,38 @@ inline size_t format_recovery_entered(char *dst, size_t cap, const SafeRecoveryE
 inline size_t format_recovery_cleared(char *dst, size_t cap, const SafeRecoveryClearedEvent &e, uint32_t up_ms) {
   Line l(dst, cap, "RECOVERY");
   l.s("state", "cleared").s("slot", e.slot.c_str()).u("uptime_s", e.uptime_s);
+  return l.end(up_ms);
+}
+
+// How the PREVIOUS boot ended, once per boot right after [OPENHVAC:CHANGE]. Keys: ended (power | no_record | requested |
+// unnamed_restart | unexplained | crash | other), cause (what the firmware announced, `-` without a valid record), stage (how
+// far the previous boot got), last_up_ms (its last recorded uptime), rst (this boot's ROM reset code of core 0, `0xc` = SW_CPU),
+// caller (first PC of an unannounced esp_restart(), `0x400d1234`, else `-`). A bench should flag ended=unexplained and
+// ended=unnamed_restart. Two small number buffers on the stack, nothing else.
+inline size_t format_prev(char *dst, size_t cap, const restart_diag::PrevBoot &p, uint32_t up_ms) {
+  Line l(dst, cap, "PREV");
+  l.s("ended", restart_diag::ended_str(p.ended));
+  l.s("cause", p.record_valid ? restart_diag::cause_str(p.cause) : nullptr);
+  l.s("stage", p.record_valid ? restart_diag::stage_str(p.stage) : nullptr);
+  if (p.record_valid) {
+    l.u("last_up_ms", p.last_up_ms);
+  } else {
+    l.s("last_up_ms", nullptr);
+  }
+  char rst[8];
+  if (p.rom_rst[0] != 0) {
+    snprintf(rst, sizeof(rst), "0x%x", static_cast<unsigned int>(p.rom_rst[0]));
+    l.s("rst", rst);
+  } else {
+    l.s("rst", nullptr);
+  }
+  char caller[12];
+  if (p.record_valid && p.cause == restart_diag::Cause::ESP_RESTART_UNNAMED && p.pc_count > 0) {
+    snprintf(caller, sizeof(caller), "0x%08x", static_cast<unsigned int>(p.caller_pc[0]));
+    l.s("caller", caller);
+  } else {
+    l.s("caller", nullptr);
+  }
   return l.end(up_ms);
 }
 

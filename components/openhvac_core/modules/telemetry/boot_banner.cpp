@@ -5,6 +5,7 @@
 #include "../utils/console_uart.h"
 #include "../lifecycle/system_lifecycle.h"
 #include "../lifecycle/firmware_history.h"
+#include "../lifecycle/restart_diagnostics.h"
 #include "../hardware/board_profile.h"
 
 #include "../../openhvac_build_info.h"
@@ -114,6 +115,42 @@ static void emit_notice(BannerSink &out, const char *text) {
   out.raw(text);
   out.raw(SEP_STAR);
   out.raw("\n\n");
+}
+
+// How the previous boot ended: one compact line every boot, 3 extra lines only when it ended abnormally (restart diagnostics).
+// Every value is short; each kv() stays far below the 256-byte console formatting limit.
+static void dump_previous_boot(BannerSink &out, const restart_diag::PrevBoot &pb) {
+  if (pb.record_valid) {
+    out.kv("Previous Boot", "ended=%s cause=%s stage=%s last_up_ms=%u", restart_diag::ended_str(pb.ended),
+           restart_diag::cause_str(pb.cause), restart_diag::stage_str(pb.stage), static_cast<unsigned int>(pb.last_up_ms));
+  } else {
+    out.kv("Previous Boot", "ended=%s cause=- stage=- last_up_ms=-", restart_diag::ended_str(pb.ended));
+  }
+  if (!restart_diag::is_abnormal(pb.ended)) {
+    return;
+  }
+  out.kv("Prev Reset Codes", "ended by rst 0x%x (cpu0=%s cpu1=%s) | began with rst 0x%x (cpu0=%s cpu1=%s)",
+         static_cast<unsigned int>(pb.rom_rst[0]), restart_diag::rom_reset_name(pb.rom_rst[0]),
+         restart_diag::rom_reset_name(pb.rom_rst[1]), static_cast<unsigned int>(pb.began_rom_rst[0]),
+         restart_diag::rom_reset_name(pb.began_rom_rst[0]), restart_diag::rom_reset_name(pb.began_rom_rst[1]));
+  if (pb.record_valid && pb.pc_count > 0) {
+    char pcs[48];
+    size_t n = 0;
+    for (size_t i = 0; i < pb.pc_count && i < restart_diag::CALLER_PC_COUNT; i++) {
+      n += static_cast<size_t>(snprintf(pcs + n, sizeof(pcs) - n, "%s0x%08x", i == 0 ? "" : " ",
+                                        static_cast<unsigned int>(pb.caller_pc[i])));
+    }
+    out.kv("Prev Callers", "%s (caller of esp_restart first; addr2line against the previous image's ELF)", pcs);
+  } else {
+    out.kv("Prev Callers", "%s", "none recorded (no esp_restart() was seen)");
+  }
+  const char *verdict = "panic, watchdog or brownout: the crash text, if any, belongs to the previous boot";
+  if (pb.ended == restart_diag::Ended::UNNAMED_RESTART) {
+    verdict = "esp_restart() ran and nothing announced it";
+  } else if (pb.ended == restart_diag::Ended::UNEXPLAINED) {
+    verdict = "software reset without esp_restart() or an announcement (not a panic): it came from outside the restart paths";
+  }
+  out.kv("Prev Verdict", "%s", verdict);
 }
 
 // ==============================================================================
@@ -237,7 +274,18 @@ R"(========================================================
     out.kv("Radio Status", "%s", "Enabled (Normal Operation)");
   }
   out.sep(SEP_SINGLE);
-  out.kv("Reset Reason", "%s", reset_reason_str(lc.reset_code));
+  {
+    // Reset Reason keeps its text; the raw ROM code and the per-core reasons are appended when the boot recorded them.
+    const restart_diag::PrevBoot &pb = restart_diag::previous();
+    if (pb.rom_rst[0] == 0 && pb.rom_rst[1] == 0) {
+      out.kv("Reset Reason", "%s", reset_reason_str(lc.reset_code));
+    } else {
+      out.kv("Reset Reason", "%s (rst 0x%x, cpu0=%s cpu1=%s)", reset_reason_str(lc.reset_code),
+             static_cast<unsigned int>(pb.rom_rst[0]), restart_diag::rom_reset_name(pb.rom_rst[0]),
+             restart_diag::rom_reset_name(pb.rom_rst[1]));
+    }
+    dump_previous_boot(out, pb);
+  }
   {
     // Unstable counts only crash-class resets in a row (panic, watchdog), this boot included when it followed one.
     out.kv("Boot Cycle Count", "%u (Brownouts: %" PRIu32 " | Unstable: %" PRIu32 " | Prev Uptime: %u sec)",

@@ -68,6 +68,10 @@ static_assert(offsetof(SystemRtcStore, rejection_found_brand) == 68, "SystemRtcS
 static_assert(offsetof(SystemRtcStore, trial_seen) == 84, "SystemRtcStore layout");
 static_assert(offsetof(SystemRtcStore, rollback_counted) == 88, "SystemRtcStore layout");
 
+namespace restart_diag {
+struct Record;  // restart_diagnostics.h: the 32-byte restart-provenance record, a neighbour of SystemRtcStore (NOT a member of it)
+}
+
 /** What begin_boot() tells SystemLifecycle::init. */
 struct RtcBootResult {
   bool fresh_image{false};       // magic invalid or another firmware token: a new image, a swapped slot or a cold power-on
@@ -100,6 +104,9 @@ class RtcStateStore {
   static void reset();
   /// Tests only: the raw store, so a test can simulate "what the previous boot left behind". Production code must not call it.
   static SystemRtcStore &testing_raw();
+  /// Storage of the restart-diagnostics record (restart_diagnostics.{h,cpp} owns its meaning). It shares ONE RTC_NOINIT block with
+  /// the SystemRtcStore, defined at the same place, so adding it does not move the SystemRtcStore in the RTC (the RTC survives an OTA).
+  static restart_diag::Record &restart_diag_record();
 
   // -- boot (SystemLifecycle::init) -------------------------------------------------------------------------------------------
   /// The one place that migrates the RTC across boots. Fresh image: keep the trial latch, fallback address, rollback count,

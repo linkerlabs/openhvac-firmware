@@ -1,4 +1,5 @@
 #include "system_rtc_store.h"
+#include "restart_diagnostics.h"
 
 #include <cstdio>
 #include <cstring>
@@ -8,11 +9,21 @@ namespace openhvac_core {
 
 // Single unified RTC Fast RAM structure across the entire openhvac_core platform. File-private: RtcStateStore is the only
 // accessor. RTC_NOINIT keeps its value across software restarts, panics, watchdog resets and brief sags; it is lost on power loss.
+//
+// One block, two records: the SystemRtcStore stays FIRST (offset 0, the same symbol position it always had) and the 32-byte restart
+// diagnostics record (own magic and version) follows it. A separate RTC_NOINIT variable in another file could be linked BEFORE the
+// SystemRtcStore and move it, which would orphan the RTC of the previous image on the first OTA onto this firmware.
+struct RtcNoinitBlock {
+  SystemRtcStore store;
+  restart_diag::Record diag;
+};
 #ifdef USE_ESP32
-static RTC_NOINIT_ATTR SystemRtcStore s_rtc;
+static RTC_NOINIT_ATTR RtcNoinitBlock s_rtc_block;
 #else
-static SystemRtcStore s_rtc{};
+static RtcNoinitBlock s_rtc_block{};
 #endif
+static_assert(offsetof(RtcNoinitBlock, store) == 0, "the SystemRtcStore must stay first in the RTC block");
+static SystemRtcStore &s_rtc = s_rtc_block.store;
 
 static inline bool rtc_valid() { return s_rtc.magic == OPENHVAC_RTC_MAGIC; }
 
@@ -30,6 +41,8 @@ bool RtcStateStore::is_valid() { return rtc_valid(); }
 void RtcStateStore::reset() { s_rtc = {}; }
 
 SystemRtcStore &RtcStateStore::testing_raw() { return s_rtc; }
+
+restart_diag::Record &RtcStateStore::restart_diag_record() { return s_rtc_block.diag; }
 
 // -- boot -----------------------------------------------------------------------------------------------------------------------
 RtcBootResult RtcStateStore::begin_boot(uint32_t current_token, bool reset_is_brownout, bool reset_is_unstable) {

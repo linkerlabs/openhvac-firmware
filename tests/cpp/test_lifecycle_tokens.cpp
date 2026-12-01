@@ -231,3 +231,97 @@ TEST_CASE(lifecycle_token_device_boot_delivery) {
   CHECK_EQ(std::string(buf),
            "[OPENHVAC:DEVICE_BOOT] boot_id=9f3a1c07b2e4d658 kind=update delivered=1 stamped=0 up_ms=90000\r\n");
 }
+
+// [OPENHVAC:PREV]: how the previous boot ended. Fixed key order ended cause stage last_up_ms rst caller up_ms, `-` for absent.
+TEST_CASE(lifecycle_token_prev_requested_restart) {
+  restart_diag::PrevBoot p;
+  p.record_valid = true;
+  p.ended = restart_diag::Ended::REQUESTED;
+  p.cause = restart_diag::Cause::SLOT_SWAP;
+  p.stage = restart_diag::Stage::STABLE_30S;
+  p.last_up_ms = 30220;
+  p.rom_rst[0] = 0x0C;
+  p.rom_rst[1] = 0x0C;
+  char buf[TOKEN_BUF_LEN];
+  const size_t n = format_prev(buf, sizeof(buf), p, 1250);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:PREV] ended=requested cause=slot_swap stage=stable_30s last_up_ms=30220 rst=0xc caller=- up_ms=1250\r\n");
+  CHECK_EQ(n, std::strlen(buf));
+}
+
+TEST_CASE(lifecycle_token_prev_unnamed_restart_carries_the_first_caller) {
+  restart_diag::PrevBoot p;
+  p.record_valid = true;
+  p.ended = restart_diag::Ended::UNNAMED_RESTART;
+  p.cause = restart_diag::Cause::ESP_RESTART_UNNAMED;
+  p.stage = restart_diag::Stage::BANNER_STARTED;
+  p.last_up_ms = 2210;
+  p.rom_rst[0] = 0x0C;
+  p.pc_count = 2;
+  p.caller_pc[0] = 0x400D1234;
+  p.caller_pc[1] = 0x400D5678;
+  char buf[TOKEN_BUF_LEN];
+  format_prev(buf, sizeof(buf), p, 2300);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:PREV] ended=unnamed_restart cause=esp_restart_unnamed stage=banner_started last_up_ms=2210 rst=0xc "
+           "caller=0x400d1234 up_ms=2300\r\n");
+  // the caller is shown only for an unnamed restart, whatever the PC array holds
+  p.ended = restart_diag::Ended::REQUESTED;
+  p.cause = restart_diag::Cause::SAFE_REBOOT;
+  format_prev(buf, sizeof(buf), p, 2300);
+  CHECK(std::string(buf).find("caller=- ") != std::string::npos);
+  // an unnamed restart whose backtrace failed has no caller
+  p.cause = restart_diag::Cause::ESP_RESTART_UNNAMED;
+  p.pc_count = 0;
+  format_prev(buf, sizeof(buf), p, 2300);
+  CHECK(std::string(buf).find("caller=- ") != std::string::npos);
+}
+
+TEST_CASE(lifecycle_token_prev_without_a_record_uses_dash_placeholders) {
+  restart_diag::PrevBoot p;  // a cold power-on: no record
+  char buf[TOKEN_BUF_LEN];
+  format_prev(buf, sizeof(buf), p, 900);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:PREV] ended=power cause=- stage=- last_up_ms=- rst=- caller=- up_ms=900\r\n");
+
+  p.ended = restart_diag::Ended::NO_RECORD;
+  p.rom_rst[0] = 0x0C;  // a software reset but nothing recorded (an older image)
+  format_prev(buf, sizeof(buf), p, 900);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:PREV] ended=no_record cause=- stage=- last_up_ms=- rst=0xc caller=- up_ms=900\r\n");
+
+  // a crash with a valid record keeps the recorded facts, rst is what ended it
+  p.record_valid = true;
+  p.ended = restart_diag::Ended::CRASH;
+  p.cause = restart_diag::Cause::NONE;
+  p.stage = restart_diag::Stage::FIRST_LOOP;
+  p.last_up_ms = 7000;
+  p.rom_rst[0] = 0x0C;
+  format_prev(buf, sizeof(buf), p, 900);
+  CHECK_EQ(std::string(buf),
+           "[OPENHVAC:PREV] ended=crash cause=none stage=first_loop last_up_ms=7000 rst=0xc caller=- up_ms=900\r\n");
+}
+
+TEST_CASE(lifecycle_token_prev_worst_case_fits_and_truncation_keeps_the_terminator) {
+  restart_diag::PrevBoot p;
+  p.record_valid = true;
+  p.ended = restart_diag::Ended::UNNAMED_RESTART;
+  p.cause = restart_diag::Cause::ESP_RESTART_UNNAMED;
+  p.stage = restart_diag::Stage::SLOTS_INSPECTED;  // the longest stage name
+  p.last_up_ms = 4294967295u;
+  p.rom_rst[0] = 0xFF;
+  p.pc_count = 3;
+  p.caller_pc[0] = 0xFFFFFFFFu;
+  char buf[TOKEN_BUF_LEN];
+  const size_t n = format_prev(buf, sizeof(buf), p, 4294967295u);
+  CHECK(n < TOKEN_BUF_LEN - 40);  // the worst case leaves a wide margin below the buffer
+  CHECK_EQ(std::string(buf).substr(n - 2), "\r\n");
+  CHECK(std::string(buf).find(" up_ms=4294967295\r\n") != std::string::npos);
+
+  // a tiny buffer truncates but still ends the line
+  char small[40];
+  const size_t m = format_prev(small, sizeof(small), p, 1);
+  CHECK(m < sizeof(small));
+  CHECK_EQ(std::string(small).substr(m - 2), "\r\n");
+  CHECK_EQ(std::string(small).substr(0, 15), "[OPENHVAC:PREV]");
+}

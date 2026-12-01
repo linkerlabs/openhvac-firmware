@@ -6,6 +6,7 @@
 #include "boot_qualifier.h"
 #include "ota_failure.h"
 #include "system_rtc_store.h"
+#include "restart_diagnostics.h"
 #include "../utils/console_uart.h"
 #include <esp_system.h>
 
@@ -384,6 +385,7 @@ bool OtaSlotManager::execute_safe_slot_swap() {
 
   // Why: the next boot runs a different image; this note lets it report "revert" instead of guessing.
   RtcStateStore::note_manual_revert();
+  restart_diag::note_requested(restart_diag::Cause::SLOT_SWAP);  // announced before the delay and esp_restart() below
 
   fputs("[SYSTEM] otadata updated successfully. Rebooting into trial slot in 200ms...\n", stdout);
   fflush(stdout);
@@ -573,6 +575,7 @@ QualificationFailureReason OtaSlotManager::process_trial_qualification(const Boo
     RtcStateStore::record_fail_reset_code(fail_code_for_qualification(failure));
     // The rollback itself is counted by the boot of the old image (detect_rollback); trial_seen stays set so that boot finds it.
     RtcStateStore::raise_trial_failure_alert();
+    restart_diag::note_requested(restart_diag::Cause::PROBATION_ROLLBACK);  // the rollback reboot below is announced
 #ifdef USE_ESP32
     console_uart::flush(200);
     esp_ota_mark_app_invalid_rollback_and_reboot();

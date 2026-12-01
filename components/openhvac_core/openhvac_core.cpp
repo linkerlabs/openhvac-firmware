@@ -17,6 +17,7 @@
 #include "modules/lifecycle/boot_qualifier.h"
 #include "modules/lifecycle/ota_slot_manager.h"
 #include "modules/lifecycle/system_rtc_store.h"
+#include "modules/lifecycle/restart_diagnostics.h"
 #include "modules/lifecycle/firmware_history.h"
 #include "modules/hardware/openhvac_descriptor.h"
 #include "modules/hvac/hvac_config.h"
@@ -43,6 +44,13 @@ static const char *const TAG = "openhvac.core";
 
 void OpenHVACCore::setup() {
 #ifdef USE_ESP32
+  // Restart diagnostics first: snapshot how the previous boot ended (the banner and [OPENHVAC:PREV] read it) and re-arm the record.
+  // The shutdown handler names an esp_restart() that nobody announced; it runs inside esp_restart() on the caller's stack.
+  restart_diag::begin_boot();
+  if (!restart_diag::install_shutdown_handler()) {
+    ESP_LOGW(TAG, "Restart diagnostics: shutdown handler table full; unnamed esp_restart() callers will not be recorded");
+  }
+  restart_diag::set_stage(restart_diag::Stage::SETUP_BEGIN);
   // Single console writer: the logger (Logger::pre_setup, called from generated main() before App.setup(), and
   // setup priority BUS+500 > HARDWARE) has already installed the UART0 driver, so stdout (banners, jig tokens)
   // can share its TX ring. Must precede the first fputs.
@@ -55,6 +63,7 @@ void OpenHVACCore::setup() {
   this->setup_state_.setup();  // the one read of the advisory onboarding flag (NVS ohv_setup/done), cached in RAM
   this->wire_subsystems();
   this->inspect_other_slot();  // before detect_firmware_change() (shares the read) and before the banner prints it
+  restart_diag::set_stage(restart_diag::Stage::SLOTS_INSPECTED);
   this->detect_firmware_change();
   // The three sinks run inside ESPHome's OTA handler on the loop task (about 4.5 KB of stack headroom): one 224-byte token
   // buffer each, no esp_image_verify, nothing else large.
@@ -80,6 +89,7 @@ void OpenHVACCore::setup() {
   this->wifi_observer_installed_ = WifiGateObserver::install();
   this->dispatch_boot_verdicts();
   this->emit_slots_token();  // one settled line: running identity and the inspected other slot (never `pending`)
+  restart_diag::set_stage(restart_diag::Stage::TOKENS_DONE);
   // Fault-injection images only (compiled out otherwise): after the boot tokens. A BOOT_PANIC image resets before Home
   // Assistant can receive its device_boot (the history stamp is written only after delivery), but the rollback is still
   // reported: the lifecycle flagged the trial in RTC (`trial_seen`), and the boot of the surviving image classifies it.
@@ -88,12 +98,20 @@ void OpenHVACCore::setup() {
 }
 
 // Reboot paths that go through ESPHome (restart button, API reboot, OTA, App.safe_reboot) run these hooks first.
-void OpenHVACCore::on_safe_shutdown() { console_uart::flush(200); }
-void OpenHVACCore::on_shutdown() { console_uart::flush(200); }
+// Both only record the cause (one RTC write, first note wins: safe_reboot runs on_safe_shutdown before on_shutdown) and flush.
+void OpenHVACCore::on_safe_shutdown() {
+  restart_diag::note_requested(restart_diag::Cause::SAFE_REBOOT);
+  console_uart::flush(200);
+}
+void OpenHVACCore::on_shutdown() {
+  restart_diag::note_requested(restart_diag::Cause::REBOOT);
+  console_uart::flush(200);
+}
 
 void OpenHVACCore::loop() {
 #ifdef USE_ESP32
   uint32_t now = millis();
+  restart_diag::tick(now);  // first_loop / stable_30s stage and the once-per-second last-uptime stamp (RTC RAM only)
   FaultInjector::on_loop_tick(now, this->lifecycle_.is_safe_recovery());
   if (!this->wifi_observer_installed_) {
     this->wifi_observer_installed_ = WifiGateObserver::install();  // the default event loop may not exist in setup()
@@ -140,6 +158,7 @@ void OpenHVACCore::bootstrap_hardware() {
 
   // 2. Silicon Lifecycle (RTC reset reason, reboot counters) then Failsafe Boot Window (BOOT-pin hold)
   this->lifecycle_.setup(this->image_is_new_);
+  restart_diag::set_stage(restart_diag::Stage::RTC_READY);
   this->lifecycle_.set_radio_mode(
       ProvisioningGuard::evaluate_boot_window(OPENHVAC_PIN_STATUS_LED, RadioMode::NORMAL_WIFI));
 
@@ -264,6 +283,7 @@ void OpenHVACCore::wire_subsystems() {
   // its preference sync would write pending ESPHome preferences back into the namespace just erased.
   ports.schedule_restart = [this]() {
     this->set_timeout("ohv_factory_reset", 1000, []() {
+      restart_diag::note_requested(restart_diag::Cause::FACTORY_RESET);
       console_uart::flush(200);
       esp_restart();
     });
@@ -371,6 +391,7 @@ void OpenHVACCore::fill_device_boot(EventPayload &payload) {
   this->ensure_boot_id();
   const PlatformSnapshot snap = this->snapshot();
   const SystemVerdict verdict = SystemVerdict::evaluate(snap);
+  restart_diag::set_stage(restart_diag::Stage::API_CONNECTED);  // one RTC byte write at most (stage only advances)
   write_device_boot(snap, verdict, this->boot_id_.c_str(), payload);
 #else
   (void) payload;
@@ -483,13 +504,16 @@ void OpenHVACCore::dispatch_boot_verdicts() {
   }
 
   // Announce Unified Diagnostic & Identity Banner
+  restart_diag::set_stage(restart_diag::Stage::BANNER_STARTED);
   BootBanner::dump(this->snapshot(), nullptr);
+  restart_diag::set_stage(restart_diag::Stage::BANNER_DONE);
 
   // Lifecycle tokens, after [OPENHVAC:BOOT]. CHANGE is written on every boot (kind=none included) so a reader can
-  // count boots by it. Stack: one 224-byte buffer, setup() runs on the 8 KB loop task.
+  // count boots by it; PREV (how the previous boot ended) follows it. Stack: one 224-byte buffer, setup() runs on the 8 KB loop task.
   char line[lifecycle_tokens::TOKEN_BUF_LEN];
   const uint32_t up_ms = millis();
   this->emit_token(line, lifecycle_tokens::format_change(line, sizeof(line), this->boot_change_, slot, up_ms));
+  this->emit_token(line, lifecycle_tokens::format_prev(line, sizeof(line), restart_diag::previous(), up_ms));
   if (on_trial) {
     this->emit_token(line, lifecycle_tokens::format_trial(line, sizeof(line), trial, up_ms));
   }
@@ -593,6 +617,7 @@ void OpenHVACCore::handle_wifi_association(uint32_t now) {
 
   // Announce Wi-Fi connection marker on UART0 console
   BootBanner::dump_wifi_connected(this->snapshot(), nullptr);
+  restart_diag::set_stage(restart_diag::Stage::WIFI_ONLINE);
 #endif
 }
 

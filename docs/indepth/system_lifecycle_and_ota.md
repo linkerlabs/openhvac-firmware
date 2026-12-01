@@ -376,6 +376,32 @@ applies it turns it into 2 = "applied to this image"; it is kept, so every boot 
 is delivered and `RtcStateStore::clear_manual_revert()` runs; an OTA to another image drops a 2 written by the earlier image) and `rejection_pending` with `rejection_reason` / `rejection_found_brand` (set by the
 OTA guard, consumed once at the next boot to re-send `ota_rejected` with `after_reboot: true`).
 
+#### 3.4.1 Restart provenance and boot stages (`restart_diagnostics.{h,cpp}`)
+
+Purpose: a reset that nobody announced (bench: rarely, right after most of the banner, `rst:0xc`, no panic text) explains itself on the NEXT
+boot (the bootloader rolls a trial back to the previous image, which prints the facts). Own 32-byte `restart_diag::Record` (own magic `ORDG`, own
+version, `static_assert`ed), RTC fast memory only, never flash or NVS. It is NOT a member of `SystemRtcStore` (92-byte contract): both live in one
+`RTC_NOINIT` block in `system_rtc_store.cpp`, the `SystemRtcStore` first, so the new data cannot move it across an OTA (a separate `RTC_NOINIT`
+variable in another file could be linked before it). Everything except the ESP glue is pure and tested in `test_restart_diagnostics`.
+
+- **Stages** (monotonic within a boot, one RTC write each, skipped when not advancing): `boot_rom` (re-arm), `setup_begin`, `rtc_ready` (after
+  `SystemLifecycle::setup`), `slots_inspected`, `banner_started`, `banner_done`, `tokens_done` (after CHANGE / PREV / SLOTS), `first_loop`, `wifi_online`,
+  `api_connected` (every `device_boot` build), `stable_30s`. `tick()` from `loop()` also stamps `last_up_ms` at most once per second.
+- **Named causes**: `restart_diag::note_requested(Cause)` is called BEFORE every firmware-requested restart: `slot_swap` (`execute_safe_slot_swap`),
+  `factory_reset` (scope full, 1 s timeout), `probation_rollback` (before `esp_ota_mark_app_invalid_rollback_and_reboot`), `safe_reboot` and `reboot`
+  (ESPHome `App.safe_reboot()` / `App.reboot()` through `on_safe_shutdown` / `on_shutdown`). First note wins. A new restart site must add its line.
+- **Unnamed restarts**: a handler registered with `esp_register_shutdown_handler()` at the start of `setup()` runs inside `esp_restart()` on the caller's
+  stack. With no cause noted it records up to three caller PCs (`esp_backtrace_get_start` / `esp_backtrace_get_next_frame`, about 80 bytes of stack, no
+  printf, heap or logging) and sets `esp_restart_unnamed`. Verified in ESP-IDF 5.5.6: `esp_restart()` runs the handlers (newest first, table of 5, wifi and
+  esp_timer use two); the panic handler and the watchdog resets call `esp_restart_noos()` directly and do NOT, so they are told apart by `esp_reset_reason()`.
+- **Classification** (`begin_boot_on`, first thing in `setup()`, before the banner; the snapshot `PrevBoot` is then immutable and the record is re-armed): reason
+  POWERON gives `power`; a crash-class reason (panic, any watchdog, CPU lock-up, brownout) gives `crash` even without a record; no valid record gives
+  `no_record`; a valid record with another non-software reason gives `other`; with a software reset: noted cause gives `requested`, handler cause gives
+  `unnamed_restart`, nothing noted gives `unexplained` (the reset did not go through `esp_restart()` at all).
+- Output: banner lines and the `[OPENHVAC:PREV]` token, see `telemetry_and_diagnostics.md` section 3.5. No `device_boot` key, no HA contract change.
+- Limits: a restart that is noted but then fails (for example `esp_ota_mark_app_invalid_rollback` returns an error) leaves the cause in the record until the next
+  boot; the named cause is not cleared. The first boot after an OTA from an image without this feature reads `no_record`.
+
 ### 3.5 Firmware History & Change Classification (`firmware_history.h`)
 
 OpenHVAC is a universal multi-brand dongle, so after every firmware change Home Assistant needs to know what changed.

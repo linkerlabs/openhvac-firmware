@@ -363,6 +363,7 @@ The analyst treats these as normal. Source: `checkpoint.md` unless noted.
 | ESPHome build warnings | `flash_chip` generic, `minimum_chip_revision`, `sram1_as_iram`; compressor frequency sensor `report_when_idle`. Carried over from the earlier bench notes; not in `checkpoint.md`. |
 | Latched events a few seconds after boot | Events wait until HA subscribes; compare against the token for the true time. |
 | Identical images read `none` | Owner decision: revert or OTA between identical images reports `device_boot kind=none`. |
+| `[OPENHVAC:PREV]` after every boot | `ended=requested` (`cause=slot_swap`, `safe_reboot`, `probation_rollback`, ...) and `ended=power` are normal; `ended=crash` is expected after the failure suite (R1 to R4); `ended=no_record` only on the first boot after an OTA from an image without this token. A bench should FLAG `ended=unexplained` and `ended=unnamed_restart` (a reset nobody announced; `stage`, `last_up_ms` and `caller` say where). The jig recorder implements the check later. |
 
 ## Known open findings (do not re-report as new)
 
