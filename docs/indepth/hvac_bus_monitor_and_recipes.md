@@ -177,7 +177,9 @@ A recipe is a model-specific **override** of the brand's compiled UART profile. 
 - **`apply_recipe(recipe, mask, ...)`** validates up front (id 1-19 chars, mask in 1..0x1F, no format bits) and rejects
   the whole call otherwise. Only inversion overrides (mask bits 3-4) are supported; baud/parity/stop overrides
   (`UART_FORMAT`, `recipe_caps` bit1) are not implemented yet. It merges, applies live, then persists one record.
-- **`reset_config()`** erases the record and applies the **compiled base** live.
+- **`reset_config()`** erases the record and applies the **compiled base** live; it returns whether the erase succeeded (the `persisted` of
+  `recipe_changed`). `factory_reset` (both scopes) reuses it. The setup flag lives in another NVS namespace (`ohv_setup`), so neither
+  `reset_config()` nor the brand-switch erase (`nvs_erase_all` of `hvac_cfg`) can touch it.
 - **Load (`setup()`).** Wrong size, magic, version or brand tag -> record not applied (no legacy formats).
 - **Brand switch.** A recipe belongs to the brand it was saved under (the CRC-8 brand tag; the host test
   `test_every_brand_slug_has_a_distinct_recipe_tag` and `tests/test_brand_tags.py` guard against two brands sharing a tag).
@@ -269,7 +271,7 @@ void set_compiled_base(uint32_t baud, uint8_t parity, uint8_t stop_bits);  // co
 void set_brand(const std::string &brand);       // codegen; brand tag for the record
 bool apply_recipe(const std::string &recipe, uint8_t overrides_ha_mask, uint32_t baud, uint8_t parity,
                   uint8_t stop_bits, bool inv_rx, bool inv_tx);   // false = rejected, nothing changed
-void reset_config();                            // erase record, apply compiled base
+bool reset_config();                            // erase record, apply compiled base; true when the erase succeeded
 
 // Telemetry accessors
 const std::string &get_recipe_id() const;       // "" on base

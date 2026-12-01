@@ -5,7 +5,7 @@
 > Behavior behind each item is in the module specs linked per row. Source of truth: `yaml/services/common.yaml`,
 > `yaml/services/core.yaml`, `components/openhvac_core/__init__.py`, `modules/telemetry/telemetry_dispatcher.h`,
 > `modules/events/openhvac_events.h`, `modules/telemetry/field_groups.h`, `modules/telemetry/device_boot.h`.
-> Contract version **2** (`contract/ha_contract.json`, WP-ID-1b).
+> Contract version **3** (`contract/ha_contract.json`, WP-SETUP-1 on top of WP-ID-1b).
 
 ---
 
@@ -18,6 +18,8 @@ All are ESPHome native API services (`homeassistant_services: true`), called as 
 | `request_telemetry` | `subpath: string` | Returns one bounded JSON slice via `api.respond` (§2) | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) |
 | `apply_hvac_recipe` | `recipe: string, overrides: int, baud: int, parity: int, stop_bits: int, inv_rx: bool, inv_tx: bool` | `bus().apply_recipe(...)`: layered override on the compiled brand profile (`overrides` bit0 baud .. bit4 inv_tx; only inversion supported, otherwise rejected) | [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) |
 | `reset_hvac_config` | none | Erase the NVS recipe and apply the compiled brand profile | same |
+| `complete_setup` | none | Writes the advisory setup flag (NVS `ohv_setup/done`) once; idempotent (no flash write when already `configured`). Answer: event `setup_state_changed` (`source=complete`). Home Assistant calls it after the onboarding and, when it switched the brand, after the new image was committed | [`setup_state_wp_setup1.md`](setup_state_wp_setup1.md) |
+| `factory_reset` | `confirm: string, scope: string` | `confirm` must be exactly `FACTORY_RESET`; `scope` exactly `setup` (erases the setup flag and the HVAC recipe, keeps Wi-Fi, no restart) or `full` (also erases the Wi-Fi credentials and the other ESPHome preferences, then restarts after 1 s; **refused while the image is on OTA probation**). Any other input is refused silently (log only). Keeps identity, the installed brand and the firmware history. Answer: `setup_state_changed` (`source=reset_setup` / `reset_full`) | same |
 | `resend_device_boot` | none | Re-sends `device_boot` (same `boot_id`, rebuilt from live state) to the connected client(s) through the normal checked delivery. For Home Assistant to call when it suspects it missed the event of a connect (ESPHome can fire it before the listener exists); idempotent, safe to repeat, never changes any state. Nothing is sent when no client is subscribed (it stays pending until one is) | [`events_and_status_led.md`](events_and_status_led.md) |
 | `rollback_boot_slot` | none | Guarded swap to the other OTA slot if it passes inspection; emits `ota_slot_swap_initiated`, then restarts. **Refused** (event `slot_swap_refused`, nothing changes) while the running image is on OTA probation (`trial_active`) or the other slot failed pre-flight (`inactive_slot_invalid`) | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) |
 | `set_verbose_debug` | `enable: bool` | Raises the logger to DEBUG and turns on per-frame logging; or restores INFO | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) |
@@ -38,7 +40,7 @@ Each slice is serialized into a fixed stack buffer (no heap). Unknown subpaths r
 | `ota` | `flash_status, running_slot, firmware_version, commit, [trial_remaining_s], fail_reason, [failed_slot], [failed_ver], [rollback_cnt], official_build, rollback_pending, trial_active, [seal_reason], [wifi_gate, wifi_aps, wifi_own_ssid, wifi_last_reason], uptime_s` | During updates |
 | `power` | `power_status, supply_voltage, voltage_dip_mv, peak_noise_mv, power_fault, v_cold_mv, [v_post_rf_mv], adc_divider` | On demand |
 | `bus` | `bus_status, recipe, recipe_src, recipe_ovr, uart_cfg, baud, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, fifo_overflows, break_detects` | On demand |
-| `system` | `boot_count, brownouts, unstable_boots, reset_reason, profile_mismatch, verbose_debug, [heap fields], [internal_temp_c], wifi_rssi, uptime_s` | On demand |
+| `system` | `boot_count, brownouts, unstable_boots, reset_reason, profile_mismatch, verbose_debug, setup_state, [heap fields], [internal_temp_c], wifi_rssi, uptime_s, [nvs_used, nvs_free, nvs_total, nvs_ns]` | On demand. `setup_state` is `virgin` or `configured`. The four `nvs_*` keys (entries of 32 B in the default `nvs` partition, and the namespace count) are read when the slice is requested, all four or none |
 | `identity` | `board_name, board_rev, hw_sku_name, identity_status, identity_source_name, mac, id_source, key_id, [id_block]` | On connect (WP-ID-1c): the signed factory block for Home Assistant to verify. `id_block` is the 96-byte block as 192 lowercase hex chars (header 8 + body 24 + signature 64), absent without a factory block; `mac` is the eFuse base MAC the jig signs; `id_source` 1 eFuse, 2 factory_data. About 394 B serialised (budget 640 B) |
 | `history` | `prev_slot, prev_status, [prev_brand, prev_version, prev_commit, prev_sha, prev_built, prev_official], last_change, [changed_from_brand, changed_from_version, changed_from_commit, changed_from_sha], recipe_cleared` | On demand (diagnostics; the normal path is `device_boot`, which carries the same `prev_*` and the change) |
 
@@ -84,6 +86,7 @@ in [`events_and_status_led.md`](events_and_status_led.md) §2.2. **Contract vers
 | `recipe_changed` | `source=service`/`reset`: immediate; `source=brand_switch`: latched | `source, brand` (the RUNNING brand that reports it; for `brand_switch` the discarded recipe belonged to the previous brand, named by `from_brand` of that boot's `device_boot`), `recipe, recipe_src, recipe_ovr, uart_cfg, baud` (the effective state after the change), `persisted` |
 | `bus_status_changed` | debounced (1 s, leading edge immediate, latest wins), checked delivery | `status, previous` (the last status that reached HA, `boot_grace` at first), `hvac_online, latency_ms, [reason]` |
 | `verbose_debug_changed` | immediate | `enabled` |
+| `setup_state_changed` | immediate, checked delivery; an acknowledgement (the next `device_boot` carries the truth) | `state` (`virgin` \| `configured`), `source` (`complete` \| `reset_setup` \| `reset_full`), `changed` (bool), `persisted` (bool); a `reset_setup` also emits `recipe_changed source=reset` |
 | `power_fault_triggered`, `power_fault_cleared` | debounced; `power_fault_cleared` only after a `power_fault_triggered` in this boot | `dip_mv, supply_mv, [reason]` |
 | `safe_recovery_cleared`, `ota_slot_swap_initiated` | immediate | unchanged |
 | `slot_swap_refused` | immediate | `reason`: `trial_active` \| `inactive_slot_invalid` \| `image_verify_failed` (follows `ota_slot_swap_initiated`: the board stays up, no reboot comes) |
@@ -92,7 +95,7 @@ in [`events_and_status_led.md`](events_and_status_led.md) §2.2. **Contract vers
 ### `device_boot`
 
 One flat map of strings (booleans `true`/`false`, integers decimal). `kind` is always present (`none` when nothing changed); a key
-in brackets exists only under its condition. 33 keys minimum, 47 maximum (including `mac` and `event`; payload capacity 48).
+in brackets exists only under its condition. 34 keys minimum, 48 maximum (including `mac` and `event`; payload capacity 48, now full).
 
 | Key | Meaning |
 | :--- | :--- |
@@ -105,6 +108,7 @@ in brackets exists only under its condition. 33 keys minimum, 47 maximum (includ
 | `recipe, recipe_src, recipe_ovr, uart_cfg, baud` | the effective recipe now |
 | `reset_reason, boot_count` | why / how often it booted |
 | `verbose_debug` | RAM state |
+| `setup_state` | `virgin` \| `configured`: the advisory onboarding flag (NVS `ohv_setup/done`); never gates the HVAC driver |
 | `bus_status, hvac_online` | the current bus verdict: no first poll needed |
 | `prev_slot, prev_status, [prev_brand, prev_version, prev_commit, prev_sha, prev_built, prev_official]` | the other OTA slot (`prev_status` `bootable`/`empty`/`invalid`/`condemned`, never `pending`; the details only when it holds an OpenHVAC image) |
 | `flash_status, trial_active, [trial_remaining_s], [seal_reason], [wifi_gate]` | OTA probation state, so HA needs no `ota` poll: `trial_remaining_s` only while the countdown runs, `seal_reason` once sealed, `wifi_gate` while a verdict exists |

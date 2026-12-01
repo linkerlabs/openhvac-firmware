@@ -27,7 +27,7 @@ Unlike vendor Wi-Fi adapters that rely on sluggish cloud servers, subscription p
 * **🏠 Seamless Home Assistant Integration**: Discovered automatically. Exposes rich climate controls, vane positions, fan modes, room temperature, and system diagnostics.
 * **🔄 Universal Multi-Revision Firmware**: A single universal binary runs on all physical PCB revisions (`Rev 1.0`, `Rev 1.1`, etc.). Pinouts and analog calibrations adapt at runtime.
 * **🛡️ Safe Updates & Rollback Freedom**: Complete freedom to upgrade or downgrade across releases without bricking. Built-in two-stage bootloader recovery reverts automatically if an update fails.
-* **🔒 Untouched NVS & Calibration**: Wi-Fi settings and pairing keys are **NEVER erased** on updates or downgrades. Factory hardware calibration is physically isolated at `0x3FF000`.
+* **🔒 Untouched NVS & Calibration**: Wi-Fi settings and pairing keys are **never erased** by updates, downgrades or brand switches (only by an explicit, confirmed `factory_reset` from Home Assistant). Factory hardware calibration is physically isolated at `0x3FF000`.
 * **📶 External U.FL Antenna**: Eliminates the Wi-Fi dropouts common with internal PCB antennas encased inside metal HVAC chassis or wall cutouts.
 * **🔌 Hardware Protection**: Onboard bidirectional level shifting (3.3V $\leftrightarrow$ 5V) protects your AC mainboard, combined with active power rail voltage monitoring.
 
@@ -59,8 +59,8 @@ OpenHVAC is engineered with a **"buy once, update forever"** philosophy. You nev
    Whether you own an early `Rev 1.0` board or a new `Rev 1.1` production unit, you flash the **exact same firmware binary**. The device senses its own hardware at boot and configures itself automatically. You never need to hunt for revision-specific firmware files.
 2. **Instant Downgrades & Full Rollback Freedom**:
    You are never trapped on a firmware version. If an experimental beta or release candidate doesn't suit your setup, simply select an earlier stable version in Home Assistant and flash it. Rollbacks are fully supported and will never lock or brick your device.
-3. **Your Settings Are NEVER Erased**:
-   Firmware updates and rollbacks **never touch your Wi-Fi credentials or Home Assistant encryption keys**. You will never have to take out a ladder, disassemble your AC indoor unit, or reconnect to captive portal setup after flashing an update.
+3. **Your Settings Survive Updates**:
+   Firmware updates, rollbacks and brand switches **never touch your Wi-Fi credentials or Home Assistant encryption keys** (only an explicit, confirmed factory reset from Home Assistant erases them). You will never have to take out a ladder, disassemble your AC indoor unit, or reconnect to captive portal setup after flashing an update.
 4. **Autonomous Crash Recovery (Two-Stage Bootloader)**:
    If an update gets interrupted or an experimental build fails to boot, the hardware bootloader detects the problem and **automatically reboots back into the previous working firmware slot**.
 
@@ -91,7 +91,7 @@ The OpenHVAC C++ platform supervisor (`components/openhvac_core`) enforces stric
   └── reserved (0x3F0000 - 0x3FF000): 60 KB Physical Safety Buffer
 
   PERSISTENT STORAGE & ISOLATION
-  ├── nvs (0x009000 - 0x00E000) ────── Wi-Fi, HA Keys & hvac_cfg (NEVER WIPED)
+  ├── nvs (0x009000 - 0x00E000) ────── Wi-Fi, HA Keys, hvac_cfg, fw_history, ohv_setup (never wiped by updates)
   └── factory_data (0x3FF000) ──────── Read-Only Hardware Calibration (IMMUTABLE)
 ```
 
@@ -110,8 +110,8 @@ Instead of fragmenting the codebase into separate binary builds for each PCB rev
   ```
   This permanently seals the partition in `otadata`. If a fatal crash occurs before 30 seconds, the hardware bootloader aborts and rolls back to the prior slot automatically.
 
-#### 3. Non-Destructive Storage Architecture (NVS is NEVER Erased)
-* **Zero Autonomous Erasing**: The supervisor never calls `nvs_flash_erase()`. Wi-Fi credentials, Home Assistant pairing encryption keys, and node identities remain permanently intact across upgrades and downgrades.
+#### 3. Non-Destructive Storage Architecture (NVS survives updates)
+* **Zero Autonomous Erasing**: The supervisor never calls `nvs_flash_erase()`. Wi-Fi credentials, Home Assistant pairing encryption keys, and node identities remain intact across upgrades, downgrades and brand switches. The only erase is the user-requested `factory_reset` service (scope `setup`: the onboarding flag and the HVAC recipe; scope `full`: also the Wi-Fi credentials), which erases whole namespaces, never the partition, and always keeps `factory_data`, the installed firmware and its history.
 * **Defensive Struct Reads (`HvacConfigManager::load`)**:
   In `components/openhvac_core/modules/hvac_config.cpp`, application recipes in the `"hvac_cfg"` namespace are read defensively:
   * Queries actual stored blob length first, reading `std::min(stored_size, sizeof(rec))` to gracefully handle older (smaller) or newer (larger) struct versions without buffer overflow or rejection.

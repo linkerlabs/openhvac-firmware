@@ -153,6 +153,7 @@ Recommended next documents, in order of value: **security model**, **console out
 | **Safe Recovery** | Mode entered after 3 unstable reboots on a committed image: bus and diag server skipped, Wi-Fi forced on |
 | **Unstable reboot** | A restart that is not a brownout and not preceded by 30 s of stable runtime |
 | **Recipe** | The 32-byte NVS record describing a unit's UART parameters and polarity |
+| **Setup state** | The advisory onboarding flag (NVS `ohv_setup/done`): `virgin` until Home Assistant calls `complete_setup`, then `configured`. Never gates the HVAC driver. `factory_reset` (scope `setup` or `full`) returns the unit to `virgin` |
 | **Sandbox** | The linker-level wrappers that redirect or block third-party UART and GPIO calls |
 | **Semaphore (replay)** | The gate that keeps live output off the diagnostic stream while the boot log replays |
 | **Slice** | One bounded JSON telemetry response (`static`, `live`, `ota`, `power`, `bus`, `system`) |

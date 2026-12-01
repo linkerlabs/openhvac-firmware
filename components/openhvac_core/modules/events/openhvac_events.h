@@ -42,6 +42,7 @@ enum class OpenHvacEventType : uint8_t {
   RECIPE_CHANGED,
   VERBOSE_DEBUG_CHANGED,
   TRIAL_EXTENDED,
+  SETUP_STATE_CHANGED,
 };
 
 inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
@@ -63,6 +64,7 @@ inline const char *openhvac_event_type_to_str(OpenHvacEventType type) {
     case OpenHvacEventType::RECIPE_CHANGED:         return "recipe_changed";
     case OpenHvacEventType::VERBOSE_DEBUG_CHANGED:  return "verbose_debug_changed";
     case OpenHvacEventType::TRIAL_EXTENDED:         return "trial_extended";
+    case OpenHvacEventType::SETUP_STATE_CHANGED:    return "setup_state_changed";
     default:                                        return "unknown";
   }
 }
@@ -111,6 +113,8 @@ static constexpr const char *LATENCY_MS        = "latency_ms";
 static constexpr const char *SOURCE            = "source";
 static constexpr const char *BRAND             = "brand";
 static constexpr const char *PERSISTED         = "persisted";
+static constexpr const char *STATE             = "state";
+static constexpr const char *CHANGED           = "changed";
 }  // namespace event_keys
 
 // Wire default fallback strings, partition labels & diagnostic sentinels
@@ -381,6 +385,21 @@ struct VerboseDebugChangedEvent {
 };
 
 /**
+ * Emitted as the answer to complete_setup and factory_reset (WP-SETUP-1). Immediate, checked delivery; an acknowledgement,
+ * not the source of truth (the next device_boot carries setup_state).
+ * state: "virgin" | "configured" (the state AFTER the call)
+ * source: "complete" | "reset_setup" | "reset_full"
+ * changed: the state changed (complete: virgin -> configured; a reset: always true once the flag erase succeeded)
+ * persisted: every NVS step of the call succeeded (false: the unit stayed as it was from the failed step on)
+ */
+struct SetupStateChangedEvent {
+  FixedText<12> state{"virgin"};
+  FixedText<16> source{"complete"};
+  bool changed{false};
+  bool persisted{true};
+};
+
+/**
  * Emitted once per trial when PROBATION_MS passed without a commit (only a Wi-Fi connection commits before the ceiling).
  * reason: "wifi_waiting"; wifi_gate: the Wi-Fi gate verdict at that moment; ceiling_s: when the Wi-Fi gate decides.
  * Latched until Home Assistant connects and dropped when the image is sealed or rolled back (never sent after a commit).
@@ -501,6 +520,13 @@ inline void populate_event_payload(const TrialExtendedEvent &e, EventPayload &da
 
 inline void populate_event_payload(const VerboseDebugChangedEvent &e, EventPayload &data) {
   data.put(event_keys::ENABLED, e.enabled);
+}
+
+inline void populate_event_payload(const SetupStateChangedEvent &e, EventPayload &data) {
+  data.put(event_keys::STATE, (!e.state.empty()) ? e.state.c_str() : "virgin");
+  data.put(event_keys::SOURCE, (!e.source.empty()) ? e.source.c_str() : "complete");
+  data.put(event_keys::CHANGED, e.changed);
+  data.put(event_keys::PERSISTED, e.persisted);
 }
 
 // ==============================================================================

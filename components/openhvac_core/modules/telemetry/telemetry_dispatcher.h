@@ -275,6 +275,10 @@ struct SystemTelemetrySlice {
   float internal_temp_c{NAN};
   int8_t wifi_rssi{-127};
   uint32_t uptime_s{0};
+  // WP-SETUP-1: appended after the positional members above (capture() brace-initialises those)
+  const char *setup_state{"virgin"};  // "virgin" | "configured"
+  bool has_nvs{false};                // false: the NVS statistics could not be read, the four nvs_* keys are omitted
+  NvsStatsView nvs{};                 // entries of 32 B in the default `nvs` partition
 
   static SystemTelemetrySlice capture(const PlatformSnapshot &snap);
 
@@ -286,6 +290,7 @@ struct SystemTelemetrySlice {
     w.put("reset_reason", this->reset_reason);
     w.put("profile_mismatch", this->profile_mismatch);
     w.put("verbose_debug", this->verbose_debug);
+    write_setup_state(this->setup_state, w);
     if (this->free_heap_kb > 0.0f) {
       w.put("free_heap_kb", this->free_heap_kb);
       w.put("min_heap_kb", this->min_heap_kb);
@@ -297,6 +302,9 @@ struct SystemTelemetrySlice {
     }
     w.put("wifi_rssi", this->wifi_rssi);
     w.put("uptime_s", this->uptime_s);
+    if (this->has_nvs) {
+      write_nvs_stats(this->nvs, w);
+    }
   }
 };
 

@@ -75,6 +75,8 @@ class EventDispatcher {
   void dispatch_recipe_changed(const RecipeChangedEvent &evt);
   // Immediate: TelemetryStreamer::set_verbose_debug changed the value.
   void dispatch_verbose_debug_changed(const VerboseDebugChangedEvent &evt);
+  // Immediate: the answer to complete_setup / factory_reset (WP-SETUP-1). An acknowledgement; device_boot is the truth.
+  void dispatch_setup_state_changed(const SetupStateChangedEvent &evt);
   // Immediate, fire-and-forget: an OTA transfer failed (from the ESPHome OTA state listener, OTA_ERROR).
   void dispatch_ota_failed(const OtaFailedEvent &evt);
   void dispatch_power_fault(const PowerFaultEvent &evt, uint32_t now = 0);

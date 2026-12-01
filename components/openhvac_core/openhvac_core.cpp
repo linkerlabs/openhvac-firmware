@@ -28,6 +28,7 @@
 #include "esphome/components/wifi/wifi_component.h"
 #ifdef USE_ESP32
 #include <esp_random.h>
+#include <esp_system.h>
 #endif
 
 namespace esphome {
@@ -50,6 +51,7 @@ void OpenHVACCore::setup() {
   FaultInjector::init();
   this->load_firmware_history();  // first: the lifecycle needs the verdict to dedupe a rollback
   this->bootstrap_hardware();
+  this->setup_state_.setup();  // the one read of the advisory onboarding flag (NVS ohv_setup/done), cached in RAM
   this->wire_subsystems();
   this->inspect_other_slot();  // before detect_firmware_change() (shares the read) and before the banner prints it
   this->detect_firmware_change();
@@ -299,6 +301,82 @@ bool OpenHVACCore::request_slot_swap() {
   return false;
 #else
   return false;
+#endif
+}
+
+// complete_setup: the answer is `setup_state_changed` (changed=false when the unit was already configured, or when the NVS
+// write failed and the unit stays virgin: persisted tells them apart).
+void OpenHVACCore::complete_setup() {
+#ifdef USE_ESP32
+  const SetupCompleteResult r = this->setup_state_.complete();
+  SetupStateChangedEvent ack;
+  ack.state = setup_state_name(r.state);
+  ack.source = setup_source_name(SetupChangeSource::COMPLETE);
+  ack.changed = r.changed;
+  ack.persisted = r.persisted;
+  this->event_dispatcher_.dispatch_setup_state_changed(ack);
+#endif
+}
+
+namespace {
+
+// The two erases of a reset that belong to other domains. The recipe goes through BusMonitor::reset_config() so the live UART
+// matches the stored state (it also emits `recipe_changed source=reset`); Wi-Fi is the ESPHome preference namespace.
+class CoreResetSink : public ResetSink {
+ public:
+  explicit CoreResetSink(BusMonitor &bus) : bus_(bus) {}
+  bool erase_hvac_cfg() override { return this->bus_.reset_config(); }
+  bool erase_esphome_prefs() override { return nvs_erase_namespace(ESPHOME_PREFS_NAMESPACE); }
+
+ private:
+  BusMonitor &bus_;
+};
+
+}  // namespace
+
+// factory_reset: three guards (confirm, scope, no OTA trial for scope full), then the ordered plan of SetupStateManager.
+// A refused call only logs (same pattern as a rejected apply_hvac_recipe). Scope full restarts after 1 s (esp_restart: the
+// ESPHome preference sync of a safe_reboot would write pending preferences back into the namespace just erased).
+void OpenHVACCore::request_factory_reset(const std::string &confirm, const std::string &scope_text) {
+#ifdef USE_ESP32
+  if (!is_factory_reset_confirmed(confirm.c_str())) {
+    ESP_LOGW(TAG, "Factory reset refused: confirm token does not match");
+    return;
+  }
+  const FactoryResetScope scope = parse_factory_reset_scope(scope_text.c_str());
+  if (scope == FactoryResetScope::INVALID) {
+    ESP_LOGW(TAG, "Factory reset refused: scope must be 'setup' or 'full'");
+    return;
+  }
+  if (scope == FactoryResetScope::FULL) {
+    const LifecycleSnapshot lc = this->lifecycle_.snapshot();
+    if (lc.ota_trial && !lc.boot_stable) {
+      ESP_LOGW(TAG, "Factory reset (full) refused: the running image is on OTA probation");
+      return;
+    }
+  }
+
+  CoreResetSink sink(this->bus_monitor_);
+  const FactoryResetResult r = this->setup_state_.factory_reset(scope, sink);
+
+  SetupStateChangedEvent ack;
+  ack.state = setup_state_name(r.state);
+  ack.source = setup_source_name(scope == FactoryResetScope::FULL ? SetupChangeSource::RESET_FULL
+                                                                   : SetupChangeSource::RESET_SETUP);
+  ack.changed = r.flag_erased;
+  ack.persisted = r.ok;
+  this->event_dispatcher_.dispatch_setup_state_changed(ack);
+
+  if (r.ok && scope == FactoryResetScope::FULL) {
+    ESP_LOGW(TAG, "Factory reset (full) done: restarting in 1 s, the unit comes back in its setup AP");
+    this->set_timeout("ohv_factory_reset", 1000, []() {
+      console_uart::flush(200);
+      esp_restart();
+    });
+  }
+#else
+  (void) confirm;
+  (void) scope_text;
 #endif
 }
 
@@ -587,6 +665,7 @@ PlatformSnapshot OpenHVACCore::snapshot() const {
   s.history.last_change = this->boot_change_;
   s.history.recipe_cleared = this->recipe_cleared_;
   s.verbose_debug = this->telemetry_.is_verbose_debug();
+  s.setup_state = this->setup_state_.get_state();
   return s;
 }
 

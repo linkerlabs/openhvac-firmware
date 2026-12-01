@@ -63,6 +63,7 @@ inline void write_device_boot(const PlatformSnapshot &snap, const SystemVerdict 
   write_recipe_state({snap.bus.recipe_id, snap.bus.recipe_src, snap.bus.recipe_ovr, snap.bus.uart_cfg, snap.bus.baud}, w);
   write_boot_facts({snap.lifecycle.reset_reason, snap.lifecycle.boot_count}, w);
   w.put("verbose_debug", snap.verbose_debug);
+  write_setup_state(setup_state_name(snap.setup_state), w);
   write_bus_verdict(v.bus_status, snap.bus.hvac_online, w);
   write_other_slot(snap.history.other_slot, w);
   write_ota_state({v.flash_status, snap.lifecycle.ota_trial && !snap.lifecycle.boot_stable,

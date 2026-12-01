@@ -1,5 +1,5 @@
 {
-  "contract_version": 2,
+  "contract_version": 3,
   "services": {
     "request_telemetry": {
       "variables": {"subpath": "string"},
@@ -17,6 +17,8 @@
       }
     },
     "reset_hvac_config": {"variables": {}},
+    "complete_setup": {"variables": {}},
+    "factory_reset": {"variables": {"confirm": "string", "scope": "string"}},
     "rollback_boot_slot": {"variables": {}},
     "resend_device_boot": {"variables": {}},
     "set_verbose_debug": {
@@ -108,15 +110,20 @@
     },
     "system": {
       "keys": [
-        "boot_count", "brownouts", "unstable_boots", "reset_reason", "profile_mismatch", "verbose_debug",
-        "free_heap_kb", "min_heap_kb", "free_block_kb", "heap_frag_pct", "internal_temp_c", "wifi_rssi", "uptime_s"
+        "boot_count", "brownouts", "unstable_boots", "reset_reason", "profile_mismatch", "verbose_debug", "setup_state",
+        "free_heap_kb", "min_heap_kb", "free_block_kb", "heap_frag_pct", "internal_temp_c", "wifi_rssi", "uptime_s",
+        "nvs_used", "nvs_free", "nvs_total", "nvs_ns"
       ],
-      "conditional": ["free_heap_kb", "min_heap_kb", "free_block_kb", "heap_frag_pct", "internal_temp_c"],
+      "conditional": [
+        "free_heap_kb", "min_heap_kb", "free_block_kb", "heap_frag_pct", "internal_temp_c", "nvs_used", "nvs_free",
+        "nvs_total", "nvs_ns"
+      ],
       "values": {
         "reset_reason": [
           "Power On", "Supply Brownout", "Software Crash (Panic)", "Interrupt Watchdog", "Task Watchdog",
           "Software Reboot", "Deep Sleep Wakeup", "External Pin Reset", "Standard Boot"
-        ]
+        ],
+        "setup_state": ["virgin", "configured"]
       }
     },
     "history": {
@@ -168,6 +175,7 @@
       "bus_status_changed": {"hvac_online": "bool", "latency_ms": "int"},
       "recipe_changed": {"recipe_ovr": "int", "uart_cfg": "int", "baud": "int", "persisted": "bool"},
       "verbose_debug_changed": {"enabled": "bool"},
+      "setup_state_changed": {"changed": "bool", "persisted": "bool"},
       "trial_extended": {"ceiling_s": "int"}
     },
     "types": {
@@ -260,8 +268,8 @@
           "boot_id", "contract_version", "recipe_caps", "brand", "firmware_version", "commit", "slot", "official_build",
           "build_time", "kind", "from_brand", "from_version", "from_commit", "from_sha", "board_name", "board_rev",
           "hw_sku_name", "identity_status", "identity_source_name", "id_source", "key_id", "id_block", "recipe", "recipe_src",
-          "recipe_ovr", "uart_cfg", "baud", "reset_reason", "boot_count", "verbose_debug", "bus_status", "hvac_online",
-          "prev_slot", "prev_status", "prev_brand", "prev_version", "prev_commit", "prev_sha", "prev_built",
+          "recipe_ovr", "uart_cfg", "baud", "reset_reason", "boot_count", "verbose_debug", "setup_state", "bus_status",
+          "hvac_online", "prev_slot", "prev_status", "prev_brand", "prev_version", "prev_commit", "prev_sha", "prev_built",
           "prev_official", "flash_status", "trial_active", "trial_remaining_s", "seal_reason", "wifi_gate"
         ],
         "conditional": [
@@ -273,6 +281,7 @@
           "identity_status": ["signed", "unsigned", "unknown_revision"],
           "identity_source_name": ["eFuse (locked)", "Factory data", "Unprovisioned", "Unknown"],
           "id_source": ["1", "2", "3"],
+          "setup_state": ["virgin", "configured"],
           "kind": ["none", "first_install", "update", "downgrade", "rebuild", "brand_switch", "rollback", "revert"],
           "recipe_src": ["compiled", "nvs"],
           "reset_reason": [
@@ -316,6 +325,11 @@
         "values": {"source": ["service", "reset", "brand_switch"], "recipe_src": ["compiled", "nvs"]}
       },
       "verbose_debug_changed": {"keys": ["enabled"], "conditional": []},
+      "setup_state_changed": {
+        "keys": ["state", "source", "changed", "persisted"],
+        "conditional": [],
+        "values": {"state": ["virgin", "configured"], "source": ["complete", "reset_setup", "reset_full"]}
+      },
       "trial_extended": {
         "keys": ["slot", "reason", "wifi_gate", "ceiling_s"],
         "conditional": [],

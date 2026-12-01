@@ -99,8 +99,9 @@ class BusMonitor {
   // overrides (bits 0-2) are not supported yet.
   bool apply_recipe(const std::string &recipe, uint8_t overrides_ha_mask, uint32_t baud, uint8_t parity,
                     uint8_t stop_bits, bool inv_rx, bool inv_tx);
-  // Erases the record and applies the compiled base live.
-  void reset_config();
+  // Erases the record and applies the compiled base live. Returns whether the erase of the record succeeded (the live
+  // profile is the compiled base either way; the same value is `persisted` of the recipe_changed event).
+  bool reset_config();
   // Erases a saved recipe that belongs to another brand (its brand tag differs from this brand's). A recipe saved for
   // this brand is kept. Returns true if a record was erased. The running profile is not touched: a foreign record is
   // never applied. Called once, when the image is committed (see OpenHVACCore::on_image_committed).

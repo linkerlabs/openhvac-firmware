@@ -320,7 +320,9 @@ TEST_CASE(test_telemetry_slices_serialization_and_budget) {
     slice.serialize(w);
 
     CHECK_FALSE(w.is_overflowed());
-    CHECK(w.estimated_bytes() <= 320u);  // Architecture constraint: system slice <= 320B (< 512B capacity)
+    // Architecture constraint: system slice stays well under its 512 B capacity. WP-SETUP-1 added `setup_state` (limit was 320 B);
+    // the four conditional NVS keys on top are covered by test_setup_state.cpp (worst case still fits the 512 B writer).
+    CHECK(w.estimated_bytes() <= 360u);
     CHECK_EQ(root.get("boot_count"), "5");
     CHECK_EQ(root.get("reset_reason"), "Power-on reset");
     CHECK_EQ(root.get("free_heap_kb"), "180.5");

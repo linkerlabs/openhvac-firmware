@@ -18,6 +18,7 @@
 #include "modules/utils/health_pacer.h"
 #include "modules/utils/system_health.h"
 #include "modules/telemetry/device_boot.h"
+#include "modules/setup/setup_state.h"
 
 #include "openhvac_build_info.h"
 
@@ -58,6 +59,9 @@ class OpenHVACCore : public Component {
   const StatusLedManager &led() const { return this->status_led_; }
   SystemHealthSampler &health() { return this->health_; }
   const SystemHealthSampler &health() const { return this->health_; }
+  // Not `setup()`: that is Component::setup(). The advisory onboarding flag (WP-SETUP-1).
+  SetupStateManager &setup_state() { return this->setup_state_; }
+  const SetupStateManager &setup_state() const { return this->setup_state_; }
 
   // 3. Platform snapshot: the only place that knows every module. Built on the stack on demand.
   PlatformSnapshot snapshot() const;
@@ -71,6 +75,11 @@ class OpenHVACCore : public Component {
   // rollback_boot_slot service: pre-flight, refusal event (trial_active / inactive_slot_invalid), initiated event, swap.
   // Returns false when refused or failed; on success the device reboots and this does not return.
   bool request_slot_swap();
+  // complete_setup service: writes the setup flag once (idempotent) and answers with `setup_state_changed`.
+  void complete_setup();
+  // factory_reset service. confirm must be "FACTORY_RESET"; scope "setup" (flag + recipe, no restart) or "full" (also the
+  // Wi-Fi credentials, then a restart after 1 s; refused during an OTA trial). A refused call only logs.
+  void request_factory_reset(const std::string &confirm, const std::string &scope);
 
  private:
   // Phase-driven lifecycle orchestrators
@@ -112,6 +121,7 @@ class OpenHVACCore : public Component {
   EventDispatcher event_dispatcher_{};
   StatusLedManager status_led_{};
   SystemHealthSampler health_{};
+  SetupStateManager setup_state_{};
   HealthPacer health_pacer_{timeouts::PERIODIC_HEALTH_DUMP_MS};  // cadence plus the hold-off after a console burst
   bool wifi_rf_sampled_{false};
 

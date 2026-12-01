@@ -19,7 +19,7 @@ static constexpr const char *LEGACY_PROJECT_NAME    = "linkerlabs.openhvac";
 // ==============================================================================
 // Must equal "contract_version" in contract/ha_contract.json (tests/test_ha_contract.py
 // enforces it). Bump on breaking changes to services, telemetry keys or event payloads.
-static constexpr uint16_t HA_CONTRACT_VERSION = 2;
+static constexpr uint16_t HA_CONTRACT_VERSION = 3;
 
 // ==============================================================================
 // Network & Protocol Port Definitions

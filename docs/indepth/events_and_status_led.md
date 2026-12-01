@@ -124,6 +124,7 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | `power_fault_triggered` / `power_fault_cleared` | debounced (2 s), checked | `dip_mv`, `supply_mv`, `[reason]` | `PowerMonitor::as_event()` every tick; `power_fault_cleared` only after a `power_fault_triggered` was sent in this boot |
 | `bus_status_changed` | debounced (1 s), checked | `status`, `previous` (last status that reached HA), `hvac_online`, `latency_ms`, `[reason]` | `BusMonitor` status callback only: one source, one event per verdict / AC link change; latency alone never emits |
 | `verbose_debug_changed` | immediate | `enabled` | `TelemetryStreamer::set_verbose_debug` (real changes only) |
+| `setup_state_changed` | immediate, checked delivery (an acknowledgement; `device_boot.setup_state` is the truth) | `state` (`virgin` / `configured`), `source` (`complete` / `reset_setup` / `reset_full`), `changed`, `persisted` | `OpenHVACCore::complete_setup` / `request_factory_reset` (WP-SETUP-1, [`setup_state_wp_setup1.md`](setup_state_wp_setup1.md)) |
 | `ota_failed` | immediate, fire-and-forget | `stage` (`auth` \| `prepare` \| `write` \| `verify` \| `finish` \| `unknown`), `reason` (short code, see `ota_failure.h`), `[progress_pct]` (last transfer percentage seen; absent when no data had arrived) | OTA state listener in `OtaSlotManager` on ESPHome `OTA_ERROR` (Home Assistant, CLI and web OTA). The connection usually dies with the transfer, so the live event may be lost; it is informational |
 
 **Removed in contract v2 (no aliases):** `firmware_changed` (now `device_boot.kind`), `bus_connected` / `bus_disconnected` (now `bus_status_changed`),
@@ -301,6 +302,7 @@ void EventDispatcher::dispatch_power_fault(const PowerFaultEvent &e, uint32_t no
 void EventDispatcher::dispatch_bus_status(const BusStatusEvent &e, uint32_t now = 0);
 void EventDispatcher::dispatch_recipe_changed(const RecipeChangedEvent &e);
 void EventDispatcher::dispatch_verbose_debug_changed(const VerboseDebugChangedEvent &e);
+void EventDispatcher::dispatch_setup_state_changed(const SetupStateChangedEvent &e);
 void EventDispatcher::set_device_boot_provider(DeviceBootProvider p);  // void(EventPayload &)
 
 // Tuning

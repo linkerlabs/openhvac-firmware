@@ -302,8 +302,10 @@ TEST_CASE(event_payload_capacity_is_48_and_fits_the_1b_device_boot_with_room_for
   CHECK_EQ(EventPayload::CAPACITY, 48u);
   const EventPayload full = device_boot_payload(full_snapshot(), full_verdict());
   // mac, event, boot_id, 2 capabilities, 6 running image, kind + 4 from, 5 identity names, 3 authenticity (id_source, key_id,
-  // id_block), 5 recipe, 2 boot facts, verbose_debug, 2 bus, 8 other slot (2 + 6), 5 OTA state (2 + 3) = 47
-  CHECK_EQ(full.size(), 47u);
+  // id_block), 5 recipe, 2 boot facts, verbose_debug, setup_state (WP-SETUP-1), 2 bus, 8 other slot (2 + 6),
+  // 5 OTA state (2 + 3) = 48: the payload is now FULL. The next device_boot key must raise EventPayload's capacity
+  CHECK_EQ(full.size(), 48u);
+  CHECK_EQ(full.size(), EventPayload::CAPACITY);
   CHECK_FALSE(full.overflow());
   CHECK(full.size() <= EventPayload::CAPACITY);
 }
@@ -362,7 +364,7 @@ TEST_CASE(telemetry_slices_use_the_shared_groups_and_keep_their_keys) {
   MockJsonObject stat;
   auto sw = make_bounded_writer<640>(stat, "static");
   StaticTelemetrySlice::capture(snap, v).serialize(sw);
-  CHECK_EQ(stat.get("contract_version"), "2");
+  CHECK_EQ(stat.get("contract_version"), "3");
   CHECK_EQ(stat.get("recipe_caps"), "1");
   CHECK_EQ(stat.get("reset_reason"), "Software Crash (Panic)");
   CHECK(stat.has("boot_count"));
@@ -404,7 +406,7 @@ TEST_CASE(device_boot_payload_full_and_minimal_key_sets) {
   }
   CHECK_EQ(std::string(full.find("event")), "device_boot");
   CHECK_EQ(std::string(full.find("boot_id")), "9f3a1c07b2e4d658");
-  CHECK_EQ(std::string(full.find("contract_version")), "2");
+  CHECK_EQ(std::string(full.find("contract_version")), "3");
   CHECK_EQ(std::string(full.find("kind")), "brand_switch");
   CHECK_EQ(std::string(full.find("slot")), "ota_0");
   CHECK_EQ(std::string(full.find("trial_active")), "true");
@@ -420,7 +422,7 @@ TEST_CASE(device_boot_payload_full_and_minimal_key_sets) {
   copy_text(snap.history.other_slot.slot, sizeof(snap.history.other_slot.slot), "ota_1");
   SystemVerdict v;
   const EventPayload minimal = device_boot_payload(snap, v);
-  CHECK_EQ(minimal.size(), 33u);  // 26 + the 7 identity keys (no id_block without a factory block)
+  CHECK_EQ(minimal.size(), 34u);  // 26 + the 7 identity keys (no id_block without a factory block) + setup_state
   CHECK_EQ(std::string(minimal.find("kind")), "none");  // `kind` is always present
   for (const char *k : {"from_brand", "from_version", "from_commit", "from_sha", "prev_brand", "prev_version", "prev_commit",
                         "prev_sha", "prev_built", "prev_official", "trial_remaining_s", "seal_reason", "wifi_gate"}) {

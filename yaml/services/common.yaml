@@ -63,6 +63,21 @@ api:
     - service: reset_hvac_config
       then:
         - lambda: 'id(core_system)->bus().reset_config();'
+    # Onboarding bookkeeping (WP-SETUP-1). The setup flag is ADVISORY: it never gates the HVAC driver, the UART or Wi-Fi.
+    - service: complete_setup
+      then:
+        # Home Assistant calls this once, after the onboarding finished (and, when it switched the brand, after the new
+        # image was committed). Idempotent: no flash write when the unit is already configured. Answer: setup_state_changed.
+        - lambda: 'id(core_system)->complete_setup();'
+    - service: factory_reset
+      variables:
+        confirm: string
+        scope: string
+      then:
+        # confirm must be "FACTORY_RESET"; scope must be "setup" or "full" (no default).
+        # setup: erases the setup flag and the HVAC recipe, keeps Wi-Fi, no restart.
+        # full:  also erases the Wi-Fi credentials, then restarts; refused (log only) while the image is on OTA probation.
+        - lambda: 'id(core_system)->request_factory_reset(confirm, scope);'
     - service: resend_device_boot
       then:
         # Home Assistant calls this when it suspects it missed the device_boot of a connect (the event can fire before its

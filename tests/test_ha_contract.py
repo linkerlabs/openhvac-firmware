@@ -255,6 +255,7 @@ BUS_MONITOR_CPP = CORE / "modules" / "hvac" / "bus_monitor.cpp"
 BUS_MONITOR_H = CORE / "modules" / "hvac" / "bus_monitor.h"
 POWER_MONITOR_H = CORE / "modules" / "power" / "power_monitor.h"
 OPENHVAC_CORE_CPP = CORE / "openhvac_core.cpp"
+SETUP_STATE_H = CORE / "modules" / "setup" / "setup_state.h"
 
 _LITERAL = r'"([^"\\]*)"'
 
@@ -346,6 +347,8 @@ def producer_registry():
     recipe_src = lambda: set(re.findall(_LITERAL, function_body(_read(BUS_MONITOR_H), "get_recipe_source")))
     identity = lambda: fn_literals(SYSTEM_EVALUATOR_CPP, "evaluate_identity_verdict")
     identity_source = lambda: fn_literals(IDENTITY_SNAPSHOT_H, "identity_source_name")
+    setup_state = lambda: fn_literals(SETUP_STATE_H, "setup_state_name")
+    setup_source = lambda: fn_literals(SETUP_STATE_H, "setup_source_name")
 
     reg = {
         ("event", "ota_rollback", "reason"): [rollback_all],
@@ -378,6 +381,10 @@ def producer_registry():
         ("telemetry", "identity", "identity_source_name"): [identity_source],
         ("event", "device_boot", "identity_status"): [identity],
         ("event", "device_boot", "identity_source_name"): [identity_source],
+        ("event", "setup_state_changed", "state"): [setup_state],
+        ("event", "setup_state_changed", "source"): [setup_source],
+        ("event", "device_boot", "setup_state"): [setup_state],
+        ("telemetry", "system", "setup_state"): [setup_state],
         ("telemetry", "static", "reset_reason"): [reset_brief],
         ("telemetry", "system", "reset_reason"): [reset_brief],
         ("telemetry", "live", "bus_status"): [bus_state],
@@ -513,14 +520,14 @@ class TestHaContract(unittest.TestCase):
         for gone in ("firmware_changed", "bus_connected", "bus_disconnected", "recipe_cleared"):
             self.assertNotIn(gone, types)
         for new in ("device_boot", "bus_status_changed", "recipe_changed", "verbose_debug_changed", "trial_extended",
-                    "ota_failed"):
+                    "ota_failed", "setup_state_changed"):
             self.assertIn(new, types)
         self.assertEqual(types["profile_mismatch"]["keys"], ["newest_known", "detected"])
         self.assertIn("verbose_debug", self.contract["telemetry"]["system"]["keys"])
 
     def test_contract_version_matches_cpp_constant(self):
         self.assertEqual(self.contract["contract_version"], parse_contract_version(_read(CONFIG_H)))
-        self.assertEqual(self.contract["contract_version"], 2)
+        self.assertEqual(self.contract["contract_version"], 3)  # WP-SETUP-1: setup state, factory reset
 
     def test_identity_subpath_and_device_boot_carry_the_authenticity_stream(self):
         identity = self.contract["telemetry"]["identity"]
@@ -534,7 +541,38 @@ class TestHaContract(unittest.TestCase):
         self.assertEqual(identity["values"]["id_source"], [1, 2, 3])
         self.assertEqual(boot["values"]["id_source"], ["1", "2", "3"])
         self.assertEqual(identity["values"]["identity_source_name"], boot["values"]["identity_source_name"])
-        self.assertEqual(self.contract["contract_version"], 2)  # announced as part of v2, no bump
+
+    def test_setup_state_surface_wp_setup1(self):
+        """WP-SETUP-1: the advisory onboarding flag, its two services, its acknowledgement event and the NVS statistics."""
+        c = self.contract
+        self.assertEqual(c["services"]["complete_setup"], {"variables": {}})
+        self.assertEqual(c["services"]["factory_reset"], {"variables": {"confirm": "string", "scope": "string"}})
+        boot = c["events"]["types"]["device_boot"]
+        self.assertIn("setup_state", boot["keys"])
+        self.assertNotIn("setup_state", boot["conditional"])
+        system = c["telemetry"]["system"]
+        self.assertIn("setup_state", system["keys"])
+        for key in ("nvs_used", "nvs_free", "nvs_total", "nvs_ns"):
+            self.assertIn(key, system["keys"])
+            self.assertIn(key, system["conditional"])  # omitted when nvs_get_stats fails: all four or none
+        self.assertNotIn("setup_state", system["conditional"])
+        # the NVS statistics belong to `system` only (device_boot and the other slices never pay for the read)
+        for sub in ("static", "live", "identity"):
+            self.assertFalse(any(k.startswith("nvs_") for k in c["telemetry"][sub]["keys"]))
+        self.assertFalse(any(k.startswith("nvs_") for k in boot["keys"]))
+        event = c["events"]["types"]["setup_state_changed"]
+        self.assertEqual(event["keys"], ["state", "source", "changed", "persisted"])
+        self.assertEqual(event["values"]["source"], ["complete", "reset_setup", "reset_full"])
+        self.assertEqual(c["events"]["wire_types"]["setup_state_changed"], {"changed": "bool", "persisted": "bool"})
+
+    def test_setup_state_never_shares_a_namespace_with_the_erased_ones(self):
+        """The flag must survive reset_hvac_config and the brand-switch commit (both nvs_erase_all their namespace)."""
+        setup_h = _read(SETUP_STATE_H)
+        namespace = re.search(r'\*NAMESPACE = "(\w+)"', setup_h).group(1)
+        self.assertEqual(namespace, "ohv_setup")
+        for other in (_read(CORE / "modules" / "hvac" / "hvac_config.h"), _read(CORE / "modules" / "lifecycle" / "firmware_history.h")):
+            self.assertNotIn(namespace, re.findall(r'NAMESPACE\s*=\s*"(\w+)"', other))
+        self.assertEqual(re.search(r'ESPHOME_PREFS_NAMESPACE = "(\w+)"', setup_h).group(1), "esphome")
 
     def test_wire_types_name_real_keys_and_only_int_or_bool(self):
         """Event values travel as strings; wire_types says which keys are int / bool so HA coerces knowingly."""

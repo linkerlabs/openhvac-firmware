@@ -98,7 +98,7 @@ bool BusMonitor::apply_recipe(const std::string &recipe, uint8_t overrides_ha_ma
   return persisted;
 }
 
-void BusMonitor::reset_config() {
+bool BusMonitor::reset_config() {
   const bool persisted = this->store().erase();
   this->active_ = HvacRecipeOverride{};
   this->effective_ = this->base_;
@@ -106,6 +106,7 @@ void BusMonitor::reset_config() {
   if (this->recipe_changed_callback_) {
     this->recipe_changed_callback_(RecipeChangeSource::RESET, persisted);
   }
+  return persisted;
 }
 
 bool BusMonitor::erase_recipe_of_other_brand() {

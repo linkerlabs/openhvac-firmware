@@ -1,6 +1,7 @@
 #include "telemetry_dispatcher.h"
 #include "../hardware/openhvac_descriptor.h"
 #include "../hvac/bus_monitor.h"
+#include "../utils/nvs_stats.h"
 #include "../utils/openhvac_math.h"
 #include "../utils/system_info.h"
 #include <cstdio>
@@ -146,7 +147,7 @@ SystemTelemetrySlice SystemTelemetrySlice::capture(const PlatformSnapshot &snap)
     min_heap = math::round_1dp(snap.health.min_free_heap / 1024.0f);
     free_block = math::round_1dp(snap.health.max_block / 1024.0f);
   }
-  return {
+  SystemTelemetrySlice slice{
       snap.lifecycle.boot_count,
       snap.lifecycle.brownout_count,
       snap.lifecycle.unstable_reboots,
@@ -161,6 +162,14 @@ SystemTelemetrySlice SystemTelemetrySlice::capture(const PlatformSnapshot &snap)
       snap.health.wifi_rssi,
       snap.health.uptime_s,
   };
+  slice.setup_state = setup_state_name(snap.setup_state);
+  // NVS usage is read here, only when the `system` slice is requested (never from loop(), never in device_boot).
+  const NvsStats nvs = read_nvs_stats();
+  if (nvs.valid) {
+    slice.has_nvs = true;
+    slice.nvs = {nvs.used, nvs.free, nvs.total, nvs.namespaces};
+  }
+  return slice;
 }
 
 // 7. Firmware History & Other-Slot Slice

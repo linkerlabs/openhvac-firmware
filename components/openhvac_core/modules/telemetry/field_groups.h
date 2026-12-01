@@ -177,5 +177,27 @@ inline void write_bus_verdict(const char *bus_status, bool hvac_online, W &w) {
   w.put("hvac_online", hvac_online);
 }
 
+// -- setup state (system, device_boot; WP-SETUP-1) ---------------------------------------------------------------------------
+template <typename W>
+inline void write_setup_state(const char *setup_state, W &w) {
+  w.put("setup_state", setup_state);  // "virgin" | "configured"
+}
+
+// -- NVS usage (system only, entries of 32 B; all four keys or none; WP-SETUP-1 D9) -----------------------------------------
+struct NvsStatsView {
+  uint32_t used{0};
+  uint32_t free{0};
+  uint32_t total{0};
+  uint32_t namespaces{0};
+};
+
+template <typename W>
+inline void write_nvs_stats(const NvsStatsView &v, W &w) {
+  w.put("nvs_used", v.used);
+  w.put("nvs_free", v.free);
+  w.put("nvs_total", v.total);
+  w.put("nvs_ns", v.namespaces);
+}
+
 }  // namespace openhvac_core
 }  // namespace esphome

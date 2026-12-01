@@ -7,6 +7,7 @@
 #include "lifecycle/firmware_history.h"
 #include "hardware/identity_snapshot.h"
 #include "utils/system_health.h"
+#include "setup/setup_state.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -24,6 +25,7 @@ struct PlatformSnapshot {
   SystemHealthSnapshot health{};
   FirmwareHistorySnapshot history{};
   bool verbose_debug{false};  // TelemetryStreamer::is_verbose_debug(); RAM only
+  SetupState setup_state{SetupState::VIRGIN};  // SetupStateManager::get_state(); the cached NVS flag (WP-SETUP-1)
 };
 
 static_assert(sizeof(PlatformSnapshot) < 512, "PlatformSnapshot must stay a small stack-only value");

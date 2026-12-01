@@ -276,6 +276,10 @@ void EventDispatcher::dispatch_verbose_debug_changed(const VerboseDebugChangedEv
   this->emit(OpenHvacEventType::VERBOSE_DEBUG_CHANGED, evt);
 }
 
+void EventDispatcher::dispatch_setup_state_changed(const SetupStateChangedEvent &evt) {
+  this->emit(OpenHvacEventType::SETUP_STATE_CHANGED, evt);
+}
+
 void EventDispatcher::dispatch_profile_mismatch(const ProfileMismatchEvent &evt) {
   this->mismatch_latch_.set(evt);
   if (this->is_api_connected()) {
@@ -358,6 +362,7 @@ template bool EventDispatcher::emit<ProfileMismatchEvent>(OpenHvacEventType, con
 template bool EventDispatcher::emit<OtaRejectedEvent>(OpenHvacEventType, const OtaRejectedEvent &);
 template bool EventDispatcher::emit<RecipeChangedEvent>(OpenHvacEventType, const RecipeChangedEvent &);
 template bool EventDispatcher::emit<VerboseDebugChangedEvent>(OpenHvacEventType, const VerboseDebugChangedEvent &);
+template bool EventDispatcher::emit<SetupStateChangedEvent>(OpenHvacEventType, const SetupStateChangedEvent &);
 template bool EventDispatcher::emit<OtaFailedEvent>(OpenHvacEventType, const OtaFailedEvent &);
 template bool EventDispatcher::emit<PowerFaultEvent>(OpenHvacEventType, const PowerFaultEvent &);
 template bool EventDispatcher::emit<BusStatusEvent>(OpenHvacEventType, const BusStatusEvent &);
