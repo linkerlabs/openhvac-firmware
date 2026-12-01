@@ -673,7 +673,7 @@ class TestHaIntegration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         env = os.environ.get("OPENHVAC_HA_REPO")
-        root = Path(env) if env else REPO_ROOT.parent / "ha-openhvac"
+        root = Path(env) if env else REPO_ROOT.parent / "ha-linkerlabs"
         cls.pkg = root / "custom_components" / "linkerlabs"
         if not cls.pkg.is_dir():
             raise unittest.SkipTest(f"HA repo not found at {root} (set OPENHVAC_HA_REPO to override); HA-side contract checks skipped")

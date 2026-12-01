@@ -1,5 +1,15 @@
 # Checkpoint: firmware pre-release work (2026-11-28, end of day)
 
+## PRODUCTION REPO SPLIT DONE 2026-12-01 (read this first)
+`production/` is now the private repo `github.com/linkerlabs/openhvac-production` (local: `OpenHVAC/openhvac-production`, python package `openhvac_production`, run `python build_production.py ...` from there). Firmware keeps `build.py` (new flags `--ide --ccache --ccache-clear --sniff --compat --test`) and `toolchain/` (now includes `ide_setup`, `sniffer`, `compatibility`, `update_svg`; `TOOLCHAIN_API = 1` in `toolchain/__init__.py`).
+Production finds firmware via `--firmware-dir` > `OPENHVAC_FIRMWARE_DIR` > flat sibling `../openhvac-firmware` (`openhvac_production/workspace.py`); it owns `channels.json` logic (file still committed at the firmware root for visibility), rogue fault profiles, HA sibling constants and its own tests (50). Firmware tests: 141 Python + C++.
+Firmware history was REWRITTEN (production removed) and force-pushed (main, split_toolchain, all 7 tags: new hashes; old `789a253` and friends no longer exist; backup bundle `OpenHVAC/firmware-before-history-rewrite_2026-12-01.bundle`). Other clones (jig machine) must `git fetch --tags --force && git reset --hard origin/main`.
+Commits: firmware `165c8b6` (refactor) + `1fac61b` (removal); production has a local commit `.gitignore` NOT pushed yet.
+**Consequence for the validation block below:** the official bench images `789a253` are archived in `archives/bench_official_2026-11-30_789a253.zip`, but their commit hash was rewritten; the next official rebuild will have a new hash anyway. `provisioning_guard.cpp` console hint text changed, so the next rebuild is needed regardless.
+**Done afterwards (same day, production repo, UNCOMMITTED, tests 60 green):** README/docs rewritten for the standalone repo; fixed `test_rollback_bench` reports dir (undefined `_PROD_ROOT` after the rename) and a missing `Collection` import; `openhvac.py doctor|bootstrap` + `repos.json` + `openhvac_production/doctor.py`; release provenance block (`provenance`: full firmware/production commits, dirty flags, `toolchain_api`) in `dist/<brand>/manifest.json` only (additive; jig reads by key, HA reads `channels.json`, which does not carry it); workspace root `OpenHVAC/AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) and `OpenHVAC.code-workspace` (outside any repo).
+**Second history rewrite, same day:** the Claude Co-Authored-By / Claude-Session trailers were removed from ALL history of firmware, production, ha-linkerlabs and factory-jig (force-pushed; hashes changed again, firmware tags too; backups `OpenHVAC/*-before-attribution-scrub_2026-12-01.bundle`). Preference is global (`~/.claude/CLAUDE.md`, settings `attribution` empty). Other clones need `git fetch --tags --force && git reset --hard origin/<branch>`. The old clone `D:\SideHustle\Sw\RP2040_HVAC_Jig` still has the old history.
+**Open:** commit + push the uncommitted production work above (needs the owner's OK); check GitHub release pages still resolve after the tag rewrite; optional guard in `--release` that refuses a dirty production tree (provenance only records it today).
+
 ## OWNER DECISIONS AND PLAN (2026-11-30 night, read this first)
 Goal reached: a secured, repeatable OTA bench. Runbook on one page: jig `doc/21_OTA_BENCH_RUNBOOK.md` (preconditions, what to rerun after which change, INVALID reasons, audit, after-run steps). Method of the agent audit: jig `doc/20_OTA_BENCH_AGENT_AUDIT.md`.
 **Decided:** no OTA password and no API encryption key (open-source project); the jig is already reflashed with the signed identity; the two small fixes (firmware boot-capture buffer, HA orphaned `rebooting` state) need only a targeted re-check, not a full re-validation
@@ -63,7 +73,7 @@ the third HA restart of B8 never took effect). Open, by owner: **jig:** snapshot
 **firmware (low):** TCP boot-capture replay cuts 82-byte Hisense frames to 77 bytes (5 of 42; a line cap?); Safe Recovery still logs "Diagnostic TCP Server active on port 8888" while R6 says it is off; the `invalid` slot mark is not persisted across a reset.
 **HA (low/medium):** `advanced_telemetry` (`trial_active`, `flash_status`) keeps the boot payload after a commit in 13 of 16 bundles while `node.trial_active` is right (the same stale-boot-state pattern as `recipe_cleared`); E1 took HA 22 s to see the board again.
 **docs:** R1, R3, R4, R5 timing text is stale against the measured numbers; C9 "recipe_cleared stays false" is not literally true (it is false in a new boot, true after a brand-switch commit). None of these changes the OTA verdict.
-**Open (updated):** HA `cc27760` IS deployed now; items below otherwise unchanged. (original list:) (1) HA with `cc27760` was NOT deployed yet (`python scripts/deploy.py --no-logs` in `ha-openhvac` restarts the live HA); (2) B6d never run on a board; (3) rollback `count=` is RTC-only and
+**Open (updated):** HA `cc27760` IS deployed now; items below otherwise unchanged. (original list:) (1) HA with `cc27760` was NOT deployed yet (`python scripts/deploy.py --no-logs` in `ha-linkerlabs` restarts the live HA); (2) B6d never run on a board; (3) rollback `count=` is RTC-only and
 always 1 after bench resets, so "previous + 1" is untestable there; (4) loop times 77-109 ms seen in B8/C runs (A2 limit 70 ms, not in A2 scope); (5) the pre-tester list below
 (D Wi-Fi gate manual cases, OTA password + API key, `--sync-ha` path, official tagged builds, jig full-chip reflash + signed identity, HA signature verification) is unchanged.
 **Design note for later:** with a power cut before delivery the board holds the evidence (`other=condemned`) but does not report it; a "last failed sha" NVS key written after delivery
@@ -72,7 +82,7 @@ would close it. Owner decision 2026-11-30: accepted as a known corner, no change
 ## READY FOR THE FINAL BENCH RUN 2026-11-29 night (superseded by the block above)
 All committed (not pushed). Firmware: `1745748` (Gate 3 caps, failed_ver), `0953d04` (WP-ID-1 1a), `f0f5068` (1b, contract v2),
 `589fba1` (1c identity + `resend_device_boot`, recipe_changed.brand, contract wire_types). Jig: `6119497` (bench audit fixes),
-`73594e4` (bench on contract v2). HA (`ha-openhvac`, branch `react_boilerplate`): `a658b19` (contract v2 handlers, polling removed),
+`73594e4` (bench on contract v2). HA (`ha-linkerlabs`, branch `react_boilerplate`): `a658b19` (contract v2 handlers, polling removed),
 `546bdf2` (handoff docs). HA deployed to the bench HA (`scripts/deploy.py --no-logs`), running.
 Images in `dist/` (built from the 1c worktree, unofficial): mitsubishi 0.1.0-alpha.6, hisense 0.1.0-alpha.1, rogue suite (6).
 Nothing board-tested since 1a. NEXT: wait for the owner's start signal, then jig `ota_bench.py run all` + `rogue all`,
@@ -105,7 +115,7 @@ orchestrator commits per package (never push) and orchestrates the HA repo; fina
 5. Testers late December; WP7 cleanup after.
 
 ## Status 2026-11-29 (night): WP-ID-1c (device identity fields) implemented, uncommitted, base `f0f5068` (1a + 1b committed)
-Spec: `docs/indepth/identity_and_events_wp_id1.md` section 12.8. HA handoff appended: `ha-openhvac/docs/identity_and_events_handoff.md` ("WP-ID-1c landed").
+Spec: `docs/indepth/identity_and_events_wp_id1.md` section 12.8. HA handoff appended: `ha-linkerlabs/docs/identity_and_events_handoff.md` ("WP-ID-1c landed").
 - **Identity strings and the authenticity stream:** `hw_sku_name` (`BoardProfile::hw_sku`, `unknown` without a profile), `identity_source_name` (`eFuse (locked)`,
   `Factory data`, `Unprovisioned`, `Unknown`), raw 96-byte block in `BoardDescriptor` (`factory_block`, `has_factory_block`, `key_id`), hex (192 chars) in
   `HardwareIdentity`. Field groups `write_identity_names` and `write_authenticity` (`modules/telemetry/field_groups.h`). `device_boot` gains 8 keys (33 minimum,
@@ -123,7 +133,7 @@ Spec: `docs/indepth/identity_and_events_wp_id1.md` section 12.8. HA handoff appe
 
 ## Status 2026-11-29 (late): WP-ID-1b (event contract v2) implemented, uncommitted, board test pending
 Base `0953d04` (1a committed). Contract version 2. Spec: `docs/indepth/identity_and_events_wp_id1.md` section 12.7 (what was built, deviations). Handoffs:
-`ha-openhvac/docs/identity_and_events_handoff.md` (addendum "WP-ID-1b landed", test rows for HA) and `docs/indepth/handoff_bench_wp_id1b.md` (token to event
+`ha-linkerlabs/docs/identity_and_events_handoff.md` (addendum "WP-ID-1b landed", test rows for HA) and `docs/indepth/handoff_bench_wp_id1b.md` (token to event
 mapping for the jig bench's `expected_ha_events` table and fixtures).
 - **Events:** `device_boot` (sent on EVERY API connect with a per-boot random `boot_id`, first, checked delivery, no settle timer; payload 26 to 39 keys,
   identity keys stay for 1c, capacity 48 leaves room), `bus_status_changed`, `recipe_changed` (`service` / `reset` / `brand_switch`), `verbose_debug_changed`,
@@ -148,7 +158,7 @@ mapping for the jig bench's `expected_ha_events` table and fixtures).
   min C -> D B`); read it from the first board log (acceptance test 3).
 - **Files the owner must add to the commit (new):** `components/openhvac_core/modules/events/kv_payload.h`, `components/openhvac_core/modules/telemetry/field_groups.h`,
   `components/openhvac_core/modules/telemetry/device_boot.h`, `tests/cpp/key_recorder.h`, `tests/cpp/test_wp_id1b.cpp`, `docs/indepth/handoff_bench_wp_id1b.md`
-  (and the HA repo doc change `ha-openhvac/docs/identity_and_events_handoff.md`).
+  (and the HA repo doc change `ha-linkerlabs/docs/identity_and_events_handoff.md`).
 - **Board checks to run first (1b):** (1) power-cycle: `device_boot` in the HA log, no "dropped; client has not subscribed" line, `[OPENHVAC:DEVICE_BOOT] stamped=1` once per boot;
   (2) reset the board BEFORE HA subscribes after an OTA: the next boot repeats the same `kind` (no `[OPENHVAC:DEVICE_BOOT]` line in between), then stamps; (3) restart HA: same `boot_id`;
   (4) B6 and R1 to R5 with `count=` previous + 1; (5) Hisense OTA with a saved recipe: `device_boot kind=brand_switch` then `recipe_changed source=brand_switch`; (6) heap log line; (7) two OTAs rule.
@@ -218,7 +228,7 @@ mapping for the jig bench's `expected_ha_events` table and fixtures).
 - DONE after the test: `OTHER_SLOT_SCAN_DELAY_MS` 30 s -> 3 s (`openhvac_core.cpp`), docs updated (`system_lifecycle_and_ota.md` 3.3,
   `ha_interface_reference.md`). Deliberately NOT done: a new "history ready" event (contract change; with a 3 s scan and HA re-polling
   every 1 s while pending it is not needed; can ride on WP-ID-1's `device_boot` if wanted). New images built after this change.
-- HA handoff section 10 appended to `ha-openhvac/docs/ota_trial_and_rollback_handoff.md` (slice replace semantics, prev-firmware
+- HA handoff section 10 appended to `ha-linkerlabs/docs/ota_trial_and_rollback_handoff.md` (slice replace semantics, prev-firmware
   re-poll, Wi-Fi gate evidence, presence duplicates/late offline, failed-OTA UX, test rows 13-19).
 - E1 board result (2026-11-28 evening): revert onto the half-written `ota_1` failed safely inside `esp_ota_set_boot_partition`
   (`Checksum failed`, `ESP_ERR_OTA_VALIDATE_FAILED`, 323 ms loop stall, stayed on `ota_0`, no trial left), but the firmware sent
@@ -231,12 +241,12 @@ mapping for the jig bench's `expected_ha_events` table and fixtures).
   `dist/mitsubishi` (RAM 67400 B 37.3%, Flash 1036499 B 51.0%) and `dist/hisense` (RAM 65408 B 36.2%, Flash 973447 B 47.9%).
   They contain the race fix, the 3 s other-slot inspection and the failed-revert fix. Not yet on a board.
 - PUSH-FIRST direction (owner: "HA polling is the problem"): documented in `docs/indepth/identity_and_events_wp_id1.md` section 12
-  and `ha-openhvac/docs/identity_and_events_handoff.md` / `ota_trial_and_rollback_handoff.md`. Summary: inspect the other slot in
+  and `ha-linkerlabs/docs/identity_and_events_handoff.md` / `ota_trial_and_rollback_handoff.md`. Summary: inspect the other slot in
   `setup()` (no `pending`), `device_boot` carries `prev_*` and the current OTA state (`trial_active`, `trial_remaining_s`,
   `seal_reason`, `wifi_gate`, `flash_status`), HA counts the trial down locally, new events `trial_extended` and `ota_failed`,
   checked delivery replaces the settle delay, chronological flush order, contract `values` lists with a drift test. HA's 1 s
   `history` re-poll (handoff 10.2) is an INTERIM stopgap only. Open: do the `setup()` inspection standalone now or inside WP-ID-1.
-- OTA BENCH: the IMMEDIATE next goal (before WP-ID-1). Scenarios are Python functions in the jig repo, expected behaviour per case ID is firmware `docs/indepth/ota_bench_cases.md` (A1-A5, B6-B8, C9-C11, E1, R1-R6, D deferred), the tool is jig `RP2040_HVAC_Jig/doc/18_OTA_BENCH_RECORDER_HANDOFF.md` (section 14 task list), the HA read side is `ha-openhvac/docs/ota_bench_ha_integration_plan.md`. Bench facts (no secrets): HA admin token only in the Windows user env `OPENHVAC_BENCH_HA_TOKEN`; bench board MAC 88:f1:55:93:63:a8, IP 192.168.3.150 (DHCP), ESPHome service prefix `openhvac_9363a8` (`openhvac_` + last 6 hex of the MAC); two other Hisense boards are on the same HA, so the bench filters by MAC; the HVAC side is the jig mock, following the running brand. HA finding: `build_production.py --sync-ha` copies into `releases/v<ver>/`, which HA's installer never reads.
+- OTA BENCH: the IMMEDIATE next goal (before WP-ID-1). Scenarios are Python functions in the jig repo, expected behaviour per case ID is firmware `docs/indepth/ota_bench_cases.md` (A1-A5, B6-B8, C9-C11, E1, R1-R6, D deferred), the tool is jig `openhvac-factory-jig/doc/18_OTA_BENCH_RECORDER_HANDOFF.md` (section 14 task list), the HA read side is `ha-linkerlabs/docs/ota_bench_ha_integration_plan.md`. Bench facts (no secrets): HA admin token only in the Windows user env `OPENHVAC_BENCH_HA_TOKEN`; bench board MAC 88:f1:55:93:63:a8, IP 192.168.3.150 (DHCP), ESPHome service prefix `openhvac_9363a8` (`openhvac_` + last 6 hex of the MAC); two other Hisense boards are on the same HA, so the bench filters by MAC; the HVAC side is the jig mock, following the running brand. HA finding: `build_production.py --sync-ha` copies into `releases/v<ver>/`, which HA's installer never reads.
 - WP-BENCH-1 (uncommitted, worktree patch): `[OPENHVAC:SLOTS]` token (`running`, `running_brand`, `running_version`, `running_sha`, `other`, `other_status`, `other_brand`, `other_version`, `other_commit`, `other_sha`, `up_ms`; first line at the end of `setup()` with `other_status=pending`, again when the other-slot inspection exists and when it is overwritten; buffer 320 B). Failure suite for Mitsubishi: staging `dist/mitsubishi/test_suite/openhvac-mitsubishi-<version>-fault_<profile>.ota.bin` + `manifest.json` (no board in the name, no baseline copy, old naming removed on the next suite build); `ROGUE_FAULT_PROFILES` re-derived from today's code (the old table was stale: `wifi_timeout` 0xFE, 8 s watchdog, 45 s Safe Recovery); cases R1-R6 in `ota_bench_cases.md`. Fault injector fixes: `BOOT_PANIC` aborts after the history stamp (before it the rollback was not reported at all), `WIFI_BLACKOUT` injects a scan listing the own SSID (with `fast_connect` the gate had no evidence and waited on trial for ever), `SAFE_RECOVERY_LOOP` crashes 5 s into each boot after the first crash (the unstable counter is cleared at 30 s, so it could never reach 3). `test_rollback_bench.py` adapted to the new names; planned retirement once the jig bench `rogue all` passes. Tests: 333 C++ + 161 Python green. Images (built from the worktree, UNOFFICIAL, land in the main tree's dist): mitsubishi 0.1.0-alpha.6 ota 1039072 B + factory 1104608 B (RAM 37.3%); hisense 0.1.0-alpha.1 ota 976032 B + factory 1041568 B (RAM 36.2%); suite dist/mitsubishi/test_suite 6 fault images of 1040144 to 1040160 B (commit 1d0f72b-dirty).
   Open: (1) a new image that dies before the history stamp in `setup()` (bootloader rollback) is rolled back SILENTLY (no ROLLBACK token, no `ota_rollback`; only SLOTS `other_status=condemned` shows it): fix with WP-ID-1 or accept. (2) `[OPENHVAC:ROLLBACK] count=` is not increased by bootloader rollbacks, only by managed ones. (3) R3 may roll back as `reset_during_trial` when the leak starves lwIP before 30 s. (4) Board-verify R1-R6 timings and the `fast_connect` no-scan assumption.
 - LIFECYCLE TOKENS added 2026-11-28 (uncommitted): `[OPENHVAC:CHANGE|TRIAL|COMMIT|ROLLBACK|SWAP|OTA|RECOVERY]` one-line `key=value` markers ending in `up_ms=`, written to the UART console and to a connected TCP client (so the 30 s commit is visible on TCP). Code: `modules/telemetry/lifecycle_tokens.h` (pure, host-tested in `tests/cpp/test_lifecycle_tokens.cpp`), emission via `OpenHVACCore::emit_token()` (boot verdicts, stability callback, recovery cleared, slot swap, OTA started/rejected). Spec: `docs/indepth/telemetry_and_diagnostics.md` 3.5; `system_lifecycle_and_ota.md` 3.8.2; `events_and_status_led.md` 3.1; bench docs updated (jig doc 18 uses the tokens as primary markers). The FINAL images listed above are SUPERSEDED again by the build that follows this change.
@@ -254,10 +264,10 @@ mapping for the jig bench's `expected_ha_events` table and fixtures).
 - Build once per change: a Sonnet agent's worktree build already lands in main `dist/`; do not rebuild after merging.
 
 **Written and waiting:**
-- HA handoff section 9 appended to `ha-openhvac/docs/ota_trial_and_rollback_handoff.md`: stale `ota` slice / `trial_active` after seal and
+- HA handoff section 9 appended to `ha-linkerlabs/docs/ota_trial_and_rollback_handoff.md`: stale `ota` slice / `trial_active` after seal and
   after revert (now a MUST before testers), Track label, AC verdict after revert, `profile_mismatch` meaning, firmware-only items. Plus
   open HA bug: hw_sku.
-- WP-ID-1 spec `docs/indepth/identity_and_events_wp_id1.md` and HA reply `ha-openhvac/docs/identity_and_events_handoff.md`. Owner decisions:
+- WP-ID-1 spec `docs/indepth/identity_and_events_wp_id1.md` and HA reply `ha-linkerlabs/docs/identity_and_events_handoff.md`. Owner decisions:
   (1) `device_boot` on EVERY API connect with random per-boot `boot_id`, HA dedupes per (mac, boot_id); (2) `firmware_changed` merged into
   `device_boot`, `bus_connected/disconnected` -> `bus_status_changed`, `recipe_cleared` -> `recipe_changed{source}`, no legacy, bump
   `contract_version`; (3) skip `wifi_quality_changed`. Also agreed: shared FieldSink writer (fixed-size `KvPayload<40>`), `identity`
@@ -291,7 +301,7 @@ mapping for the jig bench's `expected_ha_events` table and fixtures).
   be added), `firmware_history.h`, `lifecycle_tokens.h`, `openhvac_core.{h,cpp}`, `ha_contract.json`, tests (`test_event_dispatcher`,
   `test_boot_banner`, `test_firmware_history`, `test_lifecycle_tokens`, `test_ha_contract.py`), docs (`events_and_status_led`,
   `system_lifecycle_and_ota`, `telemetry_and_diagnostics`, `ha_interface_reference`, `ota_bench_cases`, `identity_and_events_wp_id1` 12.6).
-  HA handoff: addendum 2026-11-29 appended to `ha-openhvac/docs/identity_and_events_handoff.md` (docs only, uncommitted there).
+  HA handoff: addendum 2026-11-29 appended to `ha-linkerlabs/docs/identity_and_events_handoff.md` (docs only, uncommitted there).
 - Mitsubishi build from the worktree (UNOFFICIAL, lands in main `dist/`): RAM 67400 B (37.3%), Flash 1040419 B (51.2%).
 - Board to check: boot log line `Other OTA slot inspected (headers only) in N us`; one `SLOTS` line per boot with a real
   `other_status`; one `bus_connected reason=active`; `ota_trial_started` before `flash_stability_sealed` on a late subscribe;
@@ -305,7 +315,7 @@ mapping for the jig bench's `expected_ha_events` table and fixtures).
 - Opus orchestrates: specs, review, merge via `git apply`, tests, builds, investigation. Sonnet subagents write ALL changes
   (code, tests, docs, handoffs, this file), in isolated worktrees. Discuss designs with the owner before starting a package.
 - **Commits (owner authorisation 2026-11-29):** the orchestrator commits per merged package (after tests and builds are green) and also orchestrates the HA repo
-  (`ha-openhvac`). **Never push.** Sonnet subagents never commit or push.
+  (`ha-linkerlabs`). **Never push.** Sonnet subagents never commit or push.
 - Verification before merge: `python production/build_production.py --test` and
   `python production/build_production.py -b mitsubishi -y --allow-dirty` (the owner currently asks for Mitsubishi only).
   Only via `build_production.py`; `build.py` is the DIY CLI. Build once per change (worktree builds land in main `dist/`; no rebuild after merge).
@@ -378,7 +388,7 @@ gone with 2b's batched send; re-check on the board). Items 1-3 are fixed in WP-O
 ## 7. Next steps, in order
 1. **Jig bench v2 table + HA v2 handlers** (in progress): the jig bench's `expected_ha_events` table and fixtures follow event contract v2 (`docs/indepth/handoff_bench_wp_id1b.md`);
    HA handles `device_boot` (dedupe on `boot_id`), `bus_status_changed`, `recipe_changed`, `verbose_debug_changed`, `trial_extended` and the identity keys of 1c.
-2. **Commit all repos** (firmware, HA, jig; the orchestrator commits per merged package, never pushes), then deploy HA with `ha-openhvac/scripts/deploy.py --no-logs`.
+2. **Commit all repos** (firmware, HA, jig; the orchestrator commits per merged package, never pushes), then deploy HA with `ha-linkerlabs/scripts/deploy.py --no-logs`.
 3. **Full bench run:** `ota_bench.py run all` + `rogue all`, analyst verdict per case ID recorded here (`production/ops/test_rollback_bench.py` stays retired once `rogue all` passes).
 4. **Then OTA and the HA sync are frozen for testers.** Still to do before testers (late December):
    - D: Wi-Fi gate manual cases (router off / password changed / no credentials via the setup hotspot).
@@ -390,7 +400,7 @@ gone with 2b's batched send; re-check on the board). Items 1-3 are fixed in WP-O
 5. **After the testers:** WP7 cleanup.
 
 ## 8. HA side (owner's HA tab; do NOT edit HA code from the firmware session)
-Handoffs in `ha-openhvac/docs/`:
+Handoffs in `ha-linkerlabs/docs/`:
 - `firmware_history_and_brand_switch_handoff.md` (WP-HIST-2).
 - `ota_trial_and_rollback_handoff.md`: trial signals, disable the update entity and revert button while `trial_active`, seal/rollback
   reasons, Wi-Fi gate verdicts, `slot_swap_refused`, `ota_rollback` delivery, test matrix. Section 8: board-found HA bug, stale `ota`

@@ -5,7 +5,7 @@ A recipe is a model-specific, additive override of a brand firmware's compiled U
 `data/recipes/<brand>/<RECIPE_ID>.yaml`, where `<brand>` must match an existing
 `yaml/brands/<brand>.yaml`. They are validated at build time and published to Home Assistant in
 `channels.json` (`brands.<brand>.recipes`, next to the brand's compiled `uart` base).
-Spec: `ha-openhvac/docs/hvac-recipes.md`.
+Spec: `ha-linkerlabs/docs/hvac-recipes.md`.
 
 ```yaml
 # data/recipes/<brand>/EXAMPLE-ID.yaml

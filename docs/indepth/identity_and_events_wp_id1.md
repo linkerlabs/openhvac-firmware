@@ -2,7 +2,7 @@
 
 Status: **specified 2026-11-28; 1a done 2026-11-29; 1b (event contract v2) implemented 2026-11-29 (see section 12.7); 1c (identity) implemented 2026-11-29 (uncommitted, see section 12.8).** Firmware work-package for a coding agent. Follows `MODULE_TEMPLATE.md`
 (sections 1 to 6; section 7 and 8 are the package-specific parts). Companion handoff for Home Assistant:
-`ha-openhvac/docs/identity_and_events_handoff.md`. Inputs: `docs/ha_integration_event_requests.md`,
+`ha-linkerlabs/docs/identity_and_events_handoff.md`. Inputs: `docs/ha_integration_event_requests.md`,
 `docs/indepth/device_authenticity_v2.md` §4, `docs/indepth/events_and_status_led.md`.
 Rules that apply: `fputs`/`snprintf` only (nano-printf 256 B), no heap churn in the domain, no legacy or compatibility code
 (no devices in the field; HA changes in lockstep and gates on `contract_version`), universal multi-brand dongle.

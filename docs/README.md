@@ -117,7 +117,7 @@ How completely each area of the repository is documented, and what to write next
 | Console output reference (boot banner layout, health block fields, `[OPENHVAC:...]` markers) | B6 (mechanics only) | **Gap:** no field-by-field reference; the banner is read from code |
 | Security model (identity signature, OTA trust and brand lineage, portal credentials, diagnostic port exposure) | scattered findings F-01, F-08, F-21 | **Gap:** needs one `security_model.md`; TCP 8888 is unauthenticated and plain text by design |
 | Consolidated resource budget (flash, DRAM, IRAM, stack per task, per-module RAM) | §4 of each spec, audit baseline | **Gap:** no single table to review against before adding features |
-| `ha-openhvac` integration (separate repository) | C2 (firmware side only) | Out of repo: link the integration's own docs here |
+| `ha-linkerlabs` integration (separate repository) | C2 (firmware side only) | Out of repo: link the integration's own docs here |
 | RP2040 test jig firmware (separate repository) | mentioned in B5 and D5 | Out of repo |
 | Per-brand wiring and quirks | D2, brand YAML comments | Partial: no per-brand page; protocol defaults are in the UART sandbox spec §3.4 |
 | Troubleshooting guide (symptom → cause → check) | spread across specs | **Gap:** a short runbook built from the specs would help field support |

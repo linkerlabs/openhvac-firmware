@@ -3,7 +3,7 @@
 Status: **specified 2026-11-27; firmware side (section 4) implemented 2026-11-29 as WP-ID-1c.** Canonical definition shared by three repos:
 - Jig (signs): `RP2040_HVAC_Jig/docs/device_authenticity_v2_jig_handoff.md`
 - Firmware (streams, never verifies): this document, §4
-- Home Assistant (verifies): `ha-openhvac/docs/device_authenticity_v2_ha_handoff.md`
+- Home Assistant (verifies): `ha-linkerlabs/docs/device_authenticity_v2_ha_handoff.md`
 
 ## 1. Goal (owner's definition)
 Prove that a board came from the LinkerLabs shop. The jig signs the device identity together with the device's MAC with

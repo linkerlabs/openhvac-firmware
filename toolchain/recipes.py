@@ -2,7 +2,7 @@
 HVAC connection recipe catalogue.
 
 A recipe is a model-specific, additive override of a brand firmware's compiled UART profile
-(see ha-openhvac/docs/hvac-recipes.md). Recipes live in data/recipes/<brand>/<RECIPE_ID>.yaml and
+(see ha-linkerlabs/docs/hvac-recipes.md). Recipes live in data/recipes/<brand>/<RECIPE_ID>.yaml and
 are published to Home Assistant through channels.json (`uart` + `recipes` per brand).
 All validation is fail-fast: any invalid file raises RecipeError naming the file and field.
 """
@@ -24,7 +24,7 @@ from .brands import (
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RECIPES_DIR = REPO_ROOT / "data" / "recipes"
 
-# Mirrors ha-openhvac net/github/models.py and firmware is_valid_hvac_baud().
+# Mirrors ha-linkerlabs net/github/models.py and firmware is_valid_hvac_baud().
 MAX_RECIPE_ID_LEN = 19
 VALID_HVAC_BAUDS = (1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200)
 PARITY_VALUES = ("none", "even", "odd")

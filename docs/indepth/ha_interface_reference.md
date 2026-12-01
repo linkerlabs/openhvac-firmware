@@ -1,6 +1,6 @@
 # Home Assistant & Configuration Interface Reference
 
-> The contract between the firmware and its consumers (the `ha-openhvac` integration, automations, engineers):
+> The contract between the firmware and its consumers (the `ha-linkerlabs` integration, automations, engineers):
 > API services, telemetry slices, events, native entities, the mDNS record and the `openhvac_core:` YAML options.
 > Behavior behind each item is in the module specs linked per row. Source of truth: `yaml/services/common.yaml`,
 > `yaml/services/core.yaml`, `components/openhvac_core/__init__.py`, `modules/telemetry/telemetry_dispatcher.h`,
@@ -211,5 +211,5 @@ To change the interface, edit the firmware and the JSON together, and bump `cont
 changes (removed or renamed services, keys or events, changed types). `tests/test_ha_contract.py` fails when
 `yaml/services/common.yaml` services/variable types, the `w.put("key", ...)` calls of each slice `serialize()`
 (including which are conditional), the event types and `event_keys` payloads, or the version constant differ from the
-JSON. If the sibling `../ha-openhvac` repo exists (or `OPENHVAC_HA_REPO` points at it), it also checks that every
+JSON. If the sibling `../ha-linkerlabs` repo exists (or `OPENHVAC_HA_REPO` points at it), it also checks that every
 `SERVICE_SUFFIX_*` and every key `parse_active_recipe` reads exists in the contract; otherwise those checks are skipped.

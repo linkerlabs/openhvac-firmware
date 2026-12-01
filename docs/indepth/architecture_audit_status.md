@@ -141,7 +141,7 @@ on its own so every risky change has its own commit. Status as of **2026-11-27**
 **Freeze rule:** after WP5 lands, the code is frozen for the first testers (late December 2026). WP6 and WP7 change
 structure but not behaviour, so they wait until tester bug reports have settled.
 
-**Open follow-ups in the HA integration (`ha-openhvac`):**
+**Open follow-ups in the HA integration (`ha-linkerlabs`):**
 - `identity_source` value 2 means `factory_data` (normal production), not "Bench Prototype"; fix the decoder label.
 - The `identity_status` label must cover `signed` / `unsigned` / `unknown_revision` and never say "Genuine".
 - The `hardware_profile_mismatch` repair text must say "update the firmware" (a newer board revision is a warning, not a hardware fault).

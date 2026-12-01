@@ -9,7 +9,7 @@ This file says WHAT SHOULD HAPPEN for each board test in `checkpoint.md` section
 
 - The recorder (how the bench runs and records): `RP2040_HVAC_Jig/doc/18_OTA_BENCH_RECORDER_HANDOFF.md`. It copies the case
   sections below verbatim into each bundle's `HANDOFF.md`.
-- What the bench reads from Home Assistant: `ha-openhvac/docs/ota_bench_ha_integration_plan.md`.
+- What the bench reads from Home Assistant: `ha-linkerlabs/docs/ota_bench_ha_integration_plan.md`.
 - Token format (keys, order, reasons): [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) section 3.5. The token
   table is NOT repeated here. Events: `contract/ha_contract.json` and [`events_and_status_led.md`](events_and_status_led.md).
 
@@ -19,7 +19,7 @@ The bench never judges the firmware. An analyst reads the bundle and gives PASS,
 
 - **Builds.** A is the latest `dist/mitsubishi/openhvac-mitsubishi-*.ota.bin`, B the latest `dist/hisense/openhvac-hisense-*.ota.bin`.
   A and B must differ; otherwise every change reads `none` (accepted, see below).
-- **Push.** An image is pushed directly to port 3232 (`ha-openhvac/scripts/push_ota.py`), not through HA's install flow, unless a
+- **Push.** An image is pushed directly to port 3232 (`ha-linkerlabs/scripts/push_ota.py`), not through HA's install flow, unless a
   case says "via HA". A direct push gives no HA install state; HA only sees the board go offline and come back.
 - **Baseline** (precondition of every case): the board runs A, committed, and the other slot holds a valid B.
 - **Two-OTA rule.** An OTA change counts as board-tested only after two OTAs, onto and from the new firmware. A1 always runs first.
@@ -175,7 +175,7 @@ Scenario: `recipe_brand_switch`
 Preconditions: baseline (A running). The bench saves a recipe on A with `esphome.<node>_apply_hvac_recipe` and this exact data:
 `{"recipe": "bench_inv_tx", "overrides": 16, "baud": 0, "parity": 0, "stop_bits": 0, "inv_rx": false, "inv_tx": true}`
 (`overrides` 16 = bit4 `inv_tx`, the only kind the firmware accepts today; bits 0 to 2 are rejected; fields that are not
-overridden are sent as 0 / false, as `build_apply_payload()` in ha-openhvac does). Evidence that it is saved and active on A:
+overridden are sent as 0 / false, as `build_apply_payload()` in ha-linkerlabs does). Evidence that it is saved and active on A:
 telemetry slice `bus`: `recipe_src` = `nvs`, `recipe` = `bench_inv_tx`, `recipe_ovr` = 16, `uart_cfg` bit1 (value 2) set. Then B (Hisense) is pushed.
 Expect:
 1. `[OPENHVAC:CHANGE] kind=brand_switch`; the recipe is not applied on the trial boot (`bus.recipe_src` = `compiled`, `recipe_ovr` 0).
