@@ -1,5 +1,6 @@
 #include "flight_log_buffer.h"
 #include "diag_server.h"
+#include "frame_hex.h"
 #include "../utils/utf8_safe.h"
 #include <cstdio>
 #include <cstring>
@@ -89,6 +90,26 @@ void FlightLogBuffer::record(uint32_t timestamp_ms, const char *tag, const char 
   this->boot_zone_.append(line_buf, len);
 }
 
+bool FrameMemo::matches(const uint8_t *data, size_t shown_len, size_t total_len) const {
+  return this->count > 0 && this->total == total_len && this->shown == shown_len &&
+         std::memcmp(this->bytes, data, shown_len) == 0;
+}
+
+void FrameMemo::remember(const uint8_t *data, size_t shown_len, size_t total_len) {
+  std::memcpy(this->bytes, data, shown_len);
+  this->shown = shown_len;
+  this->total = total_len;
+  this->count = 1;
+}
+
+// 0 = TX, 1 = RX, -1 = anything else (never collapsed).
+static int frame_direction_index(const char *direction) {
+  if (direction == nullptr) {
+    return -1;
+  }
+  return direction[0] == 'T' ? 0 : (direction[0] == 'R' ? 1 : -1);
+}
+
 void FlightLogBuffer::record_frame(uint32_t timestamp_ms, const char *direction, const uint8_t *data, size_t len) {
   if (data == nullptr || len == 0) {
     return;
@@ -104,10 +125,8 @@ void FlightLogBuffer::record_frame(uint32_t timestamp_ms, const char *direction,
   }
 
   // The whole frame goes into the capture, not just what fits a 256-byte line: the old `char line_buf[256]` cut an 82-byte Hisense
-  // frame to about 77 bytes (24-character header + 3 characters per byte; final validation audit 2026-11-30, case A2).
-  // Appending in small chunks needs no big stack buffer, and every snprintf stays tiny (nano-printf 256-byte rule).
-  constexpr size_t MAX_FRAME_BYTES = 256;  // same clamp as the live path (DiagOrchestrator::MAX_FRAME_PAYLOAD)
-  constexpr size_t CHUNK_BYTES = 32;       // 32 x 3 characters + NUL
+  // frame to about 77 bytes (final validation audit 2026-11-30, case A2). The body is appended in small chunks by
+  // frame_hex::format_compact, so there is no big stack buffer and every snprintf stays tiny (nano-printf 256-byte rule).
   const char *dir = (direction != nullptr) ? direction : "??";
   char hdr[48];
   int hdr_len = snprintf(hdr, sizeof(hdr), "[+%06.3fs] %s [%02zuB] ", timestamp_ms / 1000.0f, dir, len);
@@ -116,20 +135,26 @@ void FlightLogBuffer::record_frame(uint32_t timestamp_ms, const char *direction,
   }
   this->boot_zone_.append(hdr, static_cast<size_t>(hdr_len));
 
-  const size_t shown = std::min(len, MAX_FRAME_BYTES);
-  char chunk[CHUNK_BYTES * 3 + 1];
-  for (size_t i = 0; i < shown; i += CHUNK_BYTES) {
-    const size_t n = std::min(CHUNK_BYTES, shown - i);
-    size_t used = 0;
-    for (size_t k = 0; k < n; k++) {
-      int written = snprintf(chunk + used, sizeof(chunk) - used, "%02X ", data[i + k]);
-      if (written <= 0) {
-        break;
+  const size_t shown = std::min(len, FrameMemo::MAX_BYTES);
+  const int d = frame_direction_index(direction);
+  if (d >= 0) {
+    FrameMemo &memo = this->frame_memo_[d];
+    if (memo.matches(data, shown, len)) {
+      // Identical to the previous frame in this direction: one short, chronological line instead of the whole frame.
+      if (memo.count < 9999) {
+        memo.count++;
       }
-      used += static_cast<size_t>(written);
+      char rep[24];
+      const int rep_len = snprintf(rep, sizeof(rep), "=prev x%u\r\n", static_cast<unsigned int>(memo.count));
+      if (rep_len > 0 && static_cast<size_t>(rep_len) < sizeof(rep)) {
+        this->boot_zone_.append(rep, static_cast<size_t>(rep_len));
+      }
+      return;
     }
-    this->boot_zone_.append(chunk, used);
+    memo.remember(data, shown, len);
   }
+
+  frame_hex::format_compact(data, shown, [this](const char *chunk, size_t n) { this->boot_zone_.append(chunk, n); });
   this->boot_zone_.append("\r\n", 2);
 }
 
@@ -142,6 +167,8 @@ void FlightLogBuffer::dump_to(DiagServer &stream) {
 
 void FlightLogBuffer::clear() {
   this->boot_zone_.clear();
+  this->frame_memo_[0] = FrameMemo{};
+  this->frame_memo_[1] = FrameMemo{};
 }
 
 #else  // OPENHVAC_ENABLE_FLIGHT_LOG == 0

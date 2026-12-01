@@ -39,6 +39,18 @@ struct BootLogZone {
   }
 };
 
+// The last frame seen in one direction, to collapse an identical repeat (the AC answers the same status frame every poll).
+// Compared byte by byte, never by hash: a collision must not hide a changed frame.
+struct FrameMemo {
+  static constexpr size_t MAX_BYTES = 256;  // same clamp as the live path (DiagOrchestrator::MAX_FRAME_PAYLOAD)
+  uint8_t bytes[MAX_BYTES]{};
+  size_t shown{0};       // bytes kept (min(total, MAX_BYTES))
+  size_t total{0};       // the real frame length (a 300-byte frame is not a repeat of its own first 256 bytes)
+  uint16_t count{0};     // consecutive occurrences, the first one included; 0 = nothing remembered
+  bool matches(const uint8_t *data, size_t shown_len, size_t total_len) const;
+  void remember(const uint8_t *data, size_t shown_len, size_t total_len);
+};
+
 #endif
 
 class FlightLogBuffer {
@@ -46,6 +58,8 @@ class FlightLogBuffer {
   FlightLogBuffer() = default;
 
   void record(uint32_t timestamp_ms, const char *tag, const char *message, size_t message_len);
+  // Boot capture only (the live log and the TCP stream keep the plain spaced hex): frames are stored in the compact form of
+  // frame_hex.h, and a frame identical to the previous one in the same direction is stored as `=prev xN`.
   void record_frame(uint32_t timestamp_ms, const char *direction, const uint8_t *data, size_t len);
   void dump_to(DiagServer &stream);
   void clear();
@@ -63,6 +77,7 @@ class FlightLogBuffer {
  private:
 #if OPENHVAC_ENABLE_FLIGHT_LOG
   BootLogZone boot_zone_{};
+  FrameMemo frame_memo_[2]{};  // [0] TX, [1] RX (about 530 B of RAM, only in builds with the boot capture)
 #endif
 };
 

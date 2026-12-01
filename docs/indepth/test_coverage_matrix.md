@@ -38,6 +38,7 @@
 | Bus monitor FSM | `hvac/bus_monitor.cpp` | `test_bus_monitor` (13) | Covered | UART interrupt register paths |
 | UART sandbox decisions | `hvac/uart_sandbox.cpp` | `test_uart_sandbox` (11) | Covered | The `__wrap_*` shims against real IDF |
 | Flight log buffer | `telemetry/flight_log_buffer.cpp` | `test_flight_log_buffer` (8) | Covered | |
+| Boot-capture frame format | `telemetry/frame_hex.h`, `FlightLogBuffer::record_frame` | `test_frame_hex` (14) | Covered | compact hex, `XXxN` runs, `=prev xN` repeats, round-trip of every shape across the chunk boundary, golden field frames |
 | Diagnostic tag filter | `telemetry/diagnostic_tag_filter.cpp` | `test_diagnostic_tag_filter` (8) | Covered | |
 | Telemetry dispatcher | `telemetry/telemetry_dispatcher.*` | `test_telemetry_dispatcher` (4) | Partial | Per-slice field assertions beyond the budget checks |
 | Diag orchestrator | `telemetry/diag_orchestrator.cpp` | `test_diag_orchestrator` (10) | Covered | Real socket behavior (mocked) |

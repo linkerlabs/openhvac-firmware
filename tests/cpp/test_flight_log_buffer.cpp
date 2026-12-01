@@ -132,8 +132,9 @@ TEST_CASE(flight_log_record_bus_frame) {
   log.dump_to(diag);
 
   const std::string &dump = openhvac_test::get_diag_sent_text();
-  CHECK(dump.find("[+01.000s] TX -> [05B] F4 F5 00 40 0C") != std::string::npos);
-  CHECK(dump.find("[+01.050s] RX <- [05B] F4 F5 01 40 49") != std::string::npos);
+  // Boot capture only: compact hex, no spaces between bytes (the live log keeps the spaced format)
+  CHECK(dump.find("[+01.000s] TX -> [05B] F4F500400C\r\n") != std::string::npos);
+  CHECK(dump.find("[+01.050s] RX <- [05B] F4F5014049\r\n") != std::string::npos);
 }
 
 TEST_CASE(flight_log_record_bus_frame_keeps_long_frames_whole) {
@@ -160,20 +161,20 @@ TEST_CASE(flight_log_record_bus_frame_keeps_long_frames_whole) {
   CHECK(line != std::string::npos);
   const size_t eol = dump.find("\r\n", line);
   const std::string hex = dump.substr(line + std::string("[+02.935s] RX <- [82B] ").size(), eol - line - std::string("[+02.935s] RX <- [82B] ").size());
-  CHECK_EQ(hex.size(), 82u * 3u);                       // every byte: two digits and a space
-  CHECK(hex.rfind("51 ") == hex.size() - 3);            // the last byte (0x51 = 81) is there
+  CHECK_EQ(hex.size(), 82u * 2u);                       // every byte: two digits, no separator (no run in this frame)
+  CHECK(hex.rfind("51") == hex.size() - 2);             // the last byte (0x51 = 81) is there
   const size_t line2 = dump.find("[+03.000s] RX <- [256B] ");
   CHECK(line2 != std::string::npos);
   const size_t eol2 = dump.find("\r\n", line2);
   const std::string hex2 = dump.substr(line2 + std::string("[+03.000s] RX <- [256B] ").size(), eol2 - line2 - std::string("[+03.000s] RX <- [256B] ").size());
-  CHECK_EQ(hex2.size(), 256u * 3u);                     // the clamp is 256 bytes, same as the live path
+  CHECK_EQ(hex2.size(), 256u * 2u);                     // the clamp is 256 bytes, same as the live path
 }
 
 TEST_CASE(flight_log_record_bus_frame_clamps_above_256_bytes) {
   FlightLogBuffer log;
   uint8_t huge[300];
   for (size_t i = 0; i < sizeof(huge); i++) {
-    huge[i] = 0xAB;
+    huge[i] = static_cast<uint8_t>(i % 2 == 0 ? 0xAB : 0xCD);  // no runs, so every shown byte costs two characters
   }
   log.record_frame(1000, "RX <-", huge, sizeof(huge));
   DiagServer diag;
@@ -181,11 +182,11 @@ TEST_CASE(flight_log_record_bus_frame_clamps_above_256_bytes) {
   openhvac_test::set_diag_client_connected(diag, true);
   log.dump_to(diag);
   const std::string &dump = openhvac_test::get_diag_sent_text();
-  const size_t line = dump.find("[+01.000s] RX <- [");
+  const size_t line = dump.find("[+01.000s] RX <- [300B] ");  // the header carries the real length
   CHECK(line != std::string::npos);
   const size_t eol = dump.find("\r\n", line);
   const size_t hex_start = dump.find("B] ", line) + 3;
-  CHECK_EQ(eol - hex_start, 256u * 3u);                 // 300 bytes in, 256 shown
+  CHECK_EQ(eol - hex_start, 256u * 2u);                 // 300 bytes in, 256 shown
 }
 
 TEST_CASE(flight_log_record_bus_frame_freeze_after_35s) {

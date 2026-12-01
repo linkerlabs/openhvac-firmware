@@ -34,7 +34,7 @@ diagnostic client cannot affect Home Assistant.
 - **Strictly owns**
   - The diagnostic TCP socket, its session and its 10 s inactivity watchdog (`DiagServer`).
   - The *ordering contract* of a diagnostic session: banner → boot log → held frames → live (`DiagOrchestrator`).
-  - The 8 KB frozen boot capture (`FlightLogBuffer`). Bus frames are stored whole, up to 256 bytes (appended in 32-byte chunks; before 2026-11-30 a 256-byte line buffer cut an 82-byte Hisense frame to about 77 bytes).
+  - The 8 KB frozen boot capture (`FlightLogBuffer`). Bus frames are stored whole, up to 256 bytes, in the compact form of `frame_hex.h` (appended in small chunks; before 2026-11-30 a 256-byte line buffer cut an 82-byte Hisense frame to about 77 bytes).
   - Log-tag admission rules (`DiagnosticTagFilter`).
   - JSON slice shapes (`TelemetryDispatcher`).
 - **Strictly delegated / out of bounds**
@@ -199,7 +199,17 @@ Payloads are clamped to `MAX_FRAME_PAYLOAD` (256 B) on both the held and live pa
 
 **Boot capture.** `FlightLogBuffer` holds one zone: 8 KB (`flight_log::BOOT_LOG_BUFFER_SIZE`) of log records and
 frames recorded before `BOOT_FREEZE_TIME_MS` (35 s, long enough to include the 30 s OTA seal). After that it is
-frozen and read-only. It is appended to from the main loop only. With `OPENHVAC_ENABLE_FLIGHT_LOG=0` the buffer
+frozen and read-only. It is appended to from the main loop only.
+
+**Compact frames (boot capture only).** The spaced format (3 characters per byte) sealed the 8 KB capture after about 25 s on a unit that
+polls every 2 s (a 21-byte TX poll plus a 160-byte status frame that is 126 zero bytes). The capture now stores each frame body as
+two uppercase hex digits per byte with no separator, and a run of 4 or more equal bytes as `XXxN` (`00x83`), a run token being separated from
+its neighbours by one space (`F4F50140970100FE 01x4 006600010100201A121180800001A1 00x11 05 00x5 ...`). A frame whose bytes AND real length equal
+the previous frame in the same direction is stored as `=prev xN` (N = consecutive occurrences, saturating at 9999), so the lines stay
+chronological. One poll cycle drops from 595 to about 73 characters: the 8 KB lasts several minutes, far beyond the 35 s freeze window.
+The live console log (`log_uart_frame`) and the TCP stream keep the plain spaced format; the lines still contain the `TX ->` / `RX <-`
+markers (`toolchain/sniffer.py` and the HA terminal filter match only those). Cost: `FrameMemo` x2 = about 530 B of RAM in the
+`FlightLogBuffer` member; the formatter (`frame_hex::format_compact`) is pure, allocation-free and uses no snprintf. With `OPENHVAC_ENABLE_FLIGHT_LOG=0` the buffer
 compiles to no-ops and a session goes straight to `DRAIN_HOLD_BUFFER`.
 
 **Tag filter (`DiagnosticTagFilter`).** Controls which third-party (HVAC library) log lines are admitted.
