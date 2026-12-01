@@ -16,6 +16,7 @@
 #include "modules/events/openhvac_events.h"
 #include "modules/lifecycle/boot_qualifier.h"
 #include "modules/lifecycle/ota_slot_manager.h"
+#include "modules/lifecycle/system_rtc_store.h"
 #include "modules/lifecycle/firmware_history.h"
 #include "modules/hardware/openhvac_descriptor.h"
 #include "modules/hvac/hvac_config.h"
@@ -245,7 +246,7 @@ void OpenHVACCore::wire_subsystems() {
 
   // 6. Persistent rollback alert is cleared once the event has reached Home Assistant
   this->event_dispatcher_.set_rollback_ack_callback([]() {
-    OtaSlotManager::acknowledge_rollback_alert();
+    RtcStateStore::acknowledge_alert();
   });
 
   // 7. Service handlers (slot swap, complete_setup, factory_reset): everything they touch goes through these ports.
@@ -315,7 +316,7 @@ void OpenHVACCore::detect_firmware_change() {
 
   // Why: a user-requested slot swap leaves a note in RTC RAM; the boot that applies it reports "revert", and so does
   // every later boot until device_boot is delivered (the note is cleared there, see on_device_boot_delivered).
-  const bool manual_revert = OtaSlotManager::manual_revert_pending();
+  const bool manual_revert = RtcStateStore::manual_revert_pending();
 
   // The other slot always holds the previous image; it is the boot's kept inspection (made in setup(), no flash read here).
   FirmwareIdentity other_slot_image;
@@ -342,8 +343,8 @@ void OpenHVACCore::on_device_boot_delivered() {
     if (stamped && sha_hex_to_stamp(this->running_image_.sha, this->stored_stamp_)) {
       this->has_stored_stamp_ = true;
     }
-    OtaSlotManager::clear_manual_revert();
-    OtaSlotManager::acknowledge_rollback_report();
+    RtcStateStore::clear_manual_revert();
+    RtcStateStore::acknowledge_report();
   }
   char line[lifecycle_tokens::TOKEN_BUF_LEN];
   this->emit_token(line, lifecycle_tokens::format_device_boot(line, sizeof(line), this->boot_id_.c_str(),
@@ -465,7 +466,7 @@ void OpenHVACCore::dispatch_boot_verdicts() {
   char rejected_brand[16];
   OtaRejectedEvent rejection;
   bool was_rejected = false;
-  if (OtaSlotManager::consume_ota_rejection(rejected_reason, sizeof(rejected_reason), rejected_brand,
+  if (RtcStateStore::consume_rejection(rejected_reason, sizeof(rejected_reason), rejected_brand,
                                             sizeof(rejected_brand))) {
     rejection.reason = rejected_reason;
     rejection.found_brand = rejected_brand;

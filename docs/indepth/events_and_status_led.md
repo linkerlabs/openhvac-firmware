@@ -163,7 +163,7 @@ flowchart TD
   `device_boot_is_sent_first_on_every_connect_edge_and_is_acknowledged_each_time`, `device_boot_is_retried_until_delivered_and_holds_back_the_latches`.
 - **Latched** events are never dropped for lack of a connection: they are held until the API is ready, delivered once, and then cleared
   (a later occurrence is latched again). A rollback additionally clears the RTC alert
-  (via the injected `set_rollback_ack_callback`, wired to `OtaSlotManager::acknowledge_rollback_alert()` in
+  (via the injected `set_rollback_ack_callback`, wired to `RtcStateStore::acknowledge_alert()` in
   `OpenHVACCore::wire_subsystems()`) when delivered.
 - **`device_boot`** carries the change of this boot (`kind`, always present, `none` when nothing changed) and is sent on every connect with
   the same `boot_id` for the whole boot; Home Assistant dedupes the one-shot work on (`mac`, `boot_id`). It replaces `firmware_changed`.
@@ -244,7 +244,7 @@ sequenceDiagram
     end
     API-->>EV: true (a client had subscribed)
     EV->>HA: fire esphome.openhvac_event {event: ota_rollback, ...}
-    EV->>LC: rollback_ack_callback() -> acknowledge_rollback_alert()
+    EV->>LC: rollback_ack_callback() -> RtcStateStore::acknowledge_alert()
 ```
 
 **Console twin of the events.** Each lifecycle event is also written as a one-line `[OPENHVAC:*]` token on the UART console and the live TCP stream (`CHANGE` = the `kind` / `from_*` of `device_boot`, `DEVICE_BOOT` = it was delivered, `TRIAL`, `COMMIT`, `ROLLBACK`, `SWAP`, `OTA`, `RECOVERY`; plus `SLOTS`, which has no event twin and reports the other OTA slot; see `telemetry_and_diagnostics.md` section 3.5), at the moment the fact happens, independent of whether Home Assistant is connected. Comparing the token with the event shows delivery delay and loss.

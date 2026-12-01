@@ -43,7 +43,7 @@ Rules that follow from the layout:
 | **NVS `fw_history` / `last_sha`** (u64) | Stamp of the last firmware change delivered to Home Assistant | `FirmwareHistory` after `device_boot` was delivered | Updates, resets, `factory_reset` |
 | **NVS (ESPHome)** | Wi-Fi, preferences, entity state | ESPHome | Updates and resets |
 | **`otadata`** | Boot slot and image state | ESP-IDF on swap, commit and rollback | Everything |
-| **RTC `SystemRtcStore`** (44 B, `RTC_NOINIT`) | Boot, brownout and unstable-reboot counters, trial latch, rollback alert | `SystemLifecycle`, `OtaSlotManager` | Soft resets, panics and watchdog resets; **lost on power loss** |
+| **RTC `SystemRtcStore`** (92 B, `RTC_NOINIT`) | Boot, brownout and unstable-reboot counters, trial latch, rollback alert, hand-over notes | `RtcStateStore` only (called by `SystemLifecycle`, `OtaSlotManager`) | Soft resets, panics and watchdog resets; **lost on power loss** |
 | **RAM only** | Boot log capture (8 KB), hold queue, recipe cache, rail statistics | Telemetry, bus, power | Nothing |
 
 Flash wear: the only routine flash writes are the single 32-byte recipe blob (on explicit change) and ESP-IDF's

@@ -1,6 +1,7 @@
 #include "framework/test_framework.h"
 #include "test_helpers.h"
 #include "modules/lifecycle/ota_slot_manager.h"
+#include "modules/lifecycle/system_rtc_store.h"
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/lifecycle/system_evaluator.h"
 #include <string>
@@ -43,29 +44,29 @@ TEST_CASE(test_rollback_reason_without_rtc_alert_is_reset_during_trial) {
 TEST_CASE(test_rtc_latch_memory_mutators) {
   // 1. Cold boot simulation (uninitialized RTC RAM)
   test::reset_test_rtc();
-  CHECK_FALSE(OtaSlotManager::is_trial_active());
-  CHECK_EQ(OtaSlotManager::get_fallback_address(), 0u);
+  CHECK_FALSE(RtcStateStore::is_trial_active());
+  CHECK_EQ(RtcStateStore::fallback_address(), 0u);
 
   // 2. Arm trial rollback to address 0x10000
-  OtaSlotManager::arm_trial_rollback(0x00010000u);
-  CHECK(OtaSlotManager::is_trial_active());
-  CHECK_EQ(OtaSlotManager::get_fallback_address(), 0x00010000u);
+  RtcStateStore::arm_trial(0x00010000u);
+  CHECK(RtcStateStore::is_trial_active());
+  CHECK_EQ(RtcStateStore::fallback_address(), 0x00010000u);
 
   // 3. Cancel trial rollback
-  OtaSlotManager::cancel_trial_rollback();
-  CHECK_FALSE(OtaSlotManager::is_trial_active());
-  CHECK_EQ(OtaSlotManager::get_fallback_address(), 0u);
+  RtcStateStore::cancel_trial();
+  CHECK_FALSE(RtcStateStore::is_trial_active());
+  CHECK_EQ(RtcStateStore::fallback_address(), 0u);
 
   // 4. Arm and commit stable slot (clears trial latch)
-  OtaSlotManager::arm_trial_rollback(0x00020000u);
-  CHECK(OtaSlotManager::is_trial_active());
+  RtcStateStore::arm_trial(0x00020000u);
+  CHECK(RtcStateStore::is_trial_active());
   CHECK(OtaSlotManager::commit_stable_slot());
-  CHECK_FALSE(OtaSlotManager::is_trial_active());
+  CHECK_FALSE(RtcStateStore::is_trial_active());
 
   // 5. Silicon reset code recording
-  OtaSlotManager::record_fail_reset_code(6);  // ESP_RST_TASK_WDT
-  CHECK_EQ(OtaSlotManager::get_fail_reset_code(), 6u);
-  CHECK_EQ(std::string(reset_reason_to_rollback_cause(OtaSlotManager::get_fail_reset_code())), "task_watchdog");
+  RtcStateStore::record_fail_reset_code(6);  // ESP_RST_TASK_WDT
+  CHECK_EQ(RtcStateStore::fail_reset_code(), 6u);
+  CHECK_EQ(std::string(reset_reason_to_rollback_cause(RtcStateStore::fail_reset_code())), "task_watchdog");
 }
 
 static BootQualificationMetrics healthy_metrics_at(uint32_t uptime_ms) {
@@ -95,8 +96,8 @@ TEST_CASE(test_multi_boot_scenario_condemned_trial_and_rollback) {
     CHECK_EQ(boot1.get_state(), LifecycleState::COMMITTED_STABLE);
     boot1.poll_runtime(35000, true);
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
-    OtaSlotManager::arm_trial_rollback(0x00010000u);
-    CHECK(OtaSlotManager::is_trial_active());
+    RtcStateStore::arm_trial(0x00010000u);
+    CHECK(RtcStateStore::is_trial_active());
   }
 
   // BOOT 2: maiden flight on ota_1; a gate fails at 30 s and the image condemns itself (RTC alert + reason code)
@@ -110,8 +111,8 @@ TEST_CASE(test_multi_boot_scenario_condemned_trial_and_rollback) {
     BootQualificationMetrics starved = healthy_metrics_at(ota_constants::PROBATION_MS);
     starved.max_loop_delta_ms = ota_constants::MAX_LOOP_DELTA_MS;
     CHECK(OtaSlotManager::process_trial_qualification(starved) == QualificationFailureReason::SCHEDULER_STARVATION);
-    CHECK_FALSE(OtaSlotManager::is_trial_active());  // latch cleared
-    CHECK(OtaSlotManager::is_rollback_pending());
+    CHECK_FALSE(RtcStateStore::is_trial_active());  // latch cleared
+    CHECK(RtcStateStore::is_alert_pending());
   }
 
   // BOOT 3: the bootloader runs ota_0 again; the rollback is reported with the trial image's own reason
@@ -131,8 +132,8 @@ TEST_CASE(test_multi_boot_scenario_condemned_trial_and_rollback) {
     CHECK_EQ(std::string(v.fail_reason), "scheduler_starvation");
 
     // Home Assistant connects: device_boot (kind=rollback) is delivered and the alert acknowledged; the next boot is clean
-    OtaSlotManager::acknowledge_rollback_report();
-    OtaSlotManager::acknowledge_rollback_alert();
+    RtcStateStore::acknowledge_report();
+    RtcStateStore::acknowledge_alert();
     SystemLifecycle boot4;
     boot4.init(token_ota0);
     CHECK_EQ(boot4.get_state(), LifecycleState::COMMITTED_STABLE);
@@ -145,7 +146,7 @@ TEST_CASE(test_trial_image_has_no_crash_counter_rollback) {
   // second time and the lifecycle keeps no "unstable boots during trial" rollback of its own. If a second boot of the same
   // image is ever seen (host simulation), the lifecycle must not invent a rollback from a counter.
   test::reset_test_rtc();
-  OtaSlotManager::arm_trial_rollback(0x00010000u);
+  RtcStateStore::arm_trial(0x00010000u);
   SystemLifecycle first;
   first.init(0x2000u);
   CHECK_EQ(first.get_state(), LifecycleState::TRIAL_QUALIFYING);
@@ -154,7 +155,7 @@ TEST_CASE(test_trial_image_has_no_crash_counter_rollback) {
   CHECK_EQ(SystemLifecycle::get_boot_count(), 2u);
   CHECK_EQ(second.get_state(), LifecycleState::TRIAL_QUALIFYING);
   CHECK_FALSE(second.is_ota_rolled_back());
-  CHECK_FALSE(OtaSlotManager::is_rollback_pending());
+  CHECK_FALSE(RtcStateStore::is_alert_pending());
   test::reset_test_rtc();
 }
 
@@ -162,7 +163,7 @@ TEST_CASE(test_multi_boot_scenario_happy_path_qualification) {
   test::reset_test_rtc();
 
   // User flashed update: trial armed
-  OtaSlotManager::arm_trial_rollback(0x00010000u);
+  RtcStateStore::arm_trial(0x00010000u);
 
   // Maiden flight boot
   SystemLifecycle boot;
@@ -184,7 +185,7 @@ TEST_CASE(test_multi_boot_scenario_happy_path_qualification) {
   boot.poll_runtime(30000, true);
   CHECK(boot.is_boot_marked_stable());
   CHECK_EQ(boot.get_state(), LifecycleState::COMMITTED_STABLE);
-  CHECK_FALSE(OtaSlotManager::is_trial_active());
+  CHECK_FALSE(RtcStateStore::is_trial_active());
   CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
 
   // Subsequent warm reboot
@@ -198,7 +199,7 @@ TEST_CASE(test_multi_boot_scenario_hardware_fault_does_not_block_ota_qualificati
   test::reset_test_rtc();
 
   // Maiden flight with power rail fault (e.g. buck rail ADC reading low)
-  OtaSlotManager::arm_trial_rollback(0x00010000u);
+  RtcStateStore::arm_trial(0x00010000u);
   SystemLifecycle boot;
   boot.init();
   CHECK_EQ(boot.get_state(), LifecycleState::TRIAL_QUALIFYING);
@@ -208,7 +209,7 @@ TEST_CASE(test_multi_boot_scenario_hardware_fault_does_not_block_ota_qualificati
 
   // Stability qualification MUST SUCCEED (ADC power monitor has zero veto over OTA flash)
   CHECK(boot.is_boot_marked_stable());
-  CHECK_FALSE(OtaSlotManager::is_trial_active());
+  CHECK_FALSE(RtcStateStore::is_trial_active());
 
   // However, runtime lifecycle state reflects DEGRADED_OPERATION for telemetry/LED
   boot.loop(45000, false, true);
@@ -219,7 +220,7 @@ TEST_CASE(test_multi_boot_scenario_extended_probation_waiting_for_wifi) {
   test::reset_test_rtc();
 
   // Maiden flight boot after OTA update
-  OtaSlotManager::arm_trial_rollback(0x00010000u);
+  RtcStateStore::arm_trial(0x00010000u);
   SystemLifecycle boot;
   boot.init();
   CHECK_EQ(boot.get_state(), LifecycleState::TRIAL_QUALIFYING);
@@ -230,14 +231,14 @@ TEST_CASE(test_multi_boot_scenario_extended_probation_waiting_for_wifi) {
   // Crucial: Must NOT rollback! Remains in probation waiting for network
   CHECK_FALSE(boot.is_boot_marked_stable());
   CHECK_FALSE(boot.is_ota_rolled_back());
-  CHECK(OtaSlotManager::is_trial_active());
+  CHECK(RtcStateStore::is_trial_active());
   CHECK_EQ(boot.get_state(), LifecycleState::TRIAL_QUALIFYING);
 
   // Even at t=120s (2 minutes later), still does NOT rollback due to external Wi-Fi
   boot.poll_runtime(120000, true, false);
   CHECK_FALSE(boot.is_boot_marked_stable());
   CHECK_FALSE(boot.is_ota_rolled_back());
-  CHECK(OtaSlotManager::is_trial_active());
+  CHECK(RtcStateStore::is_trial_active());
 
   // t=130s: Router finishes rebooting! Wi-Fi connects!
   boot.poll_runtime(130000, true, true);  // is_wifi_connected == true
@@ -245,7 +246,7 @@ TEST_CASE(test_multi_boot_scenario_extended_probation_waiting_for_wifi) {
   // Immediately qualifies and permanently seals stability!
   CHECK(boot.is_boot_marked_stable());
   CHECK_EQ(boot.get_state(), LifecycleState::COMMITTED_STABLE);
-  CHECK_FALSE(OtaSlotManager::is_trial_active());
+  CHECK_FALSE(RtcStateStore::is_trial_active());
   CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
 }
 
@@ -253,13 +254,13 @@ TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
   test::reset_test_rtc();
 
   // Baseline: no rollbacks
-  CHECK_EQ(OtaSlotManager::get_rollback_count(), 0u);
-  CHECK_FALSE(OtaSlotManager::is_rollback_pending());
+  CHECK_EQ(RtcStateStore::rollback_count(), 0u);
+  CHECK_FALSE(RtcStateStore::is_alert_pending());
 
   // 1. First boot after rollback incident: pending latch set
   test::simulate_rollback_incident("ota_1", "v0.2.0", 1, 4);
-  CHECK(OtaSlotManager::is_rollback_pending());
-  CHECK_EQ(OtaSlotManager::get_rollback_count(), 0u);  // not counted yet: the boot of the old image counts it
+  CHECK(RtcStateStore::is_alert_pending());
+  CHECK_EQ(RtcStateStore::rollback_count(), 0u);  // not counted yet: the boot of the old image counts it
 
   {
     SystemLifecycle boot1;
@@ -273,8 +274,8 @@ TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
 
   // 2. Unacknowledged reboot: WiFi/HA was offline, board restarted
   // The pending latch MUST remain set!
-  CHECK(OtaSlotManager::is_rollback_pending());
-  CHECK_EQ(OtaSlotManager::get_rollback_count(), 1u);
+  CHECK(RtcStateStore::is_alert_pending());
+  CHECK_EQ(RtcStateStore::rollback_count(), 1u);
 
   {
     SystemLifecycle boot2;
@@ -284,10 +285,10 @@ TEST_CASE(test_rollback_incident_latch_survives_reboots_until_acknowledged) {
   }
 
   // 3. Home Assistant connects: device_boot (kind=rollback) and ota_rollback are delivered and acknowledged
-  OtaSlotManager::acknowledge_rollback_report();
-  OtaSlotManager::acknowledge_rollback_alert();
-  CHECK_FALSE(OtaSlotManager::is_rollback_pending());
-  CHECK_EQ(OtaSlotManager::get_rollback_count(), 1u);  // Lifetime counter preserved, and counted exactly once
+  RtcStateStore::acknowledge_report();
+  RtcStateStore::acknowledge_alert();
+  CHECK_FALSE(RtcStateStore::is_alert_pending());
+  CHECK_EQ(RtcStateStore::rollback_count(), 1u);  // Lifetime counter preserved, and counted exactly once
 
   // 4. Subsequent boot after acknowledgment
   {
@@ -313,7 +314,7 @@ TEST_CASE(test_ota_fresh_image_token_sanitizes_stale_rtc_counters) {
     old_boot2.init(0x11111111u);
     SystemLifecycle old_boot3;
     old_boot3.init(0x11111111u);
-    s_system_rtc.brownout_count = 2;
+    RtcStateStore::testing_raw().brownout_count = 2;
 
     CHECK_EQ(SystemLifecycle::get_boot_count(), 3u);
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 3u);
@@ -322,7 +323,7 @@ TEST_CASE(test_ota_fresh_image_token_sanitizes_stale_rtc_counters) {
 
   // 2. User flashes new OTA binary (token 0x22222222) and device soft-restarts into trial
   test::set_simulated_reset_reason(ESP_RST_SW);
-  OtaSlotManager::arm_trial_rollback(0x00010000u);
+  RtcStateStore::arm_trial(0x00010000u);
 
   // 3. Maiden flight boot of the new OTA binary
   {

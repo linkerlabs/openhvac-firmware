@@ -14,6 +14,7 @@
 #include "modules/lifecycle/boot_qualifier.h"
 #include "modules/lifecycle/firmware_history.h"
 #include "modules/lifecycle/ota_slot_manager.h"
+#include "modules/lifecycle/system_rtc_store.h"
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/lifecycle/wifi_gate.h"
 #include "modules/telemetry/device_boot.h"
@@ -162,12 +163,12 @@ struct Device {
     const bool is_new = is_new_image_since_last_boot(stored, running);
     SystemLifecycle lifecycle;
     lifecycle.init(token, is_new);
-    const bool revert = OtaSlotManager::manual_revert_pending();
+    const bool revert = RtcStateStore::manual_revert_pending();
     BootResult r;
     r.change = classify_firmware_change(stored, running, other, lifecycle.is_rollback_unreported(), revert);
     r.unreported = lifecycle.is_rollback_unreported();
     r.reason = lifecycle.get_rollback_reason();
-    r.rollback_count = OtaSlotManager::get_rollback_count();
+    r.rollback_count = RtcStateStore::rollback_count();
     if (deliver) {
       deliver_now(running);
     }
@@ -178,8 +179,8 @@ struct Device {
     uint64_t stamp = 0;
     const bool has = history.load_last_stamp(stamp);
     history.remember_running(running, has ? &stamp : nullptr);
-    OtaSlotManager::clear_manual_revert();
-    OtaSlotManager::acknowledge_rollback_report();
+    RtcStateStore::clear_manual_revert();
+    RtcStateStore::acknowledge_report();
   }
 };
 
@@ -202,7 +203,7 @@ struct TrialRig {
   TrialRig() {
     test::reset_test_rtc();
     WifiGateObserver::reset();
-    OtaSlotManager::arm_trial_rollback(0x00010000u);
+    RtcStateStore::arm_trial(0x00010000u);
     sys.init(0x2000u);
     sys.set_stability_callback([this](const StabilityQualifiedEvent &e) { this->sealed.push_back(e); });
     sys.set_trial_extended_callback([this](const TrialExtendedEvent &e) { this->extended.push_back(e); });
@@ -673,7 +674,7 @@ TEST_CASE(an_undelivered_update_is_reported_again_and_none_stays_none_after_deli
   CHECK_EQ(dev.store.writes, 1);  // a normal reboot never touches flash
 
   // OTA to N: it commits (30 s) but Home Assistant never connects before the reset.
-  OtaSlotManager::arm_trial_rollback(0x10000u);
+  RtcStateStore::arm_trial(0x10000u);
   const BootResult first = dev.boot(0x2222u, n, &r, false);
   CHECK(first.change.kind == FirmwareChangeKind::UPDATE);
   OtaSlotManager::commit_stable_slot();
@@ -701,7 +702,7 @@ TEST_CASE(an_undelivered_brand_switch_is_reported_again_as_a_brand_switch) {
   const FirmwareIdentity mitsu = ident("mitsubishi", "0.1.0", "aaaaaaa", "1111111111111111");
   const FirmwareIdentity hisense = ident("hisense", "0.1.0", "bbbbbbb", "2222222222222222");
   dev.boot(0x1111u, mitsu, nullptr, true);
-  OtaSlotManager::arm_trial_rollback(0x10000u);
+  RtcStateStore::arm_trial(0x10000u);
   dev.boot(0x2222u, hisense, &mitsu, false);
   OtaSlotManager::commit_stable_slot();
   const BootResult again = dev.boot(0x2222u, hisense, &mitsu, false);
@@ -718,11 +719,11 @@ TEST_CASE(an_undelivered_rollback_stays_a_rollback_is_counted_once_and_then_ends
   dev.boot(0x1111u, good, nullptr, true);
 
   // The trial image delivered its own device_boot (stamp = bad), then failed a critical gate at 30 s.
-  OtaSlotManager::arm_trial_rollback(0x10000u);
+  RtcStateStore::arm_trial(0x10000u);
   dev.boot(0x2222u, bad, &good, true);
   CHECK_EQ(dev.store.writes, 2);
   starve_trial_image();
-  CHECK_EQ(OtaSlotManager::get_rollback_count(), 0u);  // the trial image does not count its own rollback
+  CHECK_EQ(RtcStateStore::rollback_count(), 0u);  // the trial image does not count its own rollback
 
   // The bootloader runs the good image: rollback, counted once. Home Assistant is not reachable: undelivered.
   const BootResult rb1 = dev.boot(0x1111u, good, &bad, false);
@@ -742,7 +743,7 @@ TEST_CASE(an_undelivered_rollback_stays_a_rollback_is_counted_once_and_then_ends
 
   // Delivered (device_boot first, then the ota_rollback alert is acknowledged).
   CHECK(dev.boot(0x1111u, good, &bad, true).change.kind == FirmwareChangeKind::ROLLBACK);
-  OtaSlotManager::acknowledge_rollback_alert();
+  RtcStateStore::acknowledge_alert();
   CHECK_EQ(dev.store.writes, 3);
 
   for (int i = 0; i < 3; i++) {
@@ -761,7 +762,7 @@ TEST_CASE(a_bootloader_rollback_of_a_trial_that_never_delivered_is_still_reporte
   dev.boot(0x1111u, good, nullptr, true);
 
   // The trial image boots and panics before Home Assistant is reachable: no stamp, no RTC alert (reset_during_trial).
-  OtaSlotManager::arm_trial_rollback(0x10000u);
+  RtcStateStore::arm_trial(0x10000u);
   const BootResult trial = dev.boot(0x2222u, bad, &good, false);
   CHECK(trial.change.kind == FirmwareChangeKind::UPDATE);
   CHECK_EQ(dev.store.writes, 1);
@@ -773,10 +774,10 @@ TEST_CASE(a_bootloader_rollback_of_a_trial_that_never_delivered_is_still_reporte
   CHECK_EQ(rb.reason, "reset_during_trial");
   CHECK_EQ(rb.rollback_count, 1u);
   CHECK(dev.boot(0x1111u, good, &bad, false).change.kind == FirmwareChangeKind::ROLLBACK);
-  CHECK_EQ(OtaSlotManager::get_rollback_count(), 1u);
+  CHECK_EQ(RtcStateStore::rollback_count(), 1u);
   CHECK(dev.boot(0x1111u, good, &bad, true).change.kind == FirmwareChangeKind::ROLLBACK);
   CHECK_EQ(dev.store.writes, 1);  // the stamp already equals the running image: delivery needs no write
-  OtaSlotManager::acknowledge_rollback_alert();
+  RtcStateStore::acknowledge_alert();
   const BootResult later = dev.boot(0x1111u, good, &bad, true);
   CHECK(later.change.kind == FirmwareChangeKind::NONE);
   CHECK_EQ(later.rollback_count, 1u);
@@ -788,17 +789,17 @@ TEST_CASE(every_rollback_is_counted_once_each_including_a_second_one) {
   const FirmwareIdentity bad = ident("mitsubishi", "0.2.0", "bbbbbbb", "2222222222222222");
   dev.boot(0x1111u, good, nullptr, true);
   for (uint32_t expected = 1; expected <= 3; expected++) {
-    OtaSlotManager::arm_trial_rollback(0x10000u);
+    RtcStateStore::arm_trial(0x10000u);
     dev.boot(0x2222u, bad, &good, false);  // trial boot, reset before anything
     const BootResult rb = dev.boot(0x1111u, good, &bad, false);
     CHECK(rb.change.kind == FirmwareChangeKind::ROLLBACK);
     CHECK_EQ(rb.rollback_count, expected);
     dev.boot(0x1111u, good, &bad, false);
-    CHECK_EQ(OtaSlotManager::get_rollback_count(), expected);  // the second boot does not count again
+    CHECK_EQ(RtcStateStore::rollback_count(), expected);  // the second boot does not count again
     dev.deliver_now(good);
-    OtaSlotManager::acknowledge_rollback_alert();
+    RtcStateStore::acknowledge_alert();
   }
-  CHECK_EQ(OtaSlotManager::get_rollback_count(), 3u);
+  CHECK_EQ(RtcStateStore::rollback_count(), 3u);
 }
 
 TEST_CASE(an_undelivered_revert_is_reported_again_and_the_note_is_bound_to_its_image) {
@@ -806,21 +807,21 @@ TEST_CASE(an_undelivered_revert_is_reported_again_and_the_note_is_bound_to_its_i
   const FirmwareIdentity a = ident("mitsubishi", "0.1.0", "aaaaaaa", "1111111111111111");
   const FirmwareIdentity b = ident("mitsubishi", "0.2.0", "bbbbbbb", "2222222222222222");
   dev.boot(0x1111u, a, nullptr, true);
-  OtaSlotManager::arm_trial_rollback(0x10000u);
+  RtcStateStore::arm_trial(0x10000u);
   dev.boot(0x2222u, b, &a, true);
   OtaSlotManager::commit_stable_slot();
 
-  OtaSlotManager::note_manual_revert();  // the user swaps back to A
+  RtcStateStore::note_manual_revert();  // the user swaps back to A
   const BootResult revert = dev.boot(0x1111u, a, &b, false);
   CHECK(revert.change.kind == FirmwareChangeKind::REVERT);
   CHECK_EQ(std::string(revert.change.from.version), "0.2.0");
   CHECK(dev.boot(0x1111u, a, &b, false).change.kind == FirmwareChangeKind::REVERT);  // reset before delivery: again
   CHECK(dev.boot(0x1111u, a, &b, true).change.kind == FirmwareChangeKind::REVERT);   // delivered
   CHECK(dev.boot(0x1111u, a, &b, true).change.kind == FirmwareChangeKind::NONE);
-  CHECK_FALSE(OtaSlotManager::manual_revert_pending());
+  CHECK_FALSE(RtcStateStore::manual_revert_pending());
 
   // An undelivered revert note must not turn a later OTA into a revert
-  OtaSlotManager::note_manual_revert();
+  RtcStateStore::note_manual_revert();
   dev.boot(0x2222u, b, &a, false);  // the user swapped to B, never delivered
   const BootResult p = dev.boot(0x3333u, ident("mitsubishi", "0.3.0", "ccccccc", "3333333333333333"), &b, false);
   CHECK(p.change.kind == FirmwareChangeKind::UPDATE);

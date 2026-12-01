@@ -19,7 +19,7 @@ Legend: severity **H** (can brick or mislead operators), **M** (correctness or s
 | B2 | `DiagServer::loop()` coordinated other subsystems | **Fixed** | `loop()` is `poll(on_connect_)`; the connect callback hands off to `TelemetryStreamer::on_diag_connect`, and `DiagOrchestrator` owns session ordering |
 | B3 | `g_boot_diag` global mutable god-struct | **Fixed** | No reference remains in `components/` or `tests/` |
 | B4 | HVAC connection detection duplicated in telemetry | **Fixed** | Single hvac-online callback in the core; `TelemetryStreamer` only formats |
-| B5 | OTA rollback and RTC trial state split across subsystems | **Partial** | One `SystemRtcStore` exists, but `SystemLifecycle::poll_runtime` still writes rollback fields directly (see F-12) |
+| B5 | OTA rollback and RTC trial state split across subsystems | **Fixed** | `RtcStateStore` is the only accessor of the RTC record; `SystemLifecycle` and `OtaSlotManager` call intent-revealing operations (layout pinned by `static_assert` and `test_rtc_state_store`). Open: the partial claim of an invalid store in `record_fail_reset_code` / `arm_trial` (historical behaviour, pinned) |
 | B6 | Wi-Fi association and diag-server init inside `SystemLifecycle::loop()` | **Fixed** | Moved to `OpenHVACCore::handle_wifi_association()`; the lifecycle only stores the result |
 | B7 | Inline static state and resolver logic in `board_profile.h` | **Done** | `BoardResolver` removed; pure `resolve_board_descriptor()` in `board_descriptor.*`, variants in `board_variants.h`, one owner in `HardwareIdentity` |
 

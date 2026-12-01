@@ -7,6 +7,7 @@
 #include "modules/events/openhvac_events.h"
 #include "modules/lifecycle/boot_qualifier.h"
 #include "modules/lifecycle/ota_slot_manager.h"
+#include "modules/lifecycle/system_rtc_store.h"
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/lifecycle/wifi_gate.h"
 #include <map>
@@ -57,7 +58,7 @@ struct TrialRig {
   TrialRig() {
     test::reset_test_rtc();
     WifiGateObserver::reset();
-    OtaSlotManager::arm_trial_rollback(0x00010000u);
+    RtcStateStore::arm_trial(0x00010000u);
     sys.init(0x2000u);
     sys.set_stability_callback([this](const StabilityQualifiedEvent &e) { this->sealed.push_back(e); });
   }
@@ -221,13 +222,13 @@ TEST_CASE(test_lifecycle_router_absent_commits_at_the_ceiling) {
   CHECK_FALSE(rig.sys.is_boot_marked_stable());  // before the ceiling only a connection commits
   rig.sys.poll_runtime(294000, true, false);
   CHECK_FALSE(rig.sys.is_boot_marked_stable());
-  CHECK(OtaSlotManager::is_trial_active());
+  CHECK(RtcStateStore::is_trial_active());
 
   rig.sys.poll_runtime(300000, true, false);
   CHECK(rig.sys.is_boot_marked_stable());
   CHECK_EQ(rig.sys.get_state(), LifecycleState::COMMITTED_STABLE);
   CHECK_EQ(std::string(rig.sys.get_seal_reason()), "router_absent");
-  CHECK_FALSE(OtaSlotManager::is_trial_active());
+  CHECK_FALSE(RtcStateStore::is_trial_active());
   CHECK_EQ(rig.sealed.size(), 1u);
   CHECK_EQ(std::string(rig.sealed[0].reason), "router_absent");
   CHECK_EQ(std::string(rig.sealed[0].wifi_gate), "router_absent");
@@ -259,7 +260,7 @@ TEST_CASE(test_lifecycle_cannot_associate_condemns_at_the_ceiling) {
   CHECK(rig.sys.is_ota_rolled_back());
   CHECK_FALSE(rig.sys.is_boot_marked_stable());
   CHECK_EQ(rig.sys.get_state(), LifecycleState::ROLLBACK_TRIGGERED);
-  CHECK(OtaSlotManager::is_rollback_pending());
+  CHECK(RtcStateStore::is_alert_pending());
   CHECK_EQ(rig.sealed.size(), 0u);
   // The old image reports the cause the trial image recorded
   SystemLifecycle golden;
@@ -276,7 +277,7 @@ TEST_CASE(test_lifecycle_no_evidence_stays_on_trial_until_wifi_works) {
   rig.sys.poll_runtime(900000, true, false);
   CHECK_FALSE(rig.sys.is_boot_marked_stable());
   CHECK_FALSE(rig.sys.is_ota_rolled_back());
-  CHECK(OtaSlotManager::is_trial_active());
+  CHECK(RtcStateStore::is_trial_active());
   CHECK_EQ(std::string(rig.sys.snapshot().wifi_gate), "no_evidence");
   // Wi-Fi comes up later: committed at once
   rig.sys.poll_runtime(905000, true, true);
@@ -352,7 +353,7 @@ TEST_CASE(test_ota_start_during_trial_seals_the_running_image_first) {
   CHECK(rig.sys.is_boot_marked_stable());
   CHECK_EQ(rig.sys.get_state(), LifecycleState::COMMITTED_STABLE);
   CHECK_EQ(std::string(rig.sys.get_seal_reason()), "ota_started");
-  CHECK_FALSE(OtaSlotManager::is_trial_active());
+  CHECK_FALSE(RtcStateStore::is_trial_active());
   CHECK_FALSE(OtaSlotManager::is_running_image_on_trial());
   CHECK_EQ(rig.sealed.size(), 1u);  // the callback runs the event, LED and recipe commit hook
   CHECK_EQ(std::string(rig.sealed[0].reason), "ota_started");
@@ -490,7 +491,7 @@ TEST_CASE(test_ota_rollback_event_survives_a_reboot_until_delivered) {
 
   // The trial image (token 0x2000) condemns itself: RTC alert + reason
   {
-    OtaSlotManager::arm_trial_rollback(0x00010000u);
+    RtcStateStore::arm_trial(0x00010000u);
     SystemLifecycle trial;
     trial.init(0x2000u);
     BootQualificationMetrics starved = healthy(ota_constants::PROBATION_MS);
@@ -504,7 +505,7 @@ TEST_CASE(test_ota_rollback_event_survives_a_reboot_until_delivered) {
     d.set_event_sink([&events](const std::string &, const std::map<std::string, std::string> &data) {
       events.push_back(data);
     });
-    d.set_rollback_ack_callback([]() { OtaSlotManager::acknowledge_rollback_alert(); });
+    d.set_rollback_ack_callback([]() { RtcStateStore::acknowledge_alert(); });
   };
 
   // Boot A (old image): Home Assistant is not connected yet; the event is latched, the RTC alert must stay
@@ -519,7 +520,7 @@ TEST_CASE(test_ota_rollback_event_survives_a_reboot_until_delivered) {
     d.dispatch_rollback(boot_a.get_rollback_event("ota_0"));
     CHECK(d.has_pending_rollback());
     CHECK(events.empty());
-    CHECK(OtaSlotManager::is_rollback_pending());  // detecting the rollback did not clear the alert
+    CHECK(RtcStateStore::is_alert_pending());  // detecting the rollback did not clear the alert
   }
 
   // Reboot before Home Assistant connected (RTC RAM survives a soft reset): the alert is still there
@@ -533,7 +534,7 @@ TEST_CASE(test_ota_rollback_event_survives_a_reboot_until_delivered) {
     std::vector<std::map<std::string, std::string>> events;
     wire(d, connected, events);
     d.dispatch_rollback(boot_b.get_rollback_event("ota_0"));
-    CHECK(OtaSlotManager::is_rollback_pending());
+    CHECK(RtcStateStore::is_alert_pending());
 
     // Home Assistant connects: delivered, and only now the alert is cleared
     connected = true;
@@ -541,8 +542,8 @@ TEST_CASE(test_ota_rollback_event_survives_a_reboot_until_delivered) {
     CHECK_EQ(events.size(), 1u);
     CHECK_EQ(events[0].at("event"), "ota_rollback");
     CHECK_EQ(events[0].at("reason"), "dram_starvation");
-    CHECK_FALSE(OtaSlotManager::is_rollback_pending());
-    OtaSlotManager::acknowledge_rollback_report();  // device_boot (kind=rollback) was delivered first
+    CHECK_FALSE(RtcStateStore::is_alert_pending());
+    RtcStateStore::acknowledge_report();  // device_boot (kind=rollback) was delivered first
     boot_b.poll_runtime(35000, true, true);  // a healthy session clears the unstable-reboot counter
   }
 

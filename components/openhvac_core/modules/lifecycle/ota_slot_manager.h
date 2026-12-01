@@ -147,15 +147,7 @@ class OtaSlotManager {
   // `invalid` and is no longer offered for a swap (the kept inspection is overwritten, no new flash read).
   void mark_other_slot_unverifiable() const;
 
-  // Hand-over notes to the next boot (RTC RAM). The boot after a manual swap reports "revert", and the boot after a
-  // rejected OTA re-sends the rejection, because the live event is usually lost with the connection.
-  static void note_manual_revert();
-  // The boot after a manual swap reports `revert` until device_boot is delivered (at-least-once): peek at boot, clear on
-  // delivery. The note is bound to the image that applied it (see SystemRtcStore::revert_pending).
-  static bool manual_revert_pending();
-  static void clear_manual_revert();
-  static void note_ota_rejection(const char *reason, const char *found_brand);
-  static bool consume_ota_rejection(char *reason, size_t reason_cap, char *found_brand, size_t brand_cap);
+  // The hand-over notes to the next boot (manual revert, OTA rejection) and every other RTC latch are RtcStateStore operations.
 
   // Status accessors for Home Assistant sensors
   static const char *get_running_partition_name();
@@ -164,15 +156,9 @@ class OtaSlotManager {
   std::string get_inactive_slot_version() const;
   std::string get_inactive_slot_status() const;
 
-  // Dual-OTA Trial & Rollback Supervisor (RTC RAM & otadata)
-  static void arm_trial_rollback(uint32_t fallback_address);
-  static void cancel_trial_rollback();
-  static bool is_trial_active();
+  // Dual-OTA trial state (otadata). The RTC latches (trial, alert, counters, notes) are RtcStateStore operations.
   // True while the running image is still on probation: RTC trial latch, or otadata says PENDING_VERIFY / NEW.
   static bool is_running_image_on_trial();
-  static uint32_t get_fallback_address();
-  static void record_fail_reset_code(uint32_t reset_code);
-  static uint32_t get_fail_reset_code();
   // Marks the running image VALID (cancels the bootloader rollback) and clears the trial latch. Refuses (false) when
   // otadata already points at another image: esp_ota_mark_app_valid_cancel_rollback() marks the ACTIVE otadata entry, which
   // after an OTA or swap is the new, unverified image.
@@ -185,16 +171,9 @@ class OtaSlotManager {
   // Counts the rollback (rollback_count, RTC) exactly once, whatever caused it (a gate failure of the trial image, a crash
   // or reset during the trial, a power cut): the boot of the old image counts it, then marks it counted until device_boot
   // delivers it. The RTC alert stays set until the event reached Home Assistant (EventDispatcher rollback ack callback ->
-  // acknowledge_rollback_alert()), so a reboot before the connection does not lose it.
+  // RtcStateStore::acknowledge_alert()), so a reboot before the connection does not lose it.
   static RollbackDetectionResult detect_rollback(bool image_is_new = true, bool running_is_trial = false,
                                                  bool fresh_image = true);
-  static uint32_t get_rollback_count();
-  static bool is_rollback_pending();
-  static void acknowledge_rollback_alert();
-  // device_boot delivered the rollback: from now on it is not "unreported" any more (clears the counted flag).
-  static void acknowledge_rollback_report();
-  // The running image is on OTA probation (RTC flag the NEXT boot reads: a reset before the commit is a rollback).
-  static void mark_trial_boot();
 
   // Evaluates the 5-gate qualification, logs the scorecard, then commits (pass) or condemns (critical fail) the slot.
   // A condemned slot records fail_code_for_qualification(reason) so the rolled-back image can name the cause.

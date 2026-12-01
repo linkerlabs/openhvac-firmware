@@ -3,6 +3,7 @@
 #include "modules/events/event_dispatcher.h"
 #include "modules/events/openhvac_events.h"
 #include "modules/lifecycle/ota_slot_manager.h"
+#include "modules/lifecycle/system_rtc_store.h"
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/telemetry/telemetry_dispatcher.h"
 #include "modules/utils/bounded_json_writer.h"
@@ -820,7 +821,7 @@ TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   CHECK_EQ(lifecycle.get_failed_slot(), "ota_1");
   CHECK_EQ(lifecycle.get_failed_ver(), "v0.2.0");
   CHECK_EQ(lifecycle.get_rollback_count(), 2u);
-  CHECK(OtaSlotManager::is_rollback_pending());
+  CHECK(RtcStateStore::is_alert_pending());
 
   // 2. Build telemetry slice captures rollback information cleanly
   SystemVerdict v;
@@ -838,8 +839,8 @@ TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   slice.uptime_s = 5;
   slice.failed_slot = lifecycle.get_failed_slot().c_str();
   slice.failed_ver = lifecycle.get_failed_ver().c_str();
-  slice.rollback_count = OtaSlotManager::get_rollback_count();
-  slice.rollback_pending = OtaSlotManager::is_rollback_pending();
+  slice.rollback_count = RtcStateStore::rollback_count();
+  slice.rollback_pending = RtcStateStore::is_alert_pending();
 
   MockJsonObject root;
   auto writer = make_bounded_writer<256>(root, "ota");
@@ -853,8 +854,8 @@ TEST_CASE(test_lifecycle_rollback_detection_and_telemetry_slice) {
   CHECK_EQ(root.get("rollback_cnt"), "2");
 
   // Clean up state
-  OtaSlotManager::acknowledge_rollback_alert();
-  CHECK_FALSE(OtaSlotManager::is_rollback_pending());
+  RtcStateStore::acknowledge_alert();
+  CHECK_FALSE(RtcStateStore::is_alert_pending());
   test::reset_test_rtc();
 }
 

@@ -20,18 +20,13 @@
 namespace esphome {
 namespace openhvac_core {
 
-// Single unified RTC Fast RAM structure across the entire openhvac_core platform
-#ifdef USE_ESP32
-RTC_NOINIT_ATTR SystemRtcStore s_system_rtc;
-#else
-SystemRtcStore s_system_rtc{};
-#endif
+// The RTC state (RTC_NOINIT) lives in system_rtc_store.cpp and is reached only through RtcStateStore.
 
 // Previous boot's uptime, latched once in init(); plain RAM on purpose (re-latched every boot)
 static uint32_t s_prev_uptime_latched_s = 0;
 
 void reset_system_rtc() {
-  s_system_rtc = {};
+  RtcStateStore::reset();
   s_prev_uptime_latched_s = 0;
 }
 
@@ -116,73 +111,13 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
   this->reset_info_.reason = esp_reset_reason();
   this->reset_info_.description = reset_reason_text(this->reset_info_.raw_code()).brief;
 
-  // Latch the previous boot's last uptime BEFORE anything below can touch the RTC field and before poll_runtime()
-  // starts overwriting it with this boot's live uptime. The latch is constant for the whole boot, also across an
-  // image change (OTA): the fresh-image branch below clears the live field, but the latch is already taken.
-  s_prev_uptime_latched_s = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.live_uptime_sec : 0;
-
-  bool is_fresh_image = (s_system_rtc.magic != OPENHVAC_RTC_MAGIC || s_system_rtc.firmware_token != current_token);
-
-  if (is_fresh_image) {
-    // Maiden flight of a newly flashed OTA image, manual slot swap, or cold power-on.
-    // Preserve active trial latch or unacknowledged rollback state if set prior to this boot.
-    bool keep_trial = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC && s_system_rtc.trial_active == 1);
-    uint32_t fallback = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.fallback_address : 0;
-    uint32_t prev_rollback_count = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.rollback_count : 0;
-    uint32_t prev_pending_alert = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.pending_alert : 0;
-    uint32_t prev_fail_code = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC) ? s_system_rtc.last_fail_reset_code : 0;
-    // Hand-over notes written by the previous boot (possibly of another image) must survive the image change:
-    // a manual revert and an OTA rejection are exactly the cases where the next boot runs a different image.
-    const bool had_notes = (s_system_rtc.magic == OPENHVAC_RTC_MAGIC);
-    // revert_pending: 1 (requested by the swap) becomes 2 (applied to this image, awaiting delivery); a 2 written by an
-    // earlier image belongs to that image and is dropped. Anything else is garbage from an older layout.
-    const uint32_t prev_revert_pending = had_notes ? s_system_rtc.revert_pending : 0;
-    // trial_seen / rollback_counted are appended fields: an RTC written by an older image holds garbage there.
-    const uint32_t prev_trial_seen = (had_notes && s_system_rtc.trial_seen == 1) ? 1 : 0;
-    const uint32_t prev_rollback_counted = (had_notes && s_system_rtc.rollback_counted == 1) ? 1 : 0;
-    const uint32_t prev_rejection_pending = had_notes ? s_system_rtc.rejection_pending : 0;
-    char prev_rejection_reason[sizeof(s_system_rtc.rejection_reason)] = {};
-    char prev_rejection_brand[sizeof(s_system_rtc.rejection_found_brand)] = {};
-    if (had_notes && prev_rejection_pending == 1) {
-      memcpy(prev_rejection_reason, s_system_rtc.rejection_reason, sizeof(prev_rejection_reason) - 1);
-      memcpy(prev_rejection_brand, s_system_rtc.rejection_found_brand, sizeof(prev_rejection_brand) - 1);
-    }
-
-    s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
-    s_system_rtc.firmware_token = current_token;
-    s_system_rtc.brownout_count = (this->reset_info_.reason == ESP_RST_BROWNOUT) ? 1 : 0;
-    s_system_rtc.boot_count = 1;
-    // A fresh image starts at 0, or 1 when this very boot follows a crash-class reset (see is_unstable_reset()).
-    s_system_rtc.unstable_reboot_count = is_unstable_reset(this->reset_info_.reason) ? 1 : 0;
-    s_system_rtc.live_uptime_sec = 0;
-    s_system_rtc.trial_active = keep_trial ? 1 : 0;
-    s_system_rtc.fallback_address = fallback;
-    s_system_rtc.rollback_count = prev_rollback_count;
-    s_system_rtc.pending_alert = prev_pending_alert;
-    s_system_rtc.last_fail_reset_code = prev_fail_code;
-    s_system_rtc.revert_pending = (prev_revert_pending == 1) ? 2 : 0;
-    s_system_rtc.trial_seen = prev_trial_seen;
-    s_system_rtc.rollback_counted = prev_rollback_counted;
-    s_system_rtc.rejection_pending = (prev_rejection_pending == 1) ? 1 : 0;
-    memcpy(s_system_rtc.rejection_reason, prev_rejection_reason, sizeof(prev_rejection_reason));
-    memcpy(s_system_rtc.rejection_found_brand, prev_rejection_brand, sizeof(prev_rejection_brand));
-  } else {
-    // Normal warm restart, crash recovery, or watchdog reboot of the same firmware image.
-    if (s_system_rtc.trial_seen > 1) s_system_rtc.trial_seen = 0;
-    if (s_system_rtc.rollback_counted > 1) s_system_rtc.rollback_counted = 0;
-    if (s_system_rtc.revert_pending > 2) s_system_rtc.revert_pending = 0;
-    s_system_rtc.boot_count++;
-    if (this->reset_info_.reason == ESP_RST_BROWNOUT) {
-      s_system_rtc.brownout_count++;
-      // Clean Architecture: Brownout is an external electrical power fault, NOT a software execution bug.
-      // Do NOT increment unstable_reboot_count. Electrical dips must never trigger false OTA rollbacks
-      // or false Option 2 Safe Recovery lockdowns.
-    } else if (is_unstable_reset(this->reset_info_.reason)) {
-      // Only crash-class resets (panic, watchdogs) count toward Safe Recovery. A planned reboot (OTA, the HA restart
-      // button, App.safe_reboot(), a slot swap) or a power cycle says nothing about the image's health.
-      s_system_rtc.unstable_reboot_count++;
-    }
-  }
+  // The RTC migration across boots (a fresh image keeps the trial latch, the rollback state and the hand-over notes; a warm restart
+  // only counts) lives in RtcStateStore::begin_boot. This class needs two facts from it: whether the image is fresh, and the
+  // previous boot's last uptime, latched here in plain RAM (constant for the whole boot, also across an OTA image change).
+  const RtcBootResult rtc_boot = RtcStateStore::begin_boot(current_token, this->reset_info_.reason == ESP_RST_BROWNOUT,
+                                                           is_unstable_reset(this->reset_info_.reason));
+  s_prev_uptime_latched_s = rtc_boot.prev_uptime_s;
+  const bool is_fresh_image = rtc_boot.fresh_image;
 
   bool is_trial = false;
   bool otadata_trial = false;  // the running image is PENDING_VERIFY / NEW in otadata (not just the RTC latch of a swap)
@@ -200,7 +135,7 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
     otadata_trial = true;
   }
 #endif
-  if (OtaSlotManager::is_trial_active()) {
+  if (RtcStateStore::is_trial_active()) {
     is_trial = true;
   }
 
@@ -212,7 +147,7 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
     // Normal boot: image was already committed stable on a previous session
     this->ota_state_.is_trial = false;
     this->ota_state_.is_stable = true;
-    if (s_system_rtc.unstable_reboot_count >= ota_constants::UNSTABLE_BOOT_THRESHOLD) {
+    if (RtcStateStore::unstable_reboot_count() >= ota_constants::UNSTABLE_BOOT_THRESHOLD) {
       // Option 2 (Safe Baseline Recovery): Predictable recovery, NO partition hopping
       this->state_ = LifecycleState::SAFE_RECOVERY;
       fputs("\n======================================================================\n"
@@ -231,12 +166,12 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
   // is detected on the boot of the OLD image, from the RTC alert (a qualification failure the trial image wrote itself) or
   // from otadata (the other slot is INVALID / ABORTED) for a new image: reason "reset_during_trial" when no RTC alert.
   RollbackDetectionResult rb = OtaSlotManager::detect_rollback(image_is_new, otadata_trial, is_fresh_image);
-  this->rollback_count_ = OtaSlotManager::get_rollback_count();
+  this->rollback_count_ = RtcStateStore::rollback_count();
   this->rollback_unreported_ = rb.has_rolled_back && rb.unreported;
   this->trial_extended_sent_ = false;
   if (is_trial) {
     // A reset before the commit means the bootloader rolls this image back; the boot of the old image finds this flag.
-    OtaSlotManager::mark_trial_boot();
+    RtcStateStore::mark_trial_seen();
   }
   if (rb.has_rolled_back) {
     this->ota_state_.is_rolled_back = true;
@@ -244,7 +179,7 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
     this->failed_slot_ = rb.failed_slot;
     this->failed_ver_ = rb.failed_version;
     this->rollback_reason_ = rb.reason;
-    OtaSlotManager::cancel_trial_rollback();  // Clear latch so future boots are not falsely tainted
+    RtcStateStore::cancel_trial();  // Clear latch so future boots are not falsely tainted
   }
 }
 
@@ -276,7 +211,7 @@ OtaRollbackEvent SystemLifecycle::get_rollback_event(const char *running_slot) c
 }
 
 void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bool is_wifi_connected) {
-  s_system_rtc.live_uptime_sec = uptime_ms / 1000;
+  RtcStateStore::record_live_uptime(uptime_ms / 1000);
   this->wifi_connected_last_ = is_wifi_connected;
 
   auto gather_metrics = [&]() {
@@ -345,8 +280,8 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
   // 2. Reset reboot failsafe counter once stable runtime threshold is achieved AND network proof-of-life confirmed
   bool wifi_proven = is_wifi_connected || (this->wifi_boot_.assoc_ms > 0);
   if (uptime_ms >= ota_constants::PROBATION_MS && wifi_proven) {
-    if (s_system_rtc.unstable_reboot_count > 0) {
-      s_system_rtc.unstable_reboot_count = 0;
+    if (RtcStateStore::unstable_reboot_count() > 0) {
+      RtcStateStore::clear_unstable_reboots();
       fputs("[SYSTEM] Stable runtime threshold reached (30s). Reboot failsafe counter reset.\n", stdout);
       fflush(stdout);
     }
@@ -367,20 +302,19 @@ bool SystemLifecycle::is_recovery_override() const {
 }
 
 bool SystemLifecycle::is_rtc_recovery_override() {
-  return s_system_rtc.magic == OPENHVAC_RTC_MAGIC &&
-         s_system_rtc.unstable_reboot_count >= ota_constants::UNSTABLE_BOOT_THRESHOLD;
+  return RtcStateStore::unstable_reboot_count() >= ota_constants::UNSTABLE_BOOT_THRESHOLD;
 }
 
 uint32_t SystemLifecycle::get_boot_count() {
-  return s_system_rtc.magic == OPENHVAC_RTC_MAGIC ? s_system_rtc.boot_count : 1;
+  return RtcStateStore::boot_count();
 }
 
 uint32_t SystemLifecycle::get_brownout_count() {
-  return s_system_rtc.magic == OPENHVAC_RTC_MAGIC ? s_system_rtc.brownout_count : 0;
+  return RtcStateStore::brownout_count();
 }
 
 uint32_t SystemLifecycle::get_unstable_reboot_count() {
-  return s_system_rtc.magic == OPENHVAC_RTC_MAGIC ? s_system_rtc.unstable_reboot_count : 0;
+  return RtcStateStore::unstable_reboot_count();
 }
 
 uint32_t SystemLifecycle::get_prev_uptime_sec() {
@@ -388,7 +322,7 @@ uint32_t SystemLifecycle::get_prev_uptime_sec() {
 }
 
 uint32_t SystemLifecycle::get_firmware_token() {
-  return s_system_rtc.magic == OPENHVAC_RTC_MAGIC ? s_system_rtc.firmware_token : 0;
+  return RtcStateStore::firmware_token();
 }
 
 uint32_t SystemLifecycle::get_running_firmware_token() {
@@ -426,9 +360,9 @@ LifecycleSnapshot SystemLifecycle::snapshot() const {
   s.ota_trial = this->is_ota_trial();
   s.ota_rolled_back = this->is_ota_rolled_back();
   s.boot_stable = this->is_boot_marked_stable();
-  s.rollback_pending = OtaSlotManager::is_rollback_pending();
+  s.rollback_pending = RtcStateStore::is_alert_pending();
   s.trial_remaining_s = this->get_trial_remaining_s();
-  s.rollback_count = OtaSlotManager::get_rollback_count();
+  s.rollback_count = RtcStateStore::rollback_count();
   s.running_slot = OtaSlotManager::get_running_partition_name();
   s.failed_slot = this->failed_slot_.c_str();
   s.failed_ver = this->failed_ver_.c_str();
@@ -463,9 +397,7 @@ bool SystemLifecycle::seal_trial_for_ota(uint32_t uptime_ms) {
   this->ota_state_.is_stable = true;
   this->state_ = LifecycleState::COMMITTED_STABLE;
   this->seal_reason_ = "ota_started";
-  if (s_system_rtc.unstable_reboot_count > 0) {
-    s_system_rtc.unstable_reboot_count = 0;
-  }
+  RtcStateStore::clear_unstable_reboots();
   fputs("[OTA] Update started while the running image was on probation: sealed VALID first (seal reason ota_started).\n",
         stdout);
   fflush(stdout);

@@ -11,7 +11,7 @@
 
 | Attribute | Specification |
 | :--- | :--- |
-| **Module Names** | `SystemLifecycle`, `OtaSlotManager`, `BootQualifier`, `PartitionInspector`, `SystemRtcStore`, `SystemEvaluator` |
+| **Module Names** | `SystemLifecycle`, `OtaSlotManager`, `BootQualifier`, `PartitionInspector`, `RtcStateStore` (owner of `SystemRtcStore`), `SystemEvaluator` |
 | **Source Directory** | `components/openhvac_core/modules/lifecycle/` |
 | **Domain Scope** | Boot supervision, OTA trial and rollback, crash-loop recovery, health verdicts |
 | **Mediator Accessors** | `core.lifecycle()`, `core.ota()` |
@@ -33,7 +33,7 @@ help. The design rests on three ideas:
 ### 1.2 Boundary Guardrails
 
 - **Strictly owns**
-  - The unified RTC record (`SystemRtcStore`): boot, brownout and unstable-reboot counters, trial latch, rollback alert.
+  - The unified RTC record (`SystemRtcStore`), reached only through `RtcStateStore`: boot, brownout and unstable-reboot counters, trial latch, rollback alert, hand-over notes.
   - Probation timing, qualification verdicts and the rollback decision.
   - Inspection of the inactive slot and the guarded slot swap.
   - The pure verdict functions that turn raw state into `verified/verifying/rolled_back/degraded`.
@@ -63,8 +63,7 @@ classDiagram
         +is_ota_trial() bool
     }
     class OtaSlotManager {
-        <<static helpers + instance inspector>>
-        +arm_trial_rollback(addr)
+        <<slot inspection, rollback decision, qualification, swap>>
         +commit_stable_slot() bool
         +detect_rollback() RollbackDetectionResult
         +is_running_image_on_trial() bool
@@ -98,6 +97,13 @@ classDiagram
         revert_pending, rejection_*
         trial_seen, rollback_counted
     }
+    class RtcStateStore {
+        <<static facade, the only accessor>>
+        +begin_boot()
+        +arm_trial() cancel_trial()
+        +raise_trial_failure_alert()
+        +note_manual_revert() note_rejection()
+    }
     class SystemEvaluator {
         <<pure>>
         +evaluate(core) SystemVerdict
@@ -105,8 +111,9 @@ classDiagram
     SystemLifecycle --> OtaSlotManager : trial and rollback
     SystemLifecycle --> WifiGateObserver : probation Wi-Fi gate
     BootQualifier --> WifiGateObserver
-    SystemLifecycle --> SystemRtcStore
-    OtaSlotManager --> SystemRtcStore
+    SystemLifecycle --> RtcStateStore
+    OtaSlotManager --> RtcStateStore
+    RtcStateStore --> SystemRtcStore : owns (file-private)
     OtaSlotManager --> BootQualifier
     OtaSlotManager --> PartitionInspector
     SystemEvaluator ..> SystemLifecycle : reads
@@ -341,7 +348,13 @@ rollback it holds the image that failed, and `device_boot` with `kind=rollback` 
 
 ### 3.4 RTC Store Semantics
 
-`s_system_rtc` is `RTC_NOINIT_ATTR`: it survives software restarts, panics, watchdog resets and brief sags, but it is
+The RTC record is `RTC_NOINIT_ATTR` and file-private to `system_rtc_store.cpp`; **`RtcStateStore` is the only code that touches it**
+(`SystemLifecycle`, `OtaSlotManager` and the core call intent-revealing operations such as `begin_boot`, `arm_trial`,
+`cancel_trial`, `raise_trial_failure_alert`, `note_manual_revert`, `consume_rejection`; the `magic` validity rule lives in one
+place). `OtaSlotManager` keeps no RTC pass-throughs: it is left with slot inspection, `detect_rollback`,
+`process_trial_qualification`, `commit_stable_slot` and the swap. The memory
+layout is a contract (92 bytes, pinned by `static_assert`s and `test_rtc_state_store`): the RTC survives an OTA, so fields are
+only ever appended. It survives software restarts, panics, watchdog resets and brief sags, but it is
 **uninitialized after a true power loss**. A magic word guards every read; invalid magic means "fresh boot". A new
 firmware identity (first 4 bytes of the app ELF SHA-256) also counts as a fresh image: counters restart (with
 `unstable_reboot_count = 0`, or 1 when that boot follows a crash-class reset) while an active trial latch, fallback address and unacknowledged rollback alert are kept.
@@ -354,13 +367,13 @@ pure `decide_rollback_signal()`. Evidence: `trial_seen` (RTC flag set by every O
 an OTA, or the rollback detection; it counts only on a boot of a different image, so a trial image rebooting itself is never a rollback),
 the otadata state "running VALID, other slot ABORTED / INVALID" for an image the history has not handled (the only evidence left after a
 power cut), and the RTC alert. `rollback_counted` carries the count across reboots: a rollback detected again before `device_boot` delivered
-it is not counted again; `acknowledge_rollback_report()` clears it at delivery. A boot that is itself an OTA trial supersedes any older
+it is not counted again; `RtcStateStore::acknowledge_report()` clears it at delivery. A boot that is itself an OTA trial supersedes any older
 evidence. A power cut loses the RTC, so the count restarts at 1 for that rollback.
 
 Two hand-over notes also live in the RTC store and survive the image change (the fresh-image branch of
 `SystemLifecycle::init` keeps them): `revert_pending` (set to 1 by `execute_safe_slot_swap` just before the reboot; the boot that
 applies it turns it into 2 = "applied to this image"; it is kept, so every boot of that image reports `revert`, until `device_boot`
-is delivered and `clear_manual_revert()` runs; an OTA to another image drops a 2 written by the earlier image) and `rejection_pending` with `rejection_reason` / `rejection_found_brand` (set by the
+is delivered and `RtcStateStore::clear_manual_revert()` runs; an OTA to another image drops a 2 written by the earlier image) and `rejection_pending` with `rejection_reason` / `rejection_found_brand` (set by the
 OTA guard, consumed once at the next boot to re-send `ota_rejected` with `after_reboot: true`).
 
 ### 3.5 Firmware History & Change Classification (`firmware_history.h`)
@@ -572,7 +585,7 @@ silicon reset reason (a scheduler starvation showed as `interrupt_watchdog`).
 **Delivery.** `detect_rollback()` no longer clears the RTC `pending_alert`. The `ota_rollback` event is latched in the
 `EventDispatcher`; the latch is flushed only when a client that subscribed to HA actions actually received the event
 (`emit_event()` returns true, see `events_and_status_led.md` 3.1), and only then does the ack callback call
-`acknowledge_rollback_alert()`. An API client that is connected but not yet subscribed no longer swallows the event: it stays
+`RtcStateStore::acknowledge_alert()`. An API client that is connected but not yet subscribed no longer swallows the event: it stays
 latched and is retried every 500 ms. A reboot (soft reset) before delivery finds the alert again and re-latches the event; only
 a power loss (RTC RAM is `RTC_NOINIT`) drops it.
 
@@ -621,7 +634,7 @@ Pure functions, evaluated on demand for telemetry:
 | :--- | :--- | :--- |
 | **Execution context** | Main loop, cooperative | Qualification metrics are gathered at most every 5 s after the first 30 s |
 | **Blocking** | `delay(200)` in the guarded swap; `esp_image_verify` inside `esp_ota_set_boot_partition()` on a swap only | Inspection is headers only (no hashing). `OtaSlotManager` keeps the result for the boot, so nothing polls flash |
-| **RTC RAM** | 44-byte `SystemRtcStore` | `RTC_NOINIT`: survives soft resets, not power loss |
+| **RTC RAM** | 92-byte `SystemRtcStore` (owned by `RtcStateStore`) | `RTC_NOINIT`: survives soft resets, not power loss |
 | **Flash writes** | `otadata` only, by ESP-IDF, on swap, commit and rollback | No runtime counters are written to flash |
 | **Stack** | Inspection: 80-byte descriptor + 256-byte app descriptor, no scan buffer | Runs on the calling task (main loop, about 8 KB stack) and inside the OTA callback |
 | **Heap** | `std::string` members for failed slot, version and reason, and in `SlotInspectionResult` | Set during rollback handling and inspection |
@@ -695,8 +708,10 @@ commit), because the unstable counter is cleared at 30 s of stable runtime; the 
   and was deleted; `UNSTABLE_BOOT_THRESHOLD` (3) now only drives Safe Recovery on a committed image.
 - **Counters are per power session.** `rollback_count` (every rollback, counted once, see 3.4) and `boot_count` reset on power loss because they live in
   `RTC_NOINIT`. If lifetime totals matter for fleet analytics, persist a rate-limited copy to NVS on rollback only.
-- **State is shared across two classes (reduced).** The 300 s ceiling now goes through `process_trial_qualification` like every
-  other critical failure; the remaining direct `s_system_rtc` writes in `OtaSlotManager` could move behind one `condemn_trial(reason)`.
+- **State is shared across two classes (closed).** The RTC record has one owner, `RtcStateStore`; no other file reads or writes it
+  (the 109 raw accesses and 29 hand-written `magic` checks are gone). Open: `record_fail_reset_code` and `arm_trial` claim an invalid
+  store only partially (the other counters keep whatever bytes were there). Pinned by `test_rtc_state_store` as historical behaviour,
+  not changed by the refactor; worth a separate look.
 - **A never-provisioned device on trial (closed by WP-OTA-1b).** With no Wi-Fi credentials and the setup hotspot up the gate
   returns `setup_ap_ok` and the image commits. If the hotspot is not up (it is stopped by ESPHome after a timeout) the verdict
   stays `no_evidence` and the trial waits; a reset rolls it back.

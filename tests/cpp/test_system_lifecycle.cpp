@@ -2,6 +2,7 @@
 #include "test_helpers.h"
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/lifecycle/ota_slot_manager.h"
+#include "modules/lifecycle/system_rtc_store.h"
 #include "esphome/core/hal.h"
 #include <string>
 
@@ -192,7 +193,7 @@ TEST_CASE(system_lifecycle_loop_tick_integration) {
 TEST_CASE(system_lifecycle_network_proof_of_life_resilience) {
   test::reset_test_rtc();
 
-  OtaSlotManager::arm_trial_rollback(0x00010000u);
+  RtcStateStore::arm_trial(0x00010000u);
   SystemLifecycle sys;
   sys.init();
   CHECK_EQ(sys.get_state(), LifecycleState::TRIAL_QUALIFYING);
@@ -207,7 +208,7 @@ TEST_CASE(system_lifecycle_network_proof_of_life_resilience) {
   // System should successfully qualify and seal stability!
   CHECK(sys.is_boot_marked_stable());
   CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
-  CHECK_FALSE(OtaSlotManager::is_trial_active());
+  CHECK_FALSE(RtcStateStore::is_trial_active());
 }
 
 TEST_CASE(test_5_gate_router_independent_boot_qualification) {
@@ -325,9 +326,9 @@ TEST_CASE(test_trial_rollback_and_fallback_slot_token_diversity_clean_slate) {
   const uint32_t candidate_token = 0xCAFEBABEu;
   const uint32_t golden_token = 0xDEADBEEFu;
 
-  s_system_rtc.magic = OPENHVAC_RTC_MAGIC;
-  s_system_rtc.firmware_token = candidate_token;
-  OtaSlotManager::arm_trial_rollback(0x10000);  // Fallback to ota_0
+  RtcStateStore::testing_raw().magic = OPENHVAC_RTC_MAGIC;
+  RtcStateStore::testing_raw().firmware_token = candidate_token;
+  RtcStateStore::arm_trial(0x10000);  // Fallback to ota_0
   {
     SystemLifecycle candidate;  // the trial image boots (and flags "on probation" for the boot after a rollback)
     candidate.init(candidate_token);
@@ -342,10 +343,10 @@ TEST_CASE(test_trial_rollback_and_fallback_slot_token_diversity_clean_slate) {
   starved.largest_free_block = ota_constants::MIN_LARGEST_BLOCK + 1000;
   starved.stack_headroom_bytes = ota_constants::MIN_STACK_HEADROOM + 500;
   CHECK(OtaSlotManager::process_trial_qualification(starved) == QualificationFailureReason::DRAM_STARVATION);
-  CHECK_EQ(s_system_rtc.pending_alert, 1u);
-  CHECK_EQ(s_system_rtc.trial_active, 0u);
-  CHECK_EQ(s_system_rtc.rollback_count, 0u);  // counted by the boot of the old image, like every other rollback
-  CHECK_EQ(s_system_rtc.trial_seen, 1u);
+  CHECK_EQ(RtcStateStore::testing_raw().pending_alert, 1u);
+  CHECK_EQ(RtcStateStore::testing_raw().trial_active, 0u);
+  CHECK_EQ(RtcStateStore::testing_raw().rollback_count, 0u);  // counted by the boot of the old image, like every other rollback
+  CHECK_EQ(RtcStateStore::testing_raw().trial_seen, 1u);
 
   // 2. Hardware bootloader rolls back and boots Golden Baseline (Token 0xDEADBEEF).
   // Golden slot's SystemLifecycle::init() evaluates is_fresh_image via natural token diversity.
@@ -356,18 +357,18 @@ TEST_CASE(test_trial_rollback_and_fallback_slot_token_diversity_clean_slate) {
   // - Counter is naturally reset by receiver's init() without synthetic hacks (0: this boot is not a crash-class reset)
   // - Rollback alert and count are safely preserved and acknowledged
   // - Slot is NOT falsely quarantined into Safe Recovery
-  CHECK_EQ(s_system_rtc.firmware_token, golden_token);
-  CHECK_EQ(s_system_rtc.unstable_reboot_count, 0u);
-  CHECK_EQ(s_system_rtc.boot_count, 1u);
-  CHECK_EQ(s_system_rtc.rollback_count, 1u);
+  CHECK_EQ(RtcStateStore::testing_raw().firmware_token, golden_token);
+  CHECK_EQ(RtcStateStore::testing_raw().unstable_reboot_count, 0u);
+  CHECK_EQ(RtcStateStore::testing_raw().boot_count, 1u);
+  CHECK_EQ(RtcStateStore::testing_raw().rollback_count, 1u);
   CHECK(golden_sys.is_ota_rolled_back());
   CHECK_EQ(golden_sys.get_state(), LifecycleState::ROLLBACK_TRIGGERED);
   CHECK_EQ(golden_sys.get_rollback_reason(), "dram_starvation");  // the trial image named its own cause
-  CHECK_EQ(s_system_rtc.pending_alert, 1u);  // Preserved until client/HA acknowledgment
+  CHECK_EQ(RtcStateStore::testing_raw().pending_alert, 1u);  // Preserved until client/HA acknowledgment
 
   // Acknowledgment by client/HA clears the pending alert
-  OtaSlotManager::acknowledge_rollback_alert();
-  CHECK_EQ(s_system_rtc.pending_alert, 0u);
+  RtcStateStore::acknowledge_alert();
+  CHECK_EQ(RtcStateStore::testing_raw().pending_alert, 0u);
 }
 
 TEST_CASE(test_brownout_reset_decoupled_from_unstable_reboot_count) {
@@ -378,55 +379,55 @@ TEST_CASE(test_brownout_reset_decoupled_from_unstable_reboot_count) {
   // unstable_reboot_count, protecting devices against false rollbacks and false
   // Safe Recovery lockouts.
 
-  s_system_rtc = {};
+  RtcStateStore::testing_raw() = {};
   const uint32_t token = 0xA1B2C3D4;
   SystemLifecycle sys;
 
   // Boot 1: Maiden flight cold boot with brownout
   test::set_simulated_reset_reason(ESP_RST_BROWNOUT);
   sys.init(token);
-  CHECK_EQ(s_system_rtc.firmware_token, token);
-  CHECK_EQ(s_system_rtc.boot_count, 1u);
-  CHECK_EQ(s_system_rtc.brownout_count, 1u);
-  CHECK_EQ(s_system_rtc.unstable_reboot_count, 0u);
+  CHECK_EQ(RtcStateStore::testing_raw().firmware_token, token);
+  CHECK_EQ(RtcStateStore::testing_raw().boot_count, 1u);
+  CHECK_EQ(RtcStateStore::testing_raw().brownout_count, 1u);
+  CHECK_EQ(RtcStateStore::testing_raw().unstable_reboot_count, 0u);
   CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
 
   // Boot 2: Consecutive brownout sag
   sys.init(token);
-  CHECK_EQ(s_system_rtc.boot_count, 2u);
-  CHECK_EQ(s_system_rtc.brownout_count, 2u);
-  CHECK_EQ(s_system_rtc.unstable_reboot_count, 0u);  // Decoupled: unchanged!
+  CHECK_EQ(RtcStateStore::testing_raw().boot_count, 2u);
+  CHECK_EQ(RtcStateStore::testing_raw().brownout_count, 2u);
+  CHECK_EQ(RtcStateStore::testing_raw().unstable_reboot_count, 0u);  // Decoupled: unchanged!
   CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
 
   // Boot 3: 3rd consecutive brownout sag - MUST NOT trigger Safe Recovery!
   sys.init(token);
-  CHECK_EQ(s_system_rtc.boot_count, 3u);
-  CHECK_EQ(s_system_rtc.brownout_count, 3u);
-  CHECK_EQ(s_system_rtc.unstable_reboot_count, 0u);  // Still 0!
+  CHECK_EQ(RtcStateStore::testing_raw().boot_count, 3u);
+  CHECK_EQ(RtcStateStore::testing_raw().brownout_count, 3u);
+  CHECK_EQ(RtcStateStore::testing_raw().unstable_reboot_count, 0u);  // Still 0!
   CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
 
   // Boot 4: Software crash (Panic) DOES increment unstable_reboot_count
   test::set_simulated_reset_reason(ESP_RST_PANIC);
   sys.init(token);
-  CHECK_EQ(s_system_rtc.boot_count, 4u);
-  CHECK_EQ(s_system_rtc.brownout_count, 3u);  // Preserved
-  CHECK_EQ(s_system_rtc.unstable_reboot_count, 1u);
+  CHECK_EQ(RtcStateStore::testing_raw().boot_count, 4u);
+  CHECK_EQ(RtcStateStore::testing_raw().brownout_count, 3u);  // Preserved
+  CHECK_EQ(RtcStateStore::testing_raw().unstable_reboot_count, 1u);
   CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
 
   // Boot 5: 2nd Software crash (Task WDT)
   test::set_simulated_reset_reason(ESP_RST_TASK_WDT);
   sys.init(token);
-  CHECK_EQ(s_system_rtc.boot_count, 5u);
-  CHECK_EQ(s_system_rtc.brownout_count, 3u);
-  CHECK_EQ(s_system_rtc.unstable_reboot_count, 2u);
+  CHECK_EQ(RtcStateStore::testing_raw().boot_count, 5u);
+  CHECK_EQ(RtcStateStore::testing_raw().brownout_count, 3u);
+  CHECK_EQ(RtcStateStore::testing_raw().unstable_reboot_count, 2u);
   CHECK_EQ(sys.get_state(), LifecycleState::COMMITTED_STABLE);
 
   // Boot 6: 3rd crash (interrupt watchdog) -> Reaches strike 3 -> Safe Recovery
   test::set_simulated_reset_reason(ESP_RST_INT_WDT);
   sys.init(token);
-  CHECK_EQ(s_system_rtc.boot_count, 6u);
-  CHECK_EQ(s_system_rtc.brownout_count, 3u);
-  CHECK_EQ(s_system_rtc.unstable_reboot_count, 3u);
+  CHECK_EQ(RtcStateStore::testing_raw().boot_count, 6u);
+  CHECK_EQ(RtcStateStore::testing_raw().brownout_count, 3u);
+  CHECK_EQ(RtcStateStore::testing_raw().unstable_reboot_count, 3u);
   CHECK_EQ(sys.get_state(), LifecycleState::SAFE_RECOVERY);
 
   // Reset mock back to default for subsequent tests

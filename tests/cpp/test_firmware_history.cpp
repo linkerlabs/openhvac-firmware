@@ -5,6 +5,7 @@
 #include "modules/events/event_dispatcher.h"
 #include "modules/lifecycle/firmware_history.h"
 #include "modules/lifecycle/ota_slot_manager.h"
+#include "modules/lifecycle/system_rtc_store.h"
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/platform_snapshot.h"
 #include "modules/telemetry/telemetry_dispatcher.h"
@@ -464,7 +465,7 @@ TEST_CASE(test_rollback_alert_is_not_reraised_after_acknowledgement) {
     SystemLifecycle baseline;
     baseline.init(token_good);
     baseline.poll_runtime(35000, true);
-    OtaSlotManager::arm_trial_rollback(0x00010000u);  // an OTA of the bad image was flashed
+    RtcStateStore::arm_trial(0x00010000u);  // an OTA of the bad image was flashed
   }
   SystemLifecycle trial;
   trial.init(token_bad);
@@ -479,8 +480,8 @@ TEST_CASE(test_rollback_alert_is_not_reraised_after_acknowledgement) {
   after_rollback.init(token_good, /*image_is_new=*/true);
   CHECK(after_rollback.get_state() == LifecycleState::ROLLBACK_TRIGGERED);
   CHECK(after_rollback.is_rollback_unreported());
-  OtaSlotManager::acknowledge_rollback_alert();  // ota_rollback delivered to Home Assistant
-  OtaSlotManager::acknowledge_rollback_report();  // device_boot kind=rollback delivered
+  RtcStateStore::acknowledge_alert();  // ota_rollback delivered to Home Assistant
+  RtcStateStore::acknowledge_report();  // device_boot kind=rollback delivered
 
   // Following boots (the history has handled this image): no ROLLBACK_TRIGGERED, no rollback flag.
   for (int i = 0; i < 3; i++) {
@@ -690,38 +691,38 @@ TEST_CASE(test_other_slot_identity_is_absent_for_empty_or_foreign_slots) {
 
 TEST_CASE(test_revert_note_is_kept_until_delivery_and_bound_to_the_image_that_applied_it) {
   test::reset_test_rtc();
-  CHECK_FALSE(OtaSlotManager::manual_revert_pending());
+  CHECK_FALSE(RtcStateStore::manual_revert_pending());
 
-  OtaSlotManager::note_manual_revert();
+  RtcStateStore::note_manual_revert();
   // The boot after the swap runs a different image: the lifecycle init treats it as a fresh image and must keep the note
   // (now "applied to this image, awaiting delivery").
   {
     SystemLifecycle next_boot;
     next_boot.init(0xABCD0001u);
   }
-  CHECK(OtaSlotManager::manual_revert_pending());
+  CHECK(RtcStateStore::manual_revert_pending());
   // A reset before device_boot is delivered: the same image boots again and reports `revert` again.
   {
     SystemLifecycle again;
     again.init(0xABCD0001u);
   }
-  CHECK(OtaSlotManager::manual_revert_pending());
+  CHECK(RtcStateStore::manual_revert_pending());
   // Delivered: gone.
-  OtaSlotManager::clear_manual_revert();
-  CHECK_FALSE(OtaSlotManager::manual_revert_pending());
+  RtcStateStore::clear_manual_revert();
+  CHECK_FALSE(RtcStateStore::manual_revert_pending());
 
   // An undelivered note belongs to the image that applied it: an OTA to another image drops it.
-  OtaSlotManager::note_manual_revert();
+  RtcStateStore::note_manual_revert();
   {
     SystemLifecycle applied;
     applied.init(0xABCD0010u);
   }
-  CHECK(OtaSlotManager::manual_revert_pending());
+  CHECK(RtcStateStore::manual_revert_pending());
   {
     SystemLifecycle other_image;
     other_image.init(0xABCD0011u);
   }
-  CHECK_FALSE(OtaSlotManager::manual_revert_pending());
+  CHECK_FALSE(RtcStateStore::manual_revert_pending());
   test::reset_test_rtc();
 }
 
@@ -729,15 +730,15 @@ TEST_CASE(test_rejection_note_is_consumed_once_and_survives_image_change) {
   test::reset_test_rtc();
   char reason[16];
   char brand[16];
-  CHECK_FALSE(OtaSlotManager::consume_ota_rejection(reason, sizeof(reason), brand, sizeof(brand)));
+  CHECK_FALSE(RtcStateStore::consume_rejection(reason, sizeof(reason), brand, sizeof(brand)));
 
-  OtaSlotManager::note_ota_rejection("no_descriptor", "none");
+  RtcStateStore::note_rejection("no_descriptor", "none");
   SystemLifecycle next_boot;
   next_boot.init(0xABCD0002u);
-  CHECK(OtaSlotManager::consume_ota_rejection(reason, sizeof(reason), brand, sizeof(brand)));
+  CHECK(RtcStateStore::consume_rejection(reason, sizeof(reason), brand, sizeof(brand)));
   CHECK_EQ(std::string(reason), "no_descriptor");
   CHECK_EQ(std::string(brand), "none");
-  CHECK_FALSE(OtaSlotManager::consume_ota_rejection(reason, sizeof(reason), brand, sizeof(brand)));
+  CHECK_FALSE(RtcStateStore::consume_rejection(reason, sizeof(reason), brand, sizeof(brand)));
   test::reset_test_rtc();
 }
 
@@ -747,8 +748,8 @@ TEST_CASE(test_notes_are_not_invented_on_a_cold_rtc) {
   cold_boot.init(0xABCD0003u);
   char reason[16];
   char brand[16];
-  CHECK_FALSE(OtaSlotManager::manual_revert_pending());
-  CHECK_FALSE(OtaSlotManager::consume_ota_rejection(reason, sizeof(reason), brand, sizeof(brand)));
+  CHECK_FALSE(RtcStateStore::manual_revert_pending());
+  CHECK_FALSE(RtcStateStore::consume_rejection(reason, sizeof(reason), brand, sizeof(brand)));
   test::reset_test_rtc();
 }
 
