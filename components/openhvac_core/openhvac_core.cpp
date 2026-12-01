@@ -549,6 +549,7 @@ void OpenHVACCore::tick_health_telemetry(uint32_t now) {
   health.parity_errors = snap.bus.parity_errors;
   health.fifo_overflows = snap.bus.fifo_overflows;
   health.break_detects = snap.bus.break_detects;
+  health.nvs = read_nvs_stats();  // page counters from RAM, once per health window (not per loop tick)
 
   this->telemetry_.on_health(now, health);
 #else

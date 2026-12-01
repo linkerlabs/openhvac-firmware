@@ -408,6 +408,38 @@ TEST_CASE(test_health_box_wifi_line_excludes_disconnected_samples) {
   CHECK_FALSE(contains(out, "-127"));
 }
 
+// WP-SETUP-1 (D9): the health box shows the NVS usage of the default partition, right after the heap lines.
+TEST_CASE(test_health_box_shows_nvs_usage_or_na) {
+  DiagServer diag;
+  openhvac_test::set_diag_client_connected(diag, true);
+
+  SystemHealthTelemetry with_nvs{};
+  with_nvs.nvs.valid = true;
+  with_nvs.nvs.used = 38;
+  with_nvs.nvs.free = 466;
+  with_nvs.nvs.total = 504;
+  with_nvs.nvs.namespaces = 4;
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump_health_telemetry(with_nvs, &diag, false);
+  std::string out = openhvac_test::get_diag_sent_text();
+  CHECK(contains(out, "NVS      :    38 / 504 entries (7 %) | Free: 466 | Namespaces: 4"));
+  // placed after Frag and before Rail
+  CHECK(out.find("Frag     :") < out.find("NVS      :"));
+  CHECK(out.find("NVS      :") < out.find("Rail     :"));
+
+  SystemHealthTelemetry unreadable{};  // nvs.valid defaults to false (read failed / host build)
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump_health_telemetry(unreadable, &diag, false);
+  out = openhvac_test::get_diag_sent_text();
+  CHECK(contains(out, "NVS      : n/a"));
+
+  SystemHealthTelemetry zero_total{};  // a bogus zero total must not divide by zero
+  zero_total.nvs.valid = true;
+  openhvac_test::clear_diag_capture();
+  BootBanner::dump_health_telemetry(zero_total, &diag, false);
+  CHECK(contains(openhvac_test::get_diag_sent_text(), "NVS      : n/a"));
+}
+
 // WP-OTA-2 (4a): connected -> "PASS (connected)" only; the scan evidence is for the not-connected case.
 TEST_CASE(test_scorecard_gate5_connected_shows_no_scan_evidence) {
   BootQualificationMetrics m{};

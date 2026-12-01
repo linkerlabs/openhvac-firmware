@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include "metric_recorder.h"
+#include "nvs_stats.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -38,6 +39,7 @@ struct SystemHealthTelemetry {
   uint32_t parity_errors{0};
   uint32_t fifo_overflows{0};
   uint32_t break_detects{0};
+  NvsStats nvs{};  // NVS usage of this window (read by the core at the 10 s health tick); invalid on hosts
 };
 
 /// Heap fragmentation in percent (0 when the inputs are inconsistent).

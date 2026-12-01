@@ -461,6 +461,16 @@ void BootBanner::dump_health_telemetry(const SystemHealthTelemetry &health, Diag
            static_cast<unsigned int>(frag_avg));
   emit_line(line);
 
+  if (health.nvs.valid && health.nvs.total > 0) {
+    snprintf(line, sizeof(line), "│ NVS      : %5u / %u entries (%u %%) | Free: %u | Namespaces: %u",
+             static_cast<unsigned int>(health.nvs.used), static_cast<unsigned int>(health.nvs.total),
+             static_cast<unsigned int>((health.nvs.used * 100u) / health.nvs.total),
+             static_cast<unsigned int>(health.nvs.free), static_cast<unsigned int>(health.nvs.namespaces));
+  } else {
+    snprintf(line, sizeof(line), "│ NVS      : n/a");
+  }
+  emit_line(line);
+
   snprintf(line, sizeof(line), "│ Rail     : %5.2f V  (Min: %5.2f | Max: %5.2f | Avg: %5.2f V) | Dip: %+4d mV",
            rail_last, rail_min, rail_max, rail_avg, health.voltage_dip_mv);
   emit_line(line);

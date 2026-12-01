@@ -48,7 +48,7 @@ owner a way back to the factory state (`factory_reset`).
 | D6 | `factory_reset` has two scopes (owner, 2026-12-01). **`setup`** ("re-onboard"): erases the flag and the HVAC recipe, keeps Wi-Fi, no restart, the unit stays reachable. **`full`** ("factory"): additionally erases the customer Wi-Fi credentials and the other ESPHome preferences, then restarts; the unit is offline until reconnected through its setup AP. Both keep identity, the installed firmware and brand, and the firmware history. |
 | D7 | The reset has no physical trigger and no API authentication in this package (private LAN). It does need a `confirm` argument against accidents. API encryption, OTA password and the ESPHome `provisioning` component are a separate security work-package (open). |
 | D8 | No compile-time option. DIY builds run the same code; a DIY unit that never meets HA-LinkerLabs simply stays `virgin`, which changes nothing on the device. |
-| D9 | The `system` telemetry slice also reports NVS usage (`nvs_used`, `nvs_free`, `nvs_total`, `nvs_ns`), read on demand when the slice is requested, never from `loop()` and not in `device_boot` (§6.3). It lets the bench and HA see how full the partition really is. |
+| D9 | The `system` telemetry slice also reports NVS usage (`nvs_used`, `nvs_free`, `nvs_total`, `nvs_ns`), read on demand when the slice is requested and once per 10 s health window for the console health box (a `NVS` line after `Frag`), never per loop tick and not in `device_boot` (§6.3). It lets the bench and HA see how full the partition really is. |
 
 ## 3. Architecture & State Model
 
