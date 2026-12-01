@@ -101,11 +101,9 @@ void EventDispatcher::flush_pending() {
     }
   }
 
-  this->rollback_latch_.flush([this](const OtaRollbackEvent &e) -> bool {
-    const bool sent = this->emit(OpenHvacEventType::OTA_ROLLBACK, e);
-    if (!sent) {
-      return false;
-    }
+  // The latches, in the chronological order described above. One helper per latch: deliver (checked), then run the callback only
+  // after a subscribed client received the event (the rollback ack clears the RTC alert, so it must never run on a failed send).
+  this->flush_latch(this->rollback_latch_, OpenHvacEventType::OTA_ROLLBACK, [this](const OtaRollbackEvent &e) {
     if (this->rollback_ack_callback_) {
       this->rollback_ack_callback_();
     }
@@ -113,84 +111,71 @@ void EventDispatcher::flush_pending() {
     ESP_LOGW(TAG, "Dispatched pending OTA rollback event to Home Assistant (rollback count: %u)",
              (unsigned int) e.rollback_count);
 #endif
-    return true;
   });
 
-  this->safe_recovery_latch_.flush([this](const SafeRecoveryEnteredEvent &e) -> bool {
-    const bool sent = this->emit(OpenHvacEventType::SAFE_RECOVERY_ENTERED, e);
-    if (!sent) {
-      return false;
-    }
+  this->flush_latch(this->safe_recovery_latch_, OpenHvacEventType::SAFE_RECOVERY_ENTERED,
+                    [](const SafeRecoveryEnteredEvent &e) {
 #ifdef USE_ESP32
     ESP_LOGW(TAG, "Dispatched pending safe recovery entered event to Home Assistant (slot: %s, crashes: %u)",
              e.slot.c_str(), (unsigned int) e.unstable_boots);
+#else
+    (void) e;
 #endif
-    return true;
   });
 
-  this->trial_started_latch_.flush([this](const OtaTrialStartedEvent &e) -> bool {
-    const bool sent = this->emit(OpenHvacEventType::OTA_TRIAL_STARTED, e);
-    if (!sent) {
-      return false;
-    }
+  this->flush_latch(this->trial_started_latch_, OpenHvacEventType::OTA_TRIAL_STARTED, [](const OtaTrialStartedEvent &e) {
 #ifdef USE_ESP32
-    ESP_LOGI(TAG, "Dispatched pending OTA trial started event to Home Assistant (slot: %s, ver: %s)", e.slot.c_str(), e.version.c_str());
+    ESP_LOGI(TAG, "Dispatched pending OTA trial started event to Home Assistant (slot: %s, ver: %s)", e.slot.c_str(),
+             e.version.c_str());
+#else
+    (void) e;
 #endif
-    return true;
   });
 
-  this->mismatch_latch_.flush([this](const ProfileMismatchEvent &e) -> bool {
-    const bool sent = this->emit(OpenHvacEventType::PROFILE_MISMATCH, e);
-    if (!sent) {
-      return false;
-    }
+  this->flush_latch(this->mismatch_latch_, OpenHvacEventType::PROFILE_MISMATCH, [](const ProfileMismatchEvent &) {
 #ifdef USE_ESP32
     ESP_LOGW(TAG, "Dispatched pending hardware profile mismatch event to Home Assistant");
 #endif
-    return true;
   });
 
-  this->ota_rejected_latch_.flush([this](const OtaRejectedEvent &e) -> bool {
-    const bool sent = this->emit(OpenHvacEventType::OTA_REJECTED, e);
-    if (!sent) {
-      return false;
-    }
+  this->flush_latch(this->ota_rejected_latch_, OpenHvacEventType::OTA_REJECTED, [](const OtaRejectedEvent &e) {
 #ifdef USE_ESP32
     ESP_LOGW(TAG, "Dispatched pending OTA rejection (after reboot) to Home Assistant (reason: %s)", e.reason.c_str());
+#else
+    (void) e;
 #endif
-    return true;
   });
 
-  this->trial_extended_latch_.flush([this](const TrialExtendedEvent &e) -> bool {
-    const bool sent = this->emit(OpenHvacEventType::TRIAL_EXTENDED, e);
-    if (!sent) {
-      return false;
-    }
+  this->flush_latch(this->trial_extended_latch_, OpenHvacEventType::TRIAL_EXTENDED, [](const TrialExtendedEvent &e) {
 #ifdef USE_ESP32
     ESP_LOGI(TAG, "Dispatched pending trial extended event to Home Assistant (wifi gate: %s)", e.wifi_gate.c_str());
+#else
+    (void) e;
 #endif
-    return true;
   });
 
-  this->stability_latch_.flush([this](const StabilityQualifiedEvent &e) -> bool {
-    const bool sent = this->emit(OpenHvacEventType::FLASH_STABILITY_SEALED, e);
-    if (!sent) {
-      return false;
-    }
+  this->flush_latch(this->stability_latch_, OpenHvacEventType::FLASH_STABILITY_SEALED, [](const StabilityQualifiedEvent &) {
 #ifdef USE_ESP32
     ESP_LOGI(TAG, "Dispatched pending flash stability sealed event to Home Assistant");
 #endif
-    return true;
   });
 
-  this->recipe_changed_latch_.flush([this](const RecipeChangedEvent &e) -> bool {
-    const bool sent = this->emit(OpenHvacEventType::RECIPE_CHANGED, e);
-    if (!sent) {
-      return false;
-    }
+  this->flush_latch(this->recipe_changed_latch_, OpenHvacEventType::RECIPE_CHANGED, [](const RecipeChangedEvent &e) {
 #ifdef USE_ESP32
     ESP_LOGI(TAG, "Dispatched pending recipe changed event to Home Assistant (source: %s)", e.source.c_str());
+#else
+    (void) e;
 #endif
+  });
+}
+
+template <typename T, typename OnSent>
+void EventDispatcher::flush_latch(ConnectionLatch<T> &latch, OpenHvacEventType type, OnSent &&on_sent) {
+  latch.flush([this, type, &on_sent](const T &e) -> bool {
+    if (!this->emit(type, e)) {
+      return false;  // not received yet: the latch keeps the event pending
+    }
+    on_sent(e);
     return true;
   });
 }

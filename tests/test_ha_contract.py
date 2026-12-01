@@ -149,7 +149,8 @@ def parse_device_boot(device_boot_h, groups_h=None):
 
 
 def parse_emitted_events(events_cpp):
-    """{ENUM_NAME: PayloadStruct}: each emit(OpenHvacEventType::X, ...) paired with the last `const XEvent &` seen."""
+    """{ENUM_NAME: PayloadStruct}: each emit(OpenHvacEventType::X, ...) paired with the last `const XEvent &` seen, plus each
+    latched event delivered by flush_latch(<latch>, OpenHvacEventType::X, [..](const XEvent &e) {...})."""
     out, last = {}, None
     for m in re.finditer(r"const (\w+Event) &|\bemit\(([^;]*?)\);", events_cpp, re.DOTALL):
         if m.group(1):
@@ -157,6 +158,8 @@ def parse_emitted_events(events_cpp):
         else:
             for enum in re.findall(r"OpenHvacEventType::(\w+)", m.group(2)):
                 out[enum] = last
+    for m in re.finditer(r"\bflush_latch\(\s*[^,]+,\s*OpenHvacEventType::(\w+),\s*\[[^\]]*\]\s*\(const (\w+Event)\s*&", events_cpp):
+        out[m.group(1)] = m.group(2)
     return out
 
 

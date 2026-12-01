@@ -130,6 +130,10 @@ class EventDispatcher {
   void note_connection_edge();
   // device_boot first (checked delivery), then every latch in chronological order; stops at the first undelivered one.
   void flush_pending();
+  // Delivers one latched event through the checked path and runs `on_sent` only after a subscribed client received it
+  // (a failed send leaves the event pending). Defined in the .cpp; used only by flush_pending().
+  template <typename T, typename OnSent>
+  void flush_latch(ConnectionLatch<T> &latch, OpenHvacEventType type, OnSent &&on_sent);
   bool emit_device_boot();
   // Debounced state events: true when delivered (false keeps the state pending in its debouncer, see EgressDebouncer).
   bool emit_power_fault(const PowerFaultEvent &e);
