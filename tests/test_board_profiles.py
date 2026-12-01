@@ -3,10 +3,7 @@
 import sys
 from pathlib import Path
 
-_THIS_DIR = Path(__file__).resolve().parent
-_PROD = _THIS_DIR.parent if (_THIS_DIR.parent / "toolchain").exists() else _THIS_DIR.parent / "production"
-if _PROD.exists() and str(_PROD) not in sys.path:
-    sys.path.insert(0, str(_PROD))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import unittest
 from toolchain.config import (

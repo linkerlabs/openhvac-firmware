@@ -70,10 +70,15 @@ from .semver import (
     parse_semver,
 )
 
-# Every entry point (build.py, production/build_production.py, unittest discovery) imports this package first.
+# Version of the public toolchain surface used by the separate openhvac-production tooling.
+# Bump only on a breaking change to that surface (renamed or removed symbol, changed meaning).
+TOOLCHAIN_API = 1
+
+# Every entry point (build.py, production tooling, unittest discovery) imports this package first.
 ensure_utf8_stdio()
 
 __all__ = [
+    "TOOLCHAIN_API",
     "BOARD_DIR",
     "BRANDS_DIR",
     "BUILD_DIR",

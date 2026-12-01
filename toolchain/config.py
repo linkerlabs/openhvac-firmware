@@ -121,12 +121,6 @@ VERSION_FILE = REPO_ROOT / "VERSION"
 SHARED_BUILD_DIR = MAIN_WORKTREE_ROOT / ".build"
 LOCK_FILE = SHARED_BUILD_DIR / "build.lock"
 TRACKING_FILE = SHARED_BUILD_DIR / "last_action.json"
-CHANNELS_MANIFEST_FILENAME = "channels.json"
-CHANNELS_MANIFEST_FILE = DIST_DIR / CHANNELS_MANIFEST_FILENAME
-CHANNELS_ROOT_FILE = REPO_ROOT / CHANNELS_MANIFEST_FILENAME
-CHANNELS_SCHEMA_VERSION = 1
-MAX_STABLE_HISTORY = 5
-MAX_PRERELEASE_HISTORY = 10
 
 # -----------------------------------------------------------------------------
 # Container & Build Cache Constants
@@ -140,96 +134,6 @@ CACHE_VOLUME_NAME = "openhvac_cache"
 # -----------------------------------------------------------------------------
 DEFAULT_APP_PARTITION_SIZE = 2031616  # 1.9375 MB (1,984 KB / 0x1F0000) MMU 64KB aligned app partition
 DEFAULT_CAL_PARTITION_NAME = "factory_data"
-
-# -----------------------------------------------------------------------------
-# Home Assistant Sibling Integration Constants
-# -----------------------------------------------------------------------------
-HA_DIR_ENV_VAR = "HA_OPENHVAC_DIR"
-HA_SIBLING_REPOS = ("ha-openhvac", "ha-linkerlabs")
-HA_INTEGRATION_DOMAIN = "linkerlabs"
-HA_CUSTOM_COMPONENTS_DIR = "custom_components"
-HA_RELEASES_DIR = "releases"
-
-# -----------------------------------------------------------------------------
-# Rogue Firmware Test Profiles (Production Bench Testing)
-# -----------------------------------------------------------------------------
-# Each profile's fields describe what the board does TODAY (strict bootloader rollback while PENDING_VERIFY, managed
-# rollback by the probation gates, the Wi-Fi gate at the 300 s ceiling, crash-class unstable counter). The per-case detail
-# (console, tokens, events, end state) is in docs/indepth/ota_bench_cases.md R1 to R6.
-#   expected_verdict     ABORTED = bootloader rollback on the first reset; INVALID = the image condemns itself (managed
-#                        rollback); SAFE_RECOVERY = the image commits, then crashes into Safe Recovery.
-#   expected_reset_code  esp_reset_reason_t the SURVIVING image reports: 4 panic, 6 task WDT, 3 software (managed rollback).
-#   end_token / expected_reason  the console line that ends the case and its `reason=` (None: no reason field).
-#   max_duration_s       from the start of the fault image's first boot to end_token on the console (margin included).
-ROGUE_FAULT_PROFILES = {
-    "boot_panic": {
-        "code": 1,
-        "macro": "FAULT_BOOT_PANIC",
-        "description": "abort() at the end of setup(), after the history stamp and the boot tokens",
-        "expected_verdict": "ABORTED",
-        "expected_reset_code": 4,  # ESP_RST_PANIC
-        "max_duration_s": 8,
-        "end_token": "[OPENHVAC:ROLLBACK]",
-        "expected_reason": "reset_during_trial",
-        "expected_outcome": "bootloader rolls back on the first reset; previous image boots (reset PANIC) and reports reset_during_trial",
-    },
-    "twdt_freeze": {
-        "code": 2,
-        "macro": "FAULT_TWDT_FREEZE",
-        "description": "Infinite spin in loop() 10 s after the first loop tick; the 5 s task watchdog panics",
-        "expected_verdict": "ABORTED",
-        "expected_reset_code": 6,  # ESP_RST_TASK_WDT
-        "max_duration_s": 25,
-        "end_token": "[OPENHVAC:ROLLBACK]",
-        "expected_reason": "reset_during_trial",
-        "expected_outcome": "task watchdog reset at about 17 s; bootloader rolls back; previous image boots (reset TASK WATCHDOG) and reports reset_during_trial",
-    },
-    "dram_starvation": {
-        "code": 3,
-        "macro": "FAULT_DRAM_STARVATION",
-        "description": "Leaks internal DRAM down to about 22 KB (below the 25.6 KB gate) 2 s after the first loop tick",
-        "expected_verdict": "INVALID",
-        "expected_reset_code": 3,  # ESP_RST_SW: esp_ota_mark_app_invalid_rollback_and_reboot()
-        "max_duration_s": 45,
-        "end_token": "[OPENHVAC:ROLLBACK]",
-        "expected_reason": "dram_starvation",
-        "expected_outcome": "gate 3 fails at the first probation evaluation (about 30 s); managed rollback; previous image reports dram_starvation (an OOM abort before 30 s instead gives reset_during_trial)",
-    },
-    "scheduler_peg": {
-        "code": 4,
-        "macro": "FAULT_SCHEDULER_PEG",
-        "description": "Blocks the loop for 350 ms on every iteration from 2 s after the first loop tick (gate limit 250 ms)",
-        "expected_verdict": "INVALID",
-        "expected_reset_code": 3,  # ESP_RST_SW: managed rollback
-        "max_duration_s": 45,
-        "end_token": "[OPENHVAC:ROLLBACK]",
-        "expected_reason": "scheduler_starvation",
-        "expected_outcome": "gate 2 fails at the first probation evaluation (about 30 s); managed rollback; previous image reports scheduler_starvation",
-    },
-    "wifi_blackout": {
-        "code": 5,
-        "macro": "FAULT_WIFI_BLACKOUT",
-        "description": "Connection hidden from the probation and a scan that lists the own SSID is injected: the Wi-Fi gate says cannot-associate at the 300 s ceiling",
-        "expected_verdict": "INVALID",
-        "expected_reset_code": 3,  # ESP_RST_SW: managed rollback
-        "max_duration_s": 340,
-        "end_token": "[OPENHVAC:ROLLBACK]",
-        "expected_reason": "wifi_cannot_associate",
-        "expected_outcome": "stays on trial (non-critical) until the 300 s ceiling, then managed rollback with wifi_cannot_associate (about 305 s)",
-    },
-    "safe_recovery_loop": {
-        "code": 6,
-        "macro": "FAULT_SAFE_RECOVERY_LOOP",
-        "description": "Commits at 30 s, panics at about 34 s, then panics 5 s into each further boot until Safe Recovery (3 unstable boots)",
-        "expected_verdict": "SAFE_RECOVERY",
-        "expected_reset_code": 4,  # ESP_RST_PANIC
-        "max_duration_s": 75,
-        "end_token": "[OPENHVAC:RECOVERY] state=entered",
-        "expected_reason": None,
-        "expected_outcome": "no rollback (the image is committed); 3 crash-class resets enter Safe Recovery on the same slot at about 55 s; the fault is disarmed there; a rescue OTA replaces the image",
-    },
-}
-
 
 # -----------------------------------------------------------------------------
 # Canonical Path Resolution Helpers
@@ -329,23 +233,12 @@ __all__ = [
     "VERSION_FILE",
     "LOCK_FILE",
     "TRACKING_FILE",
-    "CHANNELS_MANIFEST_FILENAME",
-    "CHANNELS_MANIFEST_FILE",
-    "CHANNELS_ROOT_FILE",
-    "CHANNELS_SCHEMA_VERSION",
-    "MAX_STABLE_HISTORY",
-    "MAX_PRERELEASE_HISTORY",
     "DEFAULT_DOCKER_IMAGE",
     "DEFAULT_ESPHOME_TAG",
     "CACHE_VOLUME_NAME",
     "DEFAULT_APP_PARTITION_SIZE",
     "DEFAULT_CAL_PARTITION_NAME",
     "DEFAULT_DIAGNOSTIC_PORT",
-    "HA_DIR_ENV_VAR",
-    "HA_SIBLING_REPOS",
-    "HA_INTEGRATION_DOMAIN",
-    "HA_CUSTOM_COMPONENTS_DIR",
-    "HA_RELEASES_DIR",
     # App Names & Build Dirs
     "get_app_name",
     "get_brand_build_dir",

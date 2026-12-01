@@ -1,40 +1,26 @@
-"""Unit tests for independent multi-target brand versioning and manifest merging."""
+"""Unit tests for independent multi-target brand versioning (SemVer, brand versions, composed configs)."""
 
 import sys
+import unittest
 from pathlib import Path
 
-_THIS_DIR = Path(__file__).resolve().parent
-_PROD = _THIS_DIR.parent if (_THIS_DIR.parent / "toolchain").exists() else _THIS_DIR.parent / "production"
-if _PROD.exists() and str(_PROD) not in sys.path:
-    sys.path.insert(0, str(_PROD))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import json
-import shutil
-import tempfile
-import unittest
-import zipfile
-
-from production.ops.artifacts import (
-    create_release_archive,
-    ensure_archive_gitignored,
-    update_distribution_manifests,
-)
 from toolchain.composer import compose_target
 from toolchain.config import (
-    DIST_DIR,
     get_available_brands,
     get_brand_version,
     resolve_firmware_version,
     set_brand_version,
 )
-from production.ops.release import (
+from toolchain.semver import (
     bump_version,
     parse_semver,
 )
 
 
 class TestIndependentBrandVersioning(unittest.TestCase):
-    """Test suite for independent brand versioning, scoped tags, and manifest isolation."""
+    """Brand versioning and SemVer rules of the public toolchain."""
 
     def test_parse_and_bump_semver(self):
         """Verify SemVer parser and version bump logic."""
@@ -128,160 +114,6 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         mitsu_yaml = mitsu_path.read_text(encoding="utf-8")
         self.assertIn('firmware_version: "1.2.0"', mitsu_yaml)
 
-    def test_channels_non_destructive_merging(self):
-        """
-        Critical OTA guardrail: Releasing/building a single brand (e.g. Mitsubishi)
-        must NOT wipe out other brands (e.g. Hisense) from channels.json or SHA256SUMS!
-        """
-        temp_dir = Path(tempfile.mkdtemp(prefix="openhvac_channels_test_"))
-        try:
-            # 1. Simulate existing channels with Hisense at 1.0.0
-            channels_file = temp_dir / "channels.json"
-            existing_channels = {
-                "schema_version": 1,
-                "generated_at": "2026-09-01T10:00:00Z",
-                "brands": {
-                    "hisense": {
-                        "brand": "hisense",
-                        "brand_name": "Hisense",
-                        "display_name": "Hisense (AEH-W4 (RS-485))",
-                        "protocol_port": "AEH-W4 (RS-485)",
-                        "stable": {
-                            "version": "1.0.0",
-                            "channel": "stable",
-                            "tag": "hisense/v1.0.0",
-                            "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/hisense/v1.0.0",
-                            "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/hisense/v1.0.0/openhvac-hisense-1.0.0.ota.bin",
-                            "sha256": "hisense_ota_sha",
-                            "size_bytes": 800,
-                            "published_at": "2026-09-01T10:00:00Z",
-                        },
-                        "prerelease": None,
-                        "history": [],
-                    }
-                },
-            }
-            channels_file.write_text(json.dumps(existing_channels, indent=2), encoding="utf-8")
-
-            # 2. Mock DIST_DIR temporarily to test update_distribution_manifests
-            import production.ops.artifacts as artifacts_mod
-            orig_dist = artifacts_mod.DIST_DIR
-            artifacts_mod.DIST_DIR = temp_dir
-
-            try:
-                # 3. Simulate building only Mitsubishi at 1.2.0 with Hisense tag existing in Git
-                mitsu_manifest = {
-                    "brand": "mitsubishi",
-                    "firmware_version": "1.2.0",
-                    "home_assistant_ota": {
-                        "filename": "openhvac-mitsubishi-1.2.0.ota.bin",
-                        "sha256": "mitsu_ota_sha",
-                        "size_bytes": 900,
-                    },
-                    "jig_provisioning": {
-                        "flash_layout": [
-                            {
-                                "name": "base_firmware",
-                                "filename": "openhvac-mitsubishi-1.2.0.factory.bin",
-                                "flash_offset": "0x0",
-                                "sha256": "mitsu_factory_sha",
-                                "size_bytes": 1100,
-                            },
-                        ],
-                    },
-                }
-
-                from unittest.mock import patch
-                with patch("toolchain.channels.get_all_local_tags", return_value=["hisense/v1.0.0"]):
-                    update_distribution_manifests([mitsu_manifest], is_release=True, catalog_path=channels_file)
-
-                # 4. Read back the merged channels.json
-                updated = json.loads(channels_file.read_text(encoding="utf-8"))
-                brands = updated.get("brands", {})
-
-                # Both brands must be present!
-                self.assertIn("hisense", brands)
-                self.assertIn("mitsubishi", brands)
-
-                # Hisense remained intact at 1.0.0
-                self.assertEqual(brands["hisense"]["stable"]["version"], "1.0.0")
-
-            finally:
-                artifacts_mod.DIST_DIR = orig_dist
-
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
-
-    def test_channels_multi_brand_sequential_merging(self):
-        """Verify that building different brands non-destructively merges into channels.json."""
-        temp_dir = Path(tempfile.mkdtemp())
-        try:
-            import production.ops.artifacts as artifacts_mod
-            orig_dist = artifacts_mod.DIST_DIR
-            artifacts_mod.DIST_DIR = temp_dir
-            channels_file = temp_dir / "channels.json"
-
-            try:
-                # 1. First build Mitsubishi at 1.2.0
-                mitsu_manifest = {
-                    "brand": "mitsubishi",
-                    "firmware_version": "1.2.0",
-                    "home_assistant_ota": {
-                        "filename": "openhvac-mitsubishi-1.2.0.ota.bin",
-                        "size_bytes": 900,
-                        "sha256": "mitsu_sha",
-                    },
-                    "jig_provisioning": {
-                        "flash_layout": [
-                            {
-                                "name": "base_firmware",
-                                "filename": "openhvac-mitsubishi-1.2.0.factory.bin",
-                                "flash_offset": "0x0",
-                                "size_bytes": 1100,
-                                "sha256": "f_mitsu_sha",
-                            },
-                        ],
-                    },
-                }
-                update_distribution_manifests([mitsu_manifest], is_release=True, catalog_path=channels_file)
-
-                # 2. Next build Daikin at 1.0.4
-                daikin_manifest = {
-                    "brand": "daikin",
-                    "firmware_version": "1.0.4",
-                    "home_assistant_ota": {
-                        "filename": "openhvac-daikin-1.0.4.ota.bin",
-                        "size_bytes": 850,
-                        "sha256": "daikin_sha",
-                    },
-                    "jig_provisioning": {
-                        "flash_layout": [
-                            {
-                                "name": "base_firmware",
-                                "filename": "openhvac-daikin-1.0.4.factory.bin",
-                                "flash_offset": "0x0",
-                                "size_bytes": 1050,
-                                "sha256": "f_daikin_sha",
-                            },
-                        ],
-                    },
-                }
-                update_distribution_manifests([daikin_manifest], is_release=True, catalog_path=channels_file)
-
-                # 3. Read back and verify both brands are preserved in channels.json!
-                self.assertTrue(channels_file.exists())
-                updated = json.loads(channels_file.read_text(encoding="utf-8"))
-                brands = updated["brands"]
-                self.assertIn("mitsubishi", brands)
-                self.assertIn("daikin", brands)
-                self.assertEqual(updated["schema_version"], 1)
-
-            finally:
-                artifacts_mod.DIST_DIR = orig_dist
-
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
-
     def test_fleet_wide_major_version_bump(self):
         """Verify fleet-wide major version bump calculations and atomicity."""
         self.assertEqual(bump_version("1.0.0", "major"), "2.0.0")
@@ -290,114 +122,6 @@ class TestIndependentBrandVersioning(unittest.TestCase):
 
         # Verify explicit major version target
         self.assertEqual(bump_version("1.0.0", "2.0.0"), "2.0.0")
-
-    def test_release_archive_creation_and_compression(self):
-        """Verify local release archive creation and zip compression for single-brand release."""
-        temp_dir = tempfile.mkdtemp()
-        try:
-            temp_dist = Path(temp_dir) / "dist"
-            temp_archives = Path(temp_dir) / "archives"
-            temp_dist.mkdir(parents=True)
-            temp_archives.mkdir(parents=True)
-
-            brand_dist = temp_dist / "mitsubishi"
-            brand_dist.mkdir(parents=True)
-            (brand_dist / "openhvac-mitsubishi-rev1_0-1.2.3.factory.bin").write_bytes(b"FACTORY_MOCK_DATA" * 50)
-            (brand_dist / "openhvac-mitsubishi-rev1_0-1.2.3.ota.bin").write_bytes(b"OTA_MOCK_DATA" * 50)
-            (brand_dist / "manifest.json").write_text('{"brand": "mitsubishi"}', encoding="utf-8")
-            (temp_dist / "channels.json").write_text('{"schema_version": 1}', encoding="utf-8")
-
-            import production.ops.artifacts as artifacts_mod
-            orig_dist = artifacts_mod.DIST_DIR
-            artifacts_mod.DIST_DIR = temp_dist
-            try:
-                archive_path = create_release_archive(
-                    version="1.2.3",
-                    brand="mitsubishi",
-                    board="rev1_0",
-                    output_dir=temp_archives,
-                )
-
-                self.assertTrue(archive_path.exists())
-                self.assertEqual(archive_path.name, "openhvac-mitsubishi-v1.2.3.zip")
-                self.assertTrue(zipfile.is_zipfile(archive_path))
-
-                with zipfile.ZipFile(archive_path, "r") as zf:
-                    namelist = zf.namelist()
-                    self.assertIn("mitsubishi/openhvac-mitsubishi-rev1_0-1.2.3.factory.bin", namelist)
-                    self.assertIn("mitsubishi/openhvac-mitsubishi-rev1_0-1.2.3.ota.bin", namelist)
-                    self.assertIn("mitsubishi/manifest.json", namelist)
-                    self.assertIn("channels.json", namelist)
-
-                    # Verify compression ratio (compressed size should be smaller than uncompressed)
-                    info = zf.getinfo("mitsubishi/openhvac-mitsubishi-rev1_0-1.2.3.factory.bin")
-                    self.assertEqual(info.compress_type, zipfile.ZIP_DEFLATED)
-                    self.assertLess(info.compress_size, info.file_size)
-            finally:
-                artifacts_mod.DIST_DIR = orig_dist
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
-
-    def test_release_archive_fleet_creation(self):
-        """Verify local fleet-wide release archive creation and zip compression."""
-        temp_dir = tempfile.mkdtemp()
-        try:
-            temp_dist = Path(temp_dir) / "dist"
-            temp_archives = Path(temp_dir) / "archives"
-            temp_dist.mkdir(parents=True)
-            temp_archives.mkdir(parents=True)
-
-            for b in ("mitsubishi", "daikin"):
-                b_dir = temp_dist / b
-                b_dir.mkdir(parents=True)
-                (b_dir / f"openhvac-{b}-rev1_0-2.0.0.ota.bin").write_bytes(b"OTA_BINARY" * 40)
-                (b_dir / "manifest.json").write_text(f'{{"brand": "{b}"}}', encoding="utf-8")
-            (temp_dist / "channels.json").write_text('{"schema_version": 1}', encoding="utf-8")
-
-            import production.ops.artifacts as artifacts_mod
-            orig_dist = artifacts_mod.DIST_DIR
-            artifacts_mod.DIST_DIR = temp_dist
-            try:
-                archive_path = create_release_archive(
-                    version="2.0.0",
-                    brand="all",
-                    output_dir=temp_archives,
-                )
-
-                self.assertTrue(archive_path.exists())
-                self.assertEqual(archive_path.name, "openhvac-fleet-v2.0.0.zip")
-                self.assertTrue(zipfile.is_zipfile(archive_path))
-
-                with zipfile.ZipFile(archive_path, "r") as zf:
-                    namelist = zf.namelist()
-                    self.assertIn("mitsubishi/openhvac-mitsubishi-rev1_0-2.0.0.ota.bin", namelist)
-                    self.assertIn("daikin/openhvac-daikin-rev1_0-2.0.0.ota.bin", namelist)
-                    self.assertIn("channels.json", namelist)
-            finally:
-                artifacts_mod.DIST_DIR = orig_dist
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
-
-    def test_ensure_archive_gitignored(self):
-        """Verify ensure_archive_gitignored idempotently adds archives/ and zip patterns to .gitignore."""
-        temp_dir = tempfile.mkdtemp()
-        try:
-            git_ignore = Path(temp_dir) / ".gitignore"
-            git_ignore.write_text(".build/\ndist/\n", encoding="utf-8")
-
-            ensure_archive_gitignored(Path(temp_dir))
-            content = git_ignore.read_text(encoding="utf-8")
-            self.assertIn("archives/", content)
-            self.assertIn("*.zip", content)
-            self.assertIn("*.tar.gz", content)
-
-            # Re-running must be idempotent and not duplicate
-            ensure_archive_gitignored(Path(temp_dir))
-            content_after = git_ignore.read_text(encoding="utf-8")
-            self.assertEqual(content.count("archives/"), 1)
-            self.assertEqual(content_after.count("archives/"), 1)
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

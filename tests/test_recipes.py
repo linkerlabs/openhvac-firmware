@@ -6,7 +6,6 @@ import unittest
 from pathlib import Path
 
 from toolchain.boards import parse_yaml_subset
-from toolchain.channels import generate_channels_manifest
 from toolchain.recipes import (
     RecipeError,
     load_brand_recipes,
@@ -188,37 +187,6 @@ class TestUartBase(RecipeTestBase):
 
         for brand in get_available_brands():
             self.assertIn("baud", load_brand_uart_base(brand))
-
-
-class TestChannelsRecipes(RecipeTestBase):
-    def test_uart_and_recipes_for_every_brand_and_merge(self):
-        from toolchain.brands import get_available_brands
-
-        self.write_recipe("hisense", "AS-1.yaml", VALID_RECIPE)
-        out = self.root / "channels.json"
-        manifest = generate_channels_manifest(output_path=out, recipes_dir=self.recipes_dir)
-        brands = get_available_brands()
-        self.assertEqual(sorted(manifest["brands"]), sorted(brands))
-        for brand in brands:
-            entry = manifest["brands"][brand]
-            self.assertEqual(set(entry["uart"]), {"baud", "parity", "stop_bits", "inv_rx", "inv_tx"})
-            self.assertIsInstance(entry["recipes"], list)
-        self.assertEqual(manifest["schema_version"], 1)
-        self.assertEqual([r["id"] for r in manifest["brands"]["hisense"]["recipes"]], ["AS-12UW4RYDTV02"])
-        self.assertEqual(manifest["brands"]["mitsubishi"]["recipes"], [])
-
-        # Seed an unrelated release, then change one brand's recipes: others stay untouched
-        doc = json.loads(out.read_text(encoding="utf-8"))
-        before_mitsu = doc["brands"]["mitsubishi"]
-        (self.recipes_dir / "hisense" / "AS-1.yaml").unlink()
-        again = generate_channels_manifest(output_path=out, recipes_dir=self.recipes_dir)
-        self.assertEqual(again["brands"]["hisense"]["recipes"], [])
-        self.assertEqual(again["brands"]["mitsubishi"], before_mitsu)
-
-    def test_invalid_recipe_fails_generation(self):
-        self.write_recipe("hisense", "BAD.yaml", "models:\n  - X\nuart:\n  baud: 1\nverified: true\n")
-        with self.assertRaises(RecipeError):
-            generate_channels_manifest(output_path=self.root / "c.json", recipes_dir=self.recipes_dir)
 
 
 if __name__ == "__main__":

@@ -53,6 +53,8 @@ from toolchain.config import (
 )
 from toolchain.docker_runner import (
     check_docker_environment,
+    clear_ccache,
+    get_ccache_stats,
     run_esphome_in_docker,
 )
 from toolchain.execution import (
@@ -129,6 +131,10 @@ Examples:
   python build.py --size                    # Inspect memory layout for all built brands
   python build.py --list                    # List available brands and boards
   python build.py --clean                   # Clean temporary build files
+  python build.py --ide                     # Configure VS Code / clangd for C++ development
+  python build.py --ccache                  # Show compiler cache statistics
+  python build.py --sniff 192.168.1.50      # Stream live diagnostics and HVAC bus frames from a device
+  python build.py --compat MSZ-GL12         # Check whether your AC model is supported
         """,
     )
 
@@ -184,6 +190,39 @@ Examples:
         help="Run the automated test suite (Python toolchain + Host-Native C++ SIL).",
     )
 
+    parser.add_argument(
+        "--ide",
+        action="store_true",
+        help="Configure the host IDE (VS Code / clangd): sync toolchain headers from Docker and generate compile_flags.txt.",
+    )
+    parser.add_argument(
+        "--ccache",
+        action="store_true",
+        help="Show statistics of the persistent compiler cache (Docker).",
+    )
+    parser.add_argument(
+        "--ccache-clear",
+        action="store_true",
+        help="Clear the persistent compiler cache and reset its statistics.",
+    )
+    parser.add_argument(
+        "--sniff",
+        nargs="?",
+        const="auto",
+        metavar="IP[:PORT]",
+        help="Connect to a device's diagnostic port (default 8888) and stream live logs and HVAC bus frames.",
+    )
+    parser.add_argument(
+        "--no-keepalive",
+        action="store_true",
+        help="With --sniff: do not send keep-alive heartbeats (the device closes the session after about 10 s).",
+    )
+    parser.add_argument(
+        "--compat",
+        metavar="MODEL",
+        help="Look up an AC model or series in the compatibility database (e.g. MSZ-GL12).",
+    )
+
     args = parser.parse_args()
 
     # Open-Source edition builds are strictly and automatically community builds
@@ -217,6 +256,34 @@ Examples:
     if args.clean:
         clean_build_artifacts()
         return 0
+
+    if args.ide:
+        from toolchain.ide_setup import setup_ide_environment
+        return setup_ide_environment(tag=args.tag)
+
+    if args.ccache_clear:
+        check_docker_environment(args.tag)
+        log_info("Clearing persistent ccache compiler cache...")
+        if clear_ccache(args.tag):
+            log_success("ccache cache cleared and statistics zeroed.")
+            return 0
+        log_error("Failed to clear ccache.")
+        return 1
+
+    if args.ccache:
+        check_docker_environment(args.tag)
+        print(f"\n{Colors.BOLD}Compiler Cache (ccache) Statistics:{Colors.RESET}")
+        print(get_ccache_stats(args.tag))
+        print()
+        return 0
+
+    if args.sniff:
+        from toolchain.sniffer import run_bus_sniffer
+        return run_bus_sniffer(target=args.sniff, keep_alive=not args.no_keepalive)
+
+    if args.compat:
+        from toolchain.compatibility import search_compatibility
+        return search_compatibility(args.compat)
 
     if args.inspect:
         target_path = Path(args.inspect)
