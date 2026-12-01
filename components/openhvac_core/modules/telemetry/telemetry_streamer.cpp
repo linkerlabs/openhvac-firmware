@@ -91,7 +91,7 @@ void TelemetryStreamer::emit_coalesced_frame(void *self, uint32_t timestamp_ms, 
 
 void TelemetryStreamer::deliver_bus_frame(uint32_t timestamp_ms, const char *direction, const uint8_t *data, size_t len) {
 
-  // 1. Record raw frame into 35s cold-boot capture if active
+  // 1. Record raw frame into the boot capture while it is still open (until its memory or time limit, see flight_log::)
   if (!this->flight_log_.is_boot_frozen()) {
     this->flight_log_.record_frame(timestamp_ms, direction, data, len);
   }
@@ -199,7 +199,7 @@ void TelemetryStreamer::loop() {
 }
 
 void TelemetryStreamer::on_health(uint32_t now, const SystemHealthTelemetry &health) {
-  // Record stripped minimal single-line telemetry into the 35s boot capture
+  // Record stripped minimal single-line telemetry into the boot capture (while it is still open)
   if (!this->flight_log_.is_boot_frozen()) {
     char hbuf[256];
     BootBanner::format_compact_health(health, hbuf, sizeof(hbuf));

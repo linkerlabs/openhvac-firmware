@@ -25,7 +25,8 @@ inline bool is_preformatted_log_line(const char *message, size_t len) {
 
 #if OPENHVAC_ENABLE_FLIGHT_LOG
 
-// Zone 1: Frozen Boot Capture (Captured during 35s cold boot window)
+// Zone 1: Frozen Boot Capture. Filled after boot until the memory limit (BOOT_LOG_BUFFER_SIZE) or the time limit
+// (BOOT_FREEZE_TIME_MS) is reached, whichever comes first, then frozen and read-only (see openhvac_config.h, flight_log::).
 struct BootLogZone {
   char buffer[flight_log::BOOT_LOG_BUFFER_SIZE]{0};
   size_t len{0};

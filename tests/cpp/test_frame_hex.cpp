@@ -267,19 +267,21 @@ TEST_CASE(boot_capture_repeat_counter_saturates_instead_of_growing_the_line) {
   CHECK(dump.find("=prev x10000") == std::string::npos);  // never beyond 9999
 }
 
-TEST_CASE(boot_capture_fits_a_30_second_poll_cycle_with_room_to_spare) {
+TEST_CASE(boot_capture_covers_the_whole_time_window_with_room_to_spare) {
   // The field case: a 21-byte TX poll and the 160-byte RX status frame every 2 s. With the spaced format this sealed the 8 KB
-  // capture after about 25 s; compact + collapsed it stays far below the budget for the whole 35 s window.
+  // capture after about 25 s; compact + collapsed it stays far below the memory limit for the whole time window
+  // (flight_log::BOOT_FREEZE_TIME_MS), so the TIME limit is the one that freezes the capture, not the memory.
   FlightLogBuffer log;
   const std::vector<uint8_t> tx = {0xF4, 0xF5, 0x00, 0x40, 0x0C, 0x00, 0x00, 0x01, 0x01, 0xFE, 0x01,
                                    0x00, 0x00, 0x66, 0x00, 0x00, 0x00, 0x01, 0xB3, 0xF4, 0xFB};
   const std::vector<uint8_t> rx = rx_status_frame();
-  for (uint32_t t = 2000; t < 35000; t += 2000) {
+  for (uint32_t t = 2000; t < flight_log::BOOT_FREEZE_TIME_MS; t += 2000) {
     log.record_frame(t, "TX ->", tx.data(), tx.size());
     log.record_frame(t + 220, "RX <-", rx.data(), rx.size());
   }
   CHECK_FALSE(log.is_boot_frozen());
-  CHECK(log.get_boot_bytes_used() < 1500u);  // about 1.3 KB for 16 cycles; the spaced format needed 595 bytes per cycle (9.5 KB)
+  // about 4.4 KB for 59 cycles (two whole frames, then about 73 bytes per cycle); the spaced format needs 595 bytes per cycle
+  CHECK(log.get_boot_bytes_used() < flight_log::BOOT_LOG_BUFFER_SIZE / 2 + 1024);
   const std::string dump = dump_of(log);
   CHECK(dump.find("CAPACITY REACHED") == std::string::npos);
 }

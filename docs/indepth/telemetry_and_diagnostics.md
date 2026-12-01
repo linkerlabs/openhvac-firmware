@@ -198,7 +198,9 @@ Payloads are clamped to `MAX_FRAME_PAYLOAD` (256 B) on both the held and live pa
 (`FRAME_LINE_MAX` = 811 B) can never overflow.
 
 **Boot capture.** `FlightLogBuffer` holds one zone: 8 KB (`flight_log::BOOT_LOG_BUFFER_SIZE`) of log records and
-frames recorded before `BOOT_FREEZE_TIME_MS` (35 s, long enough to include the 30 s OTA seal). After that it is
+frames recorded until the first of two limits: the memory limit (the 8 KB, with the `[BOOT LOG SEALED: CAPACITY REACHED]` banner) or the
+time limit `BOOT_FREEZE_TIME_MS` (120 s after boot: the cold boot, the handshake, the first polls and the 30 s OTA seal fit with room to
+spare, and a quiet unit does not keep a "boot" capture open for hours). After that it is
 frozen and read-only. It is appended to from the main loop only.
 
 **Compact frames (boot capture only).** The spaced format (3 characters per byte) sealed the 8 KB capture after about 25 s on a unit that
@@ -206,7 +208,8 @@ polls every 2 s (a 21-byte TX poll plus a 160-byte status frame that is 126 zero
 two uppercase hex digits per byte with no separator, and a run of 4 or more equal bytes as `XXxN` (`00x83`), a run token being separated from
 its neighbours by one space (`F4F50140970100FE 01x4 006600010100201A121180800001A1 00x11 05 00x5 ...`). A frame whose bytes AND real length equal
 the previous frame in the same direction is stored as `=prev xN` (N = consecutive occurrences, saturating at 9999), so the lines stay
-chronological. One poll cycle drops from 595 to about 73 characters: the 8 KB lasts several minutes, far beyond the 35 s freeze window.
+chronological. One poll cycle drops from 595 to about 73 characters: the 8 KB lasts about 2 minutes at a 2 s poll, so the 120 s time limit normally freezes the capture before the memory does
+(a chattier unit seals on memory earlier, which is the intended fallback).
 The live console log (`log_uart_frame`) and the TCP stream keep the plain spaced format; the lines still contain the `TX ->` / `RX <-`
 markers (`toolchain/sniffer.py` and the HA terminal filter match only those). Cost: `FrameMemo` x2 = about 530 B of RAM in the
 `FlightLogBuffer` member; the formatter (`frame_hex::format_compact`) is pure, allocation-free and uses no snprintf. With `OPENHVAC_ENABLE_FLIGHT_LOG=0` the buffer
@@ -439,7 +442,7 @@ nc <device-ip> 8888        # connect; type q or Ctrl+C to disconnect
 - **Boot zone is RAM-only.** A crash loses the capture. Moving it to RTC slow memory would survive warm resets, at
   the cost of a validity/CRC header and a smaller buffer.
 - **Float timestamps in `FlightLogBuffer`.** Boot-capture lines still format `timestamp_ms / 1000.0f`; harmless
-  inside the 35 s window but inconsistent with the live frame formatter.
+  inside the 120 s window but inconsistent with the live frame formatter.
 - **`BootBanner` is reached through a lambda** from `TelemetryStreamer::on_diag_connect`. A tiny `IBannerSource`
   interface would remove the dependency on `OpenHVACCore` from the telemetry directory.
 - **Test seam.** Behavior is covered by `tests/cpp/test_diag_orchestrator.cpp` through the mock in

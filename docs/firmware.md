@@ -93,7 +93,7 @@ The `openhvac_core` C++ component runs as an active supervisor (`setup_priority:
 - Details: [`indepth/hvac_bus_monitor_and_recipes.md`](indepth/hvac_bus_monitor_and_recipes.md), [`indepth/uart_sandbox.md`](indepth/uart_sandbox.md).
 
 ### 3.4 Boot Log Capture & Diagnostic Stream
-- **Boot capture:** an 8 KB statically allocated buffer records log lines and bus frames during the first 35 s, then freezes.
+- **Boot capture:** an 8 KB statically allocated buffer records log lines and bus frames until its memory limit (8 KB) or its time limit (120 s after boot), whichever comes first, then freezes.
 - **Diagnostic stream (TCP 8888):** on connect the client receives the boot banner, the replayed boot capture (paced, never blocking the loop), any frames held during the replay, then live frames and logs. A 10 s inactivity watchdog closes idle sessions.
 - Details: [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md).
 

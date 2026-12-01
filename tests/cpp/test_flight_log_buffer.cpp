@@ -21,18 +21,18 @@ TEST_CASE(flight_log_initial_state) {
 TEST_CASE(flight_log_boot_freeze_on_timestamp) {
   FlightLogBuffer log;
 
-  // Cold boot window: timestamp 5s (< 35s)
+  // Cold boot window: timestamp 5 s (well below BOOT_FREEZE_TIME_MS)
   log.record(5000, "UART", "Initial sync byte 0xFC received", 32);
   CHECK(log.get_boot_bytes_used() > 0u);
   CHECK_FALSE(log.is_boot_frozen());
 
   size_t boot_len_at_5s = log.get_boot_bytes_used();
 
-  // At 35s: freeze threshold reached
-  log.record(35000, "WIFI", "Associated to AP successfully", 30);
+  // At the time limit: freeze threshold reached
+  log.record(flight_log::BOOT_FREEZE_TIME_MS, "WIFI", "Associated to AP successfully", 30);
   CHECK(log.is_boot_frozen());
 
-  // After 35s: subsequent records do NOT alter frozen boot zone
+  // After the time limit: subsequent records do NOT alter frozen boot zone
   size_t frozen_boot_len = log.get_boot_bytes_used();
   CHECK(frozen_boot_len >= boot_len_at_5s);
 
@@ -189,12 +189,12 @@ TEST_CASE(flight_log_record_bus_frame_clamps_above_256_bytes) {
   CHECK_EQ(eol - hex_start, 256u * 2u);                 // 300 bytes in, 256 shown
 }
 
-TEST_CASE(flight_log_record_bus_frame_freeze_after_35s) {
+TEST_CASE(flight_log_record_bus_frame_freeze_after_the_time_limit) {
   FlightLogBuffer log;
   uint8_t data[] = {0x01, 0x02, 0x03};
 
-  // Frame recorded after 35s must trigger freeze and not be recorded
-  log.record_frame(36000, "TX ->", data, sizeof(data));
+  // A frame recorded after the time limit must trigger the freeze and not be recorded
+  log.record_frame(flight_log::BOOT_FREEZE_TIME_MS + 1000, "TX ->", data, sizeof(data));
   CHECK(log.is_boot_frozen());
   CHECK_EQ(log.get_boot_bytes_used(), 0u);
 }

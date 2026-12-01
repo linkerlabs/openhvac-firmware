@@ -120,8 +120,18 @@ static constexpr size_t HW_BATCH_STR_LEN = 16;
 
 namespace flight_log {
 #if OPENHVAC_ENABLE_FLIGHT_LOG
-static constexpr size_t BOOT_LOG_BUFFER_SIZE    = 8192;   // 8KB frozen initial boot capture (first 35s)
-static constexpr uint32_t BOOT_FREEZE_TIME_MS   = 35000;  // 35s cold boot grace before freezing boot log (catches 30s OTA seal)
+// Boot capture (FlightLogBuffer): ONE static buffer that is filled once after boot and then frozen, read-only, for the rest of the
+// uptime. It freezes at whichever of two limits comes FIRST:
+//   1. memory: BOOT_LOG_BUFFER_SIZE bytes. A record that would not fit (with the seal banner) is cut and
+//      "[BOOT LOG SEALED: CAPACITY REACHED]" is appended.
+//   2. time:   BOOT_FREEZE_TIME_MS after boot, so a quiet unit does not keep a "boot" capture open for hours (it would fill with stale,
+//      unrelated lines) and every diagnostic client replays a bounded window that is comparable from boot to boot.
+// Sizing: bus frames are stored compactly (frame_hex.h) and an identical repeat is one short "=prev xN" line, so a unit polling
+// every 2 s writes about 50 bytes per second after the first seconds (frames plus the 10 s health lines): 8 KB lasts about 2 minutes.
+// 120 s therefore covers the cold boot, the handshake, the first polls and the 30 s OTA commit (flash_stability_sealed) with room
+// to spare. A chattier unit (many log lines) hits the memory limit first and seals earlier; that is the intended fallback.
+static constexpr size_t BOOT_LOG_BUFFER_SIZE    = 8192;    // memory limit of the boot capture (static, 8 KB)
+static constexpr uint32_t BOOT_FREEZE_TIME_MS   = 120000;  // time limit of the boot capture (120 s after boot)
 #else
 static constexpr size_t BOOT_LOG_BUFFER_SIZE    = 0;
 static constexpr uint32_t BOOT_FREEZE_TIME_MS   = 0;

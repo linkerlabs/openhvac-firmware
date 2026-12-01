@@ -53,7 +53,8 @@ void FlightLogBuffer::record(uint32_t timestamp_ms, const char *tag, const char 
     return;
   }
 
-  // Freeze boot zone once cold boot window expires
+  // Time limit of the boot capture: freeze once BOOT_FREEZE_TIME_MS after boot has passed. (The other limit, memory, freezes the
+  // zone inside BootLogZone::append.) Whichever comes first wins; both are permanent.
   if (timestamp_ms >= flight_log::BOOT_FREEZE_TIME_MS) {
     this->boot_zone_.frozen = true;
     return;
@@ -115,7 +116,7 @@ void FlightLogBuffer::record_frame(uint32_t timestamp_ms, const char *direction,
     return;
   }
 
-  // Freeze boot zone once cold boot window expires
+  // Same two limits as record(): time (BOOT_FREEZE_TIME_MS) here, memory in BootLogZone::append; whichever comes first freezes.
   if (timestamp_ms >= flight_log::BOOT_FREEZE_TIME_MS) {
     this->boot_zone_.frozen = true;
     return;
