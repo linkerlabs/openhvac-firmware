@@ -37,7 +37,7 @@ Rules that follow from the layout:
 | Store | Contents | Written by | Survives |
 | :--- | :--- | :--- | :--- |
 | **eFuse `BLK3`** (12 bytes) | `SiliconIdentity` (revision, variant, build week, CRC-16) | Factory, once, off-device | Everything (OTP) |
-| **`factory_data` partition** (96 B in 4 KB) | `OpenHVACFactoryV1Block` identity and flags | `production/ops/factory_data_generator.py`, flashed at `0x3FF000` | Updates, resets, NVS erase |
+| **`factory_data` partition** (96 B in 4 KB) | `OpenHVACFactoryV1Block` identity and flags | `openhvac-production: openhvac_production/factory_data_generator.py`, flashed at `0x3FF000` | Updates, resets, NVS erase |
 | **NVS `hvac_cfg` / `recipe`** (32 B blob) | Active HVAC protocol recipe | `HvacConfigManager::save()` on an explicit reconfigure only | Updates and resets; erased by `reset_defaults()` |
 | **NVS (ESPHome)** | Wi-Fi, preferences, entity state | ESPHome | Updates and resets |
 | **`otadata`** | Boot slot and image state | ESP-IDF on swap, commit and rollback | Everything |
@@ -72,7 +72,7 @@ Layout (little endian, 96 bytes, padded with `0xFF` to the 4 KB sector):
 Producing and flashing it:
 
 ```bash
-python production/build_production.py --factory-data rev1_0
+python build_production.py --factory-data rev1_0   # in openhvac-production
 esptool.py write_flash 0x3ff000 dist/openhvac-rev1_0.factory_data.bin
 ```
 
@@ -101,14 +101,14 @@ Home Assistant services that change it (`yaml/services/common.yaml`): `apply_hva
 | `manifest.json` | n/a | Brand, version, embedded descriptor (offset, git commit, official flag, ELF SHA), memory analysis, partition list |
 | `memory_map.txt`, `SHA256SUMS.txt` | n/a | Size report and checksums |
 
-`production/docs/manufacturing.md` describes the factory flow; versioning and channels are in
-`production/docs/versioning_and_pipeline_architecture.md`.
+`docs/manufacturing.md` in the `openhvac-production` repository describes the factory flow; versioning and channels are in
+`docs/versioning_and_pipeline_architecture.md` there.
 
 ---
 
 ## 6. Known Gaps & Cleanups
 
-- **Legacy `--nvs` generator.** `production/ops/nvs_generator.py` still builds a hardware-identity NVS binary, but the firmware
+- **Legacy `--nvs` generator.** `openhvac-production: openhvac_production/nvs_generator.py` still builds a hardware-identity NVS binary, but the firmware
   reads identity only from eFuse and the `factory_data` partition (the only NVS namespace it opens is `hvac_cfg`).
   Confirm whether the jig still uses it; if not, remove it and its docs.
 - **`reserved` partition (60 KB) is unused.** Either document an intended use or reclaim it for a larger NVS or slot.

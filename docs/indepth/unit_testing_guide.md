@@ -15,7 +15,7 @@ image, a socket whose send window is full). So behavior is split into:
 - a **thin imperative shell** that calls ESP-IDF and does I/O (`esp_ota_*`, sockets, GPIO).
 
 Tests drive the core on the development machine in well under a second. Hardware is reserved for what only hardware
-can show (timing, RF, real flash), using the bench procedures in `production/docs/`.
+can show (timing, RF, real flash), using the bench procedures in the `openhvac-production` repository (`docs/`).
 
 ### Rules of thumb
 
@@ -61,7 +61,7 @@ machines without a compiler still work.
 ## 3. Running
 
 ```bash
-python production/build_production.py --test     # Python tests, then the C++ suite (Docker if no local compiler)
+python build.py --test     # Python tests, then the C++ suite (Docker if no local compiler)
 python -m unittest discover tests                # Python tests only
 python -m toolchain.test_runner_cpp              # C++ tests only
 ```
@@ -94,7 +94,7 @@ shows, re-run the C++ step directly to see the assertion text.
 
 2. **Register the files in `toolchain/test_runner_cpp.py` (`get_test_sources`)**: add the test file *and* every production `.cpp` it needs.
    The list is explicit; a new file that is not listed is silently not built.
-3. Run `python production/build_production.py --test`.
+3. Run `python build.py --test`.
 4. If the production code needs a socket, flash or kernel call, extend a stub in `tests/cpp/stubs/` (see
    `diag_server_mock.h` for scripted behavior: partial accepts, a full window, a fatal error, byte and watchdog counters)
    rather than adding hooks to the production class.
@@ -118,8 +118,8 @@ shows, re-run the C++ step directly to see the assertion text.
 | Pure logic and math | qualification gates, divider math, tag filter, JSON writer | host C++ tests (fast, exhaustive) |
 | Stateful modules with injected I/O | `DiagOrchestrator`, `EventDispatcher`, `BusMonitor` FSM | host C++ tests with mocks |
 | Toolchain and release logic | composer, versioning, manifests, factory data bytes | Python unit tests |
-| Compile and link correctness | ESP-IDF build, `--wrap` symbols, `static_assert`s, macro collisions | `production/build_production.py --brand mitsubishi` (Docker build) |
-| Physical behavior | RF dip, UART levels, real OTA rollback timing | bench: [`production/docs/rogue_firmware_and_ota_rollback_testing.md`](../../production/docs/rogue_firmware_and_ota_rollback_testing.md) |
+| Compile and link correctness | ESP-IDF build, `--wrap` symbols, `static_assert`s, macro collisions | `python build.py --brand mitsubishi` (Docker build) |
+| Physical behavior | RF dip, UART levels, real OTA rollback timing | bench: `docs/rogue_firmware_and_ota_rollback_testing.md` in `openhvac-production` |
 
 The ESP build matters even for host-tested code: it caught a macro collision (`HEX`) that no host test could, so run it
 before reporting a change as done.

@@ -62,8 +62,6 @@ jobs:
 
       - name: Determine Release Tag
         id: get_tag
-        env:
-          PYTHONPATH: production
         run: |
           if [ -n "${{ inputs.release_tag }}" ]; then
             TAG="${{ inputs.release_tag }}"

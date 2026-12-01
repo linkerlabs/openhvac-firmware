@@ -238,8 +238,8 @@ Each case installs one fault image of Mitsubishi by a normal direct OTA push on 
 the board survives it. Build and files:
 
 ```
-python production/build_production.py -b mitsubishi -y --allow-dirty      # the normal baseline image (dist/mitsubishi/)
-python production/build_production.py --build-rogue-suite -b mitsubishi    # all six fault images (add --fault <profile> for one)
+python build_production.py -b mitsubishi -y --allow-dirty      # the normal baseline image (dist/mitsubishi/)
+python build_production.py --build-rogue-suite -b mitsubishi    # all six fault images (add --fault <profile> for one)
 dist/mitsubishi/test_suite/openhvac-mitsubishi-<version>-fault_<profile>.ota.bin   (no board in the name)
 dist/mitsubishi/test_suite/manifest.json     per image: profile, file, sha256, firmware_version, git_commit, short_sha,
                                              expected_end_token, expected_reason, expected_outcome, max_duration_s

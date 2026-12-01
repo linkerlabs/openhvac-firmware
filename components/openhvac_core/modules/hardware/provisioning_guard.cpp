@@ -63,7 +63,7 @@ void ProvisioningGuard::halt_if_unprovisioned(bool is_provisioned, int status_le
 "\n"
 " ACTION REQUIRED:\n"
 "   Flash the factory_data partition before booting:\n"
-"   python production/build_production.py --factory-data rev1_0\n"
+"   python build_production.py --factory-data rev1_0 (openhvac-production)\n"
 "   esptool.py write_flash 0x3ff000 dist/openhvac-rev1_0.factory_data.bin\n"
 "======================================================================\n\n", stdout);
   fflush(stdout);

@@ -17,7 +17,7 @@
 | **Adding an HVAC brand** | [`adding-brands.md`](adding-brands.md) → [`indepth/uart_sandbox.md`](indepth/uart_sandbox.md) → [`indepth/hvac_bus_monitor_and_recipes.md`](indepth/hvac_bus_monitor_and_recipes.md) → [`compatibility-matrix.md`](compatibility-matrix.md) |
 | **Integrating Home Assistant** | [`indepth/ha_interface_reference.md`](indepth/ha_interface_reference.md) → [`indepth/events_and_status_led.md`](indepth/events_and_status_led.md) → [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) |
 | **Debugging a device** | [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) (TCP 8888 stream) → [`indepth/system_lifecycle_and_ota.md`](indepth/system_lifecycle_and_ota.md) (boots, rollbacks) → [`indepth/power_monitoring.md`](indepth/power_monitoring.md) |
-| **Manufacturing / releasing** | [`../production/README.md`](../production/README.md) → [`../production/docs/manufacturing.md`](../production/docs/manufacturing.md) → [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md) → [`versioning-philosophy.md`](versioning-philosophy.md) |
+| **Manufacturing / releasing** | `README.md` → `docs/manufacturing.md` in the private `openhvac-production` repository → [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md) → [`versioning-philosophy.md`](versioning-philosophy.md) |
 | **Building a DIY unit** | [`diy-guide.md`](diy-guide.md) → [`hardware.md`](hardware.md) |
 | **Auditing quality** | [`indepth/architecture_audit_status.md`](indepth/architecture_audit_status.md) → [`indepth/test_coverage_matrix.md`](indepth/test_coverage_matrix.md) |
 
@@ -64,11 +64,11 @@
 | D1 | [`adding-brands.md`](adding-brands.md) | Creating a brand YAML |
 | D2 | [`compatibility-matrix.md`](compatibility-matrix.md), `compatibility.json` | Supported units and wiring tiers |
 | D3 | [`versioning-philosophy.md`](versioning-philosophy.md) | SemVer for firmware vs hardware, scoped brand tags |
-| D4 | [`../production/README.md`](../production/README.md) | Factory, jig and release CLI |
-| D5 | [`../production/docs/manufacturing.md`](../production/docs/manufacturing.md) | Artifact structure, inspection, flashing |
-| D6 | [`../production/docs/versioning_and_pipeline_architecture.md`](../production/docs/versioning_and_pipeline_architecture.md) | Release pipeline, channels, board revision handling |
-| D7 | [`../production/docs/home_assistant_ota_triage.md`](../production/docs/home_assistant_ota_triage.md) | How Home Assistant update entities choose a binary |
-| D8 | [`../production/docs/rogue_firmware_and_ota_rollback_testing.md`](../production/docs/rogue_firmware_and_ota_rollback_testing.md) | Bench matrix of fault profiles for rollback validation |
+| D4 | `openhvac-production/README.md` | Factory, jig and release CLI |
+| D5 | `openhvac-production/docs/manufacturing.md` | Artifact structure, inspection, flashing |
+| D6 | `openhvac-production/docs/versioning_and_pipeline_architecture.md` | Release pipeline, channels, board revision handling |
+| D7 | `openhvac-production/docs/home_assistant_ota_triage.md` | How Home Assistant update entities choose a binary |
+| D8 | `openhvac-production/docs/rogue_firmware_and_ota_rollback_testing.md` | Bench matrix of fault profiles for rollback validation |
 | D9 | [`diy-guide.md`](diy-guide.md) | Building a unit on a dev board |
 
 ### Part E: Reference Material
@@ -112,8 +112,8 @@ How completely each area of the repository is documented, and what to write next
 | Testing method and current coverage | C3, C4 | **Complete** |
 | Known issues and decisions | C5 | **Complete** (kept current by process, see §5) |
 | Fault-injection profiles | B3 §5, D8 | Partial: the profiles are listed; there is no per-profile expected-outcome table in the specs |
-| Toolchain internals (`toolchain/`: composer, boards, channels, docker runner, memory analyzer, binary inspector, build lock, git tracker) | `development.md`, D4-D6 | **Gap:** no module-level spec; behavior is described only through CLI usage |
-| Release tooling (`production/ops/`: release, sync_ha, git_sync, github_client, binary_splicer, sniffer, bench drivers) | D4-D8 | Partial: workflows documented, per-tool contracts are not |
+| Toolchain internals (`toolchain/`: composer, boards, docker runner, memory analyzer, binary inspector, build lock, git tracker) | `development.md`, D4-D6 | **Gap:** no module-level spec; behavior is described only through CLI usage |
+| Release tooling (`openhvac-production`, `openhvac_production/`: release, sync_ha, git_sync, github_client, binary_splicer, sniffer, bench drivers) | D4-D8 | Partial: workflows documented, per-tool contracts are not |
 | Console output reference (boot banner layout, health block fields, `[OPENHVAC:...]` markers) | B6 (mechanics only) | **Gap:** no field-by-field reference; the banner is read from code |
 | Security model (identity signature, OTA trust and brand lineage, portal credentials, diagnostic port exposure) | scattered findings F-01, F-08, F-21 | **Gap:** needs one `security_model.md`; TCP 8888 is unauthenticated and plain text by design |
 | Consolidated resource budget (flash, DRAM, IRAM, stack per task, per-module RAM) | §4 of each spec, audit baseline | **Gap:** no single table to review against before adding features |
@@ -137,7 +137,7 @@ Recommended next documents, in order of value: **security model**, **console out
 5. **No plans in the spec set.** A plan or audit becomes a register entry or a spec section; once done it is deleted. Superseded
    documents (the old hardening plan, two unit-test audits, the boundary audit and the readiness report) were removed on 2026-11-26 after
    their findings were re-checked and folded into C5.
-6. **Verify before publishing:** run `python production/build_production.py --test` and the Docker build of the Mitsubishi target.
+6. **Verify before publishing:** run `python build.py --test` and the Docker build of the Mitsubishi target.
 
 ---
 

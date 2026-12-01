@@ -47,7 +47,7 @@ OpenHVAC implements a segregated networking model separating consumer control, a
 | Protocol | Port | Transport | Purpose & Mechanics |
 | :--- | :--- | :--- | :--- |
 | **ESPHome Native API** | `6053` | TCP | **Primary Home Assistant Control Plane**. Encrypted/authenticated binary stream. Handles real-time climate telemetry, sensor states, dynamic configuration services, and commands with sub-second response times. |
-| **Diagnostic Sniffer** | `8888` | TCP | **Out-of-Band Bus Telemetry (`openhvac.diag_tcp`)**. Raw ASCII/hex telemetry socket. Used by developers and factory tools (`build_production.py --sniff`) for non-intrusive live bus packet sniffing, health telemetry, and flight log dumps. Governed by a **10-second inactivity watchdog**. |
+| **Diagnostic Sniffer** | `8888` | TCP | **Out-of-Band Bus Telemetry (`openhvac.diag_tcp`)**. Raw ASCII/hex telemetry socket. Used by developers and factory tools (`build.py --sniff`) for non-intrusive live bus packet sniffing, health telemetry, and flight log dumps. Governed by a **10-second inactivity watchdog**. |
 | **ESPHome OTA v2** | `3232` | TCP | **Authenticated Firmware Updates**. Dual-slot A/B OTA updater protocol. Handles block-by-block writes to the standby partition (`ota_0` / `ota_1`) with CRC validation and rollback protection. |
 | **Web Server** | `80` | TCP | **Embedded HTTP Engine & Provisioning UI**. Serves the local web interface for standalone diagnostics, manual Wi-Fi credential entry, and browser-based `.ota.bin` uploads. |
 | **Captive Portal DNS** | `53` | UDP | **Wi-Fi Onboarding DNS Redirect**. In SoftAP fallback mode (`<Brand> Setup`), intercepts DNS requests and resolves all domain queries to the ESP32 AP gateway (`192.168.4.1`). |
@@ -132,7 +132,7 @@ The default commercial reference hardware (`rev1_0`) isolates the ESP32 from hig
 ## 5. Toolchain, Build Pipeline & Dual-Slot Partitions
 
 ### 5.1 Zero-Dependency Python Toolchain
-All build and release utilities (`build.py`, `toolchain/composer.py`, `production/build_production.py`) depend strictly on the **Python standard library**. No virtual environment or external `pip` packages are required.
+All build and release utilities (`build.py`, `toolchain/composer.py`) depend strictly on the **Python standard library**. No virtual environment or external `pip` packages are required.
 
 ### 5.2 Deterministic Caching
 - Builds execute in a containerized environment using `ghcr.io/esphome/esphome:stable` backed by a Docker cache volume (`openhvac_cache:/cache`).
@@ -156,7 +156,7 @@ See [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md).
 Connect to the device's diagnostic server using the production CLI or raw socket:
 ```bash
 # Using LinkerLabs production diagnostic tool
-python production/build_production.py --sniff 192.168.1.150
+python build.py --sniff 192.168.1.150
 
 # Or via netcat / telnet
 nc 192.168.1.150 8888

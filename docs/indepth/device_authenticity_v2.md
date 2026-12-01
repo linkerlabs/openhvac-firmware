@@ -25,7 +25,7 @@ defeat copying, not a determined attacker.
    the 640-byte static payload). A verifier needs the full 64-byte signature and the 32 signed bytes.
 4. **Nobody verifies.** HA has no Ed25519 code; `_has_openhvac_signature()` is a name match. Firmware
    `identity_status: signed` only means "64 non-zero signature bytes are present".
-5. **Unsigned dev blocks look signed.** `production/ops/factory_data_generator.py` wrote `sha512(payload)` as the
+5. **Unsigned dev blocks look signed.** `openhvac-production: openhvac_production/factory_data_generator.py` wrote `sha512(payload)` as the
    "signature" when no real signature was given, so `identity_status` reported `signed` for unsigned dev boards. Fixed in
    WP-ID-1c: the generator writes 64 zero bytes.
 
@@ -54,7 +54,7 @@ defeat copying, not a determined attacker.
    Size: about 394 B serialised of the 640 B limit (`tests/cpp/test_wp_id1c.cpp` asserts the exact length).
 2. **Honest local status:** `identity_status` `signed` means "a signature field is present", documented as *not
    verified*; the banner already says "not verified on device".
-3. **Generator fix (reduced by owner decision 2026-11-29):** `production/ops/factory_data_generator.py` writes 64 zero bytes
+3. **Generator fix (reduced by owner decision 2026-11-29):** `openhvac-production: openhvac_production/factory_data_generator.py` writes 64 zero bytes
    when unsigned (never a SHA-512 digest) and copies a given 64-byte signature unchanged. **This repository contains no
    Ed25519 and no signing path**: signing the 53-byte MAC-bound message is the jig's job (jig repo, `cryptography` package).
 4. Docs: `hardware_identity_and_provisioning.md` (format, who verifies), `ha_interface_reference.md` (`identity`

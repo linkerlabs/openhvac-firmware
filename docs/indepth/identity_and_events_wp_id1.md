@@ -330,7 +330,7 @@ file (`field_groups.h`: `w.put("key", ...)` lines, `if` blocks = conditional) an
 - `bounded_json_writer.h` comment: cite `json_util.h:23` and the 639-char rule.
 
 ### 8.3 Authenticity tasks (`device_authenticity_v2.md` §4)
-`production/ops/factory_data_generator.py`: unsigned writes 64 zero bytes (remove `hashlib.sha512(payload)` at line 119);
+`openhvac-production: openhvac_production/factory_data_generator.py`: unsigned writes 64 zero bytes (remove `hashlib.sha512(payload)` at line 119);
 **Reduced by owner decision 2026-11-29:** the generator never signs and this repository gets no Ed25519 implementation (no
 `ed25519_ref.py`, no `--mac`). It copies a given 64-byte signature unchanged; signing the 53-byte message
 `b"OHVC-DEV-ID-MAC" + block[0:32] + mac(6)` is done by the jig (jig repo, `cryptography` package).

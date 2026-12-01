@@ -242,7 +242,7 @@ if the gate is open, to the diagnostic client.
 
 Besides the prose log, the firmware writes one-line, machine-readable markers in the style of `[OPENHVAC:BOOT]`,
 `[OPENHVAC:WIFI_ONLINE]` and `[OPENHVAC:HVAC_ONLINE]`. They are the stable interface for tools (the OTA bench recorder
-in the jig repo, `production/ops/*`, a human with `grep`): prose may be reworded, these lines may not. Formatter:
+in the jig repo, `openhvac-production: openhvac_production/*`, a human with `grep`): prose may be reworded, these lines may not. Formatter:
 `modules/telemetry/lifecycle_tokens.h` (header-only, pure, host-tested in `tests/cpp/test_lifecycle_tokens.cpp`); emitted by
 `OpenHVACCore::emit_token()` to the UART0 console and, when a client is connected, to the live TCP diagnostic stream (the TCP
 boot capture seals at about 8 KB, before the 30 s commit, so the commit token is the only way to see it over TCP).

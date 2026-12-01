@@ -251,7 +251,7 @@ OpenHVAC utilizes an ultra-lightweight, zero-dependency test header:
    ```
 3. Run the test suite:
    ```bash
-   python production/build_production.py --test
+   python build.py --test
    ```
 
 ---

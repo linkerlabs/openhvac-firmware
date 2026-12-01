@@ -105,8 +105,8 @@ Before connecting a build to a real HVAC unit:
 
 1. [ ] **Supply and level shifting:** confirm the CN105 supply feeds the buck regulator cleanly; the HVAC pull-ups are on the PCB (do not add software pull-ups).
 2. [ ] **Provisioning:** the board has an eFuse identity or a flashed `factory_data` sector (`--factory-data rev1_0`, `0x3FF000`). An unprovisioned board halts by design.
-3. [ ] **Build and flash:** `python production/build_production.py --brand mitsubishi` (add `-y`), then flash the `.factory.bin` at `0x0`.
-4. [ ] **Watch the stream:** `python production/build_production.py --sniff <device_ip>` (or `nc <ip> 8888`). Expect the boot banner, the replayed boot log, then live frames; check the health block (`Loop`, `Rail`, `Heap`).
+3. [ ] **Build and flash:** `python build.py --brand mitsubishi`, then flash the `.factory.bin` at `0x0`.
+4. [ ] **Watch the stream:** `python build.py --sniff <device_ip>` (or `nc <ip> 8888`). Expect the boot banner, the replayed boot log, then live frames; check the health block (`Loop`, `Rail`, `Heap`).
 5. [ ] **Observe sync:** status LED shows the healthy micro-strobe (40 ms every 3 s) with a 20 ms wink per received frame; the `bus` telemetry slice reports `synced`.
 6. [ ] **Exercise OTA:** push an update, watch `ota_trial_started`, then `flash_stability_sealed` after about 30 s.
 
@@ -118,7 +118,7 @@ firmware driving it high applies only to revisions that declare a pin.)
 ## 5. Refactor Roadmap (work packages)
 
 The 2026-11 cleanup is split into work packages (WP). Each one is specified, implemented in an isolated worktree,
-reviewed, tested (`build_production.py --test` plus full Mitsubishi and Hisense builds), board-tested, then committed
+reviewed, tested (`build.py --test` plus full Mitsubishi and Hisense builds), board-tested, then committed
 on its own so every risky change has its own commit. Status as of **2026-11-27**:
 
 | WP | Scope | Status |

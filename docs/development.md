@@ -26,7 +26,6 @@ openhvac-firmware/
 ├── components/                 # Custom ESPHome components
 │   ├── captive_portal/         # Responsive mobile-first provisioning portal
 │   └── openhvac_core/          # Hardware supervisor & diagnostic engine
-├── production/                 # LinkerLabs industrial toolchain (jigs, release orchestrator)
 └── build.py                    # Lightweight, cross-platform CLI builder
 ```
 
@@ -87,4 +86,4 @@ Firmware artifacts always go to `dist/<brand>/` (archives to `archives/`). When 
 
 ## 🏭 Production & Industrial Manufacturing
 
-For LinkerLabs factory test jigs, NVS silicon calibration generation, binary inspection, and automated fleet releases, see the dedicated toolchain in [`production/`](../production/README.md).
+For LinkerLabs factory test jigs, NVS silicon calibration generation, binary inspection, and automated fleet releases, see the dedicated toolchain in the separate, private `openhvac-production` repository (it uses this repository through `TOOLCHAIN_API` in `toolchain/__init__.py`).

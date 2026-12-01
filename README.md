@@ -244,7 +244,7 @@ For developers and makers, detailed technical guides are available in the [`docs
 * 🔌 **[Hardware Specification](docs/hardware.md)** — Pinouts, Rev 1.0 schematic notes, level shifting, ADC calibration, and RF antenna guidance.
 * 💻 **[Developer Guide](docs/development.md)** — Target composition, ESPHome environment, and CLI commands.
 * ➕ **[Adding New HVAC Brands](docs/adding-brands.md)** — Step-by-step guide to integrate new HVAC protocols into OpenHVAC.
-* 🏭 **[Production & Manufacturing Toolchain](production/README.md)** — LinkerLabs factory test jigs, NVS calibration binary generation, and fleet release automation.
+* 🏭 **Production & Manufacturing Toolchain** — LinkerLabs factory test jigs, factory-data generation and fleet release automation live in the separate, private `openhvac-production` repository. The firmware repository stays fully buildable without it (`build.py`).
 
 ---
 

@@ -178,4 +178,4 @@ These hold today and are enforced by code, tests or `AGENTS.md`. A change that b
   `web/index.html` into a gzip header by `toolchain/pack_portal.py` (see [`captive_portal.md`](captive_portal.md)).
 - **`yaml/`**: `board/` (hardware profile and partitions), `services/` (`core.yaml`, `common.yaml`: the shared API
   services and sensors), `brands/` (one file per HVAC protocol integration); composed per build by `toolchain/composer.py`.
-- **`toolchain/`, `production/`**: build, release, factory and test tooling (see the chapter list in [`../README.md`](../README.md)).
+- **`toolchain/`**: build and test tooling for the public repository. Release and factory tooling is in the private `openhvac-production` repository (see the chapter list in [`../README.md`](../README.md)).
