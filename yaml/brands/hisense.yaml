@@ -21,7 +21,7 @@ substitutions:
   hvac_protocol_port: "UART (Druidblack)"
   hvac_integration: "Druidblack/AC-Hisense"
   hvac_lib_version: "1.6"
-  brand_version: "0.0.0"
+  brand_version: "0.1.0-rc.1"
   hvac_diagnostic_tags: "ac_hi,hisense,climate"
 
 external_components:
