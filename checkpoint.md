@@ -6,7 +6,7 @@ and the findings register `docs/indepth/architecture_audit_status.md`. The full 
 
 ## 1. Where we are (read this first)
 - **Owner decisions (2026-12-02):** the full bench suite on the release candidate is SKIPPED for now (so the `safe_recovery_cleared` fix has only unit tests plus its targeted board check, and the brand move has no bench run). The release is `0.1.0-rc.1` for mitsubishi and hisense (the production brands).
-  Outside testers come in January 2027, not late December. Encryption/authentication is planned as a feature after this release; it is under discussion, nothing built (section 8).
+  Outside testers come in January 2027, not late December. Testers get encryption/authentication from the start, as a secured baseline, in a new release; `0.1.0-rc.1` does not go to them and stays the fallback if the encryption spike fails. Nothing is built yet (plan in section 8).
 - **Release state (2026-12-02):** both production brands are released as `0.1.0-rc.1` (tags and GitHub pre-releases, the only ones; each with OTA and factory images, `factory_data`, zip, manifest and checksums; the repository is still private).
   Hisense `hisense/v0.1.0-rc.1`: release commit `71590bf`, catalog commit `877024e`, OTA 991,840 B, ELF sha `db67bd9f`. Mitsubishi `mitsubishi/v0.1.0-rc.1`: release commit `ca9040c`, catalog commit `e96cd35` = `origin/main`, OTA 1,054,848 B, ELF sha `a3ee5474`.
   The published OTA digests match `dist/`. Both manifests say official build from a clean firmware tree; the Mitsubishi one records `production_dirty: true` (Hisense: false).
@@ -37,10 +37,11 @@ and the findings register `docs/indepth/architecture_audit_status.md`. The full 
   build. Still due: the onboarding flow and the two reset actions (handoff `setup_state_handoff.md`), and before the first real fleet the check should become a compatible range (additive vs breaking), not an equality.
 
 ### NEXT
-1. HA: `5fc34e4` still needs a deploy and a check on the board (F2, F3); `boot_id` on the alert and the handoff doc updates are not verified here (section 3, "Not covered by that check"). HA code is changed in the owner's HA session (section 7).
-2. Hardware checks: the rest of the WP-SETUP-1 manual acceptance (spec section 11: virgin on OTA, `complete_setup` once and idempotent, flag survives `apply_hvac_recipe` / `reset_hvac_config` / a brand switch, `factory_reset` scope `setup`, wrong confirm/scope
+1. **WAITING** for the owner's notice that `ha-linkerlabs` is ready; until then do not start the encryption spike or anything on the board. Then follow the plan to testers (section 8).
+2. HA: `5fc34e4` still needs a deploy and a check on the board (F2, F3); `boot_id` on the alert and the handoff doc updates are not verified here (section 3, "Not covered by that check"). HA code is changed in the owner's HA session (section 7).
+3. Hardware checks: the rest of the WP-SETUP-1 manual acceptance (spec section 11: virgin on OTA, `complete_setup` once and idempotent, flag survives `apply_hvac_recipe` / `reset_hvac_config` / a brand switch, `factory_reset` scope `setup`, wrong confirm/scope
    and the OTA-trial refusal, `nvs_*` numbers; use OTA images, NOT `factory.bin`; scope `full` was tested by the owner) and the manual Wi-Fi gate (D) cases.
-3. Items before testers (section 4), incl. the production tool bug that overwrote an image in the main checkout's `dist/` (section 8).
+4. Items before testers (section 4), incl. the production tool bug that overwrote an image in the main checkout's `dist/` (section 8).
 - Later releases (the owner runs them from `openhvac-production`): finish one brand's publish before starting the other (the pre-release sync deletes tags without a GitHub release).
   Do not use `release.yml` for real releases (no tests, no official build, no `channels.json` update, can overwrite assets). Never `--brand all` (section 9).
 - Any later `run all`: ask the owner first; it restarts the LIVE Home Assistant three times (case B8) and power-cycles/corrupts the board on purpose.
@@ -137,15 +138,17 @@ Paths: jig repo `openhvac-factory-jig`; "RB" = `records/ota_bench/`. `records/` 
 - **Firmware, found by code reading, not fixed:** `flush_pending()` does not stop at a failed latch (only an undelivered `device_boot` blocks), so after a send failure later events can overtake (accepted for now). A `reset_during_trial` rollback could be lost if `device_boot` is delivered, the `ota_rollback` send fails and the board reboots (not verified; look at separately).
 
 ## 4. Before the first outside testers (January 2027)
-Official tagged `--release` builds per brand are done (`0.1.0-rc.1`, section 1; different binaries from the bench-validated `784ad08` ones). Still open: make release assets downloadable (the firmware repository is private, section 9); resolve the Hisense support statement (section 9); deploy and check the HA fixes (section 1);
+Testers get a new release with encryption, flashed onto their units at the factory (plan in section 8); `0.1.0-rc.1` (released, section 1) is only the fallback if the spike fails.
+Still blocking testers: the private firmware repository (release assets must be downloadable, section 9); the Hisense support statement (section 9); the HA fixes, not deployed (section 1).
+Also open:
 the rest of the WP-SETUP-1 manual acceptance on hardware; HA signature verification of the `id_block` (the jig signs, the device never verifies); `build_production.py --sync-ha` path (HA never read `releases/v<ver>/`: re-check); the manual Wi-Fi gate (D) cases; the `dist/` staging bug of the production tool (section 8);
-jig full-chip reflash with the MAC-bound signed identity of the tester boards; the HA contract-compatibility rule (section 1). The full suite on the release candidate is skipped for now (section 1).
-Security: this release has no API encryption, OTA password or web authentication (section 9; the 2026-11-30 decision, the owner treats the LAN as private); encryption/authentication is planned as a feature after this release (section 8). Then freeze OTA + HA sync for testers. WP7 cleanup after the testers.
+jig full-chip reflash with the MAC-bound signed identity of the tester boards; the HA contract-compatibility rule (section 1). The full suite was skipped for `0.1.0-rc.1` (section 1); it is a step of the section 8 plan for the new release.
+Security: `0.1.0-rc.1` has no API encryption, OTA password or web authentication (section 9). Owner decision of 2026-12-02: testers get encryption from the start (section 8). Then freeze OTA + HA sync for testers. WP7 cleanup after the testers.
 
 ## 5. Working mode (owner's rules) and product rules
 - Opus orchestrates (specs, review, tests, builds); Sonnet writes changes, in isolated worktrees by default. In the 2026-12-01 session the owner asked for direct work in the main tree and a commit per refactor; the owner pushes.
   Commits only on the owner's request, never AI attribution lines (global rule), a push that rewrites history needs a fresh explicit OK. Discuss designs with the owner before starting a package.
-- **Test and finding scope (agreed with the owner, 2026-12-02):** run the full suite only after changes to OTA/boot/rollback code and once on the release candidate (the latter skipped for now by the owner, section 1). A one-off oddity gets a checkpoint line, a second occurrence an investigation (F1 and A4b are parked on that basis).
+- **Test and finding scope (agreed with the owner, 2026-12-02):** run the full suite only after changes to OTA/boot/rollback code and once on the release candidate (skipped for `0.1.0-rc.1` by the owner, section 1). A one-off oddity gets a checkpoint line, a second occurrence an investigation (F1 and A4b are parked on that basis).
   A new finding blocks testers only if it can brick a unit, lose settings or hide a failure from the user.
 - Worktree cleanup on Windows: `git worktree unlock <path>`, PowerShell `Remove-Item -LiteralPath '\\?\<path>' -Recurse -Force`, `git worktree prune`, `git branch -D worktree-agent-...`. Build lock "Another build is currently active (PID ...)": wait; Docker `(unhealthy)` during a compile is harmless.
 - **Universal multi-brand dongle:** any OpenHVAC-toolchain firmware of any brand installs on any board; only non-OpenHVAC or corrupt images are rejected. Never add brand lock-in. Every firmware runs on every board revision (identity: eFuse > signed `factory_data` > halt).
@@ -183,8 +186,8 @@ Handoffs in `ha-linkerlabs/docs/`: `setup_state_handoff.md` (contract 3: setup f
 - **Follow-up "release all creates one release per brand" (not built; production only).** Recommended variant: build all brands first, then tag and publish each. Needs one shared version derived from the highest brand version (`./VERSION` cannot be the source: with no combined tags the sync resets it to 0.0.0), sync only once at the start,
   require push + publish, a resume path for partial failure, removal of the combined `v<version>` release path (check what depends on `./VERSION` first), a menu entry, tests, docs. Effort of the phased variant and safety of retrying a half-published release not yet studied.
 
-### Encryption/authentication feature (follow-up, 2026-12-02)
-- **Status:** discussion, step by step with the owner; nothing built or tested. Local git-ignored draft `docs/security_encryption_plan.md` (not yet updated with the decisions below; where they differ, this text counts). Spike specification: `docs/indepth/encryption_spike_spec.md` (draft, nothing run). HA side: `ha-linkerlabs/docs/encryption_handoff.md` (not committed there).
+### Encryption/authentication feature (for the testers' release, 2026-12-02)
+- **Status:** agreed to ship to testers from the start; nothing built or tested; waiting (NEXT). Local git-ignored draft `docs/security_encryption_plan.md` (not yet updated with the decisions below; where they differ, this text counts). Spike specification: `docs/indepth/encryption_spike_spec.md` (draft, nothing run). HA side: `ha-linkerlabs/docs/encryption_handoff.md` (not committed there).
 - **Understood so far:** no encryption in the code today; ESPHome encrypts only if the YAML asks. With `api: encryption:` and no key the device boots unkeyed, HA creates and sends the key once; OTA then only offers encryption.
 - **Direction agreed with the owner:** ONE Noise key (HA's) for API, OTA and diagnostics 8888. Our server uses the API server's Noise context (no own key copy, no compiled key); the pinned ESPHome version covers the risk of using an internal component. TLS is the fallback for 8888.
   A new Python library for scripts is acceptable if justified. No separate diagnostics key for now (normal users do not extract the HA key). `ha-linkerlabs` must strip the key from support bundles and logs; never ask testers for it. This replaces the earlier separate-diagnostics-key / HMAC proposal.
@@ -204,13 +207,21 @@ Handoffs in `ha-linkerlabs/docs/`: `setup_state_handoff.md` (contract 3: setup f
   Removing the device from HA while it is online clears the device key (read from source in earlier research, gated on HA's key store holding it; not tested): the unit is then simply unkeyed and can be added again. Removal while it is offline leaves the key on the unit.
   Device keyed but HA lost the key (reinstall without backup, dongle moved to another HA without removal): HA tries stored/dashboard keys, else asks the user to type it; it never overwrites; this is the case the button is for.
   Retest the keyless case when upgrading ESPHome past 2027.2.0 (keyless plaintext API removal).
-- **Open:** step-by-step discussion next on the `ha-linkerlabs` upload client (step 5); run the spike (main item: the OTA lock on hardware; also handshake stall against the trial scheduler check, memory, stack, 8888 with ESPHome's noise component, script connection, both lost-key cases, hotspot and upload in Safe Recovery);
-  whether testers get encryption from the start or as the first update.
+- **Plan to testers (January 2027):**
+  1. Prove jig recovery of the bench board.
+  2. Spike, go/no-go on the OTA lock (main item), trial health and recovery; it also covers handshake stall against the trial scheduler check, memory, stack, 8888 with ESPHome's noise component, script connection, both lost-key cases, hotspot and upload in Safe Recovery.
+  3. `ha-linkerlabs`: encrypted uploader, key handling, redaction (deployed before any locked firmware).
+  4. Firmware: OTA lock, 8888 Noise, port 80 fallback only, reset key button.
+  5. Jig and production tools: library, key handling, 8888 recorder, new cases.
+  6. Full bench suite plus the encryption cases.
+  7. New release, flashed onto the tester units at the factory.
+  Steps 3 and 5 may run alongside step 4 after the spike passes. Proposed, not agreed: a go/no-go date in mid-December.
+- **Not in the plan:** the hotspot password. Proposed, not confirmed by the owner: the open hotspot is accepted for testers.
 - **Before selling:** hotspot password, firmware signing and an EU compliance review (RED EN 18031 / CRA, from secondary sources, not verified). The owner's wish: no fragile ESPHome patches.
 - Nothing else changed with this discussion: no code or config change, no build or board action.
 
 ## 9. Known limitations
-### Security (current release; from committed yaml/code, research 2026-12-02, nothing built or tested)
+### Security (current release `0.1.0-rc.1`; from committed yaml/code, research 2026-12-02, nothing built or tested)
 - API (6053) has no encryption key: any LAN client can read and call services, including `factory_reset` and `rollback_boot_slot`.
 - OTA (3232) has no password or encryption: any LAN client can flash.
 - Web server (80): `/update` accepts uploads unauthenticated, so any LAN client can push an image there.
