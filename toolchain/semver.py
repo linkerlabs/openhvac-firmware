@@ -2,6 +2,9 @@
 
 import re
 
+# Maturity order of the known pre-release stages: X.Y.Z-alpha.N < -beta.N < -rc.N < X.Y.Z (stable).
+_STAGE_RANK = {"alpha": 0, "beta": 1, "rc": 2}
+
 
 def parse_semver(version_str: str) -> tuple[int, int, int, str]:
     """Parses a semantic version string (e.g. '1.0.0', 'v1.2.3-rc1') into components."""
@@ -22,11 +25,13 @@ def bump_version(current_ver: str, bump_type: str) -> str:
       - 'patch'      : 1.0.0 -> 1.0.1 (or 1.0.0-alpha.1 -> 1.0.0)
       - 'minor'      : 1.0.0 -> 1.1.0
       - 'major'      : 1.0.0 -> 2.0.0
-      - 'alpha'      : 1.0.0 -> 1.0.0-alpha.1 (or 1.0.0-alpha.1 -> 1.0.0-alpha.2)
-      - 'beta'       : 1.0.0 -> 1.0.0-beta.1 (or 1.0.0-alpha.1 -> 1.0.0-beta.1)
-      - 'rc'         : 1.0.0 -> 1.0.0-rc.1
-      - 'prerelease' : increments current pre-release, or defaults to alpha
-      - or an explicit version string: '1.2.0', '1.0.0-alpha.1'
+      - 'alpha', 'beta', 'rc' (never go backwards):
+          from stable   : 1.0.0 -> 1.0.1-<stage>.1 (unreleased genesis 0.0.0 -> 0.1.0-<stage>.1)
+          same stage    : 1.0.0-alpha.1 -> 1.0.0-alpha.2
+          higher stage  : 1.0.0-alpha.2 -> 1.0.0-beta.1
+          lower stage   : 1.0.0-rc.1 -> 1.0.1-alpha.1
+      - 'prerelease' : increments the current pre-release stage; on a stable version behaves like 'alpha'
+      - or an explicit version string: '1.2.0', '1.0.0-alpha.1' (taken as given, no ordering check)
     """
     bump_lower = bump_type.lower()
     major, minor, patch, pre = parse_semver(current_ver)
@@ -80,16 +85,18 @@ def bump_version(current_ver: str, bump_type: str) -> str:
             if bump_lower == "prerelease":
                 target_stage = curr_stage
             if curr_stage == target_stage:
-                next_num = curr_num + 1
-            else:
-                next_num = 1
-            return f"{major}.{minor}.{patch}-{target_stage}.{next_num}"
+                return f"{major}.{minor}.{patch}-{target_stage}.{curr_num + 1}"
+            # A lower stage of the same X.Y.Z would sort below the current version, so target the next patch
+            if curr_stage in _STAGE_RANK and _STAGE_RANK[target_stage] < _STAGE_RANK[curr_stage]:
+                patch += 1
+            return f"{major}.{minor}.{patch}-{target_stage}.1"
         else:
-            # First pre-release for this version
+            # First pre-release after a stable version
             # If current version is unreleased genesis baseline 0.0.0, advance to initial 0.1.0 development milestone
             if major == 0 and minor == 0 and patch == 0:
                 return f"0.1.0-{target_stage}.1"
-            return f"{major}.{minor}.{patch}-{target_stage}.1"
+            # A pre-release of the released X.Y.Z would sort below it, so target the next patch
+            return f"{major}.{minor}.{patch + 1}-{target_stage}.1"
 
     # Explicit version string passed
     exp_major, exp_minor, exp_patch, exp_pre = parse_semver(bump_type)

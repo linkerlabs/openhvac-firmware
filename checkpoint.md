@@ -1,4 +1,4 @@
-# Checkpoint: OpenHVAC firmware (updated 2026-12-02, before the 0.1.0-rc.1 release)
+# Checkpoint: OpenHVAC firmware (updated 2026-12-02, Hisense 0.1.0-rc.1 released, Mitsubishi not yet)
 
 Older day-by-day status blocks (WP-OTA-2/2b/2c, bench audit fixes, WP-ID-1a/1b/1c, the 2026-11-28 to 11-30 "next steps" and "ready for the
 bench" notes) were removed on 2026-12-01: everything still true from them is folded into sections 3 to 6, the module specs in `docs/indepth/`
@@ -6,7 +6,9 @@ and the findings register `docs/indepth/architecture_audit_status.md`. The full 
 
 ## 1. Where we are (read this first)
 - **Owner decisions (2026-12-02):** the full bench suite on the release candidate is SKIPPED for now (so the `safe_recovery_cleared` fix has only unit tests plus its targeted board check, and the brand move has no bench run). The release is `0.1.0-rc.1` for mitsubishi and hisense (the production brands).
-  Outside testers come in January 2027, not late December. Encryption/authentication is planned as a feature after this release; the owner will give the go for a separate design document to debate (section 8). The release is NOT yet done (steps in NEXT).
+  Outside testers come in January 2027, not late December. Encryption/authentication is planned as a feature after this release; it is under discussion, nothing built (section 8).
+- **Release state (2026-12-02):** Hisense `0.1.0-rc.1` is released (tag and GitHub pre-release `hisense/v0.1.0-rc.1`, release commit `71590bf`, catalog commit `877024e` = `origin/main`); it is the only tag and release.
+  Mitsubishi is NOT released: paused by the owner while another agent fixes the release menu.
 - **Repos, all pushed:** firmware `ccbfa8f`: with `15e4607`, daikin, midea and panasonic moved to `yaml/experimental` and were removed from `channels.json`; the CI and release workflows run manually only. `15e4607` alone held only the file moves and its CI run failed; the fixes are in `ccbfa8f`. Daikin compiled; midea and panasonic not compiled after the move.
   Production `5b46950` (private repo `openhvac-production`, run `python build_production.py ...` there): `test_suite` fault images excluded from release archives, uploads, checksums and HA sync; experimental brands excluded from fleet outputs.
   `ha-linkerlabs` `5fc34e4`: rollback dedupe deleted, stale safe recovery cleared on a new boot; NOT deployed, not seen on a board.
@@ -22,6 +24,7 @@ and the findings register `docs/indepth/architecture_audit_status.md`. The full 
   B = Hisense 0.1.0-alpha.1 sha `2abb4078`, 991,648 B; six rogue images in `dist/mitsubishi/test_suite` (manifest commit `784ad08`): boot_panic `44770f12`, twdt_freeze `2c765cfa`,
   dram_starvation `a5ba929e`, scheduler_peg `5b2e2f3b`, wifi_blackout `ec92292f`, safe_recovery_loop `e179ccd2`. **`e179ccd2` and its manifest entry were overwritten** by the board-check fault build (section 3; no copy kept); A, B and the other five rogue images are unchanged. The previous official set (`9f98c21`: A `7c3dc78c`, B `bebbc8fd`, six rogue images, manifests)
   is in `.build/official-9f98c21/` (git-ignored), the baseline of the A4b failure; `.build/pre-rtc-refactor/` (`c09fd9c`) still exists.
+  Since the Hisense release, `dist/hisense` holds the `0.1.0-rc.1` build, no longer B `2abb4078`.
 - **Board validation:** the fix had only the targeted check (section 3); the full suite on the release candidate is skipped for now. The full suite `2026-12-02T07-07-00Z_all` on the official `784ad08` images is audited: all 20 case IDs VALID, 20 PASS (caveats on A1, B6a, C10, R6), 0 FAIL, 0 UNKNOWN; the A4 stress loop on the same images was 25 of 25 VALID (both section 3).
   The run is NOT clean: new open finding F1 (below) and HA defect F2. The suite did not exercise WP-SETUP-1 section 11 acceptance (the owner tested `factory_reset` scope `full` manually on 2026-12-02: works; scope `setup` not reported as tested on hardware), and the boot-capture checks (`=prev xN`, 120 s / 8 KB freeze, NVS health line) have not been judged on a bench run (owner, 2026-12-02: only the bench suite for now).
 - **OPEN FINDING F1, unannounced reset in the middle of an OTA (hardware/jig suspected, cause unknown; PARKED until a second occurrence):** `rst:0x1` POWERON_RESET 0.6 s into a direct OTA (ota_pair [+072.387]), no jig RESET or power command, the RTC survived; the push was lost and the bench still labelled the case VALID. Details in section 3.
@@ -33,8 +36,8 @@ and the findings register `docs/indepth/architecture_audit_status.md`. The full 
   build. Still due: the onboarding flow and the two reset actions (handoff `setup_state_handoff.md`), and before the first real fleet the check should become a compatible range (additive vs breaking), not an equality.
 
 ### NEXT
-1. Release `0.1.0-rc.1` (not yet done; the owner runs it from `openhvac-production`): `python build_production.py --release rc --brand mitsubishi --dry-run`, then `--release rc --brand mitsubishi --push --publish`, then `--release rc --brand hisense --push --publish`.
-   The first real release's pre-flight sync deletes the 7 old tags (no GitHub releases exist) and resets brand versions before bumping; `rc` then gives `0.1.0-rc.1`. Mitsubishi must be fully published before Hisense starts, otherwise the next sync deletes its tag.
+1. Release Mitsubishi `0.1.0-rc.1` (Hisense is done; paused until the release menu fix; the owner runs it from `openhvac-production`): `python build_production.py --release rc --brand mitsubishi --dry-run`, then `--release rc --brand mitsubishi --push --publish`.
+   Finish one brand's publish before starting the other: the pre-release sync deletes tags without a GitHub release.
    Do not use `release.yml` for real releases (no tests, no official build, no `channels.json` update, can overwrite assets). Never `--brand all` (section 9).
 2. HA: `5fc34e4` still needs a deploy and a check on the board (F2, F3); `boot_id` on the alert and the handoff doc updates are not verified here (section 3, "Not covered by that check"). HA code is changed in the owner's HA session (section 7).
 3. Hardware checks: the rest of the WP-SETUP-1 manual acceptance (spec section 11: virgin on OTA, `complete_setup` once and idempotent, flag survives `apply_hvac_recipe` / `reset_hvac_config` / a brand switch, `factory_reset` scope `setup`, wrong confirm/scope
@@ -42,7 +45,7 @@ and the findings register `docs/indepth/architecture_audit_status.md`. The full 
 4. Items before testers (section 4), incl. the production tool bug that overwrote an image in the main checkout's `dist/` (section 8).
 - Any later `run all`: ask the owner first; it restarts the LIVE Home Assistant three times (case B8) and power-cycles/corrupts the board on purpose.
 - `ota_bench.py archive` of the 12-02 run only after the owner agrees; commit/push only on the owner's request.
-- More runs on `784ad08`: `dist/` still holds A `3d0d6b75`, B `2abb4078` and five official rogue images (do not rebuild over them without need); safe_recovery_loop there is no longer the official one.
+- More runs on `784ad08`: `dist/` still holds A `3d0d6b75` and five official rogue images (do not rebuild over them without need); B `2abb4078` is no longer in `dist/hisense` and safe_recovery_loop there is no longer the official one.
 - **Optional:** jig invariant fixes (section 8); the owner's call on Tier 2.
 
 ## 2. What the 2026-12-01/02 sessions decided and built (facts to keep)
@@ -134,7 +137,7 @@ Paths: jig repo `openhvac-factory-jig`; "RB" = `records/ota_bench/`. `records/` 
 - **Firmware, found by code reading, not fixed:** `flush_pending()` does not stop at a failed latch (only an undelivered `device_boot` blocks), so after a send failure later events can overtake (accepted for now). A `reset_during_trial` rollback could be lost if `device_boot` is delivered, the `ota_rollback` send fails and the board reboots (not verified; look at separately).
 
 ## 4. Before the first outside testers (January 2027)
-Official tagged `--release` builds per brand from a CLEAN tree (`0.1.0-rc.1`, section 1; Mitsubishi `0.1.0-alpha.6` is now a different binary than the validated one); make release assets downloadable (the firmware repository is private, section 9); resolve the Hisense support statement (section 9); deploy and check the HA fixes (section 1);
+Official tagged `--release` builds per brand from a CLEAN tree (`0.1.0-rc.1`, section 1: Hisense released, Mitsubishi open; Mitsubishi `0.1.0-alpha.6` is now a different binary than the validated one); make release assets downloadable (the firmware repository is private, section 9); resolve the Hisense support statement (section 9); deploy and check the HA fixes (section 1);
 the rest of the WP-SETUP-1 manual acceptance on hardware; HA signature verification of the `id_block` (the jig signs, the device never verifies); `build_production.py --sync-ha` path (HA never read `releases/v<ver>/`: re-check); the manual Wi-Fi gate (D) cases; the `dist/` staging bug of the production tool (section 8);
 jig full-chip reflash with the MAC-bound signed identity of the tester boards; the HA contract-compatibility rule (section 1). The full suite on the release candidate is skipped for now (section 1).
 Security: this release has no API encryption, OTA password or web authentication (section 9; the 2026-11-30 decision, the owner treats the LAN as private); encryption/authentication is planned as a feature after this release (section 8). Then freeze OTA + HA sync for testers. WP7 cleanup after the testers.
@@ -179,9 +182,20 @@ Handoffs in `ha-linkerlabs/docs/`: `setup_state_handoff.md` (contract 3: setup f
 - Cleanups: `nvs_generator.py` (legacy `--nvs`) is still referenced by `manufacturing.md`; `reserved` partition (60 KB) unused; F-24 coupling (banner calls `system_info` directly, dispatcher includes `bus_monitor.h`); the `__init__.py` ESPHome monkey-patch (WP7); a stale `docs/` trim (WP6). The jig repo had 8 uncommitted skill/docs housekeeping changes unrelated to the bench.
 - **Follow-up "release all creates one release per brand" (not built; production only).** Recommended variant: build all brands first, then tag and publish each. Needs one shared version derived from the highest brand version (`./VERSION` cannot be the source: with no combined tags the sync resets it to 0.0.0), sync only once at the start,
   require push + publish, a resume path for partial failure, removal of the combined `v<version>` release path (check what depends on `./VERSION` first), a menu entry, tests, docs. Effort of the phased variant and safety of retrying a half-published release not yet studied.
-- **Follow-up "encryption/authentication feature" (design to be debated, not agreed).** API key set at runtime by Home Assistant (`api: encryption:` with no key); OTA lock via `password: ""` plus `set_auth_password` at runtime once a key exists (ESPHome 2026.10.2 cannot require OTA encryption with a runtime key); web server OTA off; `/wifisave` only in hotspot mode;
-  lost-key recovery on the hotspot page (no USB); HA Noise OTA client deployed before the firmware locks plaintext; a separate per-device diagnostics key issued by HA through our own service for port 8888 challenge-response (authentication, not encryption; scripts get it from HA, the API key is not exported); possible TLS-PSK for 8888 is unverified.
-  Before selling: hotspot password, firmware signing and an EU compliance review (RED EN 18031 / CRA, from secondary sources, not verified). The owner's wish: no fragile ESPHome patches.
+
+### Encryption/authentication feature (follow-up, 2026-12-02)
+- **Status:** discussion, step by step with the owner; nothing built or tested. Local git-ignored draft `docs/security_encryption_plan.md` (not yet updated with the decisions below; where they differ, this text counts).
+- **Understood so far:** no encryption in the code today; ESPHome encrypts only if the YAML asks. With `api: encryption:` and no key the device boots unkeyed, HA creates and sends the key once; OTA then only offers encryption.
+- **Direction agreed with the owner:** ONE Noise key (HA's) for API, OTA and diagnostics 8888. Our server uses the API server's Noise context (no own key copy, no compiled key); the pinned ESPHome version covers the risk of using an internal component. TLS is the fallback for 8888.
+  A new Python library for scripts is acceptable if justified. No separate diagnostics key for now (normal users do not extract the HA key). `ha-linkerlabs` must strip the key from support bundles and logs; never ask testers for it. This replaces the earlier separate-diagnostics-key / HMAC proposal.
+- **Proposed, not agreed:** 8888 stays plain while unkeyed, Noise only once keyed, drop the client on a key change; scripts go through HA by default (the HA admin command `esphome/get_encryption_key` returns the key, read from HA 2026.11.0 source); OTA lock via `password: ""` plus runtime `set_auth_password`
+  (ESPHome 2026.10.2 cannot require OTA encryption with a runtime key). From the earlier proposal: `/wifisave` only in hotspot mode; HA Noise OTA client deployed before the firmware locks plaintext.
+- **Owner requirement:** web upload must keep working when Wi-Fi is unavailable (setup hotspot), as fallback so a dongle cannot be lost for good, and be closed on the home network. `web_server: ota: false` does that in ESPHome 2026.10.2 (read in `ota_web_server.cpp`: `/update` only while the captive portal is active).
+- **Under discussion:** a key reset button on the hotspot page, since a hotspot upload does not erase the stored key and the hotspot only appears when Wi-Fi cannot be joined. From code reading of `wifi_gate.cpp`: a trial image commits with the verdicts `router_absent`, `credentials_changed` or `setup_ap_ok`,
+  not with `wifi_cannot_associate` or `no_evidence`. Hotspot behaviour in Safe Recovery not checked.
+- **Open:** a spike (handshake stall against the trial scheduler check, memory, stack, 8888 with ESPHome's noise component, script connection).
+- **Before selling:** hotspot password, firmware signing and an EU compliance review (RED EN 18031 / CRA, from secondary sources, not verified). The owner's wish: no fragile ESPHome patches.
+- Nothing else changed with this discussion: no code, config, build or board action.
 
 ## 9. Known limitations
 ### Security (current release; from committed yaml/code, research 2026-12-02, nothing built or tested)

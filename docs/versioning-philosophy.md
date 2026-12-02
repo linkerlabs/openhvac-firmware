@@ -68,7 +68,7 @@ When evolving a firmware target, the developer operates across three distinct ve
 ### Dimension 1: Iteration Bump (`alpha.1` $\rightarrow$ `alpha.2`)
 - **Scope:** The feature set and intended target remain unchanged (`0.1.0`).
 - **Use Case:** A bug was discovered during factory jig testing or hardware bench validation. A fix was applied, and the jig must re-test the exact same feature scope.
-- **CLI Bump Type:** `alpha` (or `prerelease`)
+- **CLI Bump Type:** the current stage (`alpha`, `beta`, `rc`), or `prerelease` for whichever stage is current
 
 ### Dimension 2: Stage Promotion (`alpha` $\rightarrow$ `beta` $\rightarrow$ `rc` $\rightarrow$ `finalize`)
 - **Scope:** Moving through QA maturity gates.
@@ -78,6 +78,7 @@ When evolving a firmware target, the developer operates across three distinct ve
   3. `rc` (Release Candidate): Staging environment; exact release candidate binary. Zero new features allowed, only critical regressions.
   4. `finalize` / `stable`: Pre-release suffix is stripped. The binary is promoted to official production release.
 - **CLI Bump Type:** `beta`, `rc`, `finalize` (or `stable`)
+- **Never backwards:** asking for a lower stage than the current one moves to the next patch (`0.1.0-rc.1` $\rightarrow$ `0.1.1-alpha.1`), because `0.1.0-alpha.1` would sort below `0.1.0-rc.1`.
 
 ### Dimension 3: Milestone Advance (`prepatch`, `preminor`, `premajor`)
 - **Scope:** Shifting the target ceiling while remaining in a pre-release testing state.
@@ -87,6 +88,9 @@ When evolving a firmware target, the developer operates across three distinct ve
 - **Use Case 2 (From Stable):** You are on stable `0.1.0` and want to begin development and alpha testing on the upcoming patch or minor release.
   - `prepatch`: `0.1.0` $\rightarrow$ `0.1.1-alpha.1`
   - `preminor`: `0.1.0` $\rightarrow$ `0.2.0-alpha.1`
+  - `alpha`, `beta`, `rc`: next patch in that stage (`rc`: `0.1.0` $\rightarrow$ `0.1.1-rc.1`)
+
+Explicit version strings are taken as given; the ordering rules apply only to the named bump types.
 
 ---
 
@@ -129,9 +133,15 @@ When releasing target `mitsubishi`:
 | **`0.1.0-alpha.1`** | `prepatch` | `0.1.1-alpha.1` | Advance target patch milestone, keep alpha |
 | **`0.1.0-alpha.1`** | `preminor` | `0.2.0-alpha.1` | Advance target minor milestone, keep alpha |
 | **`0.1.0-alpha.1`** | `premajor` | `1.0.0-alpha.1` | Advance target major milestone, keep alpha |
+| **`0.1.0-rc.1`** | `rc` / `prerelease` | `0.1.0-rc.2` | Increment release candidate |
+| **`0.1.0-rc.1`** | `alpha` | `0.1.1-alpha.1` | Lower stage: move to the next patch |
+| **`0.1.0-rc.1`** | `beta` | `0.1.1-beta.1` | Lower stage: move to the next patch |
 | **`0.1.0`** (Stable) | `patch` | `0.1.1` | Direct stable patch release |
 | **`0.1.0`** (Stable) | `minor` | `0.2.0` | Direct stable minor release |
 | **`0.1.0`** (Stable) | `major` | `1.0.0` | Direct stable major release |
 | **`0.1.0`** (Stable) | `prepatch` / `alpha` | `0.1.1-alpha.1` | Start next patch cycle in alpha |
 | **`0.1.0`** (Stable) | `preminor` | `0.2.0-alpha.1` | Start next minor cycle in alpha |
+| **`0.1.0`** (Stable) | `beta` | `0.1.1-beta.1` | Start next patch cycle in beta |
+| **`0.1.0`** (Stable) | `rc` | `0.1.1-rc.1` | Start next patch cycle as release candidate |
 | **`0.0.0`** (Genesis) | `alpha` | `0.1.0-alpha.1` | Seed initial development milestone |
+| **`0.0.0`** (Genesis) | `rc` | `0.1.0-rc.1` | Seed initial milestone as release candidate |

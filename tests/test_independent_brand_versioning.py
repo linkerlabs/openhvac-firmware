@@ -39,8 +39,8 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         self.assertEqual(bump_version("0.0.0", "patch"), "0.0.1")
         self.assertEqual(bump_version("0.1.0-alpha.1", "alpha"), "0.1.0-alpha.2")
         self.assertEqual(bump_version("0.1.0-alpha.2", "patch"), "0.1.0")
-        # 1. Starting alpha from stable baseline
-        self.assertEqual(bump_version("1.0.0", "alpha"), "1.0.0-alpha.1")
+        # 1. Starting alpha from stable baseline targets the next patch
+        self.assertEqual(bump_version("1.0.0", "alpha"), "1.0.1-alpha.1")
         # 2. Incrementing consecutive alphas
         self.assertEqual(bump_version("1.0.0-alpha.1", "alpha"), "1.0.0-alpha.2")
         self.assertEqual(bump_version("1.0.0-alpha.2", "prerelease"), "1.0.0-alpha.3")
@@ -67,7 +67,59 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         # 8. Next standard patch
         self.assertEqual(bump_version("1.0.0", "patch"), "1.0.1")
         # 9. Next alpha from patch
-        self.assertEqual(bump_version("1.0.1", "alpha"), "1.0.1-alpha.1")
+        self.assertEqual(bump_version("1.0.1", "alpha"), "1.0.2-alpha.1")
+
+    def test_prerelease_from_stable_targets_next_patch(self):
+        """A pre-release of an already released X.Y.Z would sort below it."""
+        self.assertEqual(bump_version("1.2.3", "alpha"), "1.2.4-alpha.1")
+        self.assertEqual(bump_version("1.2.3", "beta"), "1.2.4-beta.1")
+        self.assertEqual(bump_version("1.2.3", "rc"), "1.2.4-rc.1")
+        self.assertEqual(bump_version("1.2.3", "prerelease"), "1.2.4-alpha.1")
+        # The unreleased genesis baseline keeps seeding the 0.1.0 milestone
+        for stage in ("alpha", "beta", "rc"):
+            self.assertEqual(bump_version("0.0.0", stage), f"0.1.0-{stage}.1")
+        self.assertEqual(bump_version("0.0.0", "prerelease"), "0.1.0-alpha.1")
+
+    def test_prerelease_stage_changes(self):
+        """Same stage increments, a higher stage keeps X.Y.Z, a lower stage moves to the next patch."""
+        expected = {
+            ("0.1.0-alpha.2", "alpha"): "0.1.0-alpha.3",
+            ("0.1.0-alpha.2", "beta"): "0.1.0-beta.1",
+            ("0.1.0-alpha.2", "rc"): "0.1.0-rc.1",
+            ("0.1.0-alpha.2", "prerelease"): "0.1.0-alpha.3",
+            ("0.1.0-beta.1", "alpha"): "0.1.1-alpha.1",
+            ("0.1.0-beta.1", "beta"): "0.1.0-beta.2",
+            ("0.1.0-beta.1", "rc"): "0.1.0-rc.1",
+            ("0.1.0-beta.1", "prerelease"): "0.1.0-beta.2",
+            ("0.1.0-rc.1", "alpha"): "0.1.1-alpha.1",
+            ("0.1.0-rc.1", "beta"): "0.1.1-beta.1",
+            ("0.1.0-rc.1", "rc"): "0.1.0-rc.2",
+            ("0.1.0-rc.1", "prerelease"): "0.1.0-rc.2",
+        }
+        for (current, bump), new_version in expected.items():
+            with self.subTest(current=current, bump=bump):
+                self.assertEqual(bump_version(current, bump), new_version)
+
+    def test_stage_bumps_never_go_backwards(self):
+        """Every stage bump yields a strictly higher version than the current one."""
+        stage_rank = {"alpha": 0, "beta": 1, "rc": 2}
+
+        def order_key(version):
+            major, minor, patch, pre = parse_semver(version)
+            if not pre:
+                return (major, minor, patch, len(stage_rank), 0)
+            stage, number = pre.split(".")
+            return (major, minor, patch, stage_rank[stage], int(number))
+
+        for current in ("0.0.0", "1.2.3", "0.1.0-alpha.2", "0.1.0-beta.1", "0.1.0-rc.1", "0.1.0-rc.10"):
+            for bump in ("alpha", "beta", "rc", "prerelease"):
+                with self.subTest(current=current, bump=bump):
+                    self.assertGreater(order_key(bump_version(current, bump)), order_key(current))
+
+    def test_explicit_version_is_unrestricted(self):
+        """An explicit version string is taken as given, even if it is lower."""
+        self.assertEqual(bump_version("1.2.3", "1.2.3-rc.1"), "1.2.3-rc.1")
+        self.assertEqual(bump_version("0.1.0-rc.1", "0.1.0-alpha.1"), "0.1.0-alpha.1")
 
     def test_brand_display_metadata(self):
         """Verify dynamic extraction of self-describing display names and protocol ports for HA."""
