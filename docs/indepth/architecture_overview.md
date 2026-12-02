@@ -177,5 +177,6 @@ These hold today and are enforced by code, tests or `AGENTS.md`. A change that b
 - **`components/captive_portal/`**: a copy of the ESPHome captive portal with OpenHVAC's page, built from
   `web/index.html` into a gzip header by `toolchain/pack_portal.py` (see [`captive_portal.md`](captive_portal.md)).
 - **`yaml/`**: `board/` (hardware profile and partitions), `services/` (`core.yaml`, `common.yaml`: the shared API
-  services and sensors), `brands/` (one file per HVAC protocol integration); composed per build by `toolchain/composer.py`.
+  services and sensors), `brands/` and `experimental/` (one file per HVAC protocol integration, production and
+  experimental); composed per build by `toolchain/composer.py`.
 - **`toolchain/`**: build and test tooling for the public repository. Release and factory tooling is in the private `openhvac-production` repository (see the chapter list in [`../README.md`](../README.md)).

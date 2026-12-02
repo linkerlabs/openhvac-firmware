@@ -1,8 +1,7 @@
 name: CI
 
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 env:
   # Must match DEFAULT_ESPHOME_TAG in toolchain/config.py
@@ -33,6 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Production brands (yaml/brands/) and the experimental ones (yaml/experimental/) that are kept buildable
         brand: [daikin, hisense, midea, mitsubishi, panasonic]
     steps:
       - uses: actions/checkout@v4

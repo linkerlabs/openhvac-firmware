@@ -1,5 +1,5 @@
 # ==============================================================================
-# OpenHVAC Brand Integration: Daikin (S21 Serial Interface)
+# OpenHVAC Lab / Experimental Integration: Daikin (S21 Serial Interface)
 # Community integration via asund/esphome-daikin-s21 (active maintained fork)
 # ==============================================================================
 

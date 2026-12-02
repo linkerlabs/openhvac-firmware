@@ -105,7 +105,7 @@ For OpenHVAC firmware:
 
 ## 5. Monorepo Brand Independence
 
-OpenHVAC is an automated monorepo containing multiple independent HVAC brand integrations (`mitsubishi`, `daikin`, `hisense`, etc.).
+OpenHVAC is an automated monorepo containing multiple independent HVAC brand integrations (`mitsubishi`, `hisense`, etc.).
 
 ### Precedence Hierarchy (`resolve_firmware_version`)
 1. **Brand Git Tag (`brand/vX.Y.Z`):** Highest precedence. Reflects official signed releases pushed to GitHub.
@@ -114,7 +114,7 @@ OpenHVAC is an automated monorepo containing multiple independent HVAC brand int
 
 When releasing target `mitsubishi`:
 - Only `mitsubishi`'s version is bumped and tagged (`mitsubishi/v0.1.1-alpha.1`).
-- Sibling entries in `channels.json` (such as `daikin` at `v1.0.0`) are **strictly preserved**, preventing false-positive OTA alerts in Home Assistant.
+- Sibling entries in `channels.json` (such as `hisense` at `v1.0.0`) are **strictly preserved**, preventing false-positive OTA alerts in Home Assistant.
 
 ---
 

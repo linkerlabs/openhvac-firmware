@@ -18,11 +18,14 @@ openhvac-firmware/
 │   ├── services/
 │   │   ├── common.yaml         # WiFi, Captive Portal, Native HA API, OTA, telemetry
 │   │   └── core.yaml           # OpenHVAC Core supervisor, power monitor & bus watchdogs
-│   └── brands/
-│       ├── mitsubishi.yaml     # Mitsubishi CN105 protocol integration
+│   ├── brands/                 # Production brands (built by 'all', released)
+│   │   ├── mitsubishi.yaml     # Mitsubishi CN105 protocol integration
+│   │   └── hisense.yaml        # Hisense UART protocol integration
+│   └── experimental/           # Built only by name, not released
 │       ├── daikin.yaml         # Daikin S21 serial interface
 │       ├── midea.yaml          # Midea UART dongle interface
-│       └── panasonic.yaml      # Panasonic CN-CNT protocol integration
+│       ├── panasonic.yaml      # Panasonic CN-CNT protocol integration
+│       └── hisense_akrabi.yaml # Hisense over RS-485 (akrabi driver)
 ├── components/                 # Custom ESPHome components
 │   ├── captive_portal/         # Responsive mobile-first provisioning portal
 │   └── openhvac_core/          # Hardware supervisor & diagnostic engine
@@ -36,7 +39,7 @@ openhvac-firmware/
 No target YAML files need to be maintained manually. When you run `python build.py --brand <brand>`, the builder:
 1. Resolves the board profile (`yaml/board/<board>.yaml`).
 2. Composes system services (`yaml/services/common.yaml` and `yaml/services/core.yaml`).
-3. Injects the brand protocol configuration (`yaml/brands/<brand>.yaml`).
+3. Injects the brand protocol configuration (`yaml/brands/<brand>.yaml`, or `yaml/experimental/<brand>.yaml`).
 4. Generates an isolated build target under `.build/configs/<brand>-<board>.yaml`.
 5. Compiles via your native host `esphome` installation (or falls back to Docker automatically).
 
@@ -63,7 +66,7 @@ python build.py --brand mitsubishi -a config
 # Compile a single brand
 python build.py --brand mitsubishi
 
-# Compile all brands in batch
+# Compile all production brands in batch
 python build.py --brand all
 ```
 

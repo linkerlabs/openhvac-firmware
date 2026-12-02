@@ -123,7 +123,7 @@ on its own so every risky change has its own commit. Status as of **2026-11-27**
 
 | WP | Scope | Status |
 | :---: | :--- | :--- |
-| WP0 | Pin ESPHome (2026.10.2) and CI on push (Python tests, C++ tests, `-a config` per brand) | Done; the workflow files (`.github/workflows/ci.yml`, `release.yml`) are not committed yet, so the workflow pin test fails until they are |
+| WP0 | Pin ESPHome (2026.10.2) and CI (Python tests, C++ tests, `-a config` per brand) | Done; the workflows (`.github/workflows/ci.yml`, `release.yml`) are started manually only (`workflow_dispatch`) |
 | WP1a | Firmware recipes: compiled brand UART is always the base, `apply_hvac_recipe`, old polarity/config services removed | Done (`3ec79f6`) |
 | WP1b | Toolchain: `data/recipes/<brand>/<MODEL>.yaml`, validation, recipes + base UART in `channels.json` | Done (`3ec79f6`) |
 | WP2 | `contract/ha_contract.json` with a test against `common.yaml` and the C++ | Done |

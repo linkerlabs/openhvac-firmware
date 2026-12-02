@@ -1,24 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-28T09:06:05.461236+00:00",
+  "generated_at": "2026-12-02T09:36:29.687711+00:00",
   "brands": {
-    "daikin": {
-      "brand": "daikin",
-      "brand_name": "Daikin",
-      "display_name": "Daikin (S21)",
-      "protocol_port": "S21",
-      "stable": null,
-      "prerelease": null,
-      "history": [],
-      "uart": {
-        "baud": 2400,
-        "parity": "even",
-        "stop_bits": 2,
-        "inv_rx": false,
-        "inv_tx": false
-      },
-      "recipes": []
-    },
     "hisense": {
       "brand": "hisense",
       "brand_name": "Hisense",
@@ -47,23 +30,6 @@
           "published_at": "2026-11-28T09:06:05.406002+00:00"
         }
       ],
-      "uart": {
-        "baud": 9600,
-        "parity": "none",
-        "stop_bits": 1,
-        "inv_rx": false,
-        "inv_tx": false
-      },
-      "recipes": []
-    },
-    "midea": {
-      "brand": "midea",
-      "brand_name": "Midea",
-      "display_name": "Midea (UART SmartPort)",
-      "protocol_port": "UART SmartPort",
-      "stable": null,
-      "prerelease": null,
-      "history": [],
       "uart": {
         "baud": 9600,
         "parity": "none",
@@ -153,23 +119,6 @@
       ],
       "uart": {
         "baud": 2400,
-        "parity": "even",
-        "stop_bits": 1,
-        "inv_rx": false,
-        "inv_tx": false
-      },
-      "recipes": []
-    },
-    "panasonic": {
-      "brand": "panasonic",
-      "brand_name": "Panasonic",
-      "display_name": "Panasonic (CN-CNT)",
-      "protocol_port": "CN-CNT",
-      "stable": null,
-      "prerelease": null,
-      "history": [],
-      "uart": {
-        "baud": 9600,
         "parity": "even",
         "stop_bits": 1,
         "inv_rx": false,

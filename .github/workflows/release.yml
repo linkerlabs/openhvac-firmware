@@ -9,17 +9,14 @@ on:
         default: ""
         type: string
       brand:
-        description: "Brand target to compile (all, daikin, hisense, midea, mitsubishi, panasonic)"
+        description: "Brand target to compile (all, hisense, mitsubishi)"
         required: true
         default: "all"
         type: choice
         options:
           - all
-          - daikin
           - hisense
-          - midea
           - mitsubishi
-          - panasonic
 
 env:
   # Must match DEFAULT_ESPHOME_TAG in toolchain/config.py

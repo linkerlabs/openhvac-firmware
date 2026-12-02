@@ -242,8 +242,8 @@ TEST_CASE(test_recipe_record_is_foreign_table) {
 
 TEST_CASE(test_every_brand_slug_has_a_distinct_recipe_tag) {
   // CRC-8 collision guard: two brands with the same tag would let one brand's recipe apply to the other.
-  // Keep this list equal to yaml/brands/*.yaml (tests/test_brand_tags.py checks that).
-  const char *const kKnownBrands[] = {"daikin", "hisense", "midea", "mitsubishi", "panasonic"};
+  // Keep this list equal to yaml/brands/*.yaml plus yaml/experimental/*.yaml (tests/test_brand_tags.py checks that).
+  const char *const kKnownBrands[] = {"daikin", "hisense", "hisense_akrabi", "midea", "mitsubishi", "panasonic"};
   const size_t n = sizeof(kKnownBrands) / sizeof(kKnownBrands[0]);
   for (size_t i = 0; i < n; i++) {
     for (size_t j = i + 1; j < n; j++) {

@@ -7,7 +7,7 @@ OpenHVAC is architected to make adding new HVAC brands straightforward. Each bra
 ## The Complete End-to-End Workflow
 
 ### Step 1: Initial Lab / Experimental Staging
-When developing and qualifying a new HVAC driver on the bench (e.g. Fujitsu, Toshiba, LG), create the profile under `yaml/experimental/<brand>.yaml`. This ensures the new brand is discoverable by developers without being compiled into production batch releases:
+When developing and qualifying a new HVAC driver on the bench (e.g. Fujitsu, Toshiba, LG), create the profile under `yaml/experimental/<brand>.yaml`. This ensures the new brand is discoverable by developers without being compiled into production batch releases (Daikin, Midea, Panasonic and the RS-485 Hisense variant currently live there):
 
 ```yaml
 # yaml/experimental/fujitsu.yaml
@@ -85,7 +85,7 @@ What happens automatically:
    {
      "brands": {
        "mitsubishi": { "firmware_version": "1.3.0", ... },
-       "daikin":     { "firmware_version": "1.1.0", ... },
+       "hisense":    { "firmware_version": "1.1.0", ... },
        "fujitsu":    { "firmware_version": "1.0.0", ... }
      }
    }

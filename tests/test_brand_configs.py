@@ -15,16 +15,30 @@ from toolchain.config import (
     get_brand_driver_info,
     resolve_brand_file,
 )
+from toolchain.recipes import (
+    load_brand_uart_base,
+)
 
 
 class TestBrandConfigs(unittest.TestCase):
     """Test suite ensuring all brand profiles adhere to project standards."""
 
     EXPECTED_PRODUCTION_BRANDS = [
-        "daikin",
         "hisense",
-        "midea",
         "mitsubishi",
+    ]
+
+    EXPECTED_EXPERIMENTAL_BRANDS = [
+        "daikin",
+        "hisense_akrabi",
+        "midea",
+        "panasonic",
+    ]
+
+    # Experimental brands held to the production brand rules, so they can be promoted back unchanged
+    PROMOTABLE_BRANDS = [
+        "daikin",
+        "midea",
         "panasonic",
     ]
 
@@ -33,6 +47,19 @@ class TestBrandConfigs(unittest.TestCase):
         brands = get_available_brands()
         for expected in self.EXPECTED_PRODUCTION_BRANDS:
             self.assertIn(expected, brands, f"Missing brand: {expected}")
+
+    def test_experimental_brand_catalog(self):
+        """Experimental brands are discovered, resolve to yaml/experimental/ and are not part of production."""
+        experimental = get_available_experimental_brands()
+        for expected in self.EXPECTED_EXPERIMENTAL_BRANDS:
+            self.assertIn(expected, experimental, f"Missing experimental brand: {expected}")
+            self.assertNotIn(expected, get_available_brands())
+            self.assertEqual(resolve_brand_file(expected)[1], "experimental")
+
+    def test_promotable_brands_keep_a_valid_uart_base(self):
+        """The composer validates the UART base of production brands only; keep the promotable ones valid too."""
+        for brand in self.PROMOTABLE_BRANDS:
+            self.assertGreater(load_brand_uart_base(brand, EXPERIMENTAL_DIR)["baud"], 0)
 
     def test_brand_metadata_and_substitutions(self):
         """Ensure each brand defines clean brand name, protocol port, and integration."""
@@ -44,7 +71,7 @@ class TestBrandConfigs(unittest.TestCase):
             "hvac_diagnostic_tags",
         ]
 
-        for brand in get_available_brands():
+        for brand in get_available_brands() + get_available_experimental_brands():
             path, category = resolve_brand_file(brand)
             content = path.read_text(encoding="utf-8")
 
@@ -69,9 +96,10 @@ class TestBrandConfigs(unittest.TestCase):
         """
         ALLOWED_FRAMEWORK_OVERRIDES = {
             "hisense": "esp-idf",
+            "hisense_akrabi": "esp-idf",
         }
 
-        for brand in get_available_brands():
+        for brand in get_available_brands() + get_available_experimental_brands():
             if brand in ALLOWED_FRAMEWORK_OVERRIDES:
                 continue
 
@@ -91,7 +119,7 @@ class TestBrandConfigs(unittest.TestCase):
         match = re.search(r'hvac_debug_bytes:\s*"(\d+)"', common)
         self.assertIsNotNone(match, "hvac_debug_bytes substitution missing from yaml/services/common.yaml")
         self.assertGreaterEqual(int(match.group(1)), 256, "must match RxFrameCoalescer::MAX_BYTES")
-        for brand in self.EXPECTED_PRODUCTION_BRANDS:
+        for brand in self.EXPECTED_PRODUCTION_BRANDS + self.PROMOTABLE_BRANDS:
             content = resolve_brand_file(brand)[0]
             text = Path(content).read_text(encoding="utf-8")
             self.assertNotRegex(text, r"bytes:\s*\d+", f"Brand '{brand}' hardcodes UART debug bytes")
@@ -99,7 +127,7 @@ class TestBrandConfigs(unittest.TestCase):
 
     def test_brand_driver_info_resolver(self):
         """Verify driver info extraction returns non-empty origin metadata."""
-        for brand in self.EXPECTED_PRODUCTION_BRANDS:
+        for brand in self.EXPECTED_PRODUCTION_BRANDS + self.PROMOTABLE_BRANDS:
             info = get_brand_driver_info(brand)
             self.assertIn("source", info)
             self.assertIn("ref", info)

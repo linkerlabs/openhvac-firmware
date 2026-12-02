@@ -58,6 +58,8 @@ To build a DIY OpenHVAC controller, you will need:
 
 ## 🏷️ Brand Connector Quick Reference
 
+Daikin, Midea and Panasonic are experimental integrations (`yaml/experimental/`): there are no pre-built releases, so build them from source.
+
 | Brand | Port Name | Connector Type | Baud Rate | Logic Level |
 | :--- | :--- | :--- | :--- | :--- |
 | **Mitsubishi Electric** | `CN105` | JST-PA 5-pin (2.0mm pitch) | 2400 baud, 8E1 | 5V TTL |

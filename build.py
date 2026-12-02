@@ -122,9 +122,9 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python build.py                           # Build all brands for default board (Rev 1.0)
+  python build.py                           # Build all production brands for default board (Rev 1.0)
   python build.py --brand mitsubishi        # Build Mitsubishi for Rev 1.0 hardware
-  python build.py --brand daikin            # Build Daikin for Rev 1.0 hardware
+  python build.py --brand daikin            # Build Daikin (experimental) for Rev 1.0 hardware
   python build.py --brand mitsubishi -a config     # Validate YAML syntax only
   python build.py --brand mitsubishi -a run        # Compile and flash to connected ESP32 over USB
   python build.py --brand mitsubishi --size # Inspect Flash, SRAM, and partition budget
@@ -141,7 +141,7 @@ Examples:
     parser.add_argument(
         "-b", "--brand",
         default="all",
-        help="Brand to build (e.g. mitsubishi, daikin, midea, panasonic, hisense, or 'all'). Default: all",
+        help="Brand to build (e.g. mitsubishi, hisense, an experimental one such as daikin, or 'all' = production brands). Default: all",
     )
     parser.add_argument(
         "--board",

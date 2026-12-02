@@ -2,7 +2,8 @@
 
 The NVS recipe record carries only this 8-bit tag. Two brands with the same tag would let one brand's saved recipe apply
 to the other after a brand switch. The C++ test keeps its own list of slugs; this test keeps that list equal to
-yaml/brands/*.yaml and re-derives the tags independently of the C++ code.
+yaml/brands/*.yaml and yaml/experimental/*.yaml (experimental images install on the same boards) and re-derives the
+tags independently of the C++ code.
 """
 
 import re
@@ -24,7 +25,7 @@ def hvac_crc8(text: str) -> int:
 
 
 def brand_slugs() -> list[str]:
-    return sorted(path.stem for path in (REPO_ROOT / "yaml" / "brands").glob("*.yaml"))
+    return sorted(path.stem for folder in ("brands", "experimental") for path in (REPO_ROOT / "yaml" / folder).glob("*.yaml"))
 
 
 class TestBrandTags(unittest.TestCase):

@@ -35,14 +35,14 @@ Unlike vendor Wi-Fi adapters that rely on sluggish cloud servers, subscription p
 
 ## ❄️ Supported Brands & Protocols
 
-OpenHVAC ships with ready-to-use firmware builds for popular HVAC protocols:
+OpenHVAC publishes firmware releases for Mitsubishi Electric and Hisense. Daikin, Midea and Panasonic are experimental: they are not part of releases, and you build them from source (for example `python build.py --brand daikin`).
 
 | Brand | Internal Port | Protocol & Capabilities | Status |
 | :--- | :--- | :--- | :--- |
 | **Mitsubishi Electric** | `CN105` | Full climate control, horizontal & vertical vane select, outdoor temp, compressor frequency | ✅ Ready |
-| **Daikin** | `S21` | Full climate control, target temp, fan speed, operation modes | ✅ Ready |
-| **Midea** *(Carrier, Pioneer, MrCool, Senville)* | `SmartPort` / `UART` | Native ESPHome Midea protocol, full HVAC mode & temperature control | ✅ Ready |
-| **Panasonic** | `CN-CNT` | Full climate control, swing modes, target temperature | ✅ Ready |
+| **Daikin** | `S21` | Full climate control, target temp, fan speed, operation modes | 🧪 Experimental |
+| **Midea** *(Carrier, Pioneer, MrCool, Senville)* | `SmartPort` / `UART` | Native ESPHome Midea protocol, full HVAC mode & temperature control | 🧪 Experimental |
+| **Panasonic** | `CN-CNT` | Full climate control, swing modes, target temperature | 🧪 Experimental |
 | **Hisense** | `UART` | Lab qualification and protocol integration | 🧪 Testing |
 
 *Need support for another brand (Fujitsu, Toshiba, LG)? See our [Brand Contribution Guide](docs/adding-brands.md).*

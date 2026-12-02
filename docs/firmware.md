@@ -22,7 +22,7 @@ The firmware architecture enforces strict decoupling between physical hardware, 
 +-------------------------------------------------------------------------+
                                     |
 +-------------------------------------------------------------------------+
-|                   HVAC Brand Driver (yaml/brands/)                      |
+|          HVAC Brand Driver (yaml/brands/, yaml/experimental/)           |
 |         Mitsubishi CN105 | Daikin S21 | Midea UART | Panasonic          |
 +-------------------------------------------------------------------------+
                                     |
