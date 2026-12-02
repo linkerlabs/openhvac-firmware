@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-02T10:12:04.150972+00:00",
+  "generated_at": "2026-12-02T10:17:02.879278+00:00",
   "brands": {
     "hisense": {
       "brand": "hisense",
@@ -8,8 +8,28 @@
       "display_name": "Hisense (UART (Druidblack))",
       "protocol_port": "UART (Druidblack)",
       "stable": null,
-      "prerelease": null,
-      "history": [],
+      "prerelease": {
+        "version": "0.1.0-rc.1",
+        "channel": "prerelease",
+        "tag": "hisense/v0.1.0-rc.1",
+        "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/hisense/v0.1.0-rc.1",
+        "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/hisense/v0.1.0-rc.1/openhvac-hisense-0.1.0-rc.1.ota.bin",
+        "sha256": "d8e0a1377a0e3eb0cca54fca9e49d4a10b70d3570f3d649fc90ce2e464152e25",
+        "size_bytes": 991840,
+        "published_at": "2026-12-02T10:17:02.608393+00:00"
+      },
+      "history": [
+        {
+          "version": "0.1.0-rc.1",
+          "channel": "prerelease",
+          "tag": "hisense/v0.1.0-rc.1",
+          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/hisense/v0.1.0-rc.1",
+          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/hisense/v0.1.0-rc.1/openhvac-hisense-0.1.0-rc.1.ota.bin",
+          "sha256": "d8e0a1377a0e3eb0cca54fca9e49d4a10b70d3570f3d649fc90ce2e464152e25",
+          "size_bytes": 991840,
+          "published_at": "2026-12-02T10:17:02.608393+00:00"
+        }
+      ],
       "uart": {
         "baud": 9600,
         "parity": "none",
