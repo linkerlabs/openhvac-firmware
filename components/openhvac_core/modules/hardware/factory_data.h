@@ -48,6 +48,7 @@ struct __attribute__((packed)) OpenHVACFactoryV1Body {
   char     sku[2];             // "OH"
   uint32_t hw_flags;           // Bitmask of populated hardware circuits (4 bytes)
   uint8_t  reserved[12];       // Reserved for future expansion (12 bytes)
+  // Written as zero. Boards signed by earlier jig builds hold 4C 04 00 00 02 00 in bytes 0..5: do not assume zeros.
 };
 
 // --- Complete Version 1 Block (96 Bytes total on flash) ---

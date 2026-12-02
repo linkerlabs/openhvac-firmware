@@ -155,6 +155,13 @@ revision that exists in the table (`tests/test_board_variant_consistency.py`).
 | 8-31 | body: `pcb_major, pcb_minor, hw_variant, mfg_year, mfg_week, key_id, sku[2], hw_flags (u32), reserved[12]` |
 | 32-95 | `signature[64]` |
 
+**Machine-readable layout (`contract/factory_data.json`).** `toolchain/factory_contract.py` generates it from
+`factory_data.h`: partition name, magic, struct version, the block as a Python `struct` format string with the member names,
+and the hardware flag bits. After changing the header run `python toolchain/factory_contract.py --write` and commit both
+files; `tests/test_factory_contract.py` (`python build.py --test`, CI) fails while they differ. Image builds neither read nor
+write it. The factory jig's tests read it from the sibling checkout and are run by hand there. Partition offset and size are
+not repeated in it: they come from `yaml/board/partitions.csv`. The signature scheme is not in it either.
+
 > **The device does not verify the signature, and never will.** The factory jig signs, Home Assistant verifies. The jig signs
 > the 53-byte message `b"OHVC-DEV-ID-MAC" || block[0:32] || MAC` (Ed25519, `key_id` selects the public key; MAC = eFuse base MAC),
 > see `device_authenticity_v2.md`. The device only reports whether signature bytes are present: `identity_status "signed"` when

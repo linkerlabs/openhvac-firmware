@@ -1,0 +1,27 @@
+{
+  "partition": "factory_data",
+  "magic": "0x43415648",
+  "struct_version": 1,
+  "format": "<IHHBBBBBB2sI12s64s",
+  "fields": [
+    "magic",
+    "struct_version",
+    "payload_len",
+    "pcb_major",
+    "pcb_minor",
+    "hw_variant",
+    "mfg_year",
+    "mfg_week",
+    "key_id",
+    "sku",
+    "hw_flags",
+    "reserved",
+    "signature"
+  ],
+  "hw_flags": {
+    "inverting_shifter": 0,
+    "rs485_transceiver": 1,
+    "external_antenna": 3,
+    "opto_isolated": 4
+  }
+}
