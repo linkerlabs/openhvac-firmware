@@ -20,6 +20,13 @@ namespace openhvac_core {
 #define FACTORY_STRUCT_V1   1u
 #define FACTORY_SIG_LEN     64u
 
+// Setup hotspot password block: second block of the same partition, outside the signed 96 bytes.
+#define FACTORY_AP_MAGIC       0x5041484Fu  // ASCII "OHAP" in little-endian (0x4F, 0x48, 0x41, 0x50)
+#define FACTORY_AP_STRUCT_V1   1u
+#define FACTORY_AP_OFFSET      96u
+#define FACTORY_AP_PSK_MIN     8u           // WPA2 minimum
+#define FACTORY_AP_PSK_FIELD   24u
+
 // Hardware Circuit Flags (optional populated parts only; the PCB revision defines everything else)
 enum OpenHVACHardwareFlags : uint32_t {
   HW_FLAG_NONE              = 0,
@@ -63,6 +70,54 @@ static_assert(sizeof(OpenHVACFactoryV1Body) == 24, "V1 body must be 24 bytes");
 static_assert(sizeof(OpenHVACFactoryV1Block) == 96, "Complete V1 block must be exactly 96 bytes");
 static_assert(offsetof(OpenHVACFactoryV1Block, signature) == 32, "Signature must start at byte offset 32");
 
+// --- Setup hotspot password block (36 Bytes at FACTORY_AP_OFFSET) ---
+struct __attribute__((packed)) OpenHVACApPasswordBlock {
+  uint32_t magic;                            // 0x5041484F ("OHAP")
+  uint16_t struct_version;                   // 1
+  uint16_t password_len;                     // 8..24
+  char     password[FACTORY_AP_PSK_FIELD];   // printable ASCII, NUL padded (no terminator when 24 long)
+  uint32_t crc32;                            // over the 32 bytes before it, as Python zlib.crc32
+};
+
+static_assert(sizeof(OpenHVACApPasswordBlock) == 36, "AP password block must be exactly 36 bytes");
+static_assert(offsetof(OpenHVACApPasswordBlock, crc32) == 32, "AP password CRC must start at byte offset 32");
+static_assert(FACTORY_AP_OFFSET >= sizeof(OpenHVACFactoryV1Block), "AP password block overlaps the signed block");
+
+enum class ApPasswordStatus : uint8_t {
+  ABSENT,   // no block (blank flash, boards signed before it existed, DIY): the hotspot stays open
+  VALID,
+  INVALID,  // a block is there but cannot be trusted: the hotspot stays open, so the unit stays recoverable
+};
+
+// CRC-32 (IEEE 802.3, reflected), the one zlib.crc32 computes.
+inline uint32_t factory_crc32(const uint8_t *data, size_t len) {
+  uint32_t crc = 0xFFFFFFFFu;
+  for (size_t i = 0; i < len; i++) {
+    crc ^= data[i];
+    for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+  }
+  return ~crc;
+}
+
+// Writes the NUL terminated password into `out` only for a VALID block; otherwise `out` is left empty.
+inline ApPasswordStatus parse_ap_password(const OpenHVACApPasswordBlock &block, char (&out)[FACTORY_AP_PSK_FIELD + 1]) {
+  out[0] = '\0';
+  if (block.magic != FACTORY_AP_MAGIC) return ApPasswordStatus::ABSENT;
+  if (block.struct_version != FACTORY_AP_STRUCT_V1) return ApPasswordStatus::INVALID;
+  const size_t len = block.password_len;
+  if (len < FACTORY_AP_PSK_MIN || len > FACTORY_AP_PSK_FIELD) return ApPasswordStatus::INVALID;
+  if (factory_crc32(reinterpret_cast<const uint8_t *>(&block), offsetof(OpenHVACApPasswordBlock, crc32)) != block.crc32) {
+    return ApPasswordStatus::INVALID;
+  }
+  for (size_t i = 0; i < FACTORY_AP_PSK_FIELD; i++) {
+    const uint8_t c = static_cast<uint8_t>(block.password[i]);
+    if (i < len ? (c < 0x20 || c > 0x7E) : c != 0) return ApPasswordStatus::INVALID;
+  }
+  memcpy(out, block.password, len);
+  out[len] = '\0';
+  return ApPasswordStatus::VALID;
+}
+
 // --- Pure Functional Core: Block Validation and Parsing (Host SIL Testable) ---
 
 inline bool is_factory_block_valid(const OpenHVACFactoryV1Block &block) {
@@ -105,6 +160,20 @@ class FactoryData {
 
   // Reads and validates the raw factory_data partition
   static bool read(OpenHVACFactoryV1Block &block) {
+    if (!read_at(0, &block, sizeof(block))) return false;
+    return is_factory_block_valid(block);
+  }
+
+  // Reads the setup hotspot password. Independent of the identity block; `out` is empty unless VALID.
+  static ApPasswordStatus read_ap_password(char (&out)[FACTORY_AP_PSK_FIELD + 1]) {
+    OpenHVACApPasswordBlock block{};
+    out[0] = '\0';
+    if (!read_at(FACTORY_AP_OFFSET, &block, sizeof(block))) return ApPasswordStatus::ABSENT;
+    return parse_ap_password(block, out);
+  }
+
+ private:
+  static bool read_at(size_t offset, void *dst, size_t len) {
 #ifdef USE_ESP32
     const esp_partition_t *part = esp_partition_find_first(
         static_cast<esp_partition_type_t>(0x40),
@@ -120,13 +189,11 @@ class FactoryData {
       );
       if (part == nullptr) return false;
     }
-
-    if (esp_partition_read(part, 0, &block, sizeof(block)) != ESP_OK) {
-      return false;
-    }
-
-    return is_factory_block_valid(block);
+    return esp_partition_read(part, offset, dst, len) == ESP_OK;
 #else
+    (void) offset;
+    (void) dst;
+    (void) len;
     return false;
 #endif
   }

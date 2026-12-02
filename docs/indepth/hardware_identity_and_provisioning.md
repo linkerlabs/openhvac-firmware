@@ -155,9 +155,23 @@ revision that exists in the table (`tests/test_board_variant_consistency.py`).
 | 8-31 | body: `pcb_major, pcb_minor, hw_variant, mfg_year, mfg_week, key_id, sku[2], hw_flags (u32), reserved[12]` |
 | 32-95 | `signature[64]` |
 
+**Setup hotspot password block (`OpenHVACApPasswordBlock`, 36 bytes at offset 96, optional, outside the signature)**
+
+| Bytes | Field |
+| :--- | :--- |
+| 96-103 | `magic 0x5041484F` ("OHAP"), `struct_version 1`, `password_len` (8-24; the jig writes 12) |
+| 104-127 | `password[24]`: printable ASCII, NUL padded |
+| 128-131 | `crc32` of bytes 96-127 (as Python `zlib.crc32`) |
+
+The jig derives the password and writes the block; the firmware only reads it, during `openhvac_core` setup and before Wi-Fi,
+and sets it on the setup hotspot (WPA2). Without a block, or with one that fails any check, the hotspot stays open, so a unit can
+always be recovered. The password is never part of `id_block`, telemetry, events or the diagnostics stream. ESPHome itself prints
+it under the `wifi` log tag when the hotspot starts (console, and API log subscribers); no brand's diagnostic tag list may select
+`wifi` (`tests/test_build_guards.py`).
+
 **Machine-readable layout (`contract/factory_data.json`).** `toolchain/factory_contract.py` generates it from
 `factory_data.h`: partition name, magic, struct version, the block as a Python `struct` format string with the member names,
-and the hardware flag bits. After changing the header run `python toolchain/factory_contract.py --write` and commit both
+the hardware flag bits and, under `ap_password`, the hotspot password block. After changing the header run `python toolchain/factory_contract.py --write` and commit both
 files; `tests/test_factory_contract.py` (`python build.py --test`, CI) fails while they differ. Image builds neither read nor
 write it. The factory jig's tests read it from the sibling checkout and are run by hand there. Partition offset and size are
 not repeated in it: they come from `yaml/board/partitions.csv`. The signature scheme is not in it either.
@@ -217,7 +231,7 @@ in the host test suite.
 | :--- | :--- | :--- |
 | **Execution context** | Boot only, before the cooperative loop | `resolve()` runs once |
 | **Blocking** | Yes, by design | Boot-pin window (500 ms) and the unprovisioned halt |
-| **Flash reads** | 96 bytes from `factory_data`, read-only | Partition is `readonly` in `partitions.csv` |
+| **Flash reads** | 96 bytes (identity) and 36 bytes (hotspot password) from `factory_data`, read-only | Partition is `readonly` in `partitions.csv` |
 | **eFuse** | Read only (`BLK3`) | Burning is a host-side factory step |
 | **Heap** | None: `HardwareIdentity` holds fixed `char` buffers | Descriptor about 100 bytes; no `std::string` members |
 | **Stack** | Banner notices format into buffers of at most 256 bytes | Nano-format `vsnprintf` limit |

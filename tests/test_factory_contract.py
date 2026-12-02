@@ -1,5 +1,7 @@
 """Drift test: contract/factory_data.json vs modules/hardware/factory_data.h."""
+import struct
 import unittest
+import zlib
 from pathlib import Path
 
 from toolchain.factory_contract import (
@@ -19,6 +21,16 @@ class FactoryContractTest(unittest.TestCase):
         committed = (REPO_ROOT / CONTRACT_REL).read_text(encoding="utf-8")
         self.assertEqual(committed, render(build_contract(HEADER)),
                          "run: python toolchain/factory_contract.py --write")
+
+    def test_ap_password_block_layout(self):
+        ap = build_contract(HEADER)["ap_password"]
+        self.assertEqual((ap["offset"], ap["magic"], ap["struct_version"]), (96, "0x5041484F", 1))
+        self.assertEqual(ap["fields"], ["magic", "struct_version", "password_len", "password", "crc32"])
+        self.assertEqual(struct.calcsize(ap["format"]), 36)
+        # the example block of docs/hotspot_password_handoff.md and tests/cpp/test_ap_password.cpp
+        head = struct.pack("<IHH24s", int(ap["magic"], 16), 1, 12, b"TestPass2345")
+        block = head + struct.pack("<I", zlib.crc32(head))
+        self.assertEqual(block.hex(), "4f48415001000c005465737450617373323334350000000000000000000000001cc81cdf")
 
     def test_unknown_member_type_is_an_error(self):
         broken = HEADER.replace("uint32_t hw_flags;", "float hw_flags;")

@@ -23,5 +23,18 @@
     "rs485_transceiver": 1,
     "external_antenna": 3,
     "opto_isolated": 4
+  },
+  "ap_password": {
+    "offset": 96,
+    "magic": "0x5041484F",
+    "struct_version": 1,
+    "format": "<IHH24sI",
+    "fields": [
+      "magic",
+      "struct_version",
+      "password_len",
+      "password",
+      "crc32"
+    ]
   }
 }

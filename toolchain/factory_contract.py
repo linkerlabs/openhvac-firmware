@@ -20,6 +20,7 @@ CONTRACT_REL = Path("contract/factory_data.json")
 BLOCK_STRUCT = "OpenHVACFactoryV1Block"
 FLAGS_ENUM = "OpenHVACHardwareFlags"
 FLAG_PREFIX = "HW_FLAG_"
+AP_STRUCT = "OpenHVACApPasswordBlock"
 SCALARS = {"uint8_t": "B", "uint16_t": "H", "uint32_t": "I"}
 BYTE_TYPES = ("uint8_t", "char")
 
@@ -48,10 +49,12 @@ def _members(text, struct_name):
     body = _one(rf"struct\s+__attribute__\(\(packed\)\)\s+{struct_name}\s*\{{(.*?)\}};", text, f"packed struct {struct_name}")
     out = []
     for statement in filter(None, (s.strip() for s in body.split(";"))):
-        m = re.fullmatch(r"(\w+)\s+(\w+)(?:\s*\[\s*(\d+)\s*\])?", statement)
+        m = re.fullmatch(r"(\w+)\s+(\w+)(?:\s*\[\s*(\w+)\s*\])?", statement)
         if not m:
             raise ContractError(f"{struct_name}: cannot parse member '{statement}'")
         ctype, name, count = m.groups()
+        if count is not None and not count.isdigit():
+            count = str(int(_define(text, count), 0))
         if count is not None:
             if ctype not in BYTE_TYPES:
                 raise ContractError(f"{struct_name}.{name}: only byte arrays are supported, got {ctype}")
@@ -78,20 +81,34 @@ def _hw_flags(text):
     return flags
 
 
+def _layout(text, struct_name):
+    """(struct format, member names) of a packed struct, checked against its static_assert size."""
+    members = _members(text, struct_name)
+    fmt = "<" + "".join(code for _, code in members)
+    asserted = int(_one(rf"static_assert\(\s*sizeof\({struct_name}\)\s*==\s*(\d+)", text, f"size assert of {struct_name}"))
+    if struct.calcsize(fmt) != asserted:
+        raise ContractError(f"{struct_name}: computed size {struct.calcsize(fmt)} differs from static_assert {asserted}")
+    return fmt, [name for name, _ in members]
+
+
 def build_contract(header_text):
     text = _strip_comments(header_text)
-    members = _members(text, BLOCK_STRUCT)
-    fmt = "<" + "".join(code for _, code in members)
-    asserted = int(_one(rf"static_assert\(\s*sizeof\({BLOCK_STRUCT}\)\s*==\s*(\d+)", text, f"size assert of {BLOCK_STRUCT}"))
-    if struct.calcsize(fmt) != asserted:
-        raise ContractError(f"computed size {struct.calcsize(fmt)} differs from static_assert {asserted}")
+    fmt, fields = _layout(text, BLOCK_STRUCT)
+    ap_fmt, ap_fields = _layout(text, AP_STRUCT)
     return {
         "partition": _one(r'PARTITION_NAME\s*=\s*"(\w+)"', text, "PARTITION_NAME"),
         "magic": _define(text, "FACTORY_MAGIC"),
         "struct_version": int(_define(text, "FACTORY_STRUCT_V1"), 0),
         "format": fmt,
-        "fields": [name for name, _ in members],
+        "fields": fields,
         "hw_flags": _hw_flags(text),
+        "ap_password": {
+            "offset": int(_define(text, "FACTORY_AP_OFFSET"), 0),
+            "magic": _define(text, "FACTORY_AP_MAGIC"),
+            "struct_version": int(_define(text, "FACTORY_AP_STRUCT_V1"), 0),
+            "format": ap_fmt,
+            "fields": ap_fields,
+        },
     }
 
 

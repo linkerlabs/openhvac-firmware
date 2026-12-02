@@ -1,6 +1,7 @@
 # Per-device setup hotspot password (handoff from the jig side)
 
-Status (2026-12-02): **owner decided to do it before the January testers. Not implemented in the firmware yet.**
+Status (2026-12-02): **owner decided to do it before the January testers. Firmware part implemented (host tests); not tested on a
+board.** The jig part has not started.
 
 ## Owner decisions (2026-12-02)
 
@@ -51,7 +52,17 @@ Little-endian, packed, 36 bytes (`<IHH24sI`). The existing 96-byte block does no
 The commit, the generated `contract/factory_data.json`, and one example block in hex with a test password. The jig starts its
 side from those.
 
-## Firmware-side findings (2026-12-02, code reading only)
+## Example block (test password `TestPass2345`, 36 bytes at offset 96)
+
+```
+4f48415001000c005465737450617373323334350000000000000000000000001cc81cdf
+```
+
+`tests/test_factory_contract.py` and `tests/cpp/test_ap_password.cpp` hold the firmware to it. Layout: `contract/factory_data.json`,
+key `ap_password`. Boot log lines: `Setup hotspot: password from factory_data`, `Setup hotspot: open (no password block in
+factory_data)`, or a warning that the block is invalid and the hotspot stays open.
+
+## Firmware-side findings (2026-12-02, code reading before the implementation)
 
 - The firmware reads only the first 96 bytes of `factory_data`; the production generator fills the rest of the sector with 0xFF.
 - `get_ap()`, `set_password()`, `set_ap()` are public in ESPHome 2026.10.2, and a non-empty password selects WPA2.

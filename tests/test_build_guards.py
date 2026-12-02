@@ -234,5 +234,24 @@ class TestDefines(unittest.TestCase):
         self.assertIsNone(check_defines(GOOD_DEFINES + "// #define USE_OTA_DOWNGRADE_PROTECTION\n"))
 
 
+class TestHotspotPasswordStaysOffDiagnostics(unittest.TestCase):
+    """ESPHome logs the setup hotspot password under the "wifi" tag: no brand may forward it to port 8888."""
+
+    def test_no_diagnostic_tag_list_selects_wifi(self):
+        root = Path(__file__).resolve().parent.parent
+        lists = {}
+        for path in sorted((root / "yaml").rglob("*.yaml")):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                key, sep, value = line.strip().partition(":")
+                if sep and key in ("hvac_diagnostic_tags", "diagnostic_tags") and "${" not in value:
+                    lists[path.name] = [t.strip(" \t\"'[]").lower() for t in value.split(",")]
+        self.assertIn("mitsubishi.yaml", lists)
+        self.assertIn("hisense.yaml", lists)
+        for name, tags in lists.items():
+            for tag in tags:
+                prefix = tag[:-1] if tag.endswith("*") else None
+                selects = tag == "wifi" or tag.startswith("wifi.") or bool(prefix and "wifi".startswith(prefix))
+                self.assertFalse(selects, f"{name}: diagnostic tag '{tag}' would forward the wifi log")
+
 if __name__ == "__main__":
     unittest.main()

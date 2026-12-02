@@ -67,6 +67,7 @@ void OpenHVACCore::setup() {
   FaultInjector::init();
   this->load_firmware_history();  // first: the lifecycle needs the verdict to dedupe a rollback
   this->bootstrap_hardware();
+  this->apply_setup_ap_password();  // before Wi-Fi setup (priority WIFI), which may start the hotspot at once
   this->setup_state_.setup();  // the one read of the advisory onboarding flag (NVS ohv_setup/done), cached in RAM
   this->wire_subsystems();
   this->inspect_other_slot();  // before detect_firmware_change() (shares the read) and before the banner prints it
@@ -113,6 +114,27 @@ void OpenHVACCore::on_safe_shutdown() {
 void OpenHVACCore::on_shutdown() {
   restart_diag::note_requested(restart_diag::Cause::REBOOT);
   console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS);
+}
+
+void OpenHVACCore::apply_setup_ap_password() {
+#if defined(USE_ESP32) && defined(USE_WIFI_AP)
+  auto *wifi_component = wifi::global_wifi_component;
+  if (wifi_component == nullptr || !wifi_component->has_ap()) return;
+  char password[FACTORY_AP_PSK_FIELD + 1];
+  const ApPasswordStatus status = FactoryData::read_ap_password(password);
+  if (status != ApPasswordStatus::VALID) {
+    if (status == ApPasswordStatus::INVALID) {
+      ESP_LOGW(TAG, "Setup hotspot: password block in factory_data is invalid, hotspot stays open");
+    } else {
+      ESP_LOGI(TAG, "Setup hotspot: open (no password block in factory_data)");
+    }
+    return;
+  }
+  wifi::WiFiAP ap = wifi_component->get_ap();
+  ap.set_password(password);
+  wifi_component->set_ap(ap);
+  ESP_LOGI(TAG, "Setup hotspot: password from factory_data");  // the password itself is never logged here
+#endif
 }
 
 void OpenHVACCore::tick_ota_lock(bool fresh) {

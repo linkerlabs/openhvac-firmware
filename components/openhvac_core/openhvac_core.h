@@ -90,6 +90,8 @@ class OpenHVACCore : public Component {
  private:
   // Phase-driven lifecycle orchestrators
   void load_firmware_history();
+  // Gives the setup hotspot the per-device WPA2 password of factory_data; without a valid block it stays open.
+  void apply_setup_ap_password();
   // Applies the OTA lock policy (modules/security/ota_lock.h). `fresh` draws a new password even if already locked.
   void tick_ota_lock(bool fresh);
   ESPHomeOTAComponent *ota_lock_target_{nullptr};

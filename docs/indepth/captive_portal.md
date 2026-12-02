@@ -94,5 +94,5 @@ Fixed in the pre-release hardening pass (F-21):
 Remaining:
 
 - **The password is logged** via `LOG_SECRET`, which masks it unless secret logging is enabled in the build.
-- **The portal is plain HTTP** on an open (or locally shared) AP, so the POST body is still readable by anyone on the
-  same Wi-Fi segment. This is inherent to a captive portal; POST only removes the URL and log exposure.
+- **The portal is plain HTTP** on the setup hotspot (WPA2 on units with a password block in `factory_data`, open
+  otherwise), so the POST body is still readable by anyone on the same Wi-Fi segment. This is inherent to a captive portal; POST only removes the URL and log exposure.

@@ -132,3 +132,11 @@ TEST_CASE(diagnostic_tag_filter_openhvac_platform_tags_permitted) {
   CHECK_FALSE(filter.matches("openhvac.telemetry"));
   CHECK_FALSE(filter.matches("openhvac.internal"));
 }
+
+TEST_CASE(diagnostic_tag_filter_wildcard_never_forwards_the_wifi_log) {
+  // ESPHome prints the setup hotspot password under the "wifi" tag
+  DiagnosticTagFilter filter;
+  filter.set_tags("*");
+  CHECK_FALSE(filter.matches("wifi"));
+  CHECK_FALSE(filter.matches("wifi_esp32"));
+}
