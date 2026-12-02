@@ -24,12 +24,11 @@ constexpr size_t PORTAL_MAX_PSK_LEN = 64;   // WPA2 passphrase upper bound
 
 // Decide which handler owns a request.
 //  - POST is accepted for /wifisave only. Credentials must never travel in a URL (history, proxy and server logs).
-//  - GET /wifisave never saves anything. In AP mode it is just another captive-portal probe and gets the page;
-//    in station mode it is not ours and falls through to the normal web server (404).
-//  - In AP mode every GET is answered (OS captive portal detection probes arbitrary URLs).
-//  - In station mode only /, /index.html and /config.json are served.
+//  - Nothing is served unless the setup hotspot is active (the listener is stopped then; this is the second line).
+//  - GET /wifisave never saves anything: it is just another captive-portal probe and gets the page.
+//  - Every other GET gets the page (OS captive portal detection probes arbitrary URLs), except /config.json.
 inline PortalRoute decide_portal_route(PortalMethod method, const char *url, bool ap_active) {
-  if (url == nullptr) {
+  if (url == nullptr || !ap_active) {
     return PortalRoute::NONE;
   }
   if (method == PortalMethod::POST) {
@@ -41,13 +40,7 @@ inline PortalRoute decide_portal_route(PortalMethod method, const char *url, boo
   if (strcmp(url, "/config.json") == 0) {
     return PortalRoute::CONFIG;
   }
-  if (ap_active) {
-    return PortalRoute::PAGE;
-  }
-  if (strcmp(url, "/") == 0 || strcmp(url, "/index.html") == 0) {
-    return PortalRoute::PAGE;
-  }
-  return PortalRoute::NONE;
+  return PortalRoute::PAGE;
 }
 
 // Credential bounds check. An empty SSID is rejected; an empty PSK is allowed (open network).

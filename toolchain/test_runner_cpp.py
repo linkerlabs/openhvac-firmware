@@ -53,6 +53,7 @@ def get_test_sources() -> list[str]:
         "tests/cpp/test_boot_banner.cpp",
         "tests/cpp/test_platform_snapshot.cpp",
         "tests/cpp/test_captive_portal.cpp",
+        "tests/cpp/test_ota_lock.cpp",
         "tests/cpp/test_partition_inspector.cpp",
         "tests/cpp/test_console_uart.cpp",
         "tests/cpp/test_firmware_history.cpp",

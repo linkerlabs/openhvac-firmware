@@ -20,10 +20,13 @@
 #include "modules/telemetry/device_boot.h"
 #include "modules/setup/setup_state.h"
 #include "modules/commands/core_commands.h"
+#include "modules/security/ota_lock.h"
 
 #include "openhvac_build_info.h"
 
 namespace esphome {
+class ESPHomeOTAComponent;
+
 namespace openhvac_core {
 
 class OpenHVACCore : public Component {
@@ -73,6 +76,8 @@ class OpenHVACCore : public Component {
   void set_ota_component(Component *component, uint16_t port) {
     BootQualifier::register_ota_component(component, port);
   }
+  // The same component again, typed: the OTA lock sets its password (see tick_ota_lock()).
+  void set_ota_lock_target(ESPHomeOTAComponent *ota) { this->ota_lock_target_ = ota; }
   // rollback_boot_slot service: pre-flight, refusal event (trial_active / inactive_slot_invalid), initiated event, swap.
   // Returns false when refused or failed; on success the device reboots and this does not return.
   bool request_slot_swap();
@@ -85,6 +90,11 @@ class OpenHVACCore : public Component {
  private:
   // Phase-driven lifecycle orchestrators
   void load_firmware_history();
+  // Applies the OTA lock policy (modules/security/ota_lock.h). `fresh` draws a new password even if already locked.
+  void tick_ota_lock(bool fresh);
+  ESPHomeOTAComponent *ota_lock_target_{nullptr};
+  OtaLock ota_lock_;
+  bool ota_lock_password_refreshed_{false};
   void bootstrap_hardware();
   void wire_subsystems();
   void detect_firmware_change();

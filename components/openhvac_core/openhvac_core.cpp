@@ -28,6 +28,11 @@
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include "esphome/components/wifi/wifi_component.h"
+#ifdef USE_API_NOISE
+#include <string>
+#include "esphome/components/api/api_server.h"
+#include "esphome/components/esphome/ota/ota_esphome.h"
+#endif
 #ifdef USE_ESP32
 #include <esp_random.h>
 #include <esp_system.h>
@@ -51,6 +56,8 @@ void OpenHVACCore::setup() {
     ESP_LOGW(TAG, "Restart diagnostics: shutdown handler table full; unnamed esp_restart() callers will not be recorded");
   }
   restart_diag::set_stage(restart_diag::Stage::SETUP_BEGIN);
+  // Locks before the OTA server listens: the API server (and with it the saved key) is set up after this component.
+  this->tick_ota_lock(false);
   // Single console writer: the logger (Logger::pre_setup, called from generated main() before App.setup(), and
   // setup priority BUS+500 > HARDWARE) has already installed the UART0 driver, so stdout (banners, jig tokens)
   // can share its TX ring. Must precede the first fputs.
@@ -108,10 +115,45 @@ void OpenHVACCore::on_shutdown() {
   console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS);
 }
 
+void OpenHVACCore::tick_ota_lock(bool fresh) {
+#if defined(USE_ESP32) && defined(USE_API_NOISE)
+#ifndef USE_OTA_PASSWORD
+#error "API encryption needs 'password: \"\"' on 'ota: - platform: esphome', or a keyed unit accepts plain uploads"
+#endif
+  if (this->ota_lock_target_ == nullptr) return;
+  api::APIServer *server = api::global_api_server;
+  const bool key_known = server != nullptr && server->is_ready();
+  const bool has_key = key_known && server->get_noise_ctx().has_psk();
+  const bool was_locked = this->ota_lock_.is_locked();
+  const OtaLockAction action = this->ota_lock_.update(key_known, has_key, fresh);
+  if (action == OtaLockAction::NONE) return;
+  if (action == OtaLockAction::OPEN) {
+    this->ota_lock_target_->set_auth_password("");
+    ESP_LOGI(TAG, "OTA lock: open (no API key, plain uploads accepted)");
+    return;
+  }
+  uint8_t raw[32];
+  esp_fill_random(raw, sizeof(raw));
+  static const char HEX_DIGITS[] = "0123456789abcdef";
+  std::string password;
+  password.reserve(sizeof(raw) * 2);
+  for (uint8_t b : raw) {
+    password.push_back(HEX_DIGITS[b >> 4]);
+    password.push_back(HEX_DIGITS[b & 0x0F]);
+  }
+  this->ota_lock_target_->set_auth_password(password);  // never logged, never stored
+  if (!was_locked) ESP_LOGI(TAG, "OTA lock: locked (plain uploads refused)");
+#endif
+}
+
 void OpenHVACCore::loop() {
 #ifdef USE_ESP32
   uint32_t now = millis();
   restart_diag::tick(now);  // first_loop / stable_30s stage and the once-per-second last-uptime stamp (RTC RAM only)
+  // Every tick, also in Safe Recovery. The first one replaces the password drawn in setup(), where the radio (the
+  // hardware RNG's entropy source) was still off.
+  this->tick_ota_lock(!this->ota_lock_password_refreshed_);
+  this->ota_lock_password_refreshed_ = true;
   FaultInjector::on_loop_tick(now, this->lifecycle_.is_safe_recovery());
   if (!this->wifi_observer_installed_) {
     this->wifi_observer_installed_ = WifiGateObserver::install();  // the default event loop may not exist in setup()

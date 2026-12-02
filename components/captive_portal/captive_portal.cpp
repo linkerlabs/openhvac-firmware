@@ -114,11 +114,6 @@ void CaptivePortal::handle_wifisave(AsyncWebServerRequest *request) {
 void CaptivePortal::setup() {
   // Disable loop by default - will be enabled when captive portal starts
   this->disable_loop();
-  this->base_->init();
-  if (!this->initialized_) {
-    this->base_->add_handler_without_auth(this);
-    this->initialized_ = true;
-  }
   if (wifi::global_wifi_component != nullptr) {
     wifi::global_wifi_component->add_connect_state_listener(this);
   }
@@ -135,6 +130,9 @@ void CaptivePortal::setup() {
 }
 
 void CaptivePortal::start() {
+  if (this->active_) {
+    return;  // init() is reference counted: exactly one per end()
+  }
   this->base_->init();
   if (!this->initialized_) {
     this->base_->add_handler_without_auth(this);
@@ -153,7 +151,6 @@ void CaptivePortal::start() {
   this->dns_server_->start(53, ESPHOME_F("*"), ip);
 #endif
 
-  this->initialized_ = true;
   this->active_ = true;
 
   // Enable loop() now that captive portal is active

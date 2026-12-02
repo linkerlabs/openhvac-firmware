@@ -7,7 +7,6 @@ using namespace esphome::captive_portal;
 
 TEST_CASE(test_portal_post_wifisave_is_the_only_post_route) {
   CHECK(decide_portal_route(PortalMethod::POST, "/wifisave", true) == PortalRoute::WIFISAVE);
-  CHECK(decide_portal_route(PortalMethod::POST, "/wifisave", false) == PortalRoute::WIFISAVE);
   CHECK(decide_portal_route(PortalMethod::POST, "/", true) == PortalRoute::NONE);
   CHECK(decide_portal_route(PortalMethod::POST, "/config.json", true) == PortalRoute::NONE);
   CHECK(decide_portal_route(PortalMethod::POST, "/anything", true) == PortalRoute::NONE);
@@ -17,7 +16,7 @@ TEST_CASE(test_portal_post_wifisave_is_the_only_post_route) {
 TEST_CASE(test_portal_get_wifisave_never_saves) {
   // AP mode: served as a plain portal page (captive-portal probe), never as the save handler
   CHECK(decide_portal_route(PortalMethod::GET, "/wifisave", true) == PortalRoute::PAGE);
-  // Station mode: not ours, falls through to the regular web server
+  // Hotspot down: not ours
   CHECK(decide_portal_route(PortalMethod::GET, "/wifisave", false) == PortalRoute::NONE);
 }
 
@@ -34,13 +33,12 @@ TEST_CASE(test_portal_ap_mode_catches_all_get) {
   CHECK(decide_portal_route(PortalMethod::GET, "/config.json", true) == PortalRoute::CONFIG);
 }
 
-TEST_CASE(test_portal_station_mode_gate_unchanged) {
-  CHECK(decide_portal_route(PortalMethod::GET, "/", false) == PortalRoute::PAGE);
-  CHECK(decide_portal_route(PortalMethod::GET, "/index.html", false) == PortalRoute::PAGE);
-  CHECK(decide_portal_route(PortalMethod::GET, "/config.json", false) == PortalRoute::CONFIG);
-  CHECK(decide_portal_route(PortalMethod::GET, "/generate_204", false) == PortalRoute::NONE);
+TEST_CASE(test_portal_serves_nothing_without_the_hotspot) {
+  CHECK(decide_portal_route(PortalMethod::GET, "/", false) == PortalRoute::NONE);
+  CHECK(decide_portal_route(PortalMethod::GET, "/index.html", false) == PortalRoute::NONE);
+  CHECK(decide_portal_route(PortalMethod::GET, "/config.json", false) == PortalRoute::NONE);
   CHECK(decide_portal_route(PortalMethod::GET, "/update", false) == PortalRoute::NONE);
-  CHECK(decide_portal_route(PortalMethod::GET, "/events", false) == PortalRoute::NONE);
+  CHECK(decide_portal_route(PortalMethod::POST, "/wifisave", false) == PortalRoute::NONE);
 }
 
 TEST_CASE(test_portal_credential_bounds) {

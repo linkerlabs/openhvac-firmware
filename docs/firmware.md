@@ -46,10 +46,10 @@ OpenHVAC implements a segregated networking model separating consumer control, a
 
 | Protocol | Port | Transport | Purpose & Mechanics |
 | :--- | :--- | :--- | :--- |
-| **ESPHome Native API** | `6053` | TCP | **Primary Home Assistant Control Plane**. Encrypted/authenticated binary stream. Handles real-time climate telemetry, sensor states, dynamic configuration services, and commands with sub-second response times. |
+| **ESPHome Native API** | `6053` | TCP | **Primary Home Assistant Control Plane**. Encrypted with a key that Home Assistant creates and sends to a new unit; unencrypted until then. Handles real-time climate telemetry, sensor states, dynamic configuration services, and commands with sub-second response times. |
 | **Diagnostic Sniffer** | `8888` | TCP | **Out-of-Band Bus Telemetry (`openhvac.diag_tcp`)**. Raw ASCII/hex telemetry socket. Used by developers and factory tools (`build.py --sniff`) for non-intrusive live bus packet sniffing, health telemetry, and flight log dumps. Governed by a **10-second inactivity watchdog**. |
-| **ESPHome OTA v2** | `3232` | TCP | **Authenticated Firmware Updates**. Dual-slot A/B OTA updater protocol. Handles block-by-block writes to the standby partition (`ota_0` / `ota_1`) with CRC validation and rollback protection. |
-| **Web Server** | `80` | TCP | **Embedded HTTP Engine & Provisioning UI**. Serves the local web interface for standalone diagnostics, manual Wi-Fi credential entry, and browser-based `.ota.bin` uploads. |
+| **ESPHome OTA v2** | `3232` | TCP | **Firmware Updates**. Once the unit holds an API key only encrypted uploads are accepted; without a key plain uploads are. Dual-slot A/B OTA updater protocol. Handles block-by-block writes to the standby partition (`ota_0` / `ota_1`) with CRC validation and rollback protection. |
+| **Web Server** | `80` | TCP | **Setup hotspot only**. Wi-Fi credential entry and browser-based `.ota.bin` upload (the fallback when Home Assistant or the key is unavailable). Nothing listens on the home network. |
 | **Captive Portal DNS** | `53` | UDP | **Wi-Fi Onboarding DNS Redirect**. In SoftAP fallback mode (`<Brand> Setup`), intercepts DNS requests and resolves all domain queries to the ESP32 AP gateway (`192.168.4.1`). |
 | **mDNS Service Discovery** | `5353` | UDP | **Local Network Zero-Config Discovery**. Announces both standard ESPHome records (`_esphomelib._tcp`) and proprietary fleet discovery records (`_linkerlabs._tcp`). |
 

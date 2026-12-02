@@ -138,6 +138,34 @@ def check_ota_platform(yaml_texts: Sequence[str]) -> None:
                 )
 
 
+def check_lan_attack_surface(yaml_texts: Sequence[str]) -> None:
+    """API encryption on, the OTA password path compiled in, and no `web_server:` component."""
+    api_block = _first_block(yaml_texts, "api")
+    if api_block is None or not _has_child_key(api_block, "encryption"):
+        raise _fail(
+            "api-encryption",
+            "the composed configuration has no 'api: encryption:'.",
+            "without it anyone on the network can control the unit and flash it.",
+            "keep 'encryption:' (without a key) under 'api:' in yaml/services/common.yaml.",
+        )
+    ota_block = _first_block(yaml_texts, "ota") or []
+    if not any(_is_content(line) and re.match(r'^\s+password\s*:\s*""\s*(#.*)?$', line) for line in ota_block):
+        raise _fail(
+            "ota-lock-password",
+            "the esphome OTA platform has no 'password: \"\"'.",
+            "openhvac_core refuses plain uploads on a keyed unit by setting a password at run time; this compiles that path. "
+            "A password written in the build would instead be shared by every unit.",
+            "keep 'password: \"\"' on '- platform: esphome' in yaml/services/common.yaml.",
+        )
+    if _first_block(yaml_texts, "web_server") is not None:
+        raise _fail(
+            "no-web-server",
+            "the composed configuration has a 'web_server:' component.",
+            "it listens on the home network without authentication: entity controls and firmware upload, past the OTA lock.",
+            "remove 'web_server:'; the captive portal serves port 80 on the setup hotspot only.",
+        )
+
+
 # ------------------------------------------------------------------------------
 # Guards over the build output
 # ------------------------------------------------------------------------------
@@ -277,6 +305,7 @@ def run_yaml_guards(brand: str, board: str) -> None:
     ]
     check_recovery_ap_and_portal(texts)
     check_ota_platform(texts)
+    check_lan_attack_surface(texts)
 
 
 def run_output_guards(brand: str) -> None:

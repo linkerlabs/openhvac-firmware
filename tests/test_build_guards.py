@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from toolchain.build_guards import (
     BuildGuardError,
     check_defines,
+    check_lan_attack_surface,
     check_nvs_partition,
     check_ota_platform,
     check_recovery_ap_and_portal,
@@ -131,6 +132,28 @@ class TestOtaPlatform(unittest.TestCase):
     def test_real_common_yaml_passes(self):
         text = (REPO_ROOT / "yaml" / "services" / "common.yaml").read_text(encoding="utf-8")
         self.assertIsNone(check_ota_platform([text]))
+
+
+class TestLanAttackSurface(unittest.TestCase):
+    GOOD = 'api:\n  encryption:\nota:\n  - platform: esphome\n    port: 3232\n    password: ""\n  - platform: web_server\n'
+
+    def test_good_configuration_passes(self):
+        self.assertIsNone(check_lan_attack_surface([self.GOOD]))
+
+    def test_missing_encryption_fails(self):
+        assert_explains(self, failure_text(check_lan_attack_surface, [self.GOOD.replace("  encryption:\n", "")]))
+
+    def test_missing_or_built_in_password_fails(self):
+        for replacement in ("", '    password: "secret"\n'):
+            text = self.GOOD.replace('    password: ""\n', replacement)
+            assert_explains(self, failure_text(check_lan_attack_surface, [text]))
+
+    def test_web_server_component_fails(self):
+        assert_explains(self, failure_text(check_lan_attack_surface, [self.GOOD + "web_server:\n  port: 80\n"]))
+
+    def test_real_common_yaml_passes(self):
+        text = (REPO_ROOT / "yaml" / "services" / "common.yaml").read_text(encoding="utf-8")
+        self.assertIsNone(check_lan_attack_surface([text]))
 
 
 class TestNvsPartition(unittest.TestCase):

@@ -24,7 +24,7 @@ redirected to the portal, which lists nearby networks and saves the chosen crede
 
 - **Owns:** the AP-mode DNS catch-all, the page, `/config.json` (device and scan data) and `/wifisave` (credential save).
 - **Delegates:** Wi-Fi scanning and credential persistence to ESPHome's `wifi` component; the HTTP server to
-  `web_server_base`; OTA to the web server.
+  `web_server_base`; OTA to the `web_server` OTA platform. Port 80 listens only while the access point is up.
 - **Does not:** touch HVAC, identity, lifecycle or telemetry state.
 
 ---
@@ -34,14 +34,15 @@ redirected to the portal, which lists nearby networks and saves the chosen crede
 ```mermaid
 stateDiagram-v2
     [*] --> AP_MODE : no Wi-Fi, fallback AP up
-    AP_MODE --> STATION : credentials saved and joined (end() stops DNS, web server stays up)
+    AP_MODE --> STATION : credentials saved and joined (end() stops DNS and the web server)
+    STATION --> AP_MODE : network lost, fallback AP up again (start() restarts both)
     state AP_MODE {
         [*] --> CatchAll
         CatchAll : every GET is served the portal, DNS answers with the AP address
     }
     state STATION {
-        [*] --> Limited
-        Limited : only GET /, /index.html, /config.json and POST /wifisave
+        [*] --> Closed
+        Closed : nothing listens on port 80
     }
 ```
 
@@ -49,12 +50,12 @@ stateDiagram-v2
 | :--- | :--- | :--- |
 | `/config.json` | GET | MAC, name, connection state, IP, SSID, RSSI and the scan list (SSIDs escaped, auth flag) |
 | `/wifisave` (form body `ssid`, `psk`) | POST | Bounds-checks the credentials (SSID 1-32 bytes, PSK at most 64, else 400), defers `save_wifi_sta()` to the main loop and returns a "Connecting" page |
-| `/wifisave` | GET | Never saves. Served the portal page in AP mode (captive-portal probe), not handled in station mode |
-| anything else | GET | The portal page (AP mode), or only `/` and `/index.html` in station mode |
+| `/wifisave` | GET | Never saves. Served the portal page (captive-portal probe) |
+| anything else | GET | The portal page |
 
 The route decision is a pure function (`decide_portal_route` in `components/captive_portal/portal_logic.h`) so it is host-tested. On ESP-IDF, `AsyncWebServerRequest::arg()` reads the url-encoded POST body first (`web_server_idf.cpp`: `request_post_handler` stores the body, `search_query_sources` searches it before the URL query), and bodies over `CONFIG_HTTPD_MAX_REQ_HDR_LEN` (1024 bytes) are refused before they are read.
 
-Station mode keeps the page reachable on port 80 so a configured device can still be re-pointed to another network.
+All routes exist only while the access point is up (the route function also refuses everything otherwise). On the home network there is no page, no `/wifisave` and no `/update`: Wi-Fi is changed on the setup hotspot.
 
 ---
 
@@ -83,8 +84,8 @@ Fixed in the pre-release hardening pass (F-21):
 
 - **Credentials no longer travel in the URL.** The form posts `application/x-www-form-urlencoded` to `/wifisave`;
   `GET /wifisave` never saves. Browser history, proxies and HTTP logs no longer see the passphrase.
-- **Host tests exist** (`tests/cpp/test_captive_portal.cpp`): route gate (POST only for `/wifisave`, station-mode gate
-  unchanged), credential bounds and JSON escaping of `"`, `\` and control characters. `/config.json` now escapes the
+- **Host tests exist** (`tests/cpp/test_captive_portal.cpp`): route gate (POST only for `/wifisave`, nothing without the
+  hotspot), credential bounds and JSON escaping of `"`, `\` and control characters. `/config.json` now escapes the
   device name and the connected SSID as well, not only the scan results.
 - **The packer minifier is a string-aware scanner**, not regexes. `//`, `/*` and `<!--` inside JS strings, template
   literals and URLs survive (`tests/test_pack_portal.py`). JS regex literals are still not recognised; keep them out of

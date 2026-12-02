@@ -37,13 +37,16 @@ class CaptivePortal final : public AsyncWebHandler, public Component, public wif
   void start();
   bool is_active() const { return this->active_; }
   void end() {
+    if (!this->active_) {
+      return;
+    }
     this->active_ = false;
     this->disable_loop();  // Stop processing DNS requests
     if (this->dns_server_ != nullptr) {
       this->dns_server_->stop();
       this->dns_server_ = nullptr;
     }
-    // Keep base_ web server active on port 80 for Station mode!
+    this->base_->deinit();  // port 80 listens only while the setup hotspot is active
   }
 
   void on_wifi_connect_state(StringRef ssid, std::span<const uint8_t, 6> bssid) override {

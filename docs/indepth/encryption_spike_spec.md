@@ -1,6 +1,6 @@
 # Spike Specification: encryption and authentication
 
-> **Status (2026-12-02): stage 1 (section 4) run on the bench board and passed (results in section 10); the owner stopped there.**
+> **Status (2026-12-02): stage 1 passed (section 10). Stages 2 and 3 (without the key reset) were then built directly on `main` by owner decision and partly checked on the board (section 11).**
 > **Stages 0 and 2 to 4 are not run; the OTA lock, port 80 change and key reset are not built.** Other ESPHome and Home Assistant
 > behaviour here comes from reading their source (ESPHome 2026.10.2, HA 2026.11.0). The design agreed so far is in `checkpoint.md`
 > section 8. The code of this spike is **throwaway**: it answers questions, it is not merged.
@@ -94,8 +94,8 @@ framing, nothing sent before authentication, plain while unkeyed, client dropped
 | :--- | :--- | :--- | :--- |
 | 0 | Cable recovery proof (below) | | SKIPPED by the owner for stage 1; doing it before stage 2 is recommended, not agreed |
 | 1 | `api: encryption:` only | K1 to K4, L3, L4 | DONE, PASS (section 10) |
-| 2 | OTA lock: **go/no-go** | L1 to L8 | not run; waiting for the owner |
-| 3 | Port 80 fallback only, plus key reset | W1 to W8, R4, R5 | not run |
+| 2 | OTA lock: **go/no-go** | L1 to L8 | on `main`; L1 to L5 checked, L6 to L8 not run (section 11) |
+| 3 | Port 80 fallback only, plus key reset | W1 to W8, R4, R5 | port 80 change on `main`, W1 checked; W2 to W8 not run; key reset not built |
 | 4 | Memory, timing, repeated updates, soak; HA deploy and panel install | H1 to H6 | not run |
 
 R1 to R3, R6 and R7 are not assigned to a stage yet.
@@ -241,3 +241,29 @@ encryption (the commit flash write as cause is an inference). Before the commit 
 **State left:** the board runs the spike image and is keyed in the live HA; a plain upload works. Going back to `rc.1` will make HA
 ask to confirm "encryption removed". The build overwrote the main checkout's `dist/mitsubishi`, restored to the `rc.1` files
 (hashes verified); the spike build is kept in `.build/spike-stage1/` (git-ignored). Section 7 (cleanup) is not done.
+
+## 11. Results: OTA lock and port 80 on `main` (2026-12-02 evening)
+
+Bench board, Mitsubishi, unofficial image from `0fd8d6c-dirty`, ELF sha `36baface`, keyed in the live HA. One encrypted upload
+from the stage 1 image onto it, then four encrypted uploads from it (the capture of the first of these four was cut).
+Serial console and network probes. A handshake-only probe (never sends image data) ran against 3232 during the boots.
+
+| ID | Result | Evidence |
+| :--- | :--- | :--- |
+| L1 | PASS | full plain upload refused: `Authentication invalid (0x82)` |
+| L2 | PASS | SHA256 client with an empty or guessed password, and a client without SHA256: refused |
+| L3 | PASS | encrypted uploads accepted from the locked image, both slots, each committed (`probation_passed`) |
+| L4 | PASS | wrong key: `Handshake MAC failure` |
+| L5 | PASS on 4 captured boots (20 planned) | about 140 probes per boot, none accepted, no upload started; one probe per boot timed out |
+| L6, L7, L8 | NOT RUN | |
+| W1 | PASS | port 80 closed on the home network (port check, also confirmed by the owner) |
+| W2 to W8, R | NOT RUN | |
+
+Also seen: API refused without a key and connects with it; HA entry loaded and `device_boot` delivered; last lines before each
+restart complete; LifeMax 54 to 58 ms; no "took a long time" warning; no panic, watchdog or brownout; rail minimum 3.29 V in
+the health reports. The owner heard the board whine under the probe load; not investigated (the telemetry cannot show fast
+spikes).
+
+**Difference from section 3.2:** locking in `setup()` is not enough on its own. The API server loads its saved key in its own
+`setup()`, which runs later, so "no key" at that point means "not known yet". The lock opens only once the API server is ready
+and holds no key.

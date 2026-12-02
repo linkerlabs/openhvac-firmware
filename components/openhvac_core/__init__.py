@@ -157,6 +157,7 @@ async def to_code(config):
             if isinstance(ota_entry, dict) and ota_entry.get(CONF_PLATFORM) == "esphome":
                 ota_var = await cg.get_variable(ota_entry[CONF_ID])
                 cg.add(var.set_ota_component(ota_var, ota_entry.get(CONF_PORT, 3232)))
+                cg.add(var.set_ota_lock_target(ota_var))
                 break
 
         # Kernel sandbox: intercept and block rogue reconfigurations of console UART0 & system GPIOs

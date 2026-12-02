@@ -27,6 +27,8 @@ logger:
 
 # Native Home Assistant API for real-time local control
 api:
+  # No key in the build: Home Assistant creates it and sends it once. The same key protects OTA (openhvac_core's OTA lock).
+  encryption:
   reboot_timeout: 0s
   homeassistant_services: true
   services:
@@ -112,11 +114,11 @@ safe_mode:
 ota:
   - platform: esphome
     port: 3232
+    # Compiles the password path. openhvac_core sets a random password once a key exists, so only encrypted uploads pass.
+    password: ""
+  # Upload through the setup hotspot (captive portal), the way back when Home Assistant or the key is unavailable.
+  # No 'web_server:' block on purpose: port 80 listens only while the hotspot is active.
   - platform: web_server
-
-# Port 80 Web Server (HTTP engine & OTA flasher)
-web_server:
-  port: 80
 
 # WiFi configuration with fallback captive portal
 external_components:
