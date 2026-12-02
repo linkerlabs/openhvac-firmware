@@ -101,11 +101,11 @@ void OpenHVACCore::setup() {
 // Both only record the cause (one RTC write, first note wins: safe_reboot runs on_safe_shutdown before on_shutdown) and flush.
 void OpenHVACCore::on_safe_shutdown() {
   restart_diag::note_requested(restart_diag::Cause::SAFE_REBOOT);
-  console_uart::flush(200);
+  console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS);
 }
 void OpenHVACCore::on_shutdown() {
   restart_diag::note_requested(restart_diag::Cause::REBOOT);
-  console_uart::flush(200);
+  console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS);
 }
 
 void OpenHVACCore::loop() {
@@ -286,7 +286,7 @@ void OpenHVACCore::wire_subsystems() {
   ports.schedule_restart = [this]() {
     this->set_timeout("ohv_factory_reset", 1000, []() {
       restart_diag::note_requested(restart_diag::Cause::FACTORY_RESET);
-      console_uart::flush(200);
+      console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS);
       esp_restart();
     });
   };
@@ -551,8 +551,8 @@ void OpenHVACCore::emit_token(const char *line, size_t len) {
 // result to the streamer. The streamer never reaches into the modules itself.
 void OpenHVACCore::tick_health_telemetry(uint32_t now) {
 #ifdef USE_ESP32
-  // The probation scorecard (~1.1 KB) and this box (~1.2 KB) together overflow the 2 KB console TX ring (F-30): when a
-  // scorecard was just printed, the box waits one second for the ring to drain. The box itself is not shrunk.
+  // F-30: when a probation scorecard (~0.9 KB) was just printed, this box (~1.4 KB) waits one second for the console to
+  // drain. This covers scorecard-first only; the 4 KB TX ring holds both in either order. The box itself is not shrunk.
   if (BootQualifier::consume_scorecard_printed()) {
     this->health_pacer_.note_console_burst(now);
   }

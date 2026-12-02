@@ -7,10 +7,11 @@ namespace openhvac_core {
 
 // Decides when the periodic health box may print (pure, host-testable).
 //
-// Why: the health box (~1.2 KB) and the probation commit scorecard (~1.1 KB) used to land in the same loop iteration at
-// uptime 30 s. Together they exceed the 2 KB console TX ring, so the writer blocked until the UART drained (98 ms, an
-// ESPHome "took a long time" warning). The ring stays at 2048 bytes and the box keeps its full content: the pacer only
-// moves the box back by CONSOLE_DRAIN_HOLDOFF_MS (1 s drains ~11 KB at 115200 baud) after any large console burst.
+// Why: the health box (~1.4 KB) and the probation commit scorecard (~0.9 KB) are both due around uptime 30 s. Together
+// they exceeded the former 2 KB console TX ring, so the writer blocked until the UART drained (an ESPHome "took a long
+// time" warning). The pacer moves the box back by CONSOLE_DRAIN_HOLDOFF_MS (1 s drains ~11 KB at 115200 baud) after a
+// noted console burst. It only covers scorecard-first: a box printed just before the scorecard is not affected by it.
+// The 4 KB ring (yaml/services/common.yaml) holds both in either order. The box keeps its full content.
 class HealthPacer {
  public:
   static constexpr uint32_t CONSOLE_DRAIN_HOLDOFF_MS = 1000;

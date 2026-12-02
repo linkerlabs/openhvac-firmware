@@ -21,8 +21,9 @@ logger:
   level: INFO
   hardware_uart: UART0
   baud_rate: 115200
-  # 2 KB UART0 TX ring: the ~1.2 KB health box (3-byte box-drawing chars) must fit without blocking the loop.
-  tx_buffer_size: 2048
+  # 4 KB UART0 TX ring: the health box (~1.4 KB, 3-byte box-drawing chars) and the trial scorecard (~0.9 KB) fit
+  # together without blocking the loop. A full ring drains in ~355 ms (timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS).
+  tx_buffer_size: 4096
 
 # Native Home Assistant API for real-time local control
 api:

@@ -352,18 +352,23 @@ line landing in the middle of a logger line. The path is now:
   ring as the logger. The logger installs that driver in `Logger::pre_setup()` (called from generated `main()` before
   `App.setup()`, and its setup priority `BUS + 500` outranks `HARDWARE`). If the driver is missing the helper leaves
   polling mode and `setup()` logs one warning.
-- **2 KB queue.** `logger: tx_buffer_size: 2048` (`yaml/services/common.yaml`) sizes that ring (`uart_driver_install`
-  TX buffer). The full health box is about 1.2 KB because box-drawing characters are 3 bytes each; at the default 512
-  bytes the writer blocked until the FIFO drained at 115200 baud (about 87 us per byte).
-- **Flush before reboot.** `console_uart::flush(200)` (`uart_wait_tx_done`) runs before every OpenHVAC reboot path:
-  the OTA-completed guard, `execute_safe_slot_swap`, the three `esp_ota_mark_app_invalid_rollback_and_reboot()` sites,
-  and `OpenHVACCore::on_safe_shutdown()` / `on_shutdown()`, which ESPHome runs for the restart button, API reboot and
-  OTA `App.safe_reboot()`.
-- **Health box pacing (F-30).** The ring stays at 2048 bytes and the health box is not shortened. Both the probation
-  commit scorecard (~1.1 KB) and the health box (~1.2 KB) are due at uptime 30 s and together overflow the ring (a 98 ms
-  stall at commit). `HealthPacer` (`modules/utils/health_pacer.h`, pure) delays the box by `CONSOLE_DRAIN_HOLDOFF_MS`
-  (1 s, about 11 KB of drain at 115200 baud) whenever `BootQualifier::log_scorecard()` has just printed
-  (`consume_scorecard_printed()`), then the 10 s cadence continues from the moment the box printed.
+- **4 KB queue.** `logger: tx_buffer_size: 4096` (`yaml/services/common.yaml`) sizes that ring (`uart_driver_install`
+  TX buffer). The full health box is about 1.4 KB because box-drawing characters are 3 bytes each, and the trial
+  scorecard about 0.9 KB: both fit together, so the writer does not block. A writer that finds the ring full waits for
+  the UART (about 87 us per byte at 115200 baud). History: 512 bytes (default), then 2 KB (F-28), 4 KB since 2026-12-02
+  (F-30; costs 2,048 B of static DRAM). Price: a crash or power cut can lose more queued text (a full ring is about
+  355 ms of output).
+- **Flush before reboot.** `console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS)` (400 ms maximum,
+  `uart_wait_tx_done`, returns as soon as the console is empty) runs before every OpenHVAC reboot path: the
+  OTA-completed guard, `execute_safe_slot_swap`, the probation rollback
+  (`esp_ota_mark_app_invalid_rollback_and_reboot()`), the `factory_reset` restart, and
+  `OpenHVACCore::on_safe_shutdown()` / `on_shutdown()`, which ESPHome runs for the restart button, API reboot and OTA
+  `App.safe_reboot()`. Panics and watchdog resets do not flush.
+- **Health box pacing (F-30).** The health box is not shortened. `HealthPacer` (`modules/utils/health_pacer.h`, pure)
+  delays the box by `CONSOLE_DRAIN_HOLDOFF_MS` (1 s, about 11 KB of drain at 115200 baud) whenever
+  `BootQualifier::log_scorecard()` has just printed (`consume_scorecard_printed()`), then the 10 s cadence continues from
+  the moment the box printed. This only covers scorecard-first. When the box prints just before the commit scorecard,
+  the pacer does nothing and the 4 KB ring holds both (with 2 KB this order gave a long loop pass at the trial commit).
 - **Cosmetics (WP-OTA-2).** Scorecard Gate 5 reads `PASS (connected)`; the scan evidence (APs seen, own SSID, last
   reason) is printed only when there is no link. The health box Wi-Fi line excludes the `-127` not-connected samples from
   Min / Max / Avg and reads `n/a (not connected in this window)` when a window has no connected sample. The boot banner

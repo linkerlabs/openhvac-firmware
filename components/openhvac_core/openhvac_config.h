@@ -48,6 +48,10 @@ static constexpr uint32_t FAULT_DEBOUNCE_MS        = 1000;   // 1s debounce hyst
 static constexpr uint32_t DEFAULT_EGRESS_DEBOUNCE_MS = 1000;  // 1s fallback cooldown for rate limiters
 static constexpr uint32_t POWER_FAULT_DEBOUNCE_MS    = 2000;  // 2s rate limit on power fault events
 static constexpr uint32_t BUS_STATUS_DEBOUNCE_MS     = 1000;  // 1s rate limit on HVAC bus status events (leading edge immediate, latest wins)
+
+// Longest wait for the console to drain before a restart (returns as soon as it is empty). A full 4 KB TX ring
+// (logger tx_buffer_size, yaml/services/common.yaml) takes about 355 ms at 115200 baud.
+static constexpr uint32_t CONSOLE_FLUSH_BEFORE_RESTART_MS = 400;
 }  // namespace timeouts
 
 // ==============================================================================

@@ -8,6 +8,7 @@
 #include "system_rtc_store.h"
 #include "restart_diagnostics.h"
 #include "../utils/console_uart.h"
+#include "../../openhvac_config.h"
 #include <esp_system.h>
 
 #ifdef USE_ESP32
@@ -259,7 +260,7 @@ class OtaCompletedGuard final : public ::esphome::ota::OTAGlobalStateListener {
     fputs(line, stdout);
     fflush(stdout);
     // A reboot follows shortly (App.safe_reboot); let the console queue drain so this line is not cut off.
-    console_uart::flush(200);
+    console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS);
 
     // Why: the live event below usually dies with the connection when the device reboots; the next boot re-sends it.
     RtcStateStore::note_rejection(decision.reason, inspection.found_brand.empty() ? "none" : inspection.found_brand.c_str());
@@ -390,7 +391,7 @@ bool OtaSlotManager::execute_safe_slot_swap() {
   fputs("[SYSTEM] otadata updated successfully. Rebooting into trial slot in 200ms...\n", stdout);
   fflush(stdout);
 
-  console_uart::flush(200);
+  console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS);
   delay(200);
   esp_restart();
   return true;
@@ -577,7 +578,7 @@ QualificationFailureReason OtaSlotManager::process_trial_qualification(const Boo
     RtcStateStore::raise_trial_failure_alert();
     restart_diag::note_requested(restart_diag::Cause::PROBATION_ROLLBACK);  // the rollback reboot below is announced
 #ifdef USE_ESP32
-    console_uart::flush(200);
+    console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS);
     esp_ota_mark_app_invalid_rollback_and_reboot();
 #endif
   }
