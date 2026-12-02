@@ -224,6 +224,8 @@ void OpenHVACCore::wire_subsystems() {
     this->on_image_committed();
   });
 
+  // Stack: runs from SystemLifecycle::loop on the loop task; the dispatch may flush every pending latch (the payload is the
+  // dispatcher's member), then one 224-byte token buffer.
   this->lifecycle_.set_recovery_cleared_callback([this](const char *slot, uint32_t uptime_s) {
     const SafeRecoveryClearedEvent cleared{slot, uptime_s};
     this->event_dispatcher_.dispatch_safe_recovery_cleared(cleared);

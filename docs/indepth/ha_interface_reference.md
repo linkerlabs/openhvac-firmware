@@ -78,6 +78,7 @@ in [`events_and_status_led.md`](events_and_status_led.md) §2.2. **Contract vers
 | `device_boot` | per connect: re-armed on EVERY API connect edge, always first, retried until a subscribed client received it | see below |
 | `ota_rollback` | latched | `failed_slot, failed_ver, reverted_slot, reason, rollback_count` |
 | `safe_recovery_entered` | latched | `slot, unstable_boots, reset_reason, bus_suppressed` |
+| `safe_recovery_cleared` | latched, never before a pending `safe_recovery_entered` (both arrive when HA was away) | `slot, uptime_s` (uptime when recovery ended, not when delivered) |
 | `ota_trial_started` | latched | `slot, version, probation_s, boot_count` |
 | `profile_mismatch` | latched | `newest_known` (newest board revision this firmware has a profile for), `detected` |
 | `ota_rejected` | live: immediate; re-sent after the reboot (latched) with `after_reboot=true` | `reason, found_brand, running_brand, after_reboot` |
@@ -88,7 +89,7 @@ in [`events_and_status_led.md`](events_and_status_led.md) §2.2. **Contract vers
 | `verbose_debug_changed` | immediate | `enabled` |
 | `setup_state_changed` | immediate, checked delivery; an acknowledgement (the next `device_boot` carries the truth) | `state` (`virgin` \| `configured`), `source` (`complete` \| `reset_setup` \| `reset_full`), `changed` (bool), `persisted` (bool); a `reset_setup` also emits `recipe_changed source=reset` |
 | `power_fault_triggered`, `power_fault_cleared` | debounced; `power_fault_cleared` only after a `power_fault_triggered` in this boot | `dip_mv, supply_mv, [reason]` |
-| `safe_recovery_cleared`, `ota_slot_swap_initiated` | immediate | unchanged |
+| `ota_slot_swap_initiated` | immediate | unchanged |
 | `slot_swap_refused` | immediate | `reason`: `trial_active` \| `inactive_slot_invalid` \| `image_verify_failed` (follows `ota_slot_swap_initiated`: the board stays up, no reboot comes) |
 | `ota_failed` | immediate, fire-and-forget | `stage` (`auth`, `prepare`, `write`, `verify`, `finish`, `unknown`), `reason`, `[progress_pct]`; from ESPHome's `OTA_ERROR`, covers HA, CLI and web OTA; the connection usually dies with the transfer, so it may never arrive |
 
@@ -128,9 +129,16 @@ delivery turns an undelivered `revert` into the plain comparison of the two imag
 rollbacks (crash or reset during the trial, `reason=reset_during_trial`), not only a trial image that condemned itself. A rollback
 is counted exactly once however many reboots happen before it is delivered.
 
+**`ota_rollback` repeats.** The event is never re-sent after a successful delivery. Only two failures could repeat it: a reset in
+the instant between the send and the RTC acknowledge, or a failed history write followed by a reboot (a power cut, or any other
+reset while the failed slot is still marked bad). The count restarts after a power loss, so a consumer must **not** deduplicate
+rollbacks by `rollback_count`.
+
 Delivery order. When HA subscribes it receives `device_boot` first; only after it was delivered are the latches flushed, in
 chronological order: `ota_rollback`, `safe_recovery_entered`, `ota_trial_started`, `profile_mismatch`, `ota_rejected`,
-`trial_extended`, `flash_stability_sealed`, `recipe_changed` (`brand_switch`). `bus_status_changed` is sent once per bus transition;
+`safe_recovery_cleared`, `trial_extended`, `flash_stability_sealed`, `recipe_changed` (`brand_switch`). A latched event whose
+send fails is retried and does not hold back the later ones, so after a failed send the order can differ; only
+`safe_recovery_cleared` is guaranteed never to arrive before `safe_recovery_entered`. `bus_status_changed` is sent once per bus transition;
 an undelivered state is retried and the current one is sent when HA subscribes. The `values` lists in
 `contract/ha_contract.json` enumerate every `reason`, `kind`, `status`, `stage`, slot and similar key.
 

@@ -56,6 +56,7 @@ classDiagram
         -ConnectionLatch trial_started_latch_
         -ConnectionLatch trial_extended_latch_
         -ConnectionLatch safe_recovery_latch_
+        -ConnectionLatch safe_recovery_cleared_latch_
         -ConnectionLatch mismatch_latch_
         -ConnectionLatch ota_rejected_latch_
         -ConnectionLatch recipe_changed_latch_
@@ -116,7 +117,7 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | `trial_extended` | latched, once per trial, dropped by the seal | `slot`, `reason` (`wifi_waiting`), `wifi_gate`, `ceiling_s` (300) | `SystemLifecycle::poll_runtime` when `PROBATION_MS` passed without a commit |
 | `safe_recovery_entered` | latched | `slot`, `unstable_boots`, `reset_reason`, `bus_suppressed` | Boot verdicts |
 | `profile_mismatch` | latched | `newest_known`, `detected` | Boot verdicts |
-| `safe_recovery_cleared` | immediate | `slot`, `uptime_s` | Recovery cleared callback |
+| `safe_recovery_cleared` | latched, never before a pending `safe_recovery_entered` | `slot`, `uptime_s` (uptime when recovery ended, not when delivered) | Recovery cleared callback |
 | `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` (the OpenHVAC version of the target image, e.g. `0.1.0-alpha.6`; `unknown` when its descriptor cannot be read; not the ESPHome version) | `rollback_boot_slot` service |
 | `slot_swap_refused` | immediate | `reason` (`trial_active` \| `inactive_slot_invalid` \| `image_verify_failed`) | `rollback_boot_slot` service (`OpenHVACCore::request_slot_swap`) when the swap is refused, or when it fails after `ota_slot_swap_initiated` was sent (`image_verify_failed`) |
 | `ota_rejected` | immediate, and latched after the reboot | `reason` (`no_descriptor`, `invalid_image`), `found_brand`, `running_brand` (informational; a different brand is never a rejection), `after_reboot` (`false` live, `true` for the re-send) | OTA-completed guard in `OtaSlotManager`; the re-send comes from `OpenHVACCore::dispatch_boot_verdicts` |
@@ -155,8 +156,11 @@ flowchart TD
   and every `dispatch_*` that finds a connection) `device_boot` is re-armed; `flush_pending()` sends it FIRST through the same
   checked path (`emit_event()` true = a client with an action subscription received it) and only when it was delivered flushes the
   latches, in the order the story happened: `ota_rollback`, `safe_recovery_entered`, `ota_trial_started`, `profile_mismatch`,
-  `ota_rejected` (after reboot), `trial_extended`, then `flash_stability_sealed`, then `recipe_changed` (`brand_switch`; it happens at the
-  commit, after the seal). There is no settle timer: delivery is confirmed, not guessed, and the delivered callback
+  `ota_rejected` (after reboot), `safe_recovery_cleared`, `trial_extended`, then `flash_stability_sealed`, then `recipe_changed`
+  (`brand_switch`; it happens at the commit, after the seal). This is the order of one flush pass, not a strict queue: only an
+  undelivered `device_boot` holds everything back. A latch whose send fails stays pending while the later ones are still tried,
+  so it can arrive after them on the next retry. The one enforced pair is `safe_recovery_cleared`, which is not sent while
+  `safe_recovery_entered` is pending. There is no settle timer: delivery is confirmed, not guessed, and the delivered callback
   (`set_device_boot_delivered_callback`) is where the core stamps the firmware history (see
   [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) section 3.5). `loop()` retries every `FLUSH_RETRY_MS` (500 ms) while a client is
   connected. Tests: `test_event_dispatcher_flush_order_is_chronological`, `test_event_dispatcher_trial_started_precedes_sealed_through_retries`,
@@ -164,7 +168,10 @@ flowchart TD
 - **Latched** events are never dropped for lack of a connection: they are held until the API is ready, delivered once, and then cleared
   (a later occurrence is latched again). A rollback additionally clears the RTC alert
   (via the injected `set_rollback_ack_callback`, wired to `RtcStateStore::acknowledge_alert()` in
-  `OpenHVACCore::wire_subsystems()`) when delivered.
+  `OpenHVACCore::wire_subsystems()`) when delivered. A pending latch lives in RAM only and is lost on a reboot.
+- **`safe_recovery_cleared`** is latched because Safe Recovery ends by itself (30 s of uptime with Wi-Fi), often while Home Assistant
+  is not connected. A pending `safe_recovery_entered` is not dropped: Home Assistant gets both, `entered` first. Tests: the
+  `test_event_dispatcher_recovery_cleared_*` cases.
 - **`device_boot`** carries the change of this boot (`kind`, always present, `none` when nothing changed) and is sent on every connect with
   the same `boot_id` for the whole boot; Home Assistant dedupes the one-shot work on (`mac`, `boot_id`). It replaces `firmware_changed`.
 - **`recipe_changed`** `service` / `reset` are immediate (they follow a call the user is waiting for); `brand_switch` is latched like the other

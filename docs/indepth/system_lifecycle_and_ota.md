@@ -231,7 +231,8 @@ cannot be pushed into Safe Recovery by restarts (WP-OTA-2). The counter is clear
 and after 30 s of stable runtime with Wi-Fi proof (this last clear also leaves `SAFE_RECOVERY`); semantics unchanged. State becomes `SAFE_RECOVERY`:
 `OpenHVACCore` skips the bus monitor and diagnostic server, Wi-Fi is forced on (`RECOVERY_OVERRIDE`), and the OTA
 path stays open so a fixed image can be pushed. After 30 s of stable runtime with Wi-Fi proof the counter resets and the
-state returns to `COMMITTED_STABLE` (`safe_recovery_cleared` event).
+state returns to `COMMITTED_STABLE` (`safe_recovery_cleared` event, latched until Home Assistant received it and never sent
+before a pending `safe_recovery_entered`).
 
 **E. Manual swap (`rollback_boot_slot` service)**: `OpenHVACCore::request_slot_swap()` first asks
 `swap_refusal_reason()` (3.7). If allowed, `execute_safe_slot_swap()` arms the trial latch with the current slot as

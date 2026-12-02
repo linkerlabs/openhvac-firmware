@@ -59,6 +59,7 @@ class EventDispatcher {
   // Latched, once per trial; dropped when the image is sealed (never delivered after a commit).
   void dispatch_trial_extended(const TrialExtendedEvent &evt);
   void dispatch_safe_recovery_entered(const SafeRecoveryEnteredEvent &evt);
+  // Latched. A still-pending "entered" is kept (Home Assistant learns both) and "cleared" is never sent before it.
   void dispatch_safe_recovery_cleared(const SafeRecoveryClearedEvent &evt);
   void dispatch_slot_swap_initiated(const OtaSlotSwapInitiatedEvent &evt);
   // Immediate (not latched): the user is waiting for the answer to a button / service call and nothing reboots.
@@ -90,13 +91,15 @@ class EventDispatcher {
   bool has_pending_trial_started() const { return this->trial_started_latch_.is_pending(); }
   bool has_pending_trial_extended() const { return this->trial_extended_latch_.is_pending(); }
   bool has_pending_safe_recovery() const { return this->safe_recovery_latch_.is_pending(); }
+  bool has_pending_safe_recovery_cleared() const { return this->safe_recovery_cleared_latch_.is_pending(); }
   bool has_pending_profile_mismatch() const { return this->mismatch_latch_.is_pending(); }
   bool has_pending_ota_rejected() const { return this->ota_rejected_latch_.is_pending(); }
   bool has_pending_recipe_changed() const { return this->recipe_changed_latch_.is_pending(); }
   bool has_pending_boot_alerts() const {
     return this->has_pending_device_boot() || this->has_pending_rollback() || this->has_pending_stability() ||
            this->has_pending_trial_started() || this->has_pending_trial_extended() || this->has_pending_safe_recovery() ||
-           this->has_pending_profile_mismatch() || this->has_pending_ota_rejected() || this->has_pending_recipe_changed();
+           this->has_pending_safe_recovery_cleared() || this->has_pending_profile_mismatch() ||
+           this->has_pending_ota_rejected() || this->has_pending_recipe_changed();
   }
   bool has_pending_power_fault() const { return this->power_fault_debouncer_.is_pending(); }
   bool has_pending_bus_status() const { return this->bus_status_debouncer_.is_pending(); }
@@ -109,6 +112,9 @@ class EventDispatcher {
   const OtaTrialStartedEvent &get_pending_trial_started() const { return this->trial_started_latch_.get(); }
   const TrialExtendedEvent &get_pending_trial_extended() const { return this->trial_extended_latch_.get(); }
   const SafeRecoveryEnteredEvent &get_pending_safe_recovery() const { return this->safe_recovery_latch_.get(); }
+  const SafeRecoveryClearedEvent &get_pending_safe_recovery_cleared() const {
+    return this->safe_recovery_cleared_latch_.get();
+  }
   const ProfileMismatchEvent &get_pending_profile_mismatch() const { return this->mismatch_latch_.get(); }
   const OtaRejectedEvent &get_pending_ota_rejected() const { return this->ota_rejected_latch_.get(); }
   const RecipeChangedEvent &get_pending_recipe_changed() const { return this->recipe_changed_latch_.get(); }
@@ -128,7 +134,9 @@ class EventDispatcher {
   bool has_event_route() const;
   // A rise of the client count arms device_boot (when a provider is installed).
   void note_connection_edge();
-  // device_boot first (checked delivery), then every latch in chronological order; stops at the first undelivered one.
+  // device_boot first (checked delivery; nothing else goes out while it is undelivered), then every latch in chronological
+  // order. A latch that fails to send does NOT stop the ones after it; the only enforced pair is safe_recovery_cleared,
+  // which waits while safe_recovery_entered is pending.
   void flush_pending();
   // Delivers one latched event through the checked path and runs `on_sent` only after a subscribed client received it
   // (a failed send leaves the event pending). Defined in the .cpp; used only by flush_pending().
@@ -164,6 +172,7 @@ class EventDispatcher {
   ConnectionLatch<OtaTrialStartedEvent>    trial_started_latch_{};
   ConnectionLatch<TrialExtendedEvent>      trial_extended_latch_{};
   ConnectionLatch<SafeRecoveryEnteredEvent> safe_recovery_latch_{};
+  ConnectionLatch<SafeRecoveryClearedEvent> safe_recovery_cleared_latch_{};  // 16 B in the dispatcher (the slot is owned)
   ConnectionLatch<ProfileMismatchEvent>    mismatch_latch_{};
   ConnectionLatch<OtaRejectedEvent>        ota_rejected_latch_{};  // only the after-reboot re-send is latched
   ConnectionLatch<RecipeChangedEvent>      recipe_changed_latch_{};  // only source=brand_switch is latched

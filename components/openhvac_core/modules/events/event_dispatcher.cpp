@@ -74,10 +74,11 @@ void EventDispatcher::flush_pending() {
 
   // Chronological order, so a client that subscribes late still sees the story in the order it happened: this boot
   // (device_boot: what changed, the OTA state), what the previous run ended with (rollback, safe recovery), what this
-  // boot is (trial start, profile mismatch, rejected OTA, extended probation), then the verdicts that come later (the seal
-  // after the probation, then the recipe erase, which happens at the commit). `flash_stability_sealed` must never overtake
-  // `ota_trial_started`. Each lambda returns whether a subscribed client received the event; on false the latch keeps it
-  // pending (so the rollback ack, which clears the RTC alert, only runs after real delivery).
+  // boot is (trial start, profile mismatch, rejected OTA), then what came later (the end of safe recovery, extended
+  // probation, the seal after the probation, then the recipe erase, which happens at the commit).
+  // `flash_stability_sealed` must never overtake `ota_trial_started`. Each lambda returns whether a subscribed client
+  // received the event; on false the latch keeps it pending (so the rollback ack, which clears the RTC alert, only runs
+  // after real delivery) and the flush goes on with the next latch.
   if (this->device_boot_pending_ && this->device_boot_provider_) {
 #ifdef USE_ESP32
     // Transient heap of one device_boot, measured on every delivery (a few numbers, no allocation): free heap and the
@@ -145,6 +146,20 @@ void EventDispatcher::flush_pending() {
     (void) e;
 #endif
   });
+
+  // "cleared" ends the story "entered" began, so it waits while "entered" is pending: the flush goes on after a failed
+  // send, and a client that subscribes between the two sends would otherwise get "cleared" first.
+  if (!this->safe_recovery_latch_.is_pending()) {
+    this->flush_latch(this->safe_recovery_cleared_latch_, OpenHvacEventType::SAFE_RECOVERY_CLEARED,
+                      [](const SafeRecoveryClearedEvent &e) {
+#ifdef USE_ESP32
+      ESP_LOGI(TAG, "Dispatched pending safe recovery cleared event to Home Assistant (slot: %s, uptime: %u s)",
+               e.slot.c_str(), (unsigned int) e.uptime_s);
+#else
+      (void) e;
+#endif
+    });
+  }
 
   this->flush_latch(this->trial_extended_latch_, OpenHvacEventType::TRIAL_EXTENDED, [](const TrialExtendedEvent &e) {
 #ifdef USE_ESP32
@@ -219,7 +234,12 @@ void EventDispatcher::dispatch_safe_recovery_entered(const SafeRecoveryEnteredEv
 }
 
 void EventDispatcher::dispatch_safe_recovery_cleared(const SafeRecoveryClearedEvent &evt) {
-  this->emit(OpenHvacEventType::SAFE_RECOVERY_CLEARED, evt);
+  // Latched: Safe Recovery ends by itself, often while Home Assistant is away, and a lost "cleared" leaves a healthy unit
+  // looking broken. A pending "entered" is kept: both are delivered, in order (see flush_pending()).
+  this->safe_recovery_cleared_latch_.set(evt);
+  if (this->is_api_connected()) {
+    this->flush_pending();
+  }
 }
 
 void EventDispatcher::dispatch_slot_swap_initiated(const OtaSlotSwapInitiatedEvent &evt) {
@@ -358,6 +378,7 @@ void EventDispatcher::reset() {
   this->trial_started_latch_.reset();
   this->trial_extended_latch_.reset();
   this->safe_recovery_latch_.reset();
+  this->safe_recovery_cleared_latch_.reset();
   this->mismatch_latch_.reset();
   this->ota_rejected_latch_.reset();
   this->recipe_changed_latch_.reset();

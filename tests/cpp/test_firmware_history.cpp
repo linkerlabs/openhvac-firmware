@@ -913,6 +913,11 @@ TEST_CASE(test_latched_events_own_their_text_after_the_source_is_gone) {
     reset_reason.assign(reset_reason.size(), '#');
   }
   {
+    std::string slot = "ota_1";
+    d.dispatch_safe_recovery_cleared({slot.c_str(), 30});
+    slot.assign(slot.size(), '#');
+  }
+  {
     std::string rev = "9.9";
     d.dispatch_profile_mismatch({"1.0", rev.c_str()});
     rev.assign(rev.size(), '#');
@@ -943,7 +948,7 @@ TEST_CASE(test_latched_events_own_their_text_after_the_source_is_gone) {
   }
 
   d.on_client_connected();
-  CHECK_EQ(got.size(), 7u);
+  CHECK_EQ(got.size(), 8u);
 
   std::map<std::string, std::map<std::string, std::string>> by_event;
   for (const auto &m : got) {
@@ -953,6 +958,7 @@ TEST_CASE(test_latched_events_own_their_text_after_the_source_is_gone) {
   CHECK_EQ(by_event.at("ota_trial_started").at("slot"), "ota_1");
   CHECK_EQ(by_event.at("ota_rollback").at("failed_ver"), "0.1.0-alpha.10");
   CHECK_EQ(by_event.at("safe_recovery_entered").at("reset_reason"), "Software Crash (Panic)");
+  CHECK_EQ(by_event.at("safe_recovery_cleared").at("slot"), "ota_1");
   CHECK_EQ(by_event.at("profile_mismatch").at("detected"), "9.9");
   CHECK_EQ(by_event.at("flash_stability_sealed").at("slot"), "ota_0");
   CHECK_EQ(by_event.at("ota_rejected").at("reason"), "no_descriptor");

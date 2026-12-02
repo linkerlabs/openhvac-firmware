@@ -149,7 +149,8 @@ TEST_CASE(test_event_dispatcher_safe_recovery_latching_and_cleared) {
   CHECK_EQ(captured_events[0].second.at("reset_reason"), "Software Crash (Panic)");
   CHECK_EQ(captured_events[0].second.at("bus_suppressed"), "true");
 
-  // 3. Device survives 30s in Safe Recovery: dispatches safe_recovery_cleared
+  // 3. Device survives 30s in Safe Recovery with the client still connected: dispatches safe_recovery_cleared
+  dispatcher.set_connection_predicate([]() { return true; });
   dispatcher.dispatch_safe_recovery_cleared({"ota_0", 30});
   CHECK_EQ(captured_events.size(), 2u);
   CHECK_EQ(captured_events[1].second.at("event"), "safe_recovery_cleared");
@@ -633,6 +634,7 @@ TEST_CASE(test_event_dispatcher_flush_order_is_chronological) {
   dispatcher.dispatch_ota_rejected_after_reboot({"no_descriptor", "none", "mitsubishi"});
   dispatcher.dispatch_profile_mismatch({"rev1_0", "rev2_0"});
   dispatcher.dispatch_trial_started({"ota_1", "0.1.0", 30, 1});
+  dispatcher.dispatch_safe_recovery_cleared({"ota_0", 30});
   dispatcher.dispatch_safe_recovery_entered({"ota_0", 3, "panic", true});
   dispatcher.dispatch_rollback({"ota_1", "0.0.9", "ota_0", "reset_during_trial", 1});
   CHECK_EQ(order.size(), 0u);
@@ -641,7 +643,7 @@ TEST_CASE(test_event_dispatcher_flush_order_is_chronological) {
   // trial_extended is dropped by the seal (it would announce the absence of a commit that happened)
   const std::vector<std::string> expected = {"device_boot",       "ota_rollback",     "safe_recovery_entered",
                                              "ota_trial_started", "profile_mismatch", "ota_rejected",
-                                             "flash_stability_sealed", "recipe_changed"};
+                                             "safe_recovery_cleared", "flash_stability_sealed", "recipe_changed"};
   CHECK_EQ(order.size(), expected.size());
   for (size_t i = 0; i < expected.size() && i < order.size(); i++) {
     CHECK_EQ(order[i], expected[i]);
@@ -874,4 +876,156 @@ TEST_CASE(test_event_dispatcher_rollback_ack_callback_fires_on_flush) {
   CHECK_EQ(acks, 1);
   dispatcher.on_client_connected();
   CHECK_EQ(acks, 1);
+}
+
+// ------------------------------------------------------------------------------
+// safe_recovery_cleared is latched like safe_recovery_entered
+// ------------------------------------------------------------------------------
+
+namespace {
+
+// A client that can be absent, or connected with or without an action subscription; `order` holds what it received.
+struct RecoveryClient {
+  bool connected{false};
+  bool subscribed{true};
+  std::string reject_once;  // the next send of this event fails, every later one succeeds
+  std::vector<std::string> order;
+
+  void attach(EventDispatcher &d) {
+    d.set_connection_predicate([this]() { return this->connected; });
+    d.set_checked_event_sink([this](const std::string &, const std::map<std::string, std::string> &data) {
+      if (!this->connected || !this->subscribed) {
+        return false;
+      }
+      if (data.at("event") == this->reject_once) {
+        this->reject_once.clear();
+        return false;
+      }
+      this->order.push_back(data.at("event"));
+      return true;
+    });
+  }
+
+  void expect(const std::vector<std::string> &expected) const {
+    CHECK_EQ(this->order.size(), expected.size());
+    for (size_t i = 0; i < expected.size() && i < this->order.size(); i++) {
+      CHECK_EQ(this->order[i], expected[i]);
+    }
+  }
+};
+
+}  // namespace
+
+// Safe Recovery ends before Home Assistant ever connected: it must learn both, entered first.
+TEST_CASE(test_event_dispatcher_recovery_cleared_before_any_client_connects) {
+  EventDispatcher dispatcher;
+  RecoveryClient ha;
+  ha.attach(dispatcher);
+  dispatcher.set_device_boot_provider([](EventPayload &p) { p.put("boot_id", "0123456789abcdef"); });
+
+  dispatcher.dispatch_safe_recovery_entered({"ota_0", 3, "panic", true});
+  dispatcher.dispatch_safe_recovery_cleared({"ota_0", 30});
+  dispatcher.loop(31000);
+  ha.expect({});
+  CHECK(dispatcher.has_pending_safe_recovery());
+  CHECK(dispatcher.has_pending_safe_recovery_cleared());
+  CHECK_EQ(dispatcher.get_pending_safe_recovery_cleared().uptime_s, 30u);
+
+  ha.connected = true;
+  dispatcher.on_client_connected();
+  ha.expect({"device_boot", "safe_recovery_entered", "safe_recovery_cleared"});
+  CHECK_FALSE(dispatcher.has_pending_boot_alerts());
+}
+
+// Home Assistant got "entered", dropped off, and Safe Recovery ended meanwhile: "cleared" arrives on reconnect, once.
+TEST_CASE(test_event_dispatcher_recovery_cleared_while_disconnected_is_delivered_once) {
+  EventDispatcher dispatcher;
+  RecoveryClient ha;
+  ha.attach(dispatcher);
+
+  ha.connected = true;
+  dispatcher.dispatch_safe_recovery_entered({"ota_0", 3, "panic", true});
+  ha.expect({"safe_recovery_entered"});
+
+  ha.connected = false;
+  dispatcher.dispatch_safe_recovery_cleared({"ota_0", 30});
+  dispatcher.loop(31000);
+  ha.expect({"safe_recovery_entered"});
+  CHECK(dispatcher.has_pending_boot_alerts());  // loop() keeps retrying on this
+
+  ha.connected = true;
+  dispatcher.loop(32000);
+  ha.expect({"safe_recovery_entered", "safe_recovery_cleared"});
+  CHECK_FALSE(dispatcher.has_pending_safe_recovery_cleared());
+
+  dispatcher.loop(33000);
+  ha.connected = false;
+  dispatcher.loop(34000);
+  ha.connected = true;
+  dispatcher.on_client_connected();
+  ha.expect({"safe_recovery_entered", "safe_recovery_cleared"});
+}
+
+// Connected but not subscribed yet: neither is lost, and the retry sends them in order.
+TEST_CASE(test_event_dispatcher_recovery_cleared_waits_for_the_subscription) {
+  EventDispatcher dispatcher;
+  RecoveryClient ha;
+  ha.attach(dispatcher);
+  ha.connected = true;
+  ha.subscribed = false;
+
+  dispatcher.dispatch_safe_recovery_entered({"ota_0", 3, "panic", true});
+  dispatcher.dispatch_safe_recovery_cleared({"ota_0", 30});
+  dispatcher.loop(31000);
+  ha.expect({});
+  CHECK(dispatcher.has_pending_safe_recovery());
+  CHECK(dispatcher.has_pending_safe_recovery_cleared());
+
+  ha.subscribed = true;
+  dispatcher.loop(31600);
+  ha.expect({"safe_recovery_entered", "safe_recovery_cleared"});
+  CHECK_FALSE(dispatcher.has_pending_boot_alerts());
+}
+
+// The send of "entered" fails while the very next send would succeed (a failed latch does not stop the flush):
+// "cleared" must not overtake it.
+TEST_CASE(test_event_dispatcher_recovery_cleared_never_overtakes_a_failed_entered) {
+  EventDispatcher dispatcher;
+  RecoveryClient ha;
+  ha.attach(dispatcher);
+  dispatcher.dispatch_safe_recovery_entered({"ota_0", 3, "panic", true});  // offline
+
+  ha.connected = true;
+  ha.reject_once = "safe_recovery_entered";
+  dispatcher.dispatch_safe_recovery_cleared({"ota_0", 30});
+  ha.expect({});
+  CHECK(dispatcher.has_pending_safe_recovery());
+  CHECK(dispatcher.has_pending_safe_recovery_cleared());
+
+  dispatcher.loop(31000);
+  ha.expect({"safe_recovery_entered", "safe_recovery_cleared"});
+  CHECK_FALSE(dispatcher.has_pending_boot_alerts());
+}
+
+// A subscribed client gets "cleared" at once and never again; reset() drops a pending one.
+TEST_CASE(test_event_dispatcher_recovery_cleared_is_immediate_when_subscribed_and_never_resent) {
+  EventDispatcher dispatcher;
+  RecoveryClient ha;
+  ha.attach(dispatcher);
+  ha.connected = true;
+
+  dispatcher.dispatch_safe_recovery_cleared({"ota_0", 30});
+  ha.expect({"safe_recovery_cleared"});
+  CHECK_FALSE(dispatcher.has_pending_safe_recovery_cleared());
+
+  dispatcher.loop(31000);
+  dispatcher.loop(32000);
+  dispatcher.on_client_connected();
+  ha.expect({"safe_recovery_cleared"});
+
+  ha.connected = false;
+  dispatcher.dispatch_safe_recovery_cleared({"ota_0", 30});
+  CHECK(dispatcher.has_pending_safe_recovery_cleared());
+  dispatcher.reset();
+  CHECK_FALSE(dispatcher.has_pending_safe_recovery_cleared());
 }
