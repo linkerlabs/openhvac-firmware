@@ -1,28 +1,31 @@
-# Checkpoint: OpenHVAC firmware (updated 2026-12-02, after the safe_recovery_cleared fix and its targeted board check)
+# Checkpoint: OpenHVAC firmware (updated 2026-12-02, before the 0.1.0-rc.1 release)
 
 Older day-by-day status blocks (WP-OTA-2/2b/2c, bench audit fixes, WP-ID-1a/1b/1c, the 2026-11-28 to 11-30 "next steps" and "ready for the
 bench" notes) were removed on 2026-12-01: everything still true from them is folded into sections 3 to 6, the module specs in `docs/indepth/`
 and the findings register `docs/indepth/architecture_audit_status.md`. The full text stays in git history (`git log -p -- checkpoint.md`).
 
 ## 1. Where we are (read this first)
-- **Repos:** firmware `784ad08` is pushed (owner's OK, plain fast-forward, no history rewrite). On top of it, committed together with this checkpoint: the `safe_recovery_cleared` fix (next bullet). The official images and the full suite
-  are at `784ad08` and do NOT contain the fix (the bench takes the commit from the manifests). Production `main` = `74478c9` (private repo `openhvac-production`, run `python build_production.py ...` there);
-  `ha-linkerlabs` branch `react_boilerplate` has `docs/setup_state_handoff.md` committed (its session also retired the stale `scripts/reset_device.py`, commit `503d6bc`).
+- **Owner decisions (2026-12-02):** the full bench suite on the release candidate is SKIPPED for now (so the `safe_recovery_cleared` fix has only unit tests plus its targeted board check, and the brand move has no bench run). The release is `0.1.0-rc.1` for mitsubishi and hisense (the production brands).
+  Outside testers come in January 2027, not late December. Encryption/authentication is planned as a feature after this release; the owner will give the go for a separate design document to debate (section 8). The release is NOT yet done (steps in NEXT).
+- **Repos, all pushed:** firmware `ccbfa8f`: with `15e4607`, daikin, midea and panasonic moved to `yaml/experimental` and were removed from `channels.json`; the CI and release workflows run manually only. `15e4607` alone held only the file moves and its CI run failed; the fixes are in `ccbfa8f`. Daikin compiled; midea and panasonic not compiled after the move.
+  Production `5b46950` (private repo `openhvac-production`, run `python build_production.py ...` there): `test_suite` fault images excluded from release archives, uploads, checksums and HA sync; experimental brands excluded from fleet outputs.
+  `ha-linkerlabs` `5fc34e4`: rollback dedupe deleted, stale safe recovery cleared on a new boot; NOT deployed, not seen on a board.
+- The official images and the full suite are at `784ad08` and do NOT contain the `safe_recovery_cleared` fix (the bench takes the commit from the manifests).
 - **Fix of 2026-12-02, `safe_recovery_cleared`:** now latched with checked delivery and never sent before a pending `safe_recovery_entered`. Before, it was sent once, so an HA that connected after recovery ended (30 s uptime with Wi-Fi) got a stale "entered" and never "cleared".
   No contract change. Checked on the board by a targeted run instead of a full suite (section 3).
 - **Commits of 2026-12-01 and 12-02, firmware, in order:** `47052ff` WP-SETUP-1 (setup flag, `complete_setup`, `factory_reset`, NVS stats, contract v3); `0a1d866` `EventDispatcher::flush_latch`;
   `e7c3572` `CoreCommands`; `2c493f7` NVS line in the health box; `001341b` compact boot-capture frames; `c09fd9c` boot capture 120 s / 8 KB; `5971f9c` `RtcStateStore`; `9f98c21` checkpoint rewrite;
-  `b897d0a` restart diagnostics (Tier 1); `784ad08` checkpoint note on A4b; then the `safe_recovery_cleared` fix with this checkpoint. Production: `acaa78c` manufacturing doc. Spec of WP-SETUP-1: `docs/indepth/setup_state_wp_setup1.md`
+  `b897d0a` restart diagnostics (Tier 1); `784ad08` checkpoint note on A4b; `e2c507c` the `safe_recovery_cleared` fix; `4f4de41` checkpoint; `15e4607` and `ccbfa8f` experimental brands. Production: `acaa78c` manufacturing doc, `74478c9`, `5b46950`. Spec of WP-SETUP-1: `docs/indepth/setup_state_wp_setup1.md`
   (delete it once folded into the module specs, see `docs/README.md` section 5).
-- **Tests:** firmware 143 Python + 472 C++ green (+5 with the `safe_recovery_cleared` fix; 446 before Tier 1, +21 with Tier 1); production 60 green as of 2026-12-01 (not re-run on 12-02).
+- **Tests:** firmware 145 Python + 472 C++ green locally at `ccbfa8f` (C++: +5 with the `safe_recovery_cleared` fix; 446 before Tier 1, +21 with Tier 1); production 67; `ha-linkerlabs` 495 Python + 116 frontend pass.
 - **Official images of `784ad08`; firmware `dist/` is NO LONGER a complete official set** (clean tree, commit `784ad08`, `python build_production.py ...`, "LinkerLabs Official Release"): A = Mitsubishi 0.1.0-alpha.6 sha `3d0d6b75`, 1,054,672 B;
   B = Hisense 0.1.0-alpha.1 sha `2abb4078`, 991,648 B; six rogue images in `dist/mitsubishi/test_suite` (manifest commit `784ad08`): boot_panic `44770f12`, twdt_freeze `2c765cfa`,
   dram_starvation `a5ba929e`, scheduler_peg `5b2e2f3b`, wifi_blackout `ec92292f`, safe_recovery_loop `e179ccd2`. **`e179ccd2` and its manifest entry were overwritten** by the board-check fault build (section 3; no copy kept); A, B and the other five rogue images are unchanged. The previous official set (`9f98c21`: A `7c3dc78c`, B `bebbc8fd`, six rogue images, manifests)
   is in `.build/official-9f98c21/` (git-ignored), the baseline of the A4b failure; `.build/pre-rtc-refactor/` (`c09fd9c`) still exists.
-- **Board validation:** the fix had only the targeted check (section 3); the next full suite is due once on the release candidate (section 5). The full suite `2026-12-02T07-07-00Z_all` on the official `784ad08` images is audited: all 20 case IDs VALID, 20 PASS (caveats on A1, B6a, C10, R6), 0 FAIL, 0 UNKNOWN; the A4 stress loop on the same images was 25 of 25 VALID (both section 3).
-  The run is NOT clean: new open finding F1 (below) and HA defect F2. WP-SETUP-1 section 11 acceptance was not exercised, and the boot-capture checks (`=prev xN`, 120 s / 8 KB freeze, NVS health line) have not been judged on a bench run (owner, 2026-12-02: only the bench suite for now).
+- **Board validation:** the fix had only the targeted check (section 3); the full suite on the release candidate is skipped for now. The full suite `2026-12-02T07-07-00Z_all` on the official `784ad08` images is audited: all 20 case IDs VALID, 20 PASS (caveats on A1, B6a, C10, R6), 0 FAIL, 0 UNKNOWN; the A4 stress loop on the same images was 25 of 25 VALID (both section 3).
+  The run is NOT clean: new open finding F1 (below) and HA defect F2. The suite did not exercise WP-SETUP-1 section 11 acceptance (the owner tested `factory_reset` scope `full` manually on 2026-12-02: works; scope `setup` not reported as tested on hardware), and the boot-capture checks (`=prev xN`, 120 s / 8 KB freeze, NVS health line) have not been judged on a bench run (owner, 2026-12-02: only the bench suite for now).
 - **OPEN FINDING F1, unannounced reset in the middle of an OTA (hardware/jig suspected, cause unknown; PARKED until a second occurrence):** `rst:0x1` POWERON_RESET 0.6 s into a direct OTA (ota_pair [+072.387]), no jig RESET or power command, the RTC survived; the push was lost and the bench still labelled the case VALID. Details in section 3.
-- **OPEN FINDING F2, HA drops rollback alerts (high):** suppressed for R2, R3 and R4 although the events arrived. HA fix decided and handed to the owner's HA agent; result NOT verified here. Details in section 3.
+- **FINDING F2, HA drops rollback alerts (high):** suppressed for R2, R3 and R4 although the events arrived. HA fix committed and pushed (`5fc34e4`, dedupe deleted); NOT deployed, not seen on a board. Details in section 3.
 - **OPEN FINDING, A4b intermittent self-reset (firmware, unexplained, not reproduced):** on the second swap of case A4 (swap back to A) the chip did a second `rst:0xc` software reset with no panic text about 1.5 s after
   the intended swap restart, before the SLOTS/CHANGE/TRIAL tokens; the bootloader rolled back to B. Tally: 1 self-reset in about 34 swaps back to A (8 on the `9f98c21` images; 25 stress runs and 1 in the 12-02 suite on the `784ad08` images). Status: OPEN, PARKED, no
   further action unless it recurs; details, assessment and the recurrence procedure in section 3. The Tier 1 diagnostics (section 2) exist to explain a recurrence. F1 does not have the A4b signature.
@@ -30,11 +33,14 @@ and the findings register `docs/indepth/architecture_audit_status.md`. The full 
   build. Still due: the onboarding flow and the two reset actions (handoff `setup_state_handoff.md`), and before the first real fleet the check should become a compatible range (additive vs breaking), not an equality.
 
 ### NEXT
-1. HA result: verify what the owner's HA agent did for F2, `boot_id` on the alert and F3, and get the handoff docs updated (section 3, "Not covered by that check"). HA code is changed in the owner's HA session (section 7).
-2. Hardware checks: WP-SETUP-1 manual acceptance (spec section 11: virgin on OTA, `complete_setup` once and idempotent, flag survives `apply_hvac_recipe` / `reset_hvac_config` / a brand switch, `factory_reset` both scopes incl. wrong confirm/scope
-   and the OTA-trial refusal, `nvs_*` numbers, `full` really clears Wi-Fi on hardware; use OTA images, NOT `factory.bin`) and the manual Wi-Fi gate (D) cases.
-3. Release items (section 4), incl. the production tool bug that overwrote an image in the main checkout's `dist/` (section 8).
-4. One full suite on the release candidate. Ask the owner before any `run all`: it restarts the LIVE Home Assistant three times (case B8) and power-cycles/corrupts the board on purpose.
+1. Release `0.1.0-rc.1` (not yet done; the owner runs it from `openhvac-production`): `python build_production.py --release rc --brand mitsubishi --dry-run`, then `--release rc --brand mitsubishi --push --publish`, then `--release rc --brand hisense --push --publish`.
+   The first real release's pre-flight sync deletes the 7 old tags (no GitHub releases exist) and resets brand versions before bumping; `rc` then gives `0.1.0-rc.1`. Mitsubishi must be fully published before Hisense starts, otherwise the next sync deletes its tag.
+   Do not use `release.yml` for real releases (no tests, no official build, no `channels.json` update, can overwrite assets). Never `--brand all` (section 9).
+2. HA: `5fc34e4` still needs a deploy and a check on the board (F2, F3); `boot_id` on the alert and the handoff doc updates are not verified here (section 3, "Not covered by that check"). HA code is changed in the owner's HA session (section 7).
+3. Hardware checks: the rest of the WP-SETUP-1 manual acceptance (spec section 11: virgin on OTA, `complete_setup` once and idempotent, flag survives `apply_hvac_recipe` / `reset_hvac_config` / a brand switch, `factory_reset` scope `setup`, wrong confirm/scope
+   and the OTA-trial refusal, `nvs_*` numbers; use OTA images, NOT `factory.bin`; scope `full` was tested by the owner) and the manual Wi-Fi gate (D) cases.
+4. Items before testers (section 4), incl. the production tool bug that overwrote an image in the main checkout's `dist/` (section 8).
+- Any later `run all`: ask the owner first; it restarts the LIVE Home Assistant three times (case B8) and power-cycles/corrupts the board on purpose.
 - `ota_bench.py archive` of the 12-02 run only after the owner agrees; commit/push only on the owner's request.
 - More runs on `784ad08`: `dist/` still holds A `3d0d6b75`, B `2abb4078` and five official rogue images (do not rebuild over them without need); safe_recovery_loop there is no longer the official one.
 - **Optional:** jig invariant fixes (section 8); the owner's call on Tier 2.
@@ -107,7 +113,7 @@ Paths: jig repo `openhvac-factory-jig`; "RB" = `records/ota_bench/`. `records/` 
 - **F1 (new, OPEN; hardware/jig suspected, cause UNKNOWN):** in ota_pair, [+071.780] OTA started, [+072.387] `rst:0x1` POWERON_RESET with no panic text and no jig RESET or power command; the RTC survived (PREV `ended=power cause=none stage=api_connected`, boot count and `Prev Uptime: 9 sec` kept, unlike the 46 other power boots);
   one UART0 framing error and break condition on the jig, the only ones in the suite. The direct push failed at 40960/1054672 and the unit came back on its committed image; the bench still labelled the case VALID. Suspected an EN glitch or a rail dip invisible at 1 Hz, NOT proven; an indirect firmware load effect is not excluded.
   Not the A4b signature (`rst:0xc` after a swap). The orchestrator re-checked the uart, jig actions and cli logs and confirms these facts.
-- **F2 (HA, high; fix handed over, not verified):** `ota_rollback` events arrived for R2, R3 and R4 but no repair alert was raised: `is_duplicate_rollback` (`core/node_firmware_events.py`) compares only `rollback_count`, and R1's alert (count 1), dismissed by the later seal, keeps its count; it is forgotten only on a delivered `device_boot` with a power-on / brownout reset reason.
+- **F2 (HA, high; fix later committed in `5fc34e4`, not deployed, not seen on a board):** `ota_rollback` events arrived for R2, R3 and R4 but no repair alert was raised: `is_duplicate_rollback` (`core/node_firmware_events.py`) compares only `rollback_count`, and R1's alert (count 1), dismissed by the later seal, keeps its count; it is forgotten only on a delivered `device_boot` with a power-on / brownout reset reason.
   The bench's early RESETs create the condition, but the field can too. Firmware verdicts are unaffected. The orchestrator re-checked the code and the R3 `ha_log`.
 - **Other findings:** F3 (HA, medium) `health=safe_recovery` stays on a rescued, committed node (was still there at suite start, cleared by an HA restart in B8). F4 (HA, low) `advanced_telemetry` keeps `trial_active True` / `verifying` after a commit (seen before). F5 (firmware/docs, low) Safe Recovery announces the diagnostic TCP server on 8888, which accepts a client and sends nothing.
   F6 (firmware/docs, low) a POWERON with a surviving record reads as plain `ended=power`; `last_up_ms` was about 1.4 s old during the blocked OTA loop, the docs say "at most 1 s old". F7 (HA/ESPHome client, low) reconnect after an OTA reboot sometimes takes 25 s or more.
@@ -116,26 +122,27 @@ Paths: jig repo `openhvac-factory-jig`; "RB" = `records/ota_bench/`. `records/` 
 - **Not exercised:** the C10 clause above, an event latched across an HA outage (B8), WP-SETUP-1 acceptance, D and B6d.
 
 ### 2026-12-02 targeted board check of the `safe_recovery_cleared` fix
-- **Why not a full suite:** owner's decision; the full suite is due once on the release candidate.
+- **Why not a full suite:** owner's decision; it was then due once on the release candidate (later skipped for now, section 1).
 - **Run:** jig `RB/2026-12-02T08-43-05Z_late_recovery`, a temporary one-off script, not a bench case; the bundle says INVALID only because of its made-up case id (`case_missing_X1`). Fault image: unofficial `784ad08-dirty` safe_recovery_loop build, sha `534224a9`.
 - **Result:** only the bench board's ESPHome entry in HA was disabled during the Safe Recovery loop and re-enabled after recovery cleared. No events while disabled; after enabling, HA received `device_boot`, `safe_recovery_entered`, `safe_recovery_cleared`, `bus_status_changed`, each once, in that order ([+107.28] on the console).
   The entry was left enabled; rescue push and baseline committed.
 - **Side effect:** `build_production.py --fault safe_recovery_loop --firmware-dir <worktree>` built from the worktree sources but staged into the MAIN checkout's `dist/mitsubishi/test_suite`, overwriting the official `784ad08` safe_recovery_loop image `e179ccd2` (no copy kept) and its manifest entry. Cause not investigated.
 
 ### Not covered by that check, still open
-- **HA side, decided and handed to the owner's HA agent (result NOT verified here):** delete the rollback dedupe (F2; our old handoff asked HA to dedupe on `(mac, rollback_count)`, which is wrong); `boot_id` on the alert for the identity fallback; F3: clear `safe_recovery` / `unstable_boots` on a new `boot_id`, reconcile without an open issue.
-  The HA-restart-during-recovery gap is accepted. The handoff docs there need updating.
+- **HA side, decided and handed to the owner's HA agent:** delete the rollback dedupe (F2; our old handoff asked HA to dedupe on `(mac, rollback_count)`, which is wrong); `boot_id` on the alert for the identity fallback; F3: clear `safe_recovery` / `unstable_boots` on a new `boot_id`, reconcile without an open issue.
+  Committed in `5fc34e4`: dedupe deleted, stale safe recovery cleared on a new boot (not deployed, not seen on a board). The HA-restart-during-recovery gap is accepted. `boot_id` on the alert and the handoff doc updates are not verified here.
 - **Firmware, found by code reading, not fixed:** `flush_pending()` does not stop at a failed latch (only an undelivered `device_boot` blocks), so after a send failure later events can overtake (accepted for now). A `reset_during_trial` rollback could be lost if `device_boot` is delivered, the `ota_rollback` send fails and the board reboots (not verified; look at separately).
 
-## 4. Before the first outside testers (late December 2026)
-One full suite on the release candidate (section 5); the HA results (section 3); the WP-SETUP-1 manual acceptance on hardware; HA signature verification of the `id_block` (the jig signs, the device never verifies); `build_production.py --sync-ha` path (HA never read `releases/v<ver>/`: re-check); official tagged `--release` builds per brand from a CLEAN tree
-(note: Mitsubishi `0.1.0-alpha.6` is now a different binary than the validated one, so a release bump is due); the manual Wi-Fi gate (D) cases; the `dist/` staging bug of the production tool (section 8); jig full-chip reflash with the MAC-bound signed identity of the tester boards; the HA contract-compatibility rule (section 1);
-security package decision (API encryption key, OTA password, ESPHome `provisioning` component; the 2026-11-30 decision stands: none for now, the owner treats the LAN as private; any LAN client can call `factory_reset`, `rollback_boot_slot` and flash). Then freeze OTA + HA sync for testers. WP7 cleanup after the testers.
+## 4. Before the first outside testers (January 2027)
+Official tagged `--release` builds per brand from a CLEAN tree (`0.1.0-rc.1`, section 1; Mitsubishi `0.1.0-alpha.6` is now a different binary than the validated one); make release assets downloadable (the firmware repository is private, section 9); resolve the Hisense support statement (section 9); deploy and check the HA fixes (section 1);
+the rest of the WP-SETUP-1 manual acceptance on hardware; HA signature verification of the `id_block` (the jig signs, the device never verifies); `build_production.py --sync-ha` path (HA never read `releases/v<ver>/`: re-check); the manual Wi-Fi gate (D) cases; the `dist/` staging bug of the production tool (section 8);
+jig full-chip reflash with the MAC-bound signed identity of the tester boards; the HA contract-compatibility rule (section 1). The full suite on the release candidate is skipped for now (section 1).
+Security: this release has no API encryption, OTA password or web authentication (section 9; the 2026-11-30 decision, the owner treats the LAN as private); encryption/authentication is planned as a feature after this release (section 8). Then freeze OTA + HA sync for testers. WP7 cleanup after the testers.
 
 ## 5. Working mode (owner's rules) and product rules
 - Opus orchestrates (specs, review, tests, builds); Sonnet writes changes, in isolated worktrees by default. In the 2026-12-01 session the owner asked for direct work in the main tree and a commit per refactor; the owner pushes.
   Commits only on the owner's request, never AI attribution lines (global rule), a push that rewrites history needs a fresh explicit OK. Discuss designs with the owner before starting a package.
-- **Test and finding scope (agreed with the owner, 2026-12-02):** run the full suite only after changes to OTA/boot/rollback code and once on the release candidate. A one-off oddity gets a checkpoint line, a second occurrence an investigation (F1 and A4b are parked on that basis).
+- **Test and finding scope (agreed with the owner, 2026-12-02):** run the full suite only after changes to OTA/boot/rollback code and once on the release candidate (the latter skipped for now by the owner, section 1). A one-off oddity gets a checkpoint line, a second occurrence an investigation (F1 and A4b are parked on that basis).
   A new finding blocks testers only if it can brick a unit, lose settings or hide a failure from the user.
 - Worktree cleanup on Windows: `git worktree unlock <path>`, PowerShell `Remove-Item -LiteralPath '\\?\<path>' -Recurse -Force`, `git worktree prune`, `git branch -D worktree-agent-...`. Build lock "Another build is currently active (PID ...)": wait; Docker `(unhealthy)` during a compile is harmless.
 - **Universal multi-brand dongle:** any OpenHVAC-toolchain firmware of any brand installs on any board; only non-OpenHVAC or corrupt images are rejected. Never add brand lock-in. Every firmware runs on every board revision (identity: eFuse > signed `factory_data` > halt).
@@ -161,7 +168,7 @@ Handoffs in `ha-linkerlabs/docs/`: `setup_state_handoff.md` (contract 3: setup f
 `firmware_history_and_brand_switch_handoff.md`, `device_authenticity_v2_ha_handoff.md`. The contract must match the handoff docs exactly.
 
 ## 8. Open / later
-- **Open from the 12-02 suite (details in section 3):** F2, F3 (HA repo, handed over, unverified); F4 (HA repo); F5, F6 (firmware/docs); F7 (HA/ESPHome client); C10 and R4 case wording and C10 clause coverage; B8 timing so that an event is latched across an HA outage.
+- **Open from the 12-02 suite (details in section 3):** F2, F3 (HA repo, `5fc34e4`, not deployed, not seen on a board); F4 (HA repo); F5, F6 (firmware/docs); F7 (HA/ESPHome client); C10 and R4 case wording and C10 clause coverage; B8 timing so that an event is latched across an HA outage.
 - **Parked until a second occurrence (section 5):** A4b (recurrence procedure in section 3); F1 (then: capture EN and 3V3 by scope or fast jig sampling during repeated direct OTAs; check the host's COM6/USB events at 09:08:12 local).
 - **Found during the `safe_recovery_cleared` work (details in section 3):** `flush_pending()` overtaking after a failed latch (accepted for now); possible loss of a `reset_during_trial` rollback (not verified, look at separately).
 - **Production tool bug to look at:** a `--fault` build with `--firmware-dir <worktree>` stages into the MAIN checkout's `dist/mitsubishi/test_suite` and overwrote an official image (cause not investigated).
@@ -170,4 +177,39 @@ Handoffs in `ha-linkerlabs/docs/`: `setup_state_handoff.md` (contract 3: setup f
 - **Firmware/HA/doc questions:** the first A4 swap's `ota_slot_swap_initiated` event was missing in suite 1 (cause unclear); the docs give two LifeMax numbers (74 ms vs about 70 ms limit matches the accepted 71 ms commit stall); the second full suite `2026-12-01T20-51-54Z_all_rerun` was never audited.
 - Remaining OTA hardening ideas: release gate in `--release` that refuses a dirty production tree (provenance only records it today) and a passing rogue report; `-fstack-usage` post-build check (frame > 512 B fails); shrink the 256 to 320 B log-interceptor buffers.
 - Cleanups: `nvs_generator.py` (legacy `--nvs`) is still referenced by `manufacturing.md`; `reserved` partition (60 KB) unused; F-24 coupling (banner calls `system_info` directly, dispatcher includes `bus_monitor.h`); the `__init__.py` ESPHome monkey-patch (WP7); a stale `docs/` trim (WP6). The jig repo had 8 uncommitted skill/docs housekeeping changes unrelated to the bench.
-- Check that the GitHub release pages still resolve after the tag rewrite.
+- **Follow-up "release all creates one release per brand" (not built; production only).** Recommended variant: build all brands first, then tag and publish each. Needs one shared version derived from the highest brand version (`./VERSION` cannot be the source: with no combined tags the sync resets it to 0.0.0), sync only once at the start,
+  require push + publish, a resume path for partial failure, removal of the combined `v<version>` release path (check what depends on `./VERSION` first), a menu entry, tests, docs. Effort of the phased variant and safety of retrying a half-published release not yet studied.
+- **Follow-up "encryption/authentication feature" (design to be debated, not agreed).** API key set at runtime by Home Assistant (`api: encryption:` with no key); OTA lock via `password: ""` plus `set_auth_password` at runtime once a key exists (ESPHome 2026.10.2 cannot require OTA encryption with a runtime key); web server OTA off; `/wifisave` only in hotspot mode;
+  lost-key recovery on the hotspot page (no USB); HA Noise OTA client deployed before the firmware locks plaintext; a separate per-device diagnostics key issued by HA through our own service for port 8888 challenge-response (authentication, not encryption; scripts get it from HA, the API key is not exported); possible TLS-PSK for 8888 is unverified.
+  Before selling: hotspot password, firmware signing and an EU compliance review (RED EN 18031 / CRA, from secondary sources, not verified). The owner's wish: no fragile ESPHome patches.
+
+## 9. Known limitations
+### Security (current release; from committed yaml/code, research 2026-12-02, nothing built or tested)
+- API (6053) has no encryption key: any LAN client can read and call services, including `factory_reset` and `rollback_boot_slot`.
+- OTA (3232) has no password or encryption: any LAN client can flash.
+- Web server (80): `/update` accepts uploads unauthenticated, so any LAN client can push an image there.
+- The web server exposes entity controls (restart) unauthenticated: any LAN client can use them.
+- The captive portal accepts `POST /wifisave` also on the home network: a LAN client can submit other Wi-Fi settings.
+- Diagnostics TCP 8888 is plaintext and open: any LAN client can connect and read it.
+- The setup hotspot is open and stays up as long as Wi-Fi cannot be joined: anyone in radio range can join it during that time.
+- The device does not verify firmware signatures: it cannot tell an official image from another one.
+- `docs/firmware.md` describes the ESPHome API as "Encrypted/authenticated", which is not true today: readers are misled.
+
+### Release and distribution
+- The `openhvac-firmware` GitHub repository is currently private: testers' Home Assistant cannot download release assets. Must be resolved before testers.
+- Do not use `--release ... --brand all`: it creates one `v<version>` tag/release while `channels.json` links to `<brand>/v<version>` releases that are not created (reproduced with the catalog function into a temp file).
+- Combined release, from code reading: it would also upload a stale `dist/openhvac-rev1_0.factory_nvs.bin`, and its checksum paths do not match the flat asset names.
+- `--sync-ha` would still copy old experimental-brand images from `dist/` into HA (code reading).
+- Hisense is a release target, but `docs/compatibility-matrix.md` says "Unsupported on Rev 1.0" (needs an external transceiver): users get conflicting statements; to be resolved.
+
+### Home Assistant
+- A unit running an experimental brand could be offered Hisense or Mitsubishi as default target (code reading; no units in the field).
+- If HA missed `device_boot` but received `safe_recovery_entered`, a re-requested `device_boot` would clear the warning while the unit is still in Safe Recovery (code reading, unlikely).
+
+### Firmware and tooling (documented elsewhere)
+- F1, unannounced reset during an OTA (cause unknown, parked): the push is lost; sections 1 and 3.
+- A4b, intermittent self-reset after a slot swap (unexplained, parked): the unit rolls back; sections 1 and 3.
+- F5, F6 (diagnostic TCP server in Safe Recovery sends nothing; a power-on reset can read as plain `ended=power`): misleading diagnostics; section 3.
+- `flush_pending()` does not stop at a failed latch (accepted for now): later events can overtake; section 3.
+- Possible loss of a `reset_during_trial` rollback event (code reading, not verified): HA would not learn of it; section 3.
+- Production `--fault` with `--firmware-dir <worktree>` stages into the MAIN checkout's `dist/`: it can overwrite official images; sections 3 and 8.
