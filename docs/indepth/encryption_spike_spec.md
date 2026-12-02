@@ -1,6 +1,6 @@
 # Spike Specification: encryption and authentication
 
-> **Status (2026-12-02): stage 1 passed (section 10). Stages 2 and 3 (without the key reset) were then built directly on `main` by owner decision and partly checked on the board (section 11).**
+> **Status (2026-12-02): stage 1 passed (section 10). Stages 2 and 3 (without the key reset) were then built directly on `main` by owner decision and partly checked on the board (sections 11 and 12).**
 > **Stages 0 and 2 to 4 are not run; the OTA lock, port 80 change and key reset are not built.** Other ESPHome and Home Assistant
 > behaviour here comes from reading their source (ESPHome 2026.10.2, HA 2026.11.0). The design agreed so far is in `checkpoint.md`
 > section 8. The code of this spike is **throwaway**: it answers questions, it is not merged.
@@ -267,3 +267,28 @@ spikes).
 **Difference from section 3.2:** locking in `setup()` is not enough on its own. The API server loads its saved key in its own
 `setup()`, which runs later, so "no key" at that point means "not known yet". The lock opens only once the API server is ready
 and holds no key.
+
+## 12. Results: hotspot and unkeyed unit, official Hisense build (2026-12-02 evening)
+
+Bench board, official image of `95d7265`, ELF sha `ffe5efb1`, no key at boot. Serial console pasted by the owner; handshake-only
+probes (no image data) and port checks from the development PC.
+
+| ID | Result | Evidence |
+| :--- | :--- | :--- |
+| L6 | PASS (handshake probes, no full image) | HA set a key while running: `Disconnecting all clients to reset PSK`, then `OTA lock: locked` in the same boot; probes about 30 s and later refused (`Password mismatch`, `SHA256 required`) |
+| L7 | NOT RUN | the board reported `OTA lock: open (no API key, plain uploads accepted)`; no plain upload was attempted |
+| W1 | PASS | port 80 refused on the home network after the hotspot session |
+| W2 | PASS | Wi-Fi switched off: `Starting fallback AP` about 90 s later; new network saved on the setup page, connected without a reboot (scan list not reported) |
+| W5 | PASS for leaving the hotspot | joined a different network from the setup page; port 80 closed afterwards. The return of the old network was not tested |
+| W3, W4, W6, W7, W8 | NOT RUN | |
+
+Also seen:
+- At the switch from hotspot to the new network: one loop of 141 ms, `wifi took a long time for an operation (110 ms)`. From
+  source: `disable_ap_()` calls `CaptivePortal::end()`, the web server really stops there, and ESP-IDF `httpd_stop` waits in
+  100 ms steps. Later loops back to normal (at most 58 ms).
+- HA held an old key while the board had none: `Noise handoff failed HANDSHAKESTATE_READ_FAILED`, expired authentication in HA;
+  the owner cleared the key and set the device up again.
+- The setup page logs the saved Wi-Fi password on the serial console (owner: left as is).
+- No panic or brownout up to 9 minutes 30 s; rail minimum 3.28 V in the health reports; Wi-Fi signal dipped to -83 dBm for a short
+  while without a disconnect.
+
