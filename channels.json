@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-02T09:36:29.687711+00:00",
+  "generated_at": "2026-12-02T10:12:04.150972+00:00",
   "brands": {
     "hisense": {
       "brand": "hisense",
@@ -8,28 +8,8 @@
       "display_name": "Hisense (UART (Druidblack))",
       "protocol_port": "UART (Druidblack)",
       "stable": null,
-      "prerelease": {
-        "version": "0.1.0-alpha.1",
-        "channel": "prerelease",
-        "tag": "hisense/v0.1.0-alpha.1",
-        "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/hisense/v0.1.0-alpha.1",
-        "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/hisense/v0.1.0-alpha.1/openhvac-hisense-0.1.0-alpha.1.ota.bin",
-        "sha256": "d33a418d1e6b210cdcd17f5293ff9d2b8539c1b9f896529e859dba7360f39cea",
-        "size_bytes": 972992,
-        "published_at": "2026-11-28T09:06:05.406002+00:00"
-      },
-      "history": [
-        {
-          "version": "0.1.0-alpha.1",
-          "channel": "prerelease",
-          "tag": "hisense/v0.1.0-alpha.1",
-          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/hisense/v0.1.0-alpha.1",
-          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/hisense/v0.1.0-alpha.1/openhvac-hisense-0.1.0-alpha.1.ota.bin",
-          "sha256": "d33a418d1e6b210cdcd17f5293ff9d2b8539c1b9f896529e859dba7360f39cea",
-          "size_bytes": 972992,
-          "published_at": "2026-11-28T09:06:05.406002+00:00"
-        }
-      ],
+      "prerelease": null,
+      "history": [],
       "uart": {
         "baud": 9600,
         "parity": "none",
@@ -45,78 +25,8 @@
       "display_name": "Mitsubishi Electric (CN105)",
       "protocol_port": "CN105",
       "stable": null,
-      "prerelease": {
-        "version": "0.1.0-alpha.6",
-        "channel": "prerelease",
-        "tag": "mitsubishi/v0.1.0-alpha.6",
-        "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.6",
-        "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.6/openhvac-mitsubishi-0.1.0-alpha.6.ota.bin",
-        "sha256": "1a9d16c8e14c16b045f2f25e89efca5f8a898fdb123e43f187bc165b293ab32d",
-        "size_bytes": 1026592,
-        "published_at": "2026-11-20T16:42:10.182143+00:00"
-      },
-      "history": [
-        {
-          "version": "0.1.0-alpha.6",
-          "channel": "prerelease",
-          "tag": "mitsubishi/v0.1.0-alpha.6",
-          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.6",
-          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.6/openhvac-mitsubishi-0.1.0-alpha.6.ota.bin",
-          "sha256": "1a9d16c8e14c16b045f2f25e89efca5f8a898fdb123e43f187bc165b293ab32d",
-          "size_bytes": 1026592,
-          "published_at": "2026-11-20T16:42:10.182143+00:00"
-        },
-        {
-          "version": "0.1.0-alpha.5",
-          "channel": "prerelease",
-          "tag": "mitsubishi/v0.1.0-alpha.5",
-          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.5",
-          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.5/openhvac-mitsubishi-0.1.0-alpha.5.ota.bin",
-          "sha256": "ca1162b2bfd7ce3d0a9b2e10891c41922f403a294280b2b270308f92bc74f81a",
-          "size_bytes": 1024480,
-          "published_at": "2026-11-20T08:09:09.148302+00:00"
-        },
-        {
-          "version": "0.1.0-alpha.4",
-          "channel": "prerelease",
-          "tag": "mitsubishi/v0.1.0-alpha.4",
-          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.4",
-          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.4/openhvac-mitsubishi-0.1.0-alpha.4.ota.bin",
-          "sha256": "06607cafb5337c0517bd01b3ffd6080973a80675b094dfd5f9fd58df27f61e16",
-          "size_bytes": 1023728,
-          "published_at": "2026-11-19T12:59:08.346485+00:00"
-        },
-        {
-          "version": "0.1.0-alpha.3",
-          "channel": "prerelease",
-          "tag": "mitsubishi/v0.1.0-alpha.3",
-          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.3",
-          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.3/openhvac-mitsubishi-0.1.0-alpha.3.ota.bin",
-          "sha256": "f0ec09b0aef5636e82ced41a4c7d8728191e9b7d56bb7537a5b22ab51b08ebf0",
-          "size_bytes": 1019872,
-          "published_at": "2026-11-18T09:33:04.363916+00:00"
-        },
-        {
-          "version": "0.1.0-alpha.2",
-          "channel": "prerelease",
-          "tag": "mitsubishi/v0.1.0-alpha.2",
-          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.2",
-          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.2/openhvac-mitsubishi-0.1.0-alpha.2.ota.bin",
-          "sha256": "e87fc6305ae7a3c9bea76898b9dbbdd60ae31d3f66833ffbe45192b4299db23b",
-          "size_bytes": 1018752,
-          "published_at": "2026-11-17T08:12:28.372800+00:00"
-        },
-        {
-          "version": "0.1.0-alpha.1",
-          "channel": "prerelease",
-          "tag": "mitsubishi/v0.1.0-alpha.1",
-          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/mitsubishi/v0.1.0-alpha.1",
-          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-alpha.1/openhvac-mitsubishi-0.1.0-alpha.1.ota.bin",
-          "sha256": "0c967437b21a2d0a7420a36a3e22cdb6bd138f1a221e97246411bd78fd5d4588",
-          "size_bytes": 1015168,
-          "published_at": "2026-11-15T14:57:12.421777+00:00"
-        }
-      ],
+      "prerelease": null,
+      "history": [],
       "uart": {
         "baud": 2400,
         "parity": "even",
