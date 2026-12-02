@@ -1,30 +1,32 @@
 # Spike Specification: encryption and authentication
 
-> **Status (2026-12-02): draft for the owner to agree. Nothing here is built or proven on hardware.**
-> ESPHome and Home Assistant behaviour comes from reading their source (ESPHome 2026.10.2, HA 2026.11.0). One configuration was
-> validated with `esphome config` (section 3.4); nothing was compiled. The design agreed so far is in `checkpoint.md` section 8.
-> The code of this spike is **throwaway**: it answers questions, it is not merged.
+> **Status (2026-12-02): stage 1 (section 4) run on the bench board and passed (results in section 10); the owner stopped there.**
+> **Stages 0 and 2 to 4 are not run; the OTA lock, port 80 change and key reset are not built.** Other ESPHome and Home Assistant
+> behaviour here comes from reading their source (ESPHome 2026.10.2, HA 2026.11.0). The design agreed so far is in `checkpoint.md`
+> section 8. The code of this spike is **throwaway**: it answers questions, it is not merged.
 
 ## 1. Goal
 
 Answer, on the bench board, whether the agreed design works:
 
 1. A keyed dongle refuses every unauthenticated firmware upload, with no gap at boot.
-2. Home Assistant's key can protect the API, OTA 3232 and diagnostics 8888.
-3. Nothing listens on the home network that gives control without the key.
+2. Home Assistant's key can protect the API and OTA 3232.
+3. Nothing listens on the home network that gives control without the key (diagnostics 8888 stays plain and read-only, section 3.5).
 4. A dongle can always be recovered.
 5. The update trial still passes with encryption running.
 
-**Not in this spike:** `ha-linkerlabs` changes (`ha-linkerlabs/docs/encryption_handoff.md`), the reset button's final UI, firmware
-signing, a hotspot password, release or migration work.
+**Not in this spike:** writing `ha-linkerlabs` changes (`ha-linkerlabs/docs/encryption_handoff.md`; built there, uncommitted, not
+deployed), Noise on 8888 (later), the reset button's final UI, firmware signing, a hotspot password, release or migration work.
+Users start directly on encrypted firmware (minimum HA 2026.10.0): no unkeyed release goes into users' hands, and `0.1.0-rc.1` is
+not given to testers.
 
 ## 2. Rules
 
 - Work in a git worktree on a branch named `spike/encryption`. No commit to `main`, no push, no release, no version bump.
 - Only the bench board. The owner agrees before each of these: flashing it, keying it in the **live** Home Assistant, restarting HA.
 - The key is never printed, logged, committed or put on a command line. Scripts read it from an environment variable.
-- Before any build, copy `dist/` aside. The production tool has staged a worktree build into the main checkout's `dist/` before
-  (`checkpoint.md` section 8). Check where every image lands.
+- Before any build, copy `dist/` aside. The production tool stages a linked-worktree build into the main checkout's `dist/` by
+  design ("Linked worktree detected"; `checkpoint.md` section 8). Check where every image lands.
 
 ## 3. Changes on the spike branch
 
@@ -37,7 +39,11 @@ signing, a hotspot password, release or migration work.
 | `ota` platform `web_server` stays | the setup hotspot uploads through it |
 | `web_server:` block removed | no ESPHome web page, no entity controls, no log stream |
 
-Removing `web_server:` **alone is not enough and would be unsafe**: see 3.3.
+Removing `web_server:` **alone is not enough and would be unsafe**: see 3.3. Stage 1 made the first change only; the OTA password
+belongs to stage 2 and the `web_server:` removal to stage 3.
+
+**Needed with `api: encryption:`:** the crypto library it pulls in passes a global `-DCONFIGURED`, which breaks the compile of
+`SetupState::CONFIGURED`. The spike branch renames it to `SET_UP` (wire string unchanged); the real firmware needs the same.
 
 ### 3.2 OTA lock (new, small, in `openhvac_core`)
 
@@ -66,31 +72,35 @@ and our station-mode routes stay open on the home network.
 ### 3.4 What was already checked
 
 A scratch copy of the Mitsubishi configuration with `api: encryption:`, `password: ""` and **no** `web_server:` block passes
-`esphome config` (ESPHome 2026.10.2). `captive_portal` stays valid without `web_server`. Not compiled, not run.
+`esphome config` (ESPHome 2026.10.2). `captive_portal` stays valid without `web_server`. That combination is not compiled or run;
+only `api: encryption:` alone was (section 10).
 
 ### 3.5 Diagnostics 8888 (`modules/telemetry/diag_server.*`)
 
-| Rule | Detail |
-| :--- | :--- |
-| Unkeyed | plain, as today |
-| Keyed | Noise `NNpsk0_25519_ChaChaPoly_SHA256` with the API server's context (`esphome::noise::NoiseResponderHandshake`) |
-| Prologue | our own, proposal `"OHVDiagInit"`, so a handshake cannot be replayed between ports |
-| Framing | as ESPHome: `0x01`, 16-bit big-endian length, payload; at most 1024 bytes of plaintext per frame |
-| Before the handshake succeeds | send nothing: no snapshot, no banner |
-| Handshake | non-blocking, 5 s limit (proposal), then close |
-| New connection | waits in a pending slot; it replaces the active client **only after it has authenticated** |
-| Key set, changed or cleared | close the active client |
+**No change: 8888 stays plain for now, also on keyed dongles** (owner, 2026-12-02, for simplicity). Accepted: anyone on the LAN can
+still read the diagnostics (read-only).
 
-Test client: a throwaway Python script run in the ESPHome Docker image (it has `aioesphomeapi.noise.NoiseHandshake`).
+**8888 Noise: later, not in this spike.** Ideas for then, not agreed: the API server's Noise context with an own prologue, ESPHome's
+framing, nothing sent before authentication, plain while unkeyed, client dropped on a key change (`encryption_handoff.md` section 6).
 
 ### 3.6 Key reset on the hotspot (minimum for the spike)
 
 `POST /resetkey`, accepted **only** while the portal is active, clears the stored API key. No styling. It is decided in
 `portal_logic.h`, so it can be host-tested.
 
-## 4. Preparation: prove the way back first
+## 4. Stages
 
-Do not flash a spike image until step 3 below has passed.
+| Stage | Content | Tests | State (2026-12-02) |
+| :--- | :--- | :--- | :--- |
+| 0 | Cable recovery proof (below) | | SKIPPED by the owner for stage 1; doing it before stage 2 is recommended, not agreed |
+| 1 | `api: encryption:` only | K1 to K4, L3, L4 | DONE, PASS (section 10) |
+| 2 | OTA lock: **go/no-go** | L1 to L8 | not run; waiting for the owner |
+| 3 | Port 80 fallback only, plus key reset | W1 to W8, R4, R5 | not run |
+| 4 | Memory, timing, repeated updates, soak; HA deploy and panel install | H1 to H6 | not run |
+
+R1 to R3, R6 and R7 are not assigned to a stage yet.
+
+### Stage 0: prove the way back
 
 1. Keep a copy of a released `0.1.0-rc.1` Mitsubishi `factory.bin` and `ota.bin` outside `dist/`.
 2. Confirm the jig is connected and the bench `recover` command runs: a serial factory reflash that **preserves Wi-Fi**.
@@ -102,8 +112,8 @@ because that image ignores the key. To erase the key afterwards, call `factory_r
 
 ## 5. Test plan
 
-Uploads in the spike use ESPHome's own uploader (`esphome.espota2` in Docker), which already speaks Noise.
-`ha-linkerlabs` is not changed.
+Uploads use `ha-linkerlabs` `scripts/push_ota.py` (it now speaks Noise, uncommitted there; stage 1 used it for the encrypted
+upload) or ESPHome's own uploader (`esphome.espota2` in Docker).
 
 ### 5.1 Build and key
 
@@ -118,7 +128,7 @@ Uploads in the spike use ESPHome's own uploader (`esphome.espota2` in Docker), w
 
 | ID | Test | Pass |
 | :--- | :--- | :--- |
-| L1 | Plain upload to the keyed unit, from the current `push_ota.py` | refused (expected: error `0x82`); nothing written; unit keeps running |
+| L1 | Plain upload to the keyed unit, `push_ota.py --plain` | refused (expected: error `0x82`); nothing written; unit keeps running |
 | L2 | Plain upload with a client that offers SHA256 and a guessed or empty password | refused |
 | L3 | Encrypted upload with the right key | accepted; trial commits |
 | L4 | Encrypted upload with a wrong key | refused |
@@ -144,22 +154,18 @@ Uploads in the spike use ESPHome's own uploader (`esphome.espota2` in Docker), w
 
 | ID | Test | Pass |
 | :--- | :--- | :--- |
-| D1 | Unkeyed | plain stream, as today |
-| D2 | Keyed, plain client (`nc`) | receives no data; closed within the limit |
-| D3 | Keyed, right key | snapshot and live stream decrypt correctly |
-| D4 | Keyed, wrong key | closed, no data |
-| D5 | Authenticated session running, then plain and wrong-key connections | the session is not interrupted |
-| D6 | Idle, half-open and rapid repeated connections for 5 min | no loop stall over the gate, no reboot, heap returns to the start value |
+| D1 | Plain client, unkeyed and keyed | plain stream, as today |
+| D2 to D6 | Noise on 8888 (plain refused, right and wrong key, session protection, connection stress) | later, not in this spike (section 3.5) |
 
 ### 5.5 Health and trial
 
-Record these with the API connected, a diagnostics client streaming and, separately, during an encrypted upload.
+Record these with the API connected, a (plain) diagnostics client streaming and, separately, during an encrypted upload.
 
 | ID | Measure | Pass |
 | :--- | :--- | :--- |
 | H1 | Minimum free heap and largest free block | above the trial gates (25,600 B and 16,384 B) with clear margin |
 | H2 | Main loop stack headroom during handshakes | above 1,024 B |
-| H3 | Longest loop stall: API handshake, 8888 handshake, OTA handshake | the trial's scheduler and loop checks still pass; values recorded and compared with today's |
+| H3 | Longest loop stall: API handshake, OTA handshake | the trial's scheduler and loop checks still pass; values recorded and compared with today's |
 | H4 | HA connects during a trial, 10 updates in a row | 10 commits, no gate failure caused by a handshake |
 | H5 | Encrypted upload time against plain | recorded |
 | H6 | 12 h soak with a diagnostics client connected | no reboot, no steady heap loss |
@@ -203,5 +209,35 @@ Stop and discuss before going on if:
 
 - No web page on the home network, so no changing Wi-Fi from the browser there. Wi-Fi is changed on the setup hotspot.
 - No control or restart from a browser; control goes through Home Assistant.
-- Without Home Assistant, a keyed unit can only be reached through the hotspot or with its key.
+- Without Home Assistant, a keyed unit can only be controlled or updated through the hotspot or with its key.
+- Diagnostics 8888 stays readable by anyone on the LAN (for now).
 - `docs/indepth/captive_portal.md` (it documents the station-mode page on purpose) and `docs/firmware.md` need updating.
+
+## 10. Results: stage 1 (2026-12-02)
+
+Bench board, Mitsubishi, worktree branch `spike/encryption` at `761effd` (uncommitted), unofficial image sha `24942b34`; the board
+was on `0.1.0-rc.1`. Unit tests there: 472 C++ and 147 Python pass.
+
+| ID | Result | Evidence |
+| :--- | :--- | :--- |
+| K1 | PASS after a fix | first compile failed on `-DCONFIGURED` (section 3.1); OTA image 1,096,848 B against 1,054,848 B for `rc.1` (+42,000 B), static DRAM about unchanged |
+| K2 | PASS | plain upload onto the unkeyed `rc.1` unit |
+| K3 | PASS | HA 2026.11.0 created and stored the key by itself about 11 s after the reboot; API without a key and with a wrong key refused, right key connects |
+| K4 | PASS (reboot); power cycle NOT RUN | key kept across reboots |
+| L3 | PASS | `push_ota.py` with the right key: accepted (about 7 s), committed (`probation_passed`) |
+| L4 | PASS | wrong key refused (`Handshake MAC failure`) |
+| L1 | NOT RUN | a plain upload onto the keyed unit is still accepted, as expected before the lock |
+| L2, L5 to L8, D1, W, H, R | NOT RUN | |
+
+**Figures (not a formal H run):** heap about 160 KB free, lowest LifeMin 130.4 KB; main loop stack free about 3.9 KB. Handshake
+time was not measured directly.
+
+**Loop stall:** in the 10 s window after the commit (commit at 30.1 s) the max loop was 101, 77 and 71 ms on three boots. The
+unencrypted baseline from jig records (12-02 suite and `revert_after_commit` stress runs, 41 boots with a commit at 30 s) has, in
+the same window, min 56, median 76, max 123 ms. So this stall is the commit moment, within the normal range and not attributable to
+encryption (the commit flash write as cause is an inference). Before the commit the longest loop was 44, 56, 57 ms encrypted
+(3 boots) against 43 to 53 ms, median 49, unencrypted (90 boots): possibly a few ms more, too few samples; recheck in stage 4.
+
+**State left:** the board runs the spike image and is keyed in the live HA; a plain upload works. Going back to `rc.1` will make HA
+ask to confirm "encryption removed". The build overwrote the main checkout's `dist/mitsubishi`, restored to the `rc.1` files
+(hashes verified); the spike build is kept in `.build/spike-stage1/` (git-ignored). Section 7 (cleanup) is not done.
