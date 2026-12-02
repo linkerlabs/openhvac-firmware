@@ -184,15 +184,18 @@ Handoffs in `ha-linkerlabs/docs/`: `setup_state_handoff.md` (contract 3: setup f
   require push + publish, a resume path for partial failure, removal of the combined `v<version>` release path (check what depends on `./VERSION` first), a menu entry, tests, docs. Effort of the phased variant and safety of retrying a half-published release not yet studied.
 
 ### Encryption/authentication feature (follow-up, 2026-12-02)
-- **Status:** discussion, step by step with the owner; nothing built or tested. Local git-ignored draft `docs/security_encryption_plan.md` (not yet updated with the decisions below; where they differ, this text counts).
+- **Status:** discussion, step by step with the owner; nothing built or tested. Local git-ignored draft `docs/security_encryption_plan.md` (not yet updated with the decisions below; where they differ, this text counts). Spike specification: `docs/indepth/encryption_spike_spec.md` (draft, nothing run). HA side: `ha-linkerlabs/docs/encryption_handoff.md` (not committed there).
 - **Understood so far:** no encryption in the code today; ESPHome encrypts only if the YAML asks. With `api: encryption:` and no key the device boots unkeyed, HA creates and sends the key once; OTA then only offers encryption.
 - **Direction agreed with the owner:** ONE Noise key (HA's) for API, OTA and diagnostics 8888. Our server uses the API server's Noise context (no own key copy, no compiled key); the pinned ESPHome version covers the risk of using an internal component. TLS is the fallback for 8888.
   A new Python library for scripts is acceptable if justified. No separate diagnostics key for now (normal users do not extract the HA key). `ha-linkerlabs` must strip the key from support bundles and logs; never ask testers for it. This replaces the earlier separate-diagnostics-key / HMAC proposal.
-- **Proposed, not agreed:** 8888 stays plain while unkeyed, Noise only once keyed, drop the client on a key change; scripts go through HA by default (the HA admin command `esphome/get_encryption_key` returns the key, read from HA 2026.11.0 source). From the earlier proposal: `/wifisave` only in hotspot mode.
+- **Proposed, not agreed:** 8888 stays plain while unkeyed, Noise only once keyed, drop the client on a key change; scripts go through HA by default (the HA admin command `esphome/get_encryption_key` returns the key, read from HA 2026.11.0 source).
 - **Agreed with the owner, OTA lock (step 4):** once a key exists, our code sets a random OTA password nobody knows (ota `password: ""` plus runtime `set_auth_password`), so plain uploads fail and Noise uploads skip the password; no person sets or types it.
   Verified in ESPHome 2026.10.2 source: with `api: encryption:` and no key, OTA encryption is built in automatically and offered once keyed, plaintext still accepted; `ota: encryption:` (required mode) is a build error with a runtime key. Not proven on hardware: main spike item.
-  Asking ESPHome for a "require once keyed" option is possible meanwhile. Order constraint: the `ha-linkerlabs` Noise uploader reaches users before the firmware refuses plaintext.
-- **Owner requirement:** web upload must keep working when Wi-Fi is unavailable (setup hotspot), as fallback so a dongle cannot be lost for good, and be closed on the home network. `web_server: ota: false` does that in ESPHome 2026.10.2 (read in `ota_web_server.cpp`: `/update` only while the captive portal is active).
+  Asking ESPHome for a "require once keyed" option is possible meanwhile. Order constraint: the `ha-linkerlabs` Noise uploader reaches users before the firmware refuses plaintext. Correction for the HA handoff: a locked unit answers today's plain uploader with error `0x82` (SHA256 required).
+- **Owner requirement:** web upload must keep working when Wi-Fi is unavailable (setup hotspot), as fallback so a dongle cannot be lost for good, and be closed on the home network.
+- **Agreed with the owner, port 80:** it is the fallback only: it opens with the setup hotspot and is closed afterwards, keyed or not (this covers `/update` and `/wifisave`). Needs both: remove the ESPHome `web_server:` block AND change our captive portal to behave like upstream (no server start in `setup()`, deinit in `end()`).
+  From code reading: our portal starts the server at boot and keeps it in station mode, so removing `web_server:` alone would leave `/update` and `/wifisave` open on the home network. Fallback option if the portal change fails: keep `web_server:` with `ota: false` (read in `ota_web_server.cpp`: `/update` only while the captive portal is active; the web page, its controls and our station-mode routes stay open).
+  A scratch configuration with `api: encryption:`, OTA `password: ""` and no `web_server:` block passes `esphome config` (ESPHome 2026.10.2); not compiled, not run.
 - **Agreed with the owner, key reset:** a "reset security key" button as a WEB button on our captive portal page (the board gets no physical button). Hotspot only (refused from the home network), asks for confirmation, shown only when a key is set, erases only the key (Wi-Fi and HVAC settings stay).
   Needed because a hotspot upload does not erase the stored key. Accepted trade-off: anyone in radio range of the open hotspot during an outage can press it (they can already upload firmware there). Limit: the user must be able to make Wi-Fi unavailable (router off, or move the dongle out of range if the hardware setup allows it; not checked).
   Hotspot, from code reading of `wifi_gate.cpp`: a trial image commits with the verdicts `router_absent`, `credentials_changed` or `setup_ap_ok`, not with `wifi_cannot_associate` or `no_evidence`. Hotspot behaviour in Safe Recovery not checked.
@@ -201,17 +204,17 @@ Handoffs in `ha-linkerlabs/docs/`: `setup_state_handoff.md` (contract 3: setup f
   Removing the device from HA while it is online clears the device key (read from source in earlier research, gated on HA's key store holding it; not tested): the unit is then simply unkeyed and can be added again. Removal while it is offline leaves the key on the unit.
   Device keyed but HA lost the key (reinstall without backup, dongle moved to another HA without removal): HA tries stored/dashboard keys, else asks the user to type it; it never overwrites; this is the case the button is for.
   Retest the keyless case when upgrading ESPHome past 2027.2.0 (keyless plaintext API removal).
-- **Open:** step-by-step discussion next on the `ha-linkerlabs` upload client (step 5); a spike (main item: the OTA lock on hardware; also handshake stall against the trial scheduler check, memory, stack, 8888 with ESPHome's noise component, script connection, both lost-key cases, hotspot and upload in Safe Recovery);
+- **Open:** step-by-step discussion next on the `ha-linkerlabs` upload client (step 5); run the spike (main item: the OTA lock on hardware; also handshake stall against the trial scheduler check, memory, stack, 8888 with ESPHome's noise component, script connection, both lost-key cases, hotspot and upload in Safe Recovery);
   whether testers get encryption from the start or as the first update.
 - **Before selling:** hotspot password, firmware signing and an EU compliance review (RED EN 18031 / CRA, from secondary sources, not verified). The owner's wish: no fragile ESPHome patches.
-- Nothing else changed with this discussion: no code, config, build or board action.
+- Nothing else changed with this discussion: no code or config change, no build or board action.
 
 ## 9. Known limitations
 ### Security (current release; from committed yaml/code, research 2026-12-02, nothing built or tested)
 - API (6053) has no encryption key: any LAN client can read and call services, including `factory_reset` and `rollback_boot_slot`.
 - OTA (3232) has no password or encryption: any LAN client can flash.
 - Web server (80): `/update` accepts uploads unauthenticated, so any LAN client can push an image there.
-- The web server exposes entity controls (restart) unauthenticated: any LAN client can use them.
+- The web server exposes entity controls (climate control, restart) unauthenticated (from code reading): any LAN client can use them.
 - The captive portal accepts `POST /wifisave` also on the home network: a LAN client can submit other Wi-Fi settings.
 - Diagnostics TCP 8888 is plaintext and open: any LAN client can connect and read it.
 - The setup hotspot is open and stays up as long as Wi-Fi cannot be joined: anyone in radio range can join it during that time.
