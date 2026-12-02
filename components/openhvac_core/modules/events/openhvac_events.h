@@ -415,7 +415,7 @@ struct TrialExtendedEvent {
 // 3. Domain Event Payload Serializers (Wire Formatter)
 // ==============================================================================
 // Each event writes its own keys into the dispatcher's shared EventPayload (see kv_payload.h). The two common keys (mac,
-// event) are put by EventDispatcher::emit() first. `device_boot` is written by OpenHVACCore::fill_device_boot() from the
+// event) are put by EventDispatcher::emit() first. `device_boot` is written by BootReporter::fill_device_boot() from the
 // shared field groups (modules/telemetry/field_groups.h); recipe_changed shares write_recipe_state with the telemetry
 // slices.
 // One put per line and `if (...) {` blocks for conditional keys: tests/test_ha_contract.py reads this section.

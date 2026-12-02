@@ -20,7 +20,7 @@ through callbacks that the core wires up.
 ```mermaid
 graph TD
     subgraph Core["OpenHVACCore (orchestrator and mediator)"]
-        S["setup(): bootstrap_hardware, wire_subsystems, dispatch_boot_verdicts"]
+        S["setup(): bootstrap_hardware, wire_subsystems"]
         L["loop(): cooperative tick"]
     end
 
@@ -33,6 +33,8 @@ graph TD
         TEL["TelemetryStreamer [telemetry]"]
         DIAG["DiagServer [diag]"]
         EVT["EventDispatcher [events]"]
+        REP["BootReporter (history, boot verdicts, device_boot)"]
+        SEC["OtaLockGuard (OTA lock)"]
         LED["StatusLedManager [led]"]
     end
 
@@ -43,7 +45,7 @@ graph TD
         FAULT["FaultInjector (bench only)"]
     end
 
-    Core --> ID & PWR & LC & OTA & BUS & TEL & DIAG & EVT & LED
+    Core --> ID & PWR & LC & OTA & BUS & TEL & DIAG & EVT & LED & REP & SEC
     BUS -.frame and link callbacks.-> Core
     LC -.stability and recovery callbacks.-> Core
     EVAL -.reads.-> Core
@@ -86,7 +88,7 @@ sequenceDiagram
     Core->>TEL: setup(diag)
     Core->>LC: stability and recovery-cleared callbacks -> events
     Core->>BUS: link callback -> events
-    Note over Core: dispatch_boot_verdicts()
+    Note over Core: BootReporter::dispatch_boot_verdicts()
     Core->>EV: trial started, safe recovery entered, rollback, profile mismatch
     Core->>Core: boot banner on UART0
 ```

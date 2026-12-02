@@ -258,6 +258,7 @@ BUS_MONITOR_CPP = CORE / "modules" / "hvac" / "bus_monitor.cpp"
 BUS_MONITOR_H = CORE / "modules" / "hvac" / "bus_monitor.h"
 POWER_MONITOR_H = CORE / "modules" / "power" / "power_monitor.h"
 OPENHVAC_CORE_CPP = CORE / "openhvac_core.cpp"
+BOOT_REPORTER_CPP = CORE / "modules" / "lifecycle" / "boot_reporter.cpp"
 SETUP_STATE_H = CORE / "modules" / "setup" / "setup_state.h"
 
 _LITERAL = r'"([^"\\]*)"'
@@ -335,7 +336,7 @@ def producer_registry():
     power_status = lambda: fn_literals(SYSTEM_EVALUATOR_CPP, "evaluate_power_verdict")
     change_kinds = lambda: fn_literals(FIRMWARE_HISTORY_CPP, "firmware_change_kind_str")
     # recipe_changed.source: the ternary in the core's recipe callback (service / reset) and the brand_switch assignment
-    recipe_source = lambda: (assigned_literals(OPENHVAC_CORE_CPP, r"evt\.source")
+    recipe_source = lambda: (assigned_literals(BOOT_REPORTER_CPP, r"evt\.source")
                              | regex_literals(OPENHVAC_CORE_CPP, r'evt\.source = \(.*?\) \? "(\w+)"')
                              | regex_literals(OPENHVAC_CORE_CPP, r'evt\.source = \(.*?\) \? "\w+" : "(\w+)"'))
     trial_extended_reason = lambda: regex_literals(EVENTS_H, r'FixedText<16> reason\{"(wifi_waiting)"\}')

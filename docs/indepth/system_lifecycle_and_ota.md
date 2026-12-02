@@ -333,7 +333,7 @@ The inactive slot only changes through an OTA, and an OTA reboots, so `OtaSlotMa
 
 | Caller | When | Cost |
 | :--- | :--- | :--- |
-| `OpenHVACCore::inspect_other_slot` | `setup()`, after `wire_subsystems()` and before `detect_firmware_change()` and the banner (WP-ID-1a; was a 3 s tick after the Wi-Fi RF sample, and 30 s before that) | headers only: otadata state, app descriptor, 80-byte OpenHVAC descriptor; no hashing. One `SlotInspectionResult` (~400 B) plus the inspector frame (256 B app descriptor, 80 B OpenHVAC descriptor) on the 8 KB loop task. The elapsed time is logged at every boot (`Other OTA slot inspected (headers only) in N us`); a handful of `esp_partition_read` calls, expected well under a millisecond |
+| `OpenHVACCore::inspect_other_slot` | `setup()`, after `wire_subsystems()` and before `BootReporter::detect_firmware_change()` and the banner (WP-ID-1a; was a 3 s tick after the Wi-Fi RF sample, and 30 s before that) | headers only: otadata state, app descriptor, 80-byte OpenHVAC descriptor; no hashing. One `SlotInspectionResult` (~400 B) plus the inspector frame (256 B app descriptor, 80 B OpenHVAC descriptor) on the 8 KB loop task. The elapsed time is logged at every boot (`Other OTA slot inspected (headers only) in N us`); a handful of `esp_partition_read` calls, expected well under a millisecond |
 | `detect_firmware_change` | at boot, only when the running image is new to the history (see 3.5) | no flash read of its own any more: `read_other_slot_identity()` reads the boot's kept inspection from the row above |
 | `is_swap_ready()`, `execute_safe_slot_swap()`, slot getters | when the user asks; they inspect now if still pending | one headers-only inspection if not done yet; the swap itself then verifies the image inside `esp_ota_set_boot_partition()` |
 | OTA-completed guard | after an OTA | headers-only, never cached |
@@ -410,13 +410,13 @@ OpenHVAC is a universal multi-brand dongle, so after every firmware change Home 
 **One NVS value.** Namespace `fw_history`, key `last_sha`, a native `u64` (`nvs_set_u64` / `nvs_get_u64`): the first 8 bytes of the
 running image's `esp_app_desc_t::app_elf_sha256` (the same SHA as `FirmwareIdentity::sha`, 16 lowercase hex chars; the banner prints
 it as "Firmware Build SHA"). It means "which image's change did Home Assistant already receive?": since WP-ID-1b it is written when `device_boot` has been DELIVERED
-(`OpenHVACCore::on_device_boot_delivered`), not at boot, so a change is reported at least once and never repeated after delivery. There is no
+(`BootReporter::on_device_boot_delivered`), not at boot, so a change is reported at least once and never repeated after delivery. There is no
 record, no version byte and no CRC; never add record versioning. Everything else ("from" brand, version, commit, SHA, build time)
 comes from the **other OTA slot**, which always holds the previous firmware: after an OTA it is the old image, after a bootloader
 rollback it is the image that failed, after `rollback_boot_slot` it is the image the user left. The other slot is read with headers
 only (`OtaSlotManager::read_other_slot_identity`, app descriptor + the 80-byte descriptor at 0x120, a few hundred bytes of stack) and
 **only when the stored SHA differs from the running SHA or the key does not exist**; a normal reboot reads one NVS key and nothing else.
-The key is read first in `OpenHVACCore::setup()` (`load_firmware_history()`, because the lifecycle needs the verdict during its own
+The key is read first in `OpenHVACCore::setup()` (`BootReporter::load_firmware_history()`, because the lifecycle needs the verdict during its own
 setup) and classified in `detect_firmware_change()` (after `wire_subsystems`, before the boot banner; the other slot is the boot's kept
 inspection, no flash read). The stamp is written by the first delivery of `device_boot` of a boot, only when it differs from the stored one:
 **one NVS write per delivered change, never per connect, and a normal reboot never touches flash.** Later deliveries (reconnects) find the
@@ -444,7 +444,7 @@ slot. The SHA is always known for the running image and for any OpenHVAC image i
 
 **Brand switch cleanup.** The history does not touch the saved recipe. The new brand runs its trial on the compiled base (a recipe
 of another brand is never applied: brand tag mismatch). When the image is committed (probation passed), the one call site
-`OpenHVACCore::on_image_committed()` (the lifecycle's stability callback) runs `bus_monitor_.erase_recipe_of_other_brand()`: a record
+`BootReporter::on_image_committed()` (the lifecycle's stability callback) runs `bus_monitor_.erase_recipe_of_other_brand()`: a record
 whose brand tag differs from the running brand is erased and `recipe_changed source=brand_switch` is latched; a recipe applied from
 Home Assistant during the trial carries the new tag and survives. This is self-healing and independent of the history kind (see
 `hvac_bus_monitor_and_recipes.md`).

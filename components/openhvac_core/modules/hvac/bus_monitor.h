@@ -104,7 +104,7 @@ class BusMonitor {
   bool reset_config();
   // Erases a saved recipe that belongs to another brand (its brand tag differs from this brand's). A recipe saved for
   // this brand is kept. Returns true if a record was erased. The running profile is not touched: a foreign record is
-  // never applied. Called once, when the image is committed (see OpenHVACCore::on_image_committed).
+  // never applied. Called once, when the image is committed (see BootReporter::on_image_committed).
   bool erase_recipe_of_other_brand();
 
   // Telemetry accessors

@@ -3,7 +3,7 @@
 // OTA lock policy (port 3232): plain uploads are accepted only while Home Assistant has set no API key.
 // ESPHome offers encryption once a key exists but keeps accepting plain uploads. The one thing it refuses a plain client on
 // is a password, which encrypted clients skip. So "locked" means: a random password that nobody knows and nothing stores.
-// Pure logic (tests/cpp/test_ota_lock.cpp); the ESPHome calls are in openhvac_core.cpp.
+// Pure logic (tests/cpp/test_ota_lock.cpp); the ESPHome calls are in security_glue.cpp.
 // ==============================================================================
 
 namespace esphome {

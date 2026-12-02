@@ -28,11 +28,6 @@
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include "esphome/components/wifi/wifi_component.h"
-#ifdef USE_API_NOISE
-#include <string>
-#include "esphome/components/api/api_server.h"
-#include "esphome/components/esphome/ota/ota_esphome.h"
-#endif
 #ifdef USE_ESP32
 #include <esp_random.h>
 #include <esp_system.h>
@@ -56,8 +51,7 @@ void OpenHVACCore::setup() {
     ESP_LOGW(TAG, "Restart diagnostics: shutdown handler table full; unnamed esp_restart() callers will not be recorded");
   }
   restart_diag::set_stage(restart_diag::Stage::SETUP_BEGIN);
-  // Locks before the OTA server listens: the API server (and with it the saved key) is set up after this component.
-  this->tick_ota_lock(false);
+  this->ota_lock_.setup();
   // Single console writer: the logger (Logger::pre_setup, called from generated main() before App.setup(), and
   // setup priority BUS+500 > HARDWARE) has already installed the UART0 driver, so stdout (banners, jig tokens)
   // can share its TX ring. Must precede the first fputs.
@@ -65,14 +59,15 @@ void OpenHVACCore::setup() {
     ESP_LOGW(TAG, "UART0 driver not installed; console stays in polling mode (banner/log interleave possible)");
   }
   FaultInjector::init();
-  this->load_firmware_history();  // first: the lifecycle needs the verdict to dedupe a rollback
+  this->bind_boot_reporter();
+  this->reporter_.load_firmware_history();  // first: the lifecycle needs the verdict to dedupe a rollback
   this->bootstrap_hardware();
-  this->apply_setup_ap_password();  // before Wi-Fi setup (priority WIFI), which may start the hotspot at once
+  apply_setup_ap_password();  // before Wi-Fi setup (priority WIFI), which may start the hotspot at once
   this->setup_state_.setup();  // the one read of the advisory onboarding flag (NVS ohv_setup/done), cached in RAM
   this->wire_subsystems();
   this->inspect_other_slot();  // before detect_firmware_change() (shares the read) and before the banner prints it
   restart_diag::set_stage(restart_diag::Stage::SLOTS_INSPECTED);
-  this->detect_firmware_change();
+  this->reporter_.detect_firmware_change();
   // The three sinks run inside ESPHome's OTA handler on the loop task (about 4.5 KB of stack headroom): one 224-byte token
   // buffer each, no esp_image_verify, nothing else large.
   this->ota_manager_.install_ota_guard(
@@ -95,8 +90,8 @@ void OpenHVACCore::setup() {
         this->emit_token(line, lifecycle_tokens::format_ota_failed(line, sizeof(line), evt, millis()));
       });
   this->wifi_observer_installed_ = WifiGateObserver::install();
-  this->dispatch_boot_verdicts();
-  this->emit_slots_token();  // one settled line: running identity and the inspected other slot (never `pending`)
+  this->reporter_.dispatch_boot_verdicts();
+  this->reporter_.emit_slots_token();  // one settled line: running identity and the inspected other slot (never `pending`)
   restart_diag::set_stage(restart_diag::Stage::TOKENS_DONE);
   // Fault-injection images only (compiled out otherwise): after the boot tokens. A BOOT_PANIC image resets before Home
   // Assistant can receive its device_boot (the history stamp is written only after delivery), but the rollback is still
@@ -116,66 +111,11 @@ void OpenHVACCore::on_shutdown() {
   console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS);
 }
 
-void OpenHVACCore::apply_setup_ap_password() {
-#if defined(USE_ESP32) && defined(USE_WIFI_AP)
-  auto *wifi_component = wifi::global_wifi_component;
-  if (wifi_component == nullptr || !wifi_component->has_ap()) return;
-  char password[FACTORY_AP_PSK_FIELD + 1];
-  const ApPasswordStatus status = FactoryData::read_ap_password(password);
-  if (status != ApPasswordStatus::VALID) {
-    if (status == ApPasswordStatus::INVALID) {
-      ESP_LOGW(TAG, "Setup hotspot: password block in factory_data is invalid, hotspot stays open");
-    } else {
-      ESP_LOGI(TAG, "Setup hotspot: open (no password block in factory_data)");
-    }
-    return;
-  }
-  wifi::WiFiAP ap = wifi_component->get_ap();
-  ap.set_password(password);
-  wifi_component->set_ap(ap);
-  ESP_LOGI(TAG, "Setup hotspot: password from factory_data");  // the password itself is never logged here
-#endif
-}
-
-void OpenHVACCore::tick_ota_lock(bool fresh) {
-#if defined(USE_ESP32) && defined(USE_API_NOISE)
-#ifndef USE_OTA_PASSWORD
-#error "API encryption needs 'password: \"\"' on 'ota: - platform: esphome', or a keyed unit accepts plain uploads"
-#endif
-  if (this->ota_lock_target_ == nullptr) return;
-  api::APIServer *server = api::global_api_server;
-  const bool key_known = server != nullptr && server->is_ready();
-  const bool has_key = key_known && server->get_noise_ctx().has_psk();
-  const bool was_locked = this->ota_lock_.is_locked();
-  const OtaLockAction action = this->ota_lock_.update(key_known, has_key, fresh);
-  if (action == OtaLockAction::NONE) return;
-  if (action == OtaLockAction::OPEN) {
-    this->ota_lock_target_->set_auth_password("");
-    ESP_LOGI(TAG, "OTA lock: open (no API key, plain uploads accepted)");
-    return;
-  }
-  uint8_t raw[32];
-  esp_fill_random(raw, sizeof(raw));
-  static const char HEX_DIGITS[] = "0123456789abcdef";
-  std::string password;
-  password.reserve(sizeof(raw) * 2);
-  for (uint8_t b : raw) {
-    password.push_back(HEX_DIGITS[b >> 4]);
-    password.push_back(HEX_DIGITS[b & 0x0F]);
-  }
-  this->ota_lock_target_->set_auth_password(password);  // never logged, never stored
-  if (!was_locked) ESP_LOGI(TAG, "OTA lock: locked (plain uploads refused)");
-#endif
-}
-
 void OpenHVACCore::loop() {
 #ifdef USE_ESP32
   uint32_t now = millis();
   restart_diag::tick(now);  // first_loop / stable_30s stage and the once-per-second last-uptime stamp (RTC RAM only)
-  // Every tick, also in Safe Recovery. The first one replaces the password drawn in setup(), where the radio (the
-  // hardware RNG's entropy source) was still off.
-  this->tick_ota_lock(!this->ota_lock_password_refreshed_);
-  this->ota_lock_password_refreshed_ = true;
+  this->ota_lock_.loop();  // every tick, also in Safe Recovery
   FaultInjector::on_loop_tick(now, this->lifecycle_.is_safe_recovery());
   if (!this->wifi_observer_installed_) {
     this->wifi_observer_installed_ = WifiGateObserver::install();  // the default event loop may not exist in setup()
@@ -189,7 +129,7 @@ void OpenHVACCore::loop() {
 
   // 2. Wi-Fi Association & Post-RF Rail Voltage Sampling (One-shot)
   this->handle_wifi_association(now);
-  this->tick_slots_token();
+  this->reporter_.tick_slots_token();
 
   // 3. Physical HVAC Comm Bus & Diagnostic Server Poll (Bypassed in Safe Recovery)
   if (!this->lifecycle_.is_safe_recovery()) {
@@ -215,13 +155,29 @@ void OpenHVACCore::loop() {
 // 2. Setup Phase Orchestrators
 // ==============================================================================
 
+void OpenHVACCore::bind_boot_reporter() {
+#ifdef USE_ESP32
+  BootReporter::Ports ports;
+  ports.events = &this->event_dispatcher_;
+  ports.lifecycle = &this->lifecycle_;
+  ports.ota = &this->ota_manager_;
+  ports.bus = &this->bus_monitor_;
+  ports.identity = &this->identity_;
+  ports.snapshot = [this]() { return this->snapshot(); };
+  ports.emit_token = [this](const char *line, size_t len) { this->emit_token(line, len); };
+  ports.running_image = []() { return running_firmware_identity(); };
+  ports.random32 = []() { return static_cast<uint32_t>(esp_random()); };
+  this->reporter_.bind(std::move(ports));
+#endif
+}
+
 void OpenHVACCore::bootstrap_hardware() {
 #ifdef USE_ESP32
   // 1. Anchor immutable binary inventory descriptor in .rodata
   anchor_openhvac_descriptor();
 
   // 2. Silicon Lifecycle (RTC reset reason, reboot counters) then Failsafe Boot Window (BOOT-pin hold)
-  this->lifecycle_.setup(this->image_is_new_);
+  this->lifecycle_.setup(this->reporter_.image_is_new());
   restart_diag::set_stage(restart_diag::Stage::RTC_READY);
   this->lifecycle_.set_radio_mode(
       ProvisioningGuard::evaluate_boot_window(OPENHVAC_PIN_STATUS_LED, RadioMode::NORMAL_WIFI));
@@ -285,7 +241,7 @@ void OpenHVACCore::wire_subsystems() {
     // Also runs inside the OTA handler when an update seals a trial image: one token buffer, nothing large.
     char line[lifecycle_tokens::TOKEN_BUF_LEN];
     this->emit_token(line, lifecycle_tokens::format_commit(line, sizeof(line), e, millis()));
-    this->on_image_committed();
+    this->reporter_.on_image_committed();
   });
 
   // Stack: runs from SystemLifecycle::loop on the loop task; the dispatch may flush every pending latch (the payload is the
@@ -326,8 +282,9 @@ void OpenHVACCore::wire_subsystems() {
   });
 
   // device_boot: re-armed on every API connect, flushed first (checked delivery). The history stamp follows its delivery.
-  this->event_dispatcher_.set_device_boot_provider([this](EventPayload &payload) { this->fill_device_boot(payload); });
-  this->event_dispatcher_.set_device_boot_delivered_callback([this]() { this->on_device_boot_delivered(); });
+  this->event_dispatcher_.set_device_boot_provider(
+      [this](EventPayload &payload) { this->reporter_.fill_device_boot(payload); });
+  this->event_dispatcher_.set_device_boot_delivered_callback([this]() { this->reporter_.on_device_boot_delivered(); });
 
   // 6. Persistent rollback alert is cleared once the event has reached Home Assistant
   this->event_dispatcher_.set_rollback_ack_callback([]() {
@@ -383,215 +340,6 @@ void OpenHVACCore::inspect_other_slot() {
   this->ota_manager_.inspect_inactive_slot();
   ESP_LOGI(TAG, "Other OTA slot inspected (headers only) in %u us", (unsigned int) (micros() - t0));
 #endif
-}
-
-// Reads the one NVS value ("which image did I already handle?") and decides, before anything else runs, whether the
-// running image is new. The lifecycle needs that verdict during its own setup to dedupe a persistent rollback state.
-void OpenHVACCore::load_firmware_history() {
-  this->running_image_ = running_firmware_identity();
-  this->has_stored_stamp_ = this->firmware_history_.load_last_stamp(this->stored_stamp_);
-  this->image_is_new_ =
-      is_new_image_since_last_boot(this->has_stored_stamp_ ? &this->stored_stamp_ : nullptr, this->running_image_);
-}
-
-// Classifies how the running firmware differs from the one that ran before it, then remembers the running image.
-// All "from" details come from the other OTA slot, which always holds the previous firmware. The result is announced
-// later, in dispatch_boot_verdicts(). The saved recipe is NOT touched here: see on_image_committed().
-void OpenHVACCore::detect_firmware_change() {
-  const uint64_t *stored = this->has_stored_stamp_ ? &this->stored_stamp_ : nullptr;
-
-  // Why: a user-requested slot swap leaves a note in RTC RAM; the boot that applies it reports "revert", and so does
-  // every later boot until device_boot is delivered (the note is cleared there, see on_device_boot_delivered).
-  const bool manual_revert = RtcStateStore::manual_revert_pending();
-
-  // The other slot always holds the previous image; it is the boot's kept inspection (made in setup(), no flash read here).
-  FirmwareIdentity other_slot_image;
-  const bool has_other_slot_image = this->ota_manager_.read_other_slot_identity(other_slot_image);
-
-  this->boot_change_ = classify_firmware_change(stored, this->running_image_,
-                                                has_other_slot_image ? &other_slot_image : nullptr,
-                                                this->lifecycle_.is_rollback_unreported(), manual_revert);
-  // The stamp is NOT written here any more. It is written when Home Assistant has received the change (device_boot
-  // delivered), so a reset before HA subscribes reports the same change again on the next boot.
-}
-
-// Home Assistant received device_boot (once per API connect). The first delivery of a boot stamps the firmware history
-// (one NVS write per delivered change, never per connect: later deliveries find the stamp current) and clears the
-// hand-over notes that were kept until delivery (manual revert, rollback counted).
-// Stack: one 224-byte token buffer on the loop task (delivery runs from EventDispatcher::loop / dispatch_*).
-void OpenHVACCore::on_device_boot_delivered() {
-#ifdef USE_ESP32
-  bool stamped = false;
-  if (!this->change_acknowledged_) {
-    this->change_acknowledged_ = true;
-    const uint64_t *stored = this->has_stored_stamp_ ? &this->stored_stamp_ : nullptr;
-    stamped = this->firmware_history_.remember_running(this->running_image_, stored);
-    if (stamped && sha_hex_to_stamp(this->running_image_.sha, this->stored_stamp_)) {
-      this->has_stored_stamp_ = true;
-    }
-    RtcStateStore::clear_manual_revert();
-    RtcStateStore::acknowledge_report();
-  }
-  char line[lifecycle_tokens::TOKEN_BUF_LEN];
-  this->emit_token(line, lifecycle_tokens::format_device_boot(line, sizeof(line), this->boot_id_.c_str(),
-                                                              firmware_change_kind_str(this->boot_change_.kind), stamped,
-                                                              millis()));
-#endif
-}
-
-// 64 random bits, once per boot, lazily at the first connect (Wi-Fi is up by then, so esp_random() is hardware random).
-// RAM only: a reset, panic or OTA reboot always produces a new id, which is what Home Assistant dedupes on.
-void OpenHVACCore::ensure_boot_id() {
-#ifdef USE_ESP32
-  if (!this->boot_id_.valid()) {
-    this->boot_id_.ensure(esp_random(), esp_random());
-  }
-#endif
-}
-
-// Everything Home Assistant used to poll after a connect, built from live state on every connect. The payload is the
-// dispatcher's member (nothing large on the stack): PlatformSnapshot (asserted < 512 B) + SystemVerdict (~60 B) here.
-// Heap: none in this function; the request vector inside EventDispatcher::emit_event is the only transient allocation.
-void OpenHVACCore::fill_device_boot(EventPayload &payload) {
-#ifdef USE_ESP32
-  this->ensure_boot_id();
-  const PlatformSnapshot snap = this->snapshot();
-  const SystemVerdict verdict = SystemVerdict::evaluate(snap);
-  restart_diag::set_stage(restart_diag::Stage::API_CONNECTED);  // one RTC byte write at most (stage only advances)
-  write_device_boot(snap, verdict, this->boot_id_.c_str(), payload);
-#else
-  (void) payload;
-#endif
-}
-
-// The image passed its probation and is sealed valid. The one place a saved recipe of another brand is erased: after a
-// brand switch the new brand ran its trial on the compiled base (a recipe of the old brand is never applied), and a
-// recipe applied from Home Assistant during the trial carries the new brand tag and survives.
-void OpenHVACCore::on_image_committed() {
-  if (!this->bus_monitor_.erase_recipe_of_other_brand()) {
-    return;
-  }
-  this->recipe_cleared_ = true;
-  // The erased record was never applied (brand tag mismatch), so the effective recipe did not change: report the
-  // current (compiled) state. Informational, latched until Home Assistant connects.
-  const BusSnapshot bus = this->bus_monitor_.snapshot();
-  RecipeChangedEvent evt;
-  evt.source = "brand_switch";
-  evt.brand = system_info::get_brand();
-  evt.recipe = bus.recipe_id;
-  evt.recipe_src = bus.recipe_src;
-  evt.recipe_ovr = bus.recipe_ovr;
-  evt.uart_cfg = bus.uart_cfg;
-  evt.baud = bus.baud;
-  evt.persisted = true;  // the erase of the foreign record succeeded (erase_recipe_of_other_brand returned true)
-  this->event_dispatcher_.dispatch_recipe_changed(evt);
-}
-
-// Re-emits [OPENHVAC:SLOTS] whenever the kept inspection is overwritten (a failed swap verify marks the other slot
-// invalid); the first, settled line is written at the end of setup(). A bench reads this instead of the banner's
-// "Other Slot" line. Cost per loop: one integer compare.
-void OpenHVACCore::tick_slots_token() {
-#ifdef USE_ESP32
-  if (this->ota_manager_.other_slot_generation() == this->slots_token_gen_) {
-    return;
-  }
-  this->emit_slots_token();
-#endif
-}
-
-// First call is from setup() (the other slot is already inspected, so the line is settled and a bench knows the running
-// brand before the probation gates run); later calls follow each overwrite. ~100 B OtherSlotInfo + 320 B line buffer on
-// the 8 KB loop task.
-void OpenHVACCore::emit_slots_token() {
-#ifdef USE_ESP32
-  this->slots_token_gen_ = this->ota_manager_.other_slot_generation();
-  const OtherSlotInfo info = this->ota_manager_.get_other_slot_info();
-  char line[lifecycle_tokens::SLOTS_BUF_LEN];
-  const char *sha = (info.has_image && info.image.has_sha()) ? info.image.sha : nullptr;
-  const char *running_sha = this->running_image_.has_sha() ? this->running_image_.sha : nullptr;
-  this->emit_token(line, lifecycle_tokens::format_slots(
-                             line, sizeof(line), this->ota_manager_.get_running_partition_name(),
-                             this->running_image_.brand, this->running_image_.version, running_sha, info.slot,
-                             other_slot_status_str(info.status), info.has_image ? info.image.brand : nullptr,
-                             info.has_image ? info.image.version : nullptr, info.has_image ? info.image.commit : nullptr,
-                             sha, millis()));
-#endif
-}
-
-void OpenHVACCore::dispatch_boot_verdicts() {
-  // The events go to Home Assistant (latched until it subscribes); the same facts are also written as one-line
-  // [OPENHVAC:*] tokens after the banner (see lifecycle_tokens.h), so a console or TCP reader needs no prose parsing.
-  const char *slot = this->ota_manager_.get_running_partition_name();
-  const bool on_trial = this->lifecycle_.is_ota_trial();
-  const bool in_recovery = this->lifecycle_.is_safe_recovery();
-  const bool rolled_back = this->lifecycle_.is_ota_rolled_back();
-
-  OtaTrialStartedEvent trial;
-  if (on_trial) {
-    std::string ver = system_info::get_firmware_version();
-    trial = OtaTrialStartedEvent{slot, ver.c_str(), ota_constants::PROBATION_S, SystemLifecycle::get_boot_count()};
-    this->event_dispatcher_.dispatch_trial_started(trial);
-  }
-
-  SafeRecoveryEnteredEvent recovery;
-  if (in_recovery) {
-    recovery = SafeRecoveryEnteredEvent{slot, SystemLifecycle::get_unstable_reboot_count(),
-                                        this->lifecycle_.get_reset_reason(), true};
-    this->event_dispatcher_.dispatch_safe_recovery_entered(recovery);
-  }
-
-  OtaRollbackEvent rollback;
-  if (rolled_back) {
-    rollback = this->lifecycle_.get_rollback_event(slot);
-    this->event_dispatcher_.dispatch_rollback(rollback);
-  }
-
-  // What this boot changed (kind, from_*) reaches Home Assistant in device_boot, built at every connect from boot_change_.
-
-  // An OTA was rejected just before this reboot: the live event is usually lost, so send it again (after_reboot).
-  char rejected_reason[16];
-  char rejected_brand[16];
-  OtaRejectedEvent rejection;
-  bool was_rejected = false;
-  if (RtcStateStore::consume_rejection(rejected_reason, sizeof(rejected_reason), rejected_brand,
-                                            sizeof(rejected_brand))) {
-    rejection.reason = rejected_reason;
-    rejection.found_brand = rejected_brand;
-    rejection.running_brand = system_info::get_brand();
-    this->event_dispatcher_.dispatch_ota_rejected_after_reboot(rejection);
-    rejection.after_reboot = true;
-    was_rejected = true;
-  }
-
-  // Unknown (future) revision: informational event only; the board runs on the newest known profile.
-  if (this->identity_.is_unknown_revision()) {
-    this->event_dispatcher_.dispatch_profile_mismatch(
-        {this->identity_.get_newest_known_rev(), this->identity_.get_board_rev()});
-  }
-
-  // Announce Unified Diagnostic & Identity Banner
-  restart_diag::set_stage(restart_diag::Stage::BANNER_STARTED);
-  BootBanner::dump(this->snapshot(), nullptr);
-  restart_diag::set_stage(restart_diag::Stage::BANNER_DONE);
-
-  // Lifecycle tokens, after [OPENHVAC:BOOT]. CHANGE is written on every boot (kind=none included) so a reader can
-  // count boots by it; PREV (how the previous boot ended) follows it. Stack: one 224-byte buffer, setup() runs on the 8 KB loop task.
-  char line[lifecycle_tokens::TOKEN_BUF_LEN];
-  const uint32_t up_ms = millis();
-  this->emit_token(line, lifecycle_tokens::format_change(line, sizeof(line), this->boot_change_, slot, up_ms));
-  this->emit_token(line, lifecycle_tokens::format_prev(line, sizeof(line), restart_diag::previous(), up_ms));
-  if (on_trial) {
-    this->emit_token(line, lifecycle_tokens::format_trial(line, sizeof(line), trial, up_ms));
-  }
-  if (in_recovery) {
-    this->emit_token(line, lifecycle_tokens::format_recovery_entered(line, sizeof(line), recovery, up_ms));
-  }
-  if (rolled_back) {
-    this->emit_token(line, lifecycle_tokens::format_rollback(line, sizeof(line), rollback, up_ms));
-  }
-  if (was_rejected) {
-    this->emit_token(line, lifecycle_tokens::format_ota_rejected(line, sizeof(line), rejection, up_ms));
-  }
 }
 
 void OpenHVACCore::emit_token(const char *line, size_t len) {
@@ -656,8 +404,8 @@ PlatformSnapshot OpenHVACCore::snapshot() const {
   s.identity = this->identity_.snapshot();
   s.health = this->health_.snapshot();
   s.history.other_slot = this->ota_manager_.get_other_slot_info();
-  s.history.last_change = this->boot_change_;
-  s.history.recipe_cleared = this->recipe_cleared_;
+  s.history.last_change = this->reporter_.boot_change();
+  s.history.recipe_cleared = this->reporter_.recipe_cleared();
   s.verbose_debug = this->telemetry_.is_verbose_debug();
   s.setup_state = this->setup_state_.get_state();
   return s;

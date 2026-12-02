@@ -155,7 +155,7 @@ struct Device {
   ~Device() { test::reset_test_rtc(); }
 
   // One boot: load the stamp, lifecycle init (rollback detection), classify. `deliver`: device_boot reached Home Assistant,
-  // which stamps the history and clears the hand-over notes (OpenHVACCore::on_device_boot_delivered).
+  // which stamps the history and clears the hand-over notes (BootReporter::on_device_boot_delivered).
   BootResult boot(uint32_t token, const FirmwareIdentity &running, const FirmwareIdentity *other, bool deliver) {
     uint64_t stamp = 0;
     const bool has = history.load_last_stamp(stamp);

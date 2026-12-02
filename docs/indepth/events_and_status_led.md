@@ -110,7 +110,7 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 
 | Event | Delivery | Fields | Raised by |
 | :--- | :--- | :--- | :--- |
-| `device_boot` | per connect: re-armed on EVERY API client connect edge, flushed first | see [`ha_interface_reference.md`](ha_interface_reference.md) §3 (running image, `kind` + `from_*`, other slot, recipe, bus verdict, OTA state, `boot_id`) | `OpenHVACCore::fill_device_boot` through `write_device_boot()` (`modules/telemetry/device_boot.h`) |
+| `device_boot` | per connect: re-armed on EVERY API client connect edge, flushed first | see [`ha_interface_reference.md`](ha_interface_reference.md) §3 (running image, `kind` + `from_*`, other slot, recipe, bus verdict, OTA state, `boot_id`) | `BootReporter::fill_device_boot` through `write_device_boot()` (`modules/telemetry/device_boot.h`) |
 | `ota_rollback` | latched | `failed_slot`, `failed_ver`, `reverted_slot`, `reason`, `rollback_count` | Boot verdicts, after a rollback |
 | `flash_stability_sealed` | latched | `slot`, `uptime_s`, `reason` (`probation_passed` \| `ota_started` \| `router_absent` \| `credentials_changed` \| `setup_ap_ok`), `[wifi_gate]` (live verdict) | `SystemLifecycle` stability callback (probation pass, Wi-Fi gate at 300 s, or OTA start during the trial) |
 | `ota_trial_started` | latched | `slot`, `version`, `probation_s`, `boot_count` | Boot verdicts |
@@ -120,8 +120,8 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | `safe_recovery_cleared` | latched, never before a pending `safe_recovery_entered` | `slot`, `uptime_s` (uptime when recovery ended, not when delivered) | Recovery cleared callback |
 | `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` (the OpenHVAC version of the target image, e.g. `0.1.0-alpha.6`; `unknown` when its descriptor cannot be read; not the ESPHome version) | `rollback_boot_slot` service |
 | `slot_swap_refused` | immediate | `reason` (`trial_active` \| `inactive_slot_invalid` \| `image_verify_failed`) | `rollback_boot_slot` service (`OpenHVACCore::request_slot_swap`) when the swap is refused, or when it fails after `ota_slot_swap_initiated` was sent (`image_verify_failed`) |
-| `ota_rejected` | immediate, and latched after the reboot | `reason` (`no_descriptor`, `invalid_image`), `found_brand`, `running_brand` (informational; a different brand is never a rejection), `after_reboot` (`false` live, `true` for the re-send) | OTA-completed guard in `OtaSlotManager`; the re-send comes from `OpenHVACCore::dispatch_boot_verdicts` |
-| `recipe_changed` | `service` / `reset`: immediate; `brand_switch`: latched | `source`, `brand` (the running brand), `recipe`, `recipe_src`, `recipe_ovr`, `uart_cfg`, `baud` (effective state after the change), `persisted` | `BusMonitor::apply_recipe` / `reset_config` through `set_recipe_changed_callback`; `OpenHVACCore::on_image_committed` for `brand_switch` (a saved recipe of another brand was erased at the probation commit) |
+| `ota_rejected` | immediate, and latched after the reboot | `reason` (`no_descriptor`, `invalid_image`), `found_brand`, `running_brand` (informational; a different brand is never a rejection), `after_reboot` (`false` live, `true` for the re-send) | OTA-completed guard in `OtaSlotManager`; the re-send comes from `BootReporter::dispatch_boot_verdicts` |
+| `recipe_changed` | `service` / `reset`: immediate; `brand_switch`: latched | `source`, `brand` (the running brand), `recipe`, `recipe_src`, `recipe_ovr`, `uart_cfg`, `baud` (effective state after the change), `persisted` | `BusMonitor::apply_recipe` / `reset_config` through `set_recipe_changed_callback`; `BootReporter::on_image_committed` for `brand_switch` (a saved recipe of another brand was erased at the probation commit) |
 | `power_fault_triggered` / `power_fault_cleared` | debounced (2 s), checked | `dip_mv`, `supply_mv`, `[reason]` | `PowerMonitor::as_event()` every tick; `power_fault_cleared` only after a `power_fault_triggered` was sent in this boot |
 | `bus_status_changed` | debounced (1 s), checked | `status`, `previous` (last status that reached HA), `hvac_online`, `latency_ms`, `[reason]` | `BusMonitor` status callback only: one source, one event per verdict / AC link change; latency alone never emits |
 | `verbose_debug_changed` | immediate | `enabled` | `TelemetryStreamer::set_verbose_debug` (real changes only) |
@@ -270,7 +270,7 @@ are dropped silently when nobody is subscribed.
 
 `emit()` clears the shared `KvPayload<48>` member, puts `mac` and `event`, lets the event's `populate_event_payload` overload put its keys and
 hands the payload to `emit_event()`, which builds the API request from it (strings are views into the payload and into literals). `device_boot`
-is built the same way by the provider (`OpenHVACCore::fill_device_boot`): one `PlatformSnapshot` (asserted < 512 B) and a `SystemVerdict` on
+is built the same way by the provider (`BootReporter::fill_device_boot`): one `PlatformSnapshot` (asserted < 512 B) and a `SystemVerdict` on
 the stack, then a sequence of `write_*` groups; the payload itself never lives on the stack. Entry 49 or a value over 39 characters sets
 `overflow()` and logs one warning per boot; the tests assert no current event overflows (device_boot: 39 entries maximum today, 47 with the WP-ID-1c identity keys).
 
@@ -299,7 +299,7 @@ while Wi-Fi is down** (by design: the native LED already shows the connection pr
 ## 5. Public API Specification & Usage
 
 ```cpp
-// Boot-time, from OpenHVACCore::dispatch_boot_verdicts()
+// Boot-time, from BootReporter::dispatch_boot_verdicts()
 void EventDispatcher::dispatch_trial_started(const OtaTrialStartedEvent &e);
 void EventDispatcher::dispatch_rollback(const OtaRollbackEvent &e);
 void EventDispatcher::dispatch_profile_mismatch(const ProfileMismatchEvent &e);

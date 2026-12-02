@@ -17,10 +17,10 @@
 #include "modules/platform_snapshot.h"
 #include "modules/utils/health_pacer.h"
 #include "modules/utils/system_health.h"
-#include "modules/telemetry/device_boot.h"
+#include "modules/lifecycle/boot_reporter.h"
 #include "modules/setup/setup_state.h"
 #include "modules/commands/core_commands.h"
-#include "modules/security/ota_lock.h"
+#include "modules/security/security_glue.h"
 
 #include "openhvac_build_info.h"
 
@@ -76,8 +76,8 @@ class OpenHVACCore : public Component {
   void set_ota_component(Component *component, uint16_t port) {
     BootQualifier::register_ota_component(component, port);
   }
-  // The same component again, typed: the OTA lock sets its password (see tick_ota_lock()).
-  void set_ota_lock_target(ESPHomeOTAComponent *ota) { this->ota_lock_target_ = ota; }
+  // The same component again, typed: the OTA lock sets its password (modules/security/security_glue.h).
+  void set_ota_lock_target(ESPHomeOTAComponent *ota) { this->ota_lock_.set_target(ota); }
   // rollback_boot_slot service: pre-flight, refusal event (trial_active / inactive_slot_invalid), initiated event, swap.
   // Returns false when refused or failed; on success the device reboots and this does not return.
   bool request_slot_swap();
@@ -89,29 +89,11 @@ class OpenHVACCore : public Component {
 
  private:
   // Phase-driven lifecycle orchestrators
-  void load_firmware_history();
-  // Gives the setup hotspot the per-device WPA2 password of factory_data; without a valid block it stays open.
-  void apply_setup_ap_password();
-  // Applies the OTA lock policy (modules/security/ota_lock.h). `fresh` draws a new password even if already locked.
-  void tick_ota_lock(bool fresh);
-  ESPHomeOTAComponent *ota_lock_target_{nullptr};
-  OtaLock ota_lock_;
-  bool ota_lock_password_refreshed_{false};
+  void bind_boot_reporter();
   void bootstrap_hardware();
   void wire_subsystems();
-  void detect_firmware_change();
-  void on_image_committed();
-  // device_boot: the provider writes the payload (a sequence of write_* groups, see telemetry/device_boot.h); the
-  // delivered callback stamps the firmware history and clears the hand-over notes once Home Assistant has the change.
-  void fill_device_boot(EventPayload &payload);
-  void on_device_boot_delivered();
-  void ensure_boot_id();
-  void dispatch_boot_verdicts();
   // Headers-only inspection of the other OTA slot, once, in setup() before the banner.
   void inspect_other_slot();
-  // [OPENHVAC:SLOTS]: first line at the end of setup() (settled), again whenever the kept inspection is overwritten.
-  void tick_slots_token();
-  void emit_slots_token();
   void tick_health_telemetry(uint32_t now);
   // One machine-readable lifecycle line (see modules/telemetry/lifecycle_tokens.h): UART0 console, and the live TCP
   // diagnostic client when one is connected. `len` 0 (formatter refused) writes nothing.
@@ -139,18 +121,9 @@ class OpenHVACCore : public Component {
   HealthPacer health_pacer_{timeouts::PERIODIC_HEALTH_DUMP_MS};  // cadence plus the hold-off after a console burst
   bool wifi_rf_sampled_{false};
 
-  // Firmware history (what ran before this image, and what the other slot holds)
-  FirmwareHistory firmware_history_{};
-  FirmwareIdentity running_image_{};
-  uint64_t stored_stamp_{0};         // NVS fw_history/last_sha; meaningful only when has_stored_stamp_
-  bool has_stored_stamp_{false};
-  bool image_is_new_{true};          // the history has not handled this image yet (see is_new_image_since_last_boot)
-  FirmwareChange boot_change_{};
-  bool recipe_cleared_{false};       // this boot's image commit erased a saved recipe of another brand
-  BootId boot_id_{};                 // 16 hex chars, random per boot, RAM only (never NVS / RTC); empty until the first connect
-  bool change_acknowledged_{false};  // device_boot was delivered at least once this boot: stamp written, notes cleared
   bool wifi_observer_installed_{false};  // Wi-Fi gate evidence subscriptions (retried from loop() until in place)
-  uint32_t slots_token_gen_{0};      // OtaSlotManager::other_slot_generation() last announced (0 = none yet)
+  OtaLockGuard ota_lock_{};              // modules/security/security_glue.h
+  BootReporter reporter_{};              // firmware history, boot verdicts, device_boot (modules/lifecycle/boot_reporter.h)
 };
 
 }  // namespace openhvac_core
