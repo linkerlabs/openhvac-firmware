@@ -177,7 +177,7 @@ TEST_CASE(factory_reset_refused_calls_erase_nothing_and_emit_nothing) {
 
   CHECK_EQ(r.sent.size(), 0u);
   CHECK_EQ(r.log.size(), 0u);
-  CHECK(r.setup.get_state() == SetupState::CONFIGURED);
+  CHECK(r.setup.get_state() == SetupState::SET_UP);
   CHECK(r.store.has_value);
 }
 

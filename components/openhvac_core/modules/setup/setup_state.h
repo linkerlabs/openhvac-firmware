@@ -3,7 +3,7 @@
 // Setup state (WP-SETUP-1, docs/indepth/setup_state_wp_setup1.md): one durable, ADVISORY bit that tells Home Assistant whether
 // the onboarding of this unit already happened. It never gates the HVAC driver, the UART or Wi-Fi.
 //
-// Storage is the positive state: NVS namespace "ohv_setup", key "done" (u8) equal to SETUP_DONE_MAGIC means CONFIGURED; anything
+// Storage is the positive state: NVS namespace "ohv_setup", key "done" (u8) equal to SETUP_DONE_MAGIC means SET_UP; anything
 // else (namespace or key absent, another value, NVS unreadable) means VIRGIN, so a fresh or erased NVS is virgin and every
 // failure fails to virgin. The key is written exactly once, by complete(); the factory reset only erases it.
 //
@@ -20,7 +20,8 @@
 namespace esphome {
 namespace openhvac_core {
 
-enum class SetupState : uint8_t { VIRGIN = 0, CONFIGURED = 1 };
+// SET_UP, not CONFIGURED: with API encryption the build defines a global -DCONFIGURED macro (crypto library).
+enum class SetupState : uint8_t { VIRGIN = 0, SET_UP = 1 };
 
 // Why the state changed (the `source` of the setup_state_changed event).
 enum class SetupChangeSource : uint8_t { COMPLETE, RESET_SETUP, RESET_FULL };
@@ -34,12 +35,12 @@ static constexpr const char *FACTORY_RESET_CONFIRM_TOKEN = "FACTORY_RESET";
 // Pure helpers (host-testable, no NVS)
 // ---------------------------------------------------------------------------
 
-// read_ok && value == SETUP_DONE_MAGIC -> CONFIGURED; everything else -> VIRGIN.
+// read_ok && value == SETUP_DONE_MAGIC -> SET_UP; everything else -> VIRGIN.
 inline SetupState setup_state_from_record(bool read_ok, uint8_t value) {
-  return (read_ok && value == SETUP_DONE_MAGIC) ? SetupState::CONFIGURED : SetupState::VIRGIN;
+  return (read_ok && value == SETUP_DONE_MAGIC) ? SetupState::SET_UP : SetupState::VIRGIN;
 }
 
-inline const char *setup_state_name(SetupState s) { return s == SetupState::CONFIGURED ? "configured" : "virgin"; }
+inline const char *setup_state_name(SetupState s) { return s == SetupState::SET_UP ? "configured" : "virgin"; }
 
 inline const char *setup_source_name(SetupChangeSource s) {
   switch (s) {
@@ -97,7 +98,7 @@ class ResetSink {
 };
 
 struct SetupCompleteResult {
-  bool changed{false};    // true only on the VIRGIN -> CONFIGURED transition
+  bool changed{false};    // true only on the VIRGIN -> SET_UP transition
   bool persisted{true};   // false when the NVS write failed (the state then stays VIRGIN)
   SetupState state{SetupState::VIRGIN};
 };
@@ -124,7 +125,7 @@ class SetupStateManager {
   void setup();
   SetupState get_state() const { return this->state_; }
 
-  // VIRGIN -> CONFIGURED: one write. Already CONFIGURED: no write at all.
+  // VIRGIN -> SET_UP: one write. Already SET_UP: no write at all.
   SetupCompleteResult complete();
 
   // The ordered plan (the caller already checked the guards): flag first, then the recipe, then (FULL only) Wi-Fi last.

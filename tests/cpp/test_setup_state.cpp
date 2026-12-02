@@ -107,13 +107,13 @@ struct Rig {
 
 TEST_CASE(setup_state_only_the_magic_value_means_configured) {
   CHECK_EQ(SETUP_DONE_MAGIC, 0xA5u);
-  CHECK(setup_state_from_record(true, 0xA5) == SetupState::CONFIGURED);
+  CHECK(setup_state_from_record(true, 0xA5) == SetupState::SET_UP);
   CHECK(setup_state_from_record(true, 0x00) == SetupState::VIRGIN);
   CHECK(setup_state_from_record(true, 0x01) == SetupState::VIRGIN);
   CHECK(setup_state_from_record(true, 0xFF) == SetupState::VIRGIN);
   CHECK(setup_state_from_record(false, 0xA5) == SetupState::VIRGIN);  // unreadable NVS fails to virgin
   CHECK_EQ(std::string(setup_state_name(SetupState::VIRGIN)), "virgin");
-  CHECK_EQ(std::string(setup_state_name(SetupState::CONFIGURED)), "configured");
+  CHECK_EQ(std::string(setup_state_name(SetupState::SET_UP)), "configured");
 }
 
 TEST_CASE(setup_source_names_are_the_wire_values) {
@@ -169,7 +169,7 @@ TEST_CASE(setup_state_reads_the_store_once_at_setup_and_caches_it) {
   configured.store.has_value = true;
   configured.store.value = SETUP_DONE_MAGIC;
   configured.mgr.setup();
-  CHECK(configured.mgr.get_state() == SetupState::CONFIGURED);
+  CHECK(configured.mgr.get_state() == SetupState::SET_UP);
 
   Rig garbage;
   garbage.store.has_value = true;
@@ -191,15 +191,15 @@ TEST_CASE(complete_writes_exactly_once_and_a_second_call_touches_no_flash) {
   const SetupCompleteResult first = r.mgr.complete();
   CHECK(first.changed);
   CHECK(first.persisted);
-  CHECK(first.state == SetupState::CONFIGURED);
-  CHECK(r.mgr.get_state() == SetupState::CONFIGURED);
+  CHECK(first.state == SetupState::SET_UP);
+  CHECK(r.mgr.get_state() == SetupState::SET_UP);
   CHECK_EQ(r.store.value, SETUP_DONE_MAGIC);
   CHECK_EQ(r.log.count("store.write"), 1u);
 
   const SetupCompleteResult second = r.mgr.complete();
   CHECK_FALSE(second.changed);
   CHECK(second.persisted);
-  CHECK(second.state == SetupState::CONFIGURED);
+  CHECK(second.state == SetupState::SET_UP);
   CHECK_EQ(r.log.count("store.write"), 1u);  // still one: the second call did not write
 }
 
@@ -302,8 +302,8 @@ TEST_CASE(factory_reset_stops_at_the_first_failed_step) {
     const FactoryResetResult res = r.mgr.factory_reset(FactoryResetScope::FULL, r.sink);
     CHECK_FALSE(res.ok);
     CHECK_FALSE(res.flag_erased);
-    CHECK(res.state == SetupState::CONFIGURED);
-    CHECK(r.mgr.get_state() == SetupState::CONFIGURED);
+    CHECK(res.state == SetupState::SET_UP);
+    CHECK(r.mgr.get_state() == SetupState::SET_UP);
     CHECK_EQ(r.log.count("sink.hvac_cfg"), 0u);
     CHECK_EQ(r.log.count("sink.esphome"), 0u);
   }
@@ -341,7 +341,7 @@ TEST_CASE(factory_reset_with_an_invalid_scope_erases_nothing) {
   CHECK_FALSE(res.ok);
   CHECK_FALSE(res.flag_erased);
   CHECK_EQ(r.log.entries.size(), 0u);
-  CHECK(r.mgr.get_state() == SetupState::CONFIGURED);
+  CHECK(r.mgr.get_state() == SetupState::SET_UP);
 }
 
 // ---------------------------------------------------------------------------
@@ -419,7 +419,7 @@ TEST_CASE(system_slice_carries_setup_state_and_the_nvs_keys_only_when_the_read_w
 
 TEST_CASE(system_slice_with_every_conditional_key_stays_under_512_bytes) {
   PlatformSnapshot snap;
-  snap.setup_state = SetupState::CONFIGURED;
+  snap.setup_state = SetupState::SET_UP;
   snap.health.free_heap = 120 * 1024;
   snap.health.min_free_heap = 100 * 1024;
   snap.health.max_block = 60 * 1024;
@@ -437,6 +437,6 @@ TEST_CASE(system_slice_with_every_conditional_key_stays_under_512_bytes) {
 TEST_CASE(system_slice_default_state_is_virgin_and_follows_the_snapshot) {
   PlatformSnapshot snap;
   CHECK_EQ(std::string(SystemTelemetrySlice::capture(snap).setup_state), "virgin");
-  snap.setup_state = SetupState::CONFIGURED;
+  snap.setup_state = SetupState::SET_UP;
   CHECK_EQ(std::string(SystemTelemetrySlice::capture(snap).setup_state), "configured");
 }

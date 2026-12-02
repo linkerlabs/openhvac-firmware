@@ -96,11 +96,11 @@ classDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> VIRGIN : boot, key absent or invalid
-    [*] --> CONFIGURED : boot, key == 0xA5
-    VIRGIN --> CONFIGURED : complete_setup, NVS write ok
+    [*] --> SET_UP : boot, key == 0xA5
+    VIRGIN --> SET_UP : complete_setup, NVS write ok
     VIRGIN --> VIRGIN : complete_setup, NVS write failed (persisted=false)
-    CONFIGURED --> CONFIGURED : complete_setup (no write, changed=false)
-    CONFIGURED --> VIRGIN : factory_reset scope=setup (no restart) or scope=full (then restart)
+    SET_UP --> SET_UP : complete_setup (no write, changed=false)
+    SET_UP --> VIRGIN : factory_reset scope=setup (no restart) or scope=full (then restart)
     VIRGIN --> VIRGIN : factory_reset (idempotent, still erases the recipe, and Wi-Fi for scope=full)
 ```
 
@@ -228,11 +228,11 @@ sequenceDiagram
 ### 6.1 C++
 
 ```cpp
-enum class SetupState : uint8_t { VIRGIN = 0, CONFIGURED = 1 };
+enum class SetupState : uint8_t { VIRGIN = 0, SET_UP = 1 };
 static constexpr uint8_t SETUP_DONE_MAGIC = 0xA5;
 
 // Pure, host-testable
-SetupState setup_state_from_record(bool read_ok, uint8_t value);   // true && 0xA5 -> CONFIGURED, else VIRGIN
+SetupState setup_state_from_record(bool read_ok, uint8_t value);   // true && 0xA5 -> SET_UP, else VIRGIN
 bool is_factory_reset_confirmed(const char *confirm);              // exact "FACTORY_RESET"
 enum class FactoryResetScope : uint8_t { SETUP, FULL, INVALID };
 FactoryResetScope parse_factory_reset_scope(const char *scope);    // exact "setup" | "full", else INVALID
@@ -335,7 +335,7 @@ documentation above. The `ha-linkerlabs` code and the jig (`openhvac-factory-jig
 ## 10. Tests to add
 
 C++ (`tests/cpp/test_setup_state.cpp`, fakes for both seams):
-- `setup_state_from_record`: read failure, value 0, value 1, `0xA5`, `0xFF` -> only `0xA5` is `CONFIGURED`.
+- `setup_state_from_record`: read failure, value 0, value 1, `0xA5`, `0xFF` -> only `0xA5` is `SET_UP`.
 - `complete()`: virgin -> exactly one write and `changed=true`; second call -> zero writes and `changed=false`; write failure ->
   state stays `virgin`, `persisted=false`; a store that reports a garbage value is treated as `virgin` and may be overwritten.
 - `factory_reset` scope `full`: erase order is flag, recipe, `esphome`; abort at the first failure leaves the later steps unexecuted and

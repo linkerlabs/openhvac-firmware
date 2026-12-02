@@ -157,11 +157,11 @@ void SetupStateManager::setup() {
 
 SetupCompleteResult SetupStateManager::complete() {
   SetupCompleteResult r;
-  if (this->state_ == SetupState::CONFIGURED) {
+  if (this->state_ == SetupState::SET_UP) {
     ESP_LOGI(TAG, "Setup already complete, no write");
     r.changed = false;
     r.persisted = true;
-    r.state = SetupState::CONFIGURED;
+    r.state = SetupState::SET_UP;
     return r;
   }
   if (!this->store().write(SETUP_DONE_MAGIC)) {
@@ -172,11 +172,11 @@ SetupCompleteResult SetupStateManager::complete() {
     r.state = SetupState::VIRGIN;
     return r;
   }
-  this->state_ = SetupState::CONFIGURED;
+  this->state_ = SetupState::SET_UP;
   ESP_LOGI(TAG, "Setup complete (flag written)");
   r.changed = true;
   r.persisted = true;
-  r.state = SetupState::CONFIGURED;
+  r.state = SetupState::SET_UP;
   return r;
 }
 
