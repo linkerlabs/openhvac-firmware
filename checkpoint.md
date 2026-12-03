@@ -5,6 +5,49 @@ bench" notes) were removed on 2026-12-01: everything still true from them is fol
 and the findings register `docs/indepth/architecture_audit_status.md`. The full text stays in git history (`git log -p -- checkpoint.md`).
 
 ## 1. Where we are (read this first)
+- **PLAN agreed in discussion (owner, 2026-12-03, evening). The owner directs; sessions propose, ask before hardware, commits and other repos. Nothing below is built unless marked.**
+  - **Order:** (1) fault profile: hanging library in a committed image; (2) fail-safe change (next entry); (3) commit-result fix; (4) key reset checked on a board (R3 to R5; the portal page itself is on `main`);
+    (5) tracked LICENSE file, library pins by commit hash; (6) freeze the release candidate and soak it untouched, suggested 2 weeks or more (note free and minimum heap, longest loop gap, reset reason at start and end;
+    now and then router off, power cuts, HA restarts); (7) one Mitsubishi tester first, the others a week or two later. Docs are polished later in December.
+  - **Test boards (owner):** one on the owner's Hisense (RS485 through a bought breakout), updated only by OTA to the latest version; the jig board (soak over a week, updated regularly, min/max/avg stable); one Hisense board with no unit (natural victim for fault tests).
+    Major releases are soaked on the owner's bench.
+  - **Testers (January):** Mitsubishi first (UART front end), Hisense later (RS485). The jig emulates Mitsubishi and it works; **no run on a real Mitsubishi unit** (owner accepts that).
+    First tester: tell them so; check connector and supply with them; record indoor unit model, each control and its read-back, original remote changes, heap and reset reason after a few days; confirm the remote still works with the dongle unplugged.
+  - **Boards:** testers get rev 1.0 as it is. Then rev 1.1 (owner is having it fabricated for testing). RS485 afterwards, treated as a variant next to the UART board, not as the next revision. One purpose per spin; 1.0 stays supported with a bench unit; keep a brand x board matrix marked tested / emulated / untested.
+  - **Rev 1.1 (firmware table already has it):** VIN after the polyfuse on `GPIO36`, 100 k / 6.8 k, 4.2 to 24 V (by calculation 0.32 V at 5 V, 1.5 V at 24 V; 100 k / 10 k would use the ADC range better; table must match). 3.3 V rail sense goes: add a test point.
+    **RX sensing (proposed):** keep UART on `GPIO16/17` (one image for both revisions; GPIO16 has no ADC) and add a sense trace from RX to `GPIO32` or `33` (ADC1, internal pulls). On demand or on a silent bus only; report `floating` / `idle_high` / `held_low` / `not_checked`.
+    Worth it only if it costs no extra parts. A pull-down is needed to tell floating from idle high; a level shifter may mask it; on RS485 it says little. Try it on a devkit through the real front end first (connected, RX cut, RX shorted).
+  - **Rev 1.1 before ordering / first power:** input surge and reverse polarity, buck rating above 24 V; sweep VIN against a meter (5 V, 12 V) before the Hisense; jig writes revision 1.1 and the unit picks `GPIO36`; never flash an image without the 1.1 table entry;
+    fix "unknown revision borrows the last pin map" (F-04) before a 1.1 board exists; jig test points VIN, 3.3 V, RX; note the breakout's type, levels and supply (input to the RS485 design). Schematic not reviewed (hardware folder empty here).
+  - **Diagnostics loop (HA: reset the board, capture events and TCP logs, sanitised archive):** port 8888 stays closed in Safe Recovery. So extend `safe_recovery_entered` with the previous boot's evidence (end reason, stage, last uptime, crash caller addresses) and the ELF hash,
+    and let HA archive ESPHome API logs too. Reconsider the port only if the fault test shows recovery is calm with the library disabled. HA side not designed.
+  - **Platform:** OpenHVAC is meant as the owner's platform for later ESP32 / LinkerLabs products (complexity judged about 7/10; 17 k lines of core C++, largest file 589). Do not extract yet. Direct HVAC includes exist only in lifecycle (bus monitor) and telemetry (bus monitor, HVAC config, climate):
+    pass small interfaces when next touching them, keep HVAC words out of new generic code. Settle licensing (own code and the GPL parts of ESPHome) before other products depend on it.
+  - **Open for the owner:** confirm that a plain restart re-arms a disabled library; commit and push of this file; jig hand-off `openhvac-factory-jig/doc/24_...` still uncommitted.
+- **Fail-safe against a stuck HVAC library (2026-12-03, owner discussion; code reading, nothing built or reproduced).**
+  Owner's view: Wi-Fi failure and bad own code are unlikely (own testing and releases); the intruder to plan for is a third-party HVAC library starving the main loop. No sub-loader.
+  - Rollback covers only the trial. After commit, Safe Recovery is what is left, and today it still runs the library.
+  - Own code cannot interrupt a hung library (one thread); only the task watchdog (5 s, panic, reboot) does. The fail-safe acts at the next boot.
+  - Gap: the unstable-boot count clears after 30 s with Wi-Fi, so a hang that comes later reboots forever and never reaches recovery. Proposal: count panic and watchdog resets, 3 attempts, clear only after about 5 min of running (revised by the cross-check below; the first figure, 10 min, had no backing).
+  - Proposal: in Safe Recovery our `setup()` (priority 800; Hisense `ac_hi` 600, Mitsubishi `cn105` 250) calls `mark_failed()` on the climate component (`climate_id` is already in `yaml/services/core.yaml`).
+    ESPHome then skips its setup, loop, poller and timers. Neither library creates its own task (searched the fetched sources).
+  - Cannot be controlled that way: a hang already in progress; the constructor; the `uart: debug:` snoop; **commands from Home Assistant, which still call the library's `control()`**.
+    Hisense: `control()` only queues, the send is in the loop. Mitsubishi: `control()` on a never-started driver goes on to save its setpoint state; not known to be safe.
+  - Not covered: a library that is slow but under 5 s per pass (no reset); air conditioner control is lost until a fixed image; how HA shows a disabled climate is unknown.
+  - Movable pins: Hisense `ref: "1.6"`, Mitsubishi `ref` 2026.11.0 are tags; pin commit hashes.
+  - Cross-check (2026-12-03, web and fetched sources): ESPHome safe mode keeps only logging, network and OTA (page read through a summary; its code runs a partial `App.setup()`), clears after 1 min, 10 attempts.
+    WLED: 5 crashes in 2 min, brownouts not counted, later falls back to the other OTA slot. Android Rescue Party: more than 5 restarts in 5 min, escalating. ESP-IDF OTA docs describe rollback only before confirmation.
+    ESP-IDF task watchdog watches idle tasks by default; ESPHome adds the loop task (`esp32/hal.cpp`) and our config panics at 5 s. Neither fetched HVAC library feeds the watchdog itself: **repeat that search at every library version change**.
+    No example found of disabling one third-party component in recovery: the fault test has to prove it. Links: esphome.io/components/safe_mode, kno.wled.ge/advanced/bootloop-recovery, source.android.com/docs/core/tests/debug/rescue-party.
+  - **Conclusion:** keep the single application; build in this order: fault profile, disable the climate in recovery, the 5 min count, pin library commits. Other-slot fallback later, only if the tests show recovery cannot keep a unit reachable. Nothing built yet.
+  - **Owner decisions (2026-12-03):** no self-recovery of a disabled library (no timed retry): if a unit gets there, someone acts. HA shows it by complementing the existing unstable-boot report. Major releases are soaked on the owner's bench; the project iterates, no rush.
+    Other-slot fallback and further recovery layers: not now.
+  - Consequence to build: today recovery clears itself after 30 s with Wi-Fi and sends `safe_recovery_cleared`. With the climate disabled it must **stay in recovery and send no "cleared"**.
+    It ends only by new firmware, a restart or a power cycle, after which the library gets its normal 3 attempts. Plain restart being enough: session's recommendation, not objected to; confirm when building.
+  - **HA handoff, brief (to `ha-linkerlabs`; nothing built on either side, do not implement before the firmware sends it):** `safe_recovery_entered` keeps `slot`, `unstable_boots`, `reset_reason`, `bus_suppressed` and gains a boolean `hvac_disabled` (proposed name; absent on older firmware = false).
+    When true: tell the user the air conditioner is not being controlled and that the controller needs an update or a restart; keep the update entity usable; expect no `safe_recovery_cleared` until after a reboot.
+    Do not present the climate card as working: how HA shows a disabled climate and what a command to it does are untested. A new `boot_id` still clears the recovery state (F3, section 3).
+  - Proof: fault profile that blocks the loop forever in a committed image, early and after minutes; pass = recovery, stays up, accepts an OTA, HA commands do not crash it. Interrupted rescue upload removes the other slot's fallback.
 - **Plan from the review (2026-12-03):** owner's view and the session's: normal findings at 1.5 months, no redesign. Proposed before January: the commit result (item 2 below) and a
   leaner Safe Recovery (item 1; design for the owner's review before code). The rest is housekeeping.
 - **Factory reset and the API key (2026-12-03, code reading, not run):** scope `full` erases the ESPHome preferences namespace, so the **board** loses the key and Wi-Fi, then restarts;
