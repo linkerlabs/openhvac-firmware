@@ -1,6 +1,6 @@
 # Specification: encrypted diagnostics (TCP 8888)
 
-> **Status (2026-12-03): built in the firmware, uncommitted, and checked on the bench board (section 11).**
+> **Status (2026-12-03): built in the firmware and checked on the bench board (section 11).**
 > ESPHome and `aioesphomeapi` behaviour here comes from reading their source (ESPHome 2026.10.2 as generated in `.build/`, and
 > the client use in `ha-linkerlabs`). Client side handoff: `../diag_encryption_handoff.md`.
 

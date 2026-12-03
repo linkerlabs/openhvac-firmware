@@ -1,6 +1,6 @@
 # Handoff from the firmware repo: encrypted diagnostics (TCP 8888)
 
-Written 2026-12-03. **Status: built in the firmware (uncommitted) and checked on the bench board with `aioesphomeapi`
+Written 2026-12-03. **Status: built in the firmware and checked on the bench board with `aioesphomeapi`
 (spec section 11).** Full definition: `indepth/diag_encryption_spec.md` (sections 2 to 4 are what a client needs).
 
 ## Owner's decision (2026-12-03)
@@ -24,7 +24,7 @@ Written 2026-12-03. **Status: built in the firmware (uncommitted) and checked on
 
 | Repository | Work |
 | :--- | :--- |
-| `ha-linkerlabs` | `net/terminal.py` (terminal and support bundle capture) with the key from `core/esphome_key.py`; reuse the framing of `net/ota_noise.py`; reconnect when the key changes; wording for wrong key and for "encryption required". It must reach users before or with the firmware |
+| `ha-linkerlabs` | handoff written there (`docs/diag_encryption_handoff.md`): `net/terminal.py` (terminal and support bundle capture) with the key from `core/esphome_key.py`; reuse the framing of `net/ota_noise.py`; reconnect when the key changes; wording for wrong key and for "encryption required". It must reach users before or with the firmware |
 | `openhvac-factory-jig` | the TCP recorder and the preflight banner check; install `aioesphomeapi`; key from an environment variable |
 | `openhvac-production` | `ota_stress_test.py` and `test_rollback_bench.py` read 8888 plain (and upload plain) |
 | workspace `AGENTS.md` | name the `aioesphomeapi` exception to "standard library only" for the tools that use it |
