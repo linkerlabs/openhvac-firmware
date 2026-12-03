@@ -213,7 +213,7 @@ TEST_CASE(test_banner_wifi_online_token_and_box) {
   CHECK(contains(out, " Assigned IPv4    : 192.168.1.50\r\n"));
   CHECK(contains(out, " Connected SSID   : TestNet (RSSI: -55 dBm)\r\n"));
   CHECK(contains(out, " Assoc Latency    : 1234 ms\r\n"));
-  CHECK(contains(out, " Out-of-Band Diag : Active TCP Stream [Port 8888]\r\n"));
+  CHECK(contains(out, " Out-of-Band Diag : TCP Stream [Port 8888]\r\n"));
   CHECK(contains(out, " Connect Command  : python build.py --sniff 192.168.1.50\r\n"));
   CHECK(out.size() >= 2 && out.substr(out.size() - 2) == "\r\n");
 
@@ -221,6 +221,19 @@ TEST_CASE(test_banner_wifi_online_token_and_box) {
   CHECK(uart.rfind("\r\n[OPENHVAC:WIFI_ONLINE] ip=192.168.1.50", 0) == 0);
   CHECK(contains(uart, " >>> OPENHVAC NETWORK LINK ESTABLISHED <<<\n"));
   CHECK(contains(uart, " Assoc Latency    : 1234 ms\n"));
+}
+
+TEST_CASE(test_banner_wifi_online_says_the_port_is_off_in_safe_recovery) {
+  BannerFixture f;
+  DiagServer diag;
+  openhvac_test::clear_diag_capture();
+  PlatformSnapshot snap = f.snap();
+  snap.lifecycle.safe_recovery = true;
+  BootBanner::dump_wifi_connected(snap, &diag);
+  const std::string out = openhvac_test::get_diag_sent_text();
+  CHECK(contains(out, " port=0\r\n"));
+  CHECK(contains(out, " Out-of-Band Diag : Off in Safe Recovery\r\n"));
+  CHECK_FALSE(contains(out, "--sniff"));
 }
 
 TEST_CASE(test_banner_hvac_online_token_and_box) {

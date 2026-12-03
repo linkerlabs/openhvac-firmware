@@ -6,6 +6,7 @@ Includes automatic heartbeat keep-alive to maintain persistent diagnostic sessio
 and graceful socket termination on Ctrl+C / quit.
 """
 
+import os
 import select
 import socket
 import sys
@@ -18,6 +19,7 @@ from .colors import (
     log_info,
     log_warn,
 )
+from .diag_link import DEFAULT_KEY_ENV, DiagLinkError, NoiseLink, PlainLink, load_handshake_class
 
 
 def colorize_frame_line(line: str) -> str:
@@ -62,12 +64,25 @@ def colorize_frame_line(line: str) -> str:
     return line
 
 
-def run_bus_sniffer(target: Optional[str] = None, keep_alive: bool = True) -> int:
+def resolve_key(key_env: Optional[str], plain: bool) -> Optional[str]:
+    """The API key to use, or None for a plain session. A variable named explicitly must hold a key."""
+    if plain:
+        return None
+    key = os.environ.get(key_env or DEFAULT_KEY_ENV, "").strip()
+    if not key and key_env:
+        raise DiagLinkError(f"Environment variable {key_env} is missing or empty")
+    return key or None
+
+
+def run_bus_sniffer(target: Optional[str] = None, keep_alive: bool = True,
+                    key_env: Optional[str] = None, plain: bool = False) -> int:
     """Connects to OpenHVAC device on port 8888 and streams live diagnostics and UART frames.
     
     Args:
         target: Target IP address or IP:PORT (defaults to interactive prompt if omitted)
         keep_alive: Whether to periodically send background heartbeats to prevent 10s watchdog timeout (default: True)
+        key_env: Environment variable holding the API key of a keyed unit (default: OPENHVAC_NOISE_PSK, if set)
+        plain: Ignore any key (unkeyed units)
     """
     if not target or target == "auto":
         try:
@@ -91,6 +106,13 @@ def run_bus_sniffer(target: Optional[str] = None, keep_alive: bool = True) -> in
             log_error(f"Invalid port in '{target}'")
             return 1
 
+    try:
+        key = resolve_key(key_env, plain)
+        handshake_class = load_handshake_class() if key else None
+    except DiagLinkError as err:
+        log_error(str(err))
+        return 1
+
     log_info(f"Connecting to OpenHVAC Diagnostic Link at {Colors.BOLD}{host}:{port}{Colors.RESET}...")
 
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -109,6 +131,16 @@ def run_bus_sniffer(target: Optional[str] = None, keep_alive: bool = True) -> in
         log_error(f"Failed to connect to {host}:{port}: {e}")
         return 1
 
+    try:
+        link = NoiseLink(s, key, handshake_class) if key else PlainLink(s, key_env or DEFAULT_KEY_ENV)
+        link.open()
+    except (DiagLinkError, OSError) as err:
+        log_error(str(err) or "No answer from the device during the handshake")
+        s.close()
+        return 1
+
+    if link.encrypted:
+        log_info("Encrypted session established.")
     mode_info = f"Keep-Alive: {Colors.GREEN}Active{Colors.RESET}" if keep_alive else f"Watchdog: {Colors.YELLOW}10s Inactivity Auto-Close{Colors.RESET}"
     log_info(f"Connected! Live telemetry stream [{mode_info}] (Press {Colors.BOLD}Ctrl+C{Colors.RESET} or {Colors.BOLD}q{Colors.RESET} to exit)...")
     print()
@@ -118,6 +150,7 @@ def run_bus_sniffer(target: Optional[str] = None, keep_alive: bool = True) -> in
 
     buffer = ""
     last_keepalive = time.time()
+    result = 0
 
     try:
         while True:
@@ -129,20 +162,20 @@ def run_bus_sniffer(target: Optional[str] = None, keep_alive: bool = True) -> in
                         ch = sys.stdin.read(1)
                         if ch in ('q', 'Q', '\x03', '\x04'):
                             break
-                        s.sendall(ch.encode("latin1"))
+                        link.send(ch.encode("latin1"))
 
             # Send periodic background keep-alive to refresh ESP32 10s watchdog
             now = time.time()
             if keep_alive and (now - last_keepalive >= 4.0):
                 try:
-                    s.sendall(b"\n")
+                    link.send(b"\n")
                     last_keepalive = now
                 except Exception:
                     break
 
             try:
-                chunk = s.recv(4096)
-                if not chunk:
+                chunk = link.read()
+                if chunk is None:
                     log_warn("Device closed diagnostic connection.")
                     break
 
@@ -158,6 +191,10 @@ def run_bus_sniffer(target: Optional[str] = None, keep_alive: bool = True) -> in
 
             except (socket.timeout, TimeoutError):
                 continue
+            except DiagLinkError as err:
+                log_error(str(err))
+                result = 1
+                break
 
     except KeyboardInterrupt:
         # Graceful exit on Ctrl+C
@@ -170,7 +207,7 @@ def run_bus_sniffer(target: Optional[str] = None, keep_alive: bool = True) -> in
 
         # Send graceful quit signal to device and shutdown socket
         try:
-            s.sendall(b"q")
+            link.send(b"q")
             s.shutdown(socket.SHUT_RDWR)
         except Exception:
             pass
@@ -178,4 +215,4 @@ def run_bus_sniffer(target: Optional[str] = None, keep_alive: bool = True) -> in
         print()
         log_info("Diagnostic session cleanly disconnected.")
 
-    return 0
+    return result

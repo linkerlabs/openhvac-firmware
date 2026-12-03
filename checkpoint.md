@@ -5,6 +5,10 @@ bench" notes) were removed on 2026-12-01: everything still true from them is fol
 and the findings register `docs/indepth/architecture_audit_status.md`. The full text stays in git history (`git log -p -- checkpoint.md`).
 
 ## 1. Where we are (read this first)
+- **Encrypted diagnostics 8888 (2026-12-03, owner decision; replaces "stays plain"): built, board-checked, UNCOMMITTED.** Plain without a key, Noise with HA's key once set, port off in Safe Recovery, `build.py --sniff` takes the key from `OPENHVAC_NOISE_PSK`.
+  Spec and results: `docs/indepth/diag_encryption_spec.md` (section 11). 506 C++ and 169 Python tests pass. Bench board runs the unofficial Hisense image `a691818-dirty`, ELF sha `bc9e67e5`, keyed, committed; `dist/hisense` holds it.
+  Not run: D1 (unkeyed), D6 (key set while connected), Safe Recovery on the board, a flood during a boot or from a second address, the full bench suite.
+  Next: `ha-linkerlabs` (terminal and support capture), then the jig and the production scripts (`docs/diag_encryption_handoff.md`). Until then they cannot read 8888 on a keyed board.
 - **End of day 2026-12-02, read these first:**
   - **Setup hotspot password:** firmware part pushed (`fc311f2`); the jig part is built (jig session, uncommitted there). The owner reports the jig's **Wi-Fi QR code worked** on a Hisense board that passed the factory pipeline armed.
     Not reported yet: the boot log line, the setup page and an upload through the protected hotspot, BSSID = base MAC + 1, an OTA keeping the block, and the hotspot being open after an unarmed reflash.

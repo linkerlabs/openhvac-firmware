@@ -357,6 +357,7 @@ LifecycleSnapshot SystemLifecycle::snapshot() const {
   s.initial_rssi = this->get_initial_rssi();
   s.no_radio = this->is_no_radio_mode();
   s.recovery_override = this->is_recovery_override();
+  s.safe_recovery = this->is_safe_recovery();
   s.ota_trial = this->is_ota_trial();
   s.ota_rolled_back = this->is_ota_rolled_back();
   s.boot_stable = this->is_boot_marked_stable();

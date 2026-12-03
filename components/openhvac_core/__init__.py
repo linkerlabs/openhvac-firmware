@@ -113,6 +113,12 @@ def _final_validate(config):
             "firmware without native OTA could never be updated again and would need the factory jig. "
             "Restore the 'ota:' block of yaml/services/common.yaml."
         )
+    # Diagnostic port (8888): the listener, the served client and two pending handshakes of a keyed unit. Registered so
+    # it never takes sockets the API or OTA servers count on.
+    from esphome.components import socket
+
+    socket.consume_sockets(1, "openhvac_core", socket.SocketType.TCP_LISTEN)(config)
+    socket.consume_sockets(3, "openhvac_core")(config)
     return config
 
 

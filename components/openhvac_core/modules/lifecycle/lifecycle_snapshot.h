@@ -23,6 +23,7 @@ struct LifecycleSnapshot {
   // Radio mode
   bool no_radio{false};
   bool recovery_override{false};
+  bool safe_recovery{false};
 
   // OTA trial / rollback
   bool ota_trial{false};

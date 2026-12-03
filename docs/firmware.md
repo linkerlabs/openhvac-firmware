@@ -47,7 +47,7 @@ OpenHVAC implements a segregated networking model separating consumer control, a
 | Protocol | Port | Transport | Purpose & Mechanics |
 | :--- | :--- | :--- | :--- |
 | **ESPHome Native API** | `6053` | TCP | **Primary Home Assistant Control Plane**. Encrypted with a key that Home Assistant creates and sends to a new unit; unencrypted until then. Handles real-time climate telemetry, sensor states, dynamic configuration services, and commands with sub-second response times. |
-| **Diagnostic Sniffer** | `8888` | TCP | **Out-of-Band Bus Telemetry (`openhvac.diag_tcp`)**. Raw ASCII/hex telemetry socket. Used by developers and factory tools (`build.py --sniff`) for non-intrusive live bus packet sniffing, health telemetry, and flight log dumps. Governed by a **10-second inactivity watchdog**. |
+| **Diagnostic Sniffer** | `8888` | TCP | **Out-of-Band Bus Telemetry (`openhvac.diag_tcp`)**. ASCII/hex telemetry stream, plain while the unit has no API key and Noise-encrypted once it has one ([`indepth/diag_encryption_spec.md`](indepth/diag_encryption_spec.md)); off in Safe Recovery. Used by developers and factory tools (`build.py --sniff`) for non-intrusive live bus packet sniffing, health telemetry, and flight log dumps. Governed by a **10-second inactivity watchdog**. |
 | **ESPHome OTA v2** | `3232` | TCP | **Firmware Updates**. Once the unit holds an API key only encrypted uploads are accepted; without a key plain uploads are. Dual-slot A/B OTA updater protocol. Handles block-by-block writes to the standby partition (`ota_0` / `ota_1`) with CRC validation and rollback protection. |
 | **Web Server** | `80` | TCP | **Setup hotspot only**. Wi-Fi credential entry and browser-based `.ota.bin` upload (the fallback when Home Assistant or the key is unavailable). Nothing listens on the home network. |
 | **Captive Portal DNS** | `53` | UDP | **Wi-Fi Onboarding DNS Redirect**. In SoftAP fallback mode (`<Brand> Setup`), intercepts DNS requests and resolves all domain queries to the ESP32 AP gateway (`192.168.4.1`). |
@@ -94,7 +94,7 @@ The `openhvac_core` C++ component runs as an active supervisor (`setup_priority:
 
 ### 3.4 Boot Log Capture & Diagnostic Stream
 - **Boot capture:** an 8 KB statically allocated buffer records log lines and bus frames until its memory limit (8 KB) or its time limit (120 s after boot), whichever comes first, then freezes.
-- **Diagnostic stream (TCP 8888):** on connect the client receives the boot banner, the replayed boot capture (paced, never blocking the loop), any frames held during the replay, then live frames and logs. A 10 s inactivity watchdog closes idle sessions.
+- **Diagnostic stream (TCP 8888, encrypted on a keyed unit):** on connect the client receives the boot banner, the replayed boot capture (paced, never blocking the loop), any frames held during the replay, then live frames and logs. A 10 s inactivity watchdog closes idle sessions.
 - Details: [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md).
 
 ### 3.5 Runtime Dynamic HVAC Reconfiguration
@@ -155,10 +155,14 @@ See [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md).
 ### Live Diagnostic Sniffing (TCP Port 8888)
 Connect to the device's diagnostic server using the production CLI or raw socket:
 ```bash
-# Using LinkerLabs production diagnostic tool
+# Unit without an API key
 python build.py --sniff 192.168.1.150
 
-# Or via netcat / telnet
+# Keyed unit: needs `python -m pip install aioesphomeapi`, and the API key in the environment variable
+# OPENHVAC_NOISE_PSK (or name another with --key-env NAME); --plain ignores a set key
+python build.py --sniff 192.168.1.150
+
+# Or via netcat / telnet (units without a key only)
 nc 192.168.1.150 8888
 ```
 This prints the real-time boot banner, rail voltages, RSSI, and raw serial hex packets exchanged with the HVAC indoor unit.

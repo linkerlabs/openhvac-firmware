@@ -218,6 +218,16 @@ Examples:
         help="With --sniff: do not send keep-alive heartbeats (the device closes the session after about 10 s).",
     )
     parser.add_argument(
+        "--key-env",
+        metavar="NAME",
+        help="With --sniff: environment variable holding a keyed device's API key (default: OPENHVAC_NOISE_PSK, if set).",
+    )
+    parser.add_argument(
+        "--plain",
+        action="store_true",
+        help="With --sniff: ignore any key (a device without one).",
+    )
+    parser.add_argument(
         "--compat",
         metavar="MODEL",
         help="Look up an AC model or series in the compatibility database (e.g. MSZ-GL12).",
@@ -279,7 +289,8 @@ Examples:
 
     if args.sniff:
         from toolchain.sniffer import run_bus_sniffer
-        return run_bus_sniffer(target=args.sniff, keep_alive=not args.no_keepalive)
+        return run_bus_sniffer(target=args.sniff, keep_alive=not args.no_keepalive,
+                               key_env=args.key_env, plain=args.plain)
 
     if args.compat:
         from toolchain.compatibility import search_compatibility

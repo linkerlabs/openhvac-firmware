@@ -21,6 +21,7 @@
 #include "modules/setup/setup_state.h"
 #include "modules/commands/core_commands.h"
 #include "modules/security/security_glue.h"
+#include "modules/security/diag_noise_security.h"
 
 #include "openhvac_build_info.h"
 
@@ -101,6 +102,8 @@ class OpenHVACCore : public Component {
 
   // Tick task handlers & state predicates
   void handle_wifi_association(uint32_t now);
+  // Opens the diagnostic port once Wi-Fi has associated, but never during Safe Recovery.
+  void open_diag_server();
   void update_status_led(uint32_t now, bool is_wifi_connected, bool is_hardware_safe);
   bool is_hardware_safe() const;
   bool is_wifi_connected() const;
@@ -109,6 +112,7 @@ class OpenHVACCore : public Component {
   PowerMonitor power_monitor_;
   BusMonitor bus_monitor_;
   DiagServer diag_server_;
+  NoiseDiagSecurity diag_security_;  // modules/security/diag_noise_security.h
   TelemetryStreamer telemetry_;
   OtaSlotManager ota_manager_;
   HardwareIdentity identity_{};
@@ -120,6 +124,7 @@ class OpenHVACCore : public Component {
   CoreCommands commands_{};  // the service handlers; bound to the subsystems above in wire_subsystems()
   HealthPacer health_pacer_{timeouts::PERIODIC_HEALTH_DUMP_MS};  // cadence plus the hold-off after a console burst
   bool wifi_rf_sampled_{false};
+  bool diag_opened_{false};
 
   bool wifi_observer_installed_{false};  // Wi-Fi gate evidence subscriptions (retried from loop() until in place)
   OtaLockGuard ota_lock_{};              // modules/security/security_glue.h

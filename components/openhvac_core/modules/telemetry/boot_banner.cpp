@@ -202,7 +202,8 @@ R"(========================================================
   out.kv("Build Tracking", "%s", system_info::get_build_summary().c_str());
   out.kv("IP Address", "%s", system_info::get_ip_address().c_str());
   if (out.is_tcp()) {
-    out.kv("Diagnostic Link", "Active TCP Stream [Port %u]", tcp_stream->get_port());
+    out.kv("Diagnostic Link", "%s TCP Stream [Port %u]", tcp_stream->is_encrypted() ? "Encrypted" : "Active",
+           tcp_stream->get_port());
   } else {
     out.kv("Diagnostic Link", "%s", "Local Console [UART0 @ 115200]");
   }
@@ -350,7 +351,7 @@ void BootBanner::dump_wifi_connected(const PlatformSnapshot &snap, DiagServer *t
            ssid.c_str(),
            static_cast<unsigned int>(snap.lifecycle.wifi_assoc_ms),
            static_cast<int>(snap.power.max_dip_mv),
-           ports::DIAG_SERVER);
+           static_cast<unsigned int>(snap.lifecycle.safe_recovery ? 0 : ports::DIAG_SERVER));  // 0: not open
   out.raw(machine_token);
 
   out.line(SEP_DOUBLE);
@@ -363,8 +364,12 @@ void BootBanner::dump_wifi_connected(const PlatformSnapshot &snap, DiagServer *t
             static_cast<unsigned int>(snap.power.cold_mv),
             static_cast<unsigned int>(snap.power.post_rf_mv),
             static_cast<int>(snap.power.max_dip_mv));
-  out.linef(" Out-of-Band Diag : Active TCP Stream [Port %u]", ports::DIAG_SERVER);
-  out.linef(" Connect Command  : python build.py --sniff %s", ip.c_str());
+  if (snap.lifecycle.safe_recovery) {
+    out.line(" Out-of-Band Diag : Off in Safe Recovery");
+  } else {
+    out.linef(" Out-of-Band Diag : TCP Stream [Port %u]", ports::DIAG_SERVER);
+    out.linef(" Connect Command  : python build.py --sniff %s", ip.c_str());
+  }
   out.line(SEP_DOUBLE);
   out.line("");
 }

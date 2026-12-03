@@ -77,7 +77,8 @@ only `api: encryption:` alone was (section 10).
 
 ### 3.5 Diagnostics 8888 (`modules/telemetry/diag_server.*`)
 
-**No change: 8888 stays plain for now, also on keyed dongles** (owner, 2026-12-02, for simplicity). Accepted: anyone on the LAN can
+**Replaced on 2026-12-03: a keyed unit encrypts 8888 (`diag_encryption_spec.md`).** The decision of this spike was:
+**no change, 8888 stays plain for now, also on keyed dongles** (owner, 2026-12-02, for simplicity). Accepted: anyone on the LAN can
 still read the diagnostics (read-only).
 
 **8888 Noise: later, not in this spike.** Ideas for then, not agreed: the API server's Noise context with an own prologue, ESPHome's

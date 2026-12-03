@@ -1,3 +1,4 @@
+#include <memory>
 #define private public
 #include "modules/telemetry/diag_server.h"
 #undef private
@@ -47,7 +48,7 @@ const std::vector<uint8_t> &get_diag_sent_bytes() {
 }
 
 void set_diag_client_connected(esphome::openhvac_core::DiagServer &server, bool connected) {
-  server.session_.fd = connected ? 10 : -1;
+  server.link_.client_fd_ = connected ? 10 : -1;
   server.state_ = connected ? esphome::openhvac_core::DiagServerState::CLIENT_CONNECTED
                             : esphome::openhvac_core::DiagServerState::INACTIVE;
 }
@@ -88,7 +89,7 @@ int DiagServer::send_chunk_nonblocking(const uint8_t *data, size_t len) {
     return 0;
   }
   if (::openhvac_test::g_chunk_fatal) {
-    this->session_.reset();
+    this->link_.client_fd_ = -1;
     this->state_ = DiagServerState::LISTENING;
     return -1;
   }

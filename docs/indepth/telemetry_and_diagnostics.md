@@ -23,7 +23,7 @@ The pipeline answers two different questions through two deliberately separate c
 
 | Channel | Audience | Transport | Shape |
 | :--- | :--- | :--- | :--- |
-| **Diagnostic stream** | A human with `nc`/`telnet` | Raw TCP, port `8888` (`ports::DIAG_SERVER`) | Free text: banner, boot log replay, live frames, logs, health boxes |
+| **Diagnostic stream** | A human with `nc`/`telnet` | TCP port `8888` (`ports::DIAG_SERVER`): plain without an API key, Noise with one ([`diag_encryption_spec.md`](diag_encryption_spec.md)) | Free text: banner, boot log replay, live frames, logs, health boxes |
 | **Telemetry slices** | Home Assistant | ESPHome Native API (`api.respond`) | Bounded JSON, six fixed subpaths |
 
 The diagnostic stream never shares sockets, buffers or locks with the Native API, so a stuck or slow
@@ -442,7 +442,8 @@ substitutions:
 ```
 
 ```bash
-nc <device-ip> 8888        # connect; type q or Ctrl+C to disconnect
+nc <device-ip> 8888        # unit without a key: connect; type q or Ctrl+C to disconnect
+python build.py --sniff <device-ip>   # also keyed units (OPENHVAC_NOISE_PSK)
 ```
 
 ---

@@ -134,6 +134,7 @@ void OpenHVACCore::loop() {
   // 3. Physical HVAC Comm Bus & Diagnostic Server Poll (Bypassed in Safe Recovery)
   if (!this->lifecycle_.is_safe_recovery()) {
     this->bus_monitor_.loop(this->lifecycle_.get_boot_time());
+    this->open_diag_server();  // also after a recovery that cleared
     this->diag_server_.loop();
   }
 
@@ -226,7 +227,8 @@ void OpenHVACCore::wire_subsystems() {
 
   this->bus_monitor_.setup();
 
-  // 3. Out-of-band Diagnostic Server on-connect snapshot
+  // 3. Out-of-band Diagnostic Server: security rule and on-connect snapshot
+  this->diag_server_.set_security(&this->diag_security_);
   this->diag_server_.set_on_connect([this](DiagServer &stream) {
     this->telemetry_.on_diag_connect(this->snapshot());
   });
@@ -427,11 +429,21 @@ void OpenHVACCore::handle_wifi_association(uint32_t now) {
   this->lifecycle_.record_wifi_connected(assoc_ms, rssi);
 
   this->power_monitor_.sample_post_rf();
-  this->diag_server_.init(ports::DIAG_SERVER);
+  this->open_diag_server();
 
   // Announce Wi-Fi connection marker on UART0 console
   BootBanner::dump_wifi_connected(this->snapshot(), nullptr);
   restart_diag::set_stage(restart_diag::Stage::WIFI_ONLINE);
+#endif
+}
+
+void OpenHVACCore::open_diag_server() {
+#ifdef USE_ESP32
+  if (this->diag_opened_ || !this->wifi_rf_sampled_ || this->lifecycle_.is_safe_recovery()) {
+    return;
+  }
+  this->diag_opened_ = true;
+  this->diag_server_.init(ports::DIAG_SERVER);
 #endif
 }
 
