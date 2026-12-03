@@ -13,6 +13,30 @@ TEST_CASE(test_portal_post_wifisave_is_the_only_post_route) {
   CHECK(decide_portal_route(PortalMethod::POST, "/wifisave2", true) == PortalRoute::NONE);
 }
 
+TEST_CASE(test_portal_resetkey_is_post_only_and_needs_the_hotspot) {
+  CHECK(decide_portal_route(PortalMethod::POST, "/resetkey", true) == PortalRoute::RESETKEY);
+  CHECK(decide_portal_route(PortalMethod::GET, "/resetkey", true) == PortalRoute::PAGE);  // a probe or a link removes nothing
+  CHECK(decide_portal_route(PortalMethod::POST, "/resetkey", false) == PortalRoute::NONE);
+  CHECK(decide_portal_route(PortalMethod::POST, "/resetkey2", true) == PortalRoute::NONE);
+}
+
+TEST_CASE(test_portal_connection_must_come_through_the_hotspot) {
+  CHECK(connection_is_from_hotspot("192.168.4.1", "192.168.4.2", "192.168.4.1"));
+  CHECK_FALSE(connection_is_from_hotspot("192.168.3.175", "192.168.3.10", "192.168.4.1"));  // home network
+  CHECK_FALSE(connection_is_from_hotspot("192.168.4.1", "192.168.3.10", "192.168.4.1"));    // hotspot address, home sender
+  CHECK_FALSE(connection_is_from_hotspot("192.168.4.1", "192.168.40.2", "192.168.4.1"));
+  CHECK_FALSE(connection_is_from_hotspot("0.0.0.0", "0.0.0.0", "0.0.0.0"));                  // no hotspot
+  CHECK_FALSE(connection_is_from_hotspot(nullptr, "192.168.4.2", "192.168.4.1"));
+}
+
+TEST_CASE(test_portal_key_reset_decision) {
+  CHECK(decide_key_reset(true, true, "RESET") == KeyResetDecision::ACCEPT);
+  CHECK(decide_key_reset(false, true, "RESET") == KeyResetDecision::NOT_FROM_HOTSPOT);
+  CHECK(decide_key_reset(true, true, "") == KeyResetDecision::NOT_CONFIRMED);
+  CHECK(decide_key_reset(true, true, "reset") == KeyResetDecision::NOT_CONFIRMED);
+  CHECK(decide_key_reset(true, false, "RESET") == KeyResetDecision::NO_KEY);
+}
+
 TEST_CASE(test_portal_get_wifisave_never_saves) {
   // AP mode: served as a plain portal page (captive-portal probe), never as the save handler
   CHECK(decide_portal_route(PortalMethod::GET, "/wifisave", true) == PortalRoute::PAGE);

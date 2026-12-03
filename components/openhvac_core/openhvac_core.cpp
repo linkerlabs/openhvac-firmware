@@ -28,6 +28,9 @@
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 #include "esphome/components/wifi/wifi_component.h"
+#ifdef USE_CAPTIVE_PORTAL
+#include "esphome/components/captive_portal/captive_portal.h"
+#endif
 #ifdef USE_ESP32
 #include <esp_random.h>
 #include <esp_system.h>
@@ -185,6 +188,11 @@ void OpenHVACCore::bootstrap_hardware() {
 
   // 3. Hardware Identity: eFuse / factory_data resolved once into a single board descriptor
   this->identity_.resolve();
+#ifdef USE_CAPTIVE_PORTAL
+  if (captive_portal::global_captive_portal != nullptr) {
+    captive_portal::global_captive_portal->set_hardware_revision(this->identity_.get_board_rev());
+  }
+#endif
   const BoardProfile *hw = this->identity_.get_profile();
 
   // 4. Stall gate for unprovisioned silicon (halts immediately to protect physical hardware)

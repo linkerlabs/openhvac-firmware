@@ -156,6 +156,43 @@
       border: 1px solid var(--card-border);
     }
 
+    .device-info .wide { grid-column: 1 / -1; }
+
+    .status-list {
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 4px 12px;
+      margin-bottom: 16px;
+    }
+
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 0;
+      font-size: 0.8rem;
+      font-weight: 500;
+    }
+
+    .status-row + .status-row { border-top: 1px solid var(--card-border); }
+
+    .pill {
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid currentColor;
+    }
+
+    .pill.good { color: var(--signal-strong); }
+    .pill.warn { color: var(--signal-med); }
+
+    .status-hint {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      padding: 0 0 7px;
+    }
+
     .info-label {
       color: var(--text-muted);
       font-size: 0.68rem;
@@ -472,6 +509,18 @@
       height: 12px;
     }
 
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      text-transform: none;
+      font-size: 0.78rem;
+    }
+
+    .btn-danger { background: var(--signal-weak); box-shadow: none; }
+    .btn-danger:hover { background: #dc2626; }
+
     .footer {
       text-align: center;
       font-size: 0.72rem;
@@ -593,21 +642,32 @@
       <!-- Device Metadata Summary -->
       <div class="device-info">
         <div>
-          <span class="info-label">Target HVAC</span>
-          <div class="info-val" id="info-brand">OpenHVAC</div>
+          <span class="info-label">Air conditioner</span>
+          <div class="info-val" id="info-brand">-</div>
         </div>
         <div>
-          <span class="info-label">Hardware Profile</span>
-          <div class="info-val" id="info-hw">Revision 1.0</div>
+          <span class="info-label">Firmware</span>
+          <div class="info-val" id="info-fw">-</div>
+        </div>
+        <div>
+          <span class="info-label">Hardware</span>
+          <div class="info-val" id="info-hw">-</div>
         </div>
         <div>
           <span class="info-label">MAC Address</span>
           <div class="info-val" id="info-mac">-</div>
         </div>
-        <div>
+        <div class="wide">
           <span class="info-label">IP Address</span>
           <div class="info-val" id="info-ip">AP Mode (192.168.4.1)</div>
         </div>
+      </div>
+
+      <!-- Protection at a glance -->
+      <div class="status-list" id="status-list" style="display:none">
+        <div class="status-row"><span>Security key</span><span class="pill" id="pill-key"></span></div>
+        <div class="status-row"><span>Setup Wi-Fi</span><span class="pill" id="pill-ap"></span></div>
+        <p class="status-hint" id="key-hint" style="display:none">Home Assistant sets the key when you add the controller.</p>
       </div>
 
       <!-- Scanned Networks Section -->
@@ -677,6 +737,22 @@
       </div>
     </div>
 
+    <!-- Security key reset (only shown while a key is set). A checkbox, not confirm(): captive portal browsers may
+         suppress script dialogs. -->
+    <div class="accordion" id="key-accordion" style="display:none">
+      <div class="accordion-header" onclick="toggleAccordion('key-accordion')">
+        <span>▸ Advanced: Reset security key</span>
+        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+      </div>
+      <div class="accordion-body">
+        <p class="ota-desc">Use this only if Home Assistant asks for an encryption key you do not have. It removes the key; Wi-Fi and air conditioner settings stay. Until Home Assistant sets a new key, the controller is not protected on your network.</p>
+        <form method="POST" action="/resetkey" enctype="application/x-www-form-urlencoded">
+          <label class="check-row"><input type="checkbox" name="confirm" value="RESET" required> Yes, remove the security key</label>
+          <button type="submit" class="btn-connect btn-danger">Reset security key</button>
+        </form>
+      </div>
+    </div>
+
     <!-- Footer -->
     <div class="footer">
       <span>
@@ -727,13 +803,14 @@
 
         row.innerHTML = `
           <div class="net-left">
-            <span class="net-ssid">${net.ssid}</span>
+            <span class="net-ssid"></span>
           </div>
           <div class="net-right">
             <span class="net-rssi">${net.rssi} dBm</span>
             ${getSignalBars(net.rssi)}
           </div>
         `;
+        row.querySelector(".net-ssid").textContent = net.ssid;
         container.appendChild(row);
       });
     }
@@ -870,6 +947,25 @@
       return true;
     }
 
+    function setPill(id, good, text) {
+      const pill = document.getElementById(id);
+      pill.className = "pill " + (good ? "good" : "warn");
+      pill.textContent = text;
+    }
+
+    function showDevice(data) {
+      const title = value => value ? value.charAt(0).toUpperCase() + value.slice(1) : "-";
+      document.getElementById("info-mac").textContent = data.mac || "-";
+      document.getElementById("info-brand").textContent = title(data.brand);
+      document.getElementById("info-fw").textContent = data.fw || "-";
+      document.getElementById("info-hw").textContent = data.hw ? "Revision " + data.hw : "-";
+      setPill("pill-key", data.keyed, data.keyed ? "Set" : "Not set");
+      setPill("pill-ap", data.ap_locked, data.ap_locked ? "Password protected" : "Open");
+      document.getElementById("key-hint").style.display = data.keyed ? "none" : "block";
+      document.getElementById("status-list").style.display = "block";
+      document.getElementById("key-accordion").style.display = data.keyed ? "block" : "none";
+    }
+
     function loadNetworks() {
       const btn = document.querySelector(".scan-status");
       if (btn) btn.style.opacity = "0.5";
@@ -877,10 +973,7 @@
       fetch("/config.json")
         .then(res => res.json())
         .then(data => {
-          document.getElementById("info-mac").innerText = data.mac || "-";
-          if (data.name) {
-            document.getElementById("info-brand").innerText = data.name.replace("openhvac-", "").toUpperCase();
-          }
+          showDevice(data);
 
           // Check if device is connected to local Wi-Fi (Station Mode)
           if (data.connected) {

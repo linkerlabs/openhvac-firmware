@@ -89,6 +89,8 @@ framing, nothing sent before authentication, plain while unkeyed, client dropped
 `POST /resetkey`, accepted **only** while the portal is active, clears the stored API key. No styling. It is decided in
 `portal_logic.h`, so it can be host-tested.
 
+**Built 2026-12-03** with a page control and a hotspot-origin check: `captive_portal.md`. R3 to R5 not run yet.
+
 ## 4. Stages
 
 | Stage | Content | Tests | State (2026-12-02) |

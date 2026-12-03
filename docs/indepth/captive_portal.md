@@ -22,7 +22,7 @@
 When the device cannot join a network it starts an access point (`"<friendly_name> Setup"`). A phone that connects is
 redirected to the portal, which lists nearby networks and saves the chosen credentials. The component:
 
-- **Owns:** the AP-mode DNS catch-all, the page, `/config.json` (device and scan data) and `/wifisave` (credential save).
+- **Owns:** the AP-mode DNS catch-all, the page, `/config.json` (device and scan data), `/wifisave` (credential save) and `/resetkey` (removes the API security key).
 - **Delegates:** Wi-Fi scanning and credential persistence to ESPHome's `wifi` component; the HTTP server to
   `web_server_base`; OTA to the `web_server` OTA platform. Port 80 listens only while the access point is up.
 - **Does not:** touch HVAC, identity, lifecycle or telemetry state.
@@ -51,6 +51,7 @@ stateDiagram-v2
 | `/config.json` | GET | MAC, name, connection state, IP, SSID, RSSI and the scan list (SSIDs escaped, auth flag) |
 | `/wifisave` (form body `ssid`, `psk`) | POST | Bounds-checks the credentials (SSID 1-32 bytes, PSK at most 64, else 400), defers `save_wifi_sta()` to the main loop and returns a "Connecting" page |
 | `/wifisave` | GET | Never saves. Served the portal page (captive-portal probe) |
+| `/resetkey` (form body `confirm=RESET`) | POST | Removes the API key only (Wi-Fi and HVAC settings stay), deferred to the main loop; the OTA lock and the diagnostic port follow without a restart. 403 unless the connection came through the hotspot (addressed to the hotspot address, from its /24), 400 without the confirmation, 409 without a key. `/config.json` carries `keyed`; the page shows the control only then. It also carries `ap_locked`, `brand`, `fw` and `hw` for the status block (never a password or a key). Scanned network names are inserted as text, never as markup. Anyone who can join the hotspot can use it (they can also upload firmware there) |
 | anything else | GET | The portal page |
 
 The route decision is a pure function (`decide_portal_route` in `components/captive_portal/portal_logic.h`) so it is host-tested. On ESP-IDF, `AsyncWebServerRequest::arg()` reads the url-encoded POST body first (`web_server_idf.cpp`: `request_post_handler` stores the body, `search_query_sources` searches it before the URL query), and bodies over `CONFIG_HTTPD_MAX_REQ_HDR_LEN` (1024 bytes) are refused before they are read.
@@ -84,7 +85,7 @@ Fixed in the pre-release hardening pass (F-21):
 
 - **Credentials no longer travel in the URL.** The form posts `application/x-www-form-urlencoded` to `/wifisave`;
   `GET /wifisave` never saves. Browser history, proxies and HTTP logs no longer see the passphrase.
-- **Host tests exist** (`tests/cpp/test_captive_portal.cpp`): route gate (POST only for `/wifisave`, nothing without the
+- **Host tests exist** (`tests/cpp/test_captive_portal.cpp`): route gate (POST only for `/wifisave` and `/resetkey`, nothing without the
   hotspot), credential bounds and JSON escaping of `"`, `\` and control characters. `/config.json` now escapes the
   device name and the connected SSID as well, not only the scan results.
 - **The packer minifier is a string-aware scanner**, not regexes. `//`, `/*` and `<!--` inside JS strings, template

@@ -53,8 +53,8 @@ class CaptivePortal final : public AsyncWebHandler, public Component, public wif
     this->connected_ssid_ = ssid.str();
   }
 
-  // Route decision lives in portal_logic.h (host-tested). POST is accepted for /wifisave only; GET /wifisave never
-  // saves credentials.
+  // Route decision lives in portal_logic.h (host-tested). POST is accepted for /wifisave and /resetkey only; GET
+  // never saves or removes anything.
   PortalRoute route_for(AsyncWebServerRequest *request) const {
     PortalMethod method = PortalMethod::OTHER;
     if (request->method() == HTTP_GET) {
@@ -79,12 +79,18 @@ class CaptivePortal final : public AsyncWebHandler, public Component, public wif
 
   void handle_wifisave(AsyncWebServerRequest *request);
 
+  void handle_resetkey(AsyncWebServerRequest *request);
+
+  // Shown on the page. The text must outlive the portal (openhvac_core passes its resolved board revision).
+  void set_hardware_revision(const char *revision) { this->hardware_revision_ = revision; }
+
   void handleRequest(AsyncWebServerRequest *req) override;
 
  protected:
   web_server_base::WebServerBase *base_;
   bool initialized_{false};
   bool active_{false};
+  const char *hardware_revision_{""};
   std::string connected_ssid_{""};
 #if defined(USE_ARDUINO) || defined(USE_ESP32)
   std::unique_ptr<DNSServer> dns_server_{nullptr};

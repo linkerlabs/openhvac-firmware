@@ -10,10 +10,58 @@
 #include "esphome/components/provisioning/provisioning.h"
 #endif
 #include "captive_index.h"
+// The key reset exists where Home Assistant sets the API key at run time (not on a build with a key in the YAML).
+#if defined(USE_ESP32) && defined(USE_API_NOISE) && !defined(USE_API_NOISE_PSK_FROM_YAML)
+#define OPENHVAC_PORTAL_KEY_RESET
+#include "esphome/components/api/api_server.h"
+#include <lwip/sockets.h>
+#endif
 
 namespace esphome::captive_portal {
 
 static const char *const TAG = "captive_portal";
+
+static bool api_key_is_set() {
+#ifdef OPENHVAC_PORTAL_KEY_RESET
+  return api::global_api_server != nullptr && api::global_api_server->get_noise_ctx().has_psk();
+#else
+  return false;
+#endif
+}
+
+#ifdef OPENHVAC_PORTAL_KEY_RESET
+// Both ends of the request's connection, checked against the hotspot's address (portal_logic.h). Fails closed.
+static bool request_is_from_hotspot(AsyncWebServerRequest *request) {
+  const int fd = httpd_req_to_sockfd(*request);
+  struct sockaddr_in local = {};
+  struct sockaddr_in peer = {};
+  socklen_t local_len = sizeof(local);
+  socklen_t peer_len = sizeof(peer);
+  if (fd < 0 || getsockname(fd, reinterpret_cast<struct sockaddr *>(&local), &local_len) != 0 ||
+      getpeername(fd, reinterpret_cast<struct sockaddr *>(&peer), &peer_len) != 0 || local.sin_family != AF_INET ||
+      peer.sin_family != AF_INET) {
+    return false;
+  }
+  char local_ip[INET_ADDRSTRLEN] = {};
+  char peer_ip[INET_ADDRSTRLEN] = {};
+  inet_ntop(AF_INET, &local.sin_addr, local_ip, sizeof(local_ip));
+  inet_ntop(AF_INET, &peer.sin_addr, peer_ip, sizeof(peer_ip));
+  char ap_ip[network::IP_ADDRESS_BUFFER_SIZE];
+  wifi::global_wifi_component->wifi_soft_ap_ip().str_to(ap_ip);
+  return connection_is_from_hotspot(local_ip, peer_ip, ap_ip);
+}
+#endif
+
+// The setup hotspot's protection, as it is configured now (never the password itself).
+static bool hotspot_has_password() {
+#ifdef USE_WIFI_AP
+  if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->has_ap()) {
+    const wifi::WiFiAP ap = wifi::global_wifi_component->get_ap();
+    return ap.get_password().size() > 0;
+  }
+#endif
+  return false;
+}
 
 void CaptivePortal::handle_config(AsyncWebServerRequest *request) {
   AsyncResponseStream *stream = request->beginResponseStream(ESPHOME_F("application/json"));
@@ -42,10 +90,21 @@ void CaptivePortal::handle_config(AsyncWebServerRequest *request) {
   json_escape_into(escaped_name, sizeof(escaped_name), App.get_name().c_str());
   json_escape_into(escaped_conn_ssid, sizeof(escaped_conn_ssid), this->connected_ssid_.c_str());
 
-  stream->printf(R"({"mac":"%s","name":"%s","connected":%s,"ip":"%s","ssid":"%s","rssi":%d,"aps":[{})",
+  // What the unit is: brand and version of this build, revision of this board (all from the firmware, not user input).
+#ifdef OPENHVAC_BRAND
+  const char *brand = OPENHVAC_BRAND;
+  const char *version = OPENHVAC_FIRMWARE_VERSION;
+#else
+  const char *brand = "";
+  const char *version = "";
+#endif
+  stream->printf(R"({"mac":"%s","name":"%s","connected":%s,"ip":"%s","ssid":"%s","rssi":%d,)",
                  mac_str, escaped_name,
                  connected ? "true" : "false",
                  sta_ip.c_str(), escaped_conn_ssid, (int)rssi);
+  stream->printf(R"("keyed":%s,"ap_locked":%s,"brand":"%s","fw":"%s","hw":"%s","aps":[{})",
+                 api_key_is_set() ? "true" : "false", hotspot_has_password() ? "true" : "false", brand, version,
+                 this->hardware_revision_);
 
   // An SSID can contain a " or \ that would break the JSON, so escape it before writing it out. An SSID is at most
   // 32 bytes (IEEE 802.11), so this is large enough that nothing is ever dropped. Reused for every scan result.
@@ -111,6 +170,50 @@ void CaptivePortal::handle_wifisave(AsyncWebServerRequest *request) {
   request->send(200, ESPHOME_F("text/html"), RESP_HTML);
 }
 
+void CaptivePortal::handle_resetkey(AsyncWebServerRequest *request) {
+#ifdef OPENHVAC_PORTAL_KEY_RESET
+  const KeyResetDecision decision = decide_key_reset(request_is_from_hotspot(request), api_key_is_set(), request->arg("confirm"));
+  switch (decision) {
+    case KeyResetDecision::NOT_FROM_HOTSPOT:
+      ESP_LOGW(TAG, "Security key reset refused: the request did not come through the setup hotspot");
+      request->send(403, "text/plain", "Only available through the setup Wi-Fi");
+      return;
+    case KeyResetDecision::NOT_CONFIRMED:
+      request->send(400, "text/plain", "Not confirmed");
+      return;
+    case KeyResetDecision::NO_KEY:
+      request->send(409, "text/plain", "No security key is set");
+      return;
+    case KeyResetDecision::ACCEPT:
+      break;
+  }
+  // Deferred to the main loop: no NVS writes from the HTTP thread. Only the key is removed; Wi-Fi and HVAC settings
+  // stay. The update lock and the diagnostic port follow the key on the next loop ticks, without a restart.
+  this->defer([]() {
+    if (api::global_api_server != nullptr && api::global_api_server->clear_noise_psk(true)) {
+      ESP_LOGW(TAG, "Security key removed from the setup hotspot; Home Assistant can set a new one");
+    } else {
+      ESP_LOGE(TAG, "Security key could not be removed");
+    }
+  });
+  static const char RESET_HTML[] =
+      "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+      "<title>OpenHVAC - Security key</title>"
+      "<style>body{margin:0;padding:24px;background:#0b0f19;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,"
+      "sans-serif;display:flex;justify-content:center;align-items:center;min-height:90vh;box-sizing:border-box}"
+      ".card{background:#151d2f;border:1px solid #232f48;border-radius:12px;padding:24px;max-width:360px}"
+      "h2{font-size:1.15rem;margin:0 0 8px}p,li{font-size:0.82rem;color:#cbd5e1;line-height:1.45}a{color:#38bdf8}"
+      "</style></head><body><div class='card'><h2>Security key removed</h2>"
+      "<p>Wi-Fi and air conditioner settings are unchanged.</p>"
+      "<ol><li>If your router was switched off, switch it on again.</li>"
+      "<li>Open Home Assistant and follow what ESPHome asks, so it sets a new key.</li></ol>"
+      "<p><a href='/'>Back to setup</a></p></div></body></html>";
+  request->send(200, "text/html", RESET_HTML);
+#else
+  request->send(404, "text/plain", "Not available");
+#endif
+}
+
 void CaptivePortal::setup() {
   // Disable loop by default - will be enabled when captive portal starts
   this->disable_loop();
@@ -166,6 +269,9 @@ void CaptivePortal::handleRequest(AsyncWebServerRequest *req) {
       return;
     case PortalRoute::WIFISAVE:
       this->handle_wifisave(req);
+      return;
+    case PortalRoute::RESETKEY:
+      this->handle_resetkey(req);
       return;
     default:
       break;

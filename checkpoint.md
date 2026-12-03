@@ -5,12 +5,37 @@ bench" notes) were removed on 2026-12-01: everything still true from them is fol
 and the findings register `docs/indepth/architecture_audit_status.md`. The full text stays in git history (`git log -p -- checkpoint.md`).
 
 ## 1. Where we are (read this first)
+- **Plan from the review (2026-12-03):** owner's view and the session's: normal findings at 1.5 months, no redesign. Proposed before January: the commit result (item 2 below) and a
+  leaner Safe Recovery (item 1; design for the owner's review before code). The rest is housekeeping.
+- **Factory reset and the API key (2026-12-03, code reading, not run):** scope `full` erases the ESPHome preferences namespace, so the **board** loses the key and Wi-Fi, then restarts;
+  scope `setup` keeps both. **Home Assistant keeps its copy:** the integration's reset does not touch the ESPHome entry. Expected, from source reading only (spike spec R1): HA asks one
+  confirmation and sends the stored key again; the one real case seen (a reflash, `ha-linkerlabs/docs/lost_key_handoff.md`) needed the key cleared by hand. Until it is keyed again the
+  unit accepts plain uploads and serves 8888 plain. Removing the device in HA while it is online is expected to clear the key (R2, not run).
+- **Hotspot "reset security key" (2026-12-03, asked by the HA session, `ha-linkerlabs/docs/key_reset_handoff.md`): built, host-tested (509 C++, 169 Python), the page also shows brand, firmware, board revision, key and hotspot protection and inserts network names as text; Hisense image builds (OTA 1,018,240 B, +2,848 B; `dist/hisense`, unofficial, not on any board), UNCOMMITTED; board checks R3 to R5 not run.**
+  `POST /resetkey` with `confirm=RESET`, only through the hotspot (hotspot address and subnet checked); clears the API key, keeps Wi-Fi and HVAC settings, no restart. The page shows it
+  under "Advanced" only on a keyed unit (`/config.json` has `keyed`). Details: `docs/indepth/captive_portal.md`.
+- **Fragility review (2026-12-03, `b831bdf`; code reading, nothing reproduced, not every file read).** Context: normal findings for a six-week project; recovery and
+  update handling are its strongest parts (trial and rollback, RTC layout pinned by `static_assert`, host tests, hardware bench). Nothing below is fixed yet.
+  1. **Safe Recovery removes little:** `openhvac_core.cpp` skips only the bus monitor loop and the diagnostic port; `setup()`, the climate driver and the rest run, and ESPHome
+     `safe_mode` is disabled. A committed image crashing in our `setup()` likely needs the jig; a crash later than 30 s with Wi-Fi never reaches recovery (counter cleared at 30 s),
+     leaving only a window to update between crashes. Idea: recovery as a minimum of Wi-Fi, API, OTA and hotspot. Before the testers (proposed).
+  2. **Commit result ignored:** `process_trial_qualification` ignores `commit_stable_slot()`, which clears the trial latch before marking the image valid; a failed write would be reported
+     as committed and roll back at the next reboot. Small; before the testers (proposed).
+  3. **Reliance on ESPHome behaviour:** the OTA lock (random password; encrypted uploads skip it), the patched component loader (F-27), six linker wraps, the local `captive_portal`
+     copy, OTA listener order and stack headroom. At each ESPHome upgrade: check on a board that a keyed unit refuses a plain upload.
+  4. **Movable pins:** climate drivers by tag (`1.6`, `2026.11.0`), the build image by tag. Idea: commit hashes and an image digest.
+  5. **Not compiled by host tests:** `openhvac_core.cpp`, `diag_server.cpp`, `telemetry_streamer.cpp`, security glue, Noise adapter, socket layer, calibration, provisioning guard,
+     fault injector. CI runs only when started by hand.
+  6. **Smaller:** an unprovisioned unit halts before Wi-Fi (deliberate; only the jig recovers a bad block); the calibration result is discarded (F-02) but a BOOT-pin hold still
+     turns the radio off; an unknown newer revision borrows the last pin map (F-04).
 - **Encrypted diagnostics 8888 (2026-12-03, owner decision; replaces "stays plain"): built, board-checked, security-reviewed, on main.** Plain without a key, Noise with HA's key once set, port off in Safe Recovery, `build.py --sniff` takes the key from `OPENHVAC_NOISE_PSK`.
   Spec and results: `docs/indepth/diag_encryption_spec.md` (section 11). 506 C++ and 169 Python tests pass. Bench board runs the unofficial Hisense image `a691818-dirty`, ELF sha `bc9e67e5`, keyed, committed; `dist/hisense` holds it.
   Not run: D1 (unkeyed), D6 (key set while connected), Safe Recovery on the board, a flood during a boot or from a second address, the full bench suite.
   Security review of `bb2b525` (AI review of the diff against ESPHome's sources): no High or Medium finding. Open hardening idea: `FrameReader`
   should latch or reset itself after `BAD` (today every caller drops the connection, so it is not reachable).
-  Next: `ha-linkerlabs` (terminal and support capture), then the jig and the production scripts (`docs/diag_encryption_handoff.md`). Until then they cannot read 8888 on a keyed board.
+  `ha-linkerlabs` support: its `docs/diag_encryption_handoff.md` reports terminal and capture built and deployed, working on the dongle per the owner; wrong or missing key and a key set
+  while a plain terminal is open not reported (read there 2026-12-03, `425d88e`; not checked from this repo).
+  Next: the jig and the production scripts (`docs/diag_encryption_handoff.md`). Until then they cannot read 8888 on a keyed board.
 - **End of day 2026-12-02, read these first:**
   - **Setup hotspot password:** firmware part pushed (`fc311f2`); the jig part is built (jig session, uncommitted there). The owner reports the jig's **Wi-Fi QR code worked** on a Hisense board that passed the factory pipeline armed.
     Not reported yet: the boot log line, the setup page and an upload through the protected hotspot, BSSID = base MAC + 1, an OTA keeping the block, and the hotspot being open after an unarmed reflash.
