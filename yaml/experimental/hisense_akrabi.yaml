@@ -39,7 +39,7 @@ uart:
 climate:
   - platform: hisense_ac
     id: hvac_unit
-    name: "${friendly_name}"
+    name: None  # the main entity takes the device name ("OpenHVAC 92C2D4"), no brand in the entity id
     uart_id: hvac_uart
     temperature_unit: CELSIUS
     visual:

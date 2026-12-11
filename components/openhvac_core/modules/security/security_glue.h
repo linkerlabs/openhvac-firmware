@@ -14,6 +14,9 @@ namespace openhvac_core {
 // before the Wi-Fi component is set up.
 void apply_setup_ap_password();
 
+// Puts the board's MAC suffix into the setup hotspot name (setup_ap_name.h). Call in setup() before the Wi-Fi component is set up.
+void apply_setup_ap_name();
+
 // Applies the OTA lock policy (ota_lock.h) to the native OTA component.
 class OtaLockGuard {
  public:

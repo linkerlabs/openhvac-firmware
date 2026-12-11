@@ -50,7 +50,7 @@ daikin_s21:
 climate:
   - platform: daikin_s21
     id: hvac_unit
-    name: "${friendly_name}"
+    name: None  # the main entity takes the device name ("OpenHVAC 92C2D4"), no brand in the entity id
     visual:
       min_temperature: 16 °C
       max_temperature: 31 °C

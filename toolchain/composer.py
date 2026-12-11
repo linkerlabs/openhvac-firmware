@@ -69,7 +69,7 @@ def compose_target(
     base_app_name = get_app_name(brand)
     app_name = f"{base_app_name}{fault_suffix}"
     brand_title = brand.replace("_", " ").title()
-    friendly_name = f"{brand_title} - OpenHVAC"
+    friendly_name = "OpenHVAC"  # brand-free: the brand is a software choice (OTA brand switch), the board is the same
     version_str = version
     fault_val = fault_type if fault_type else "none"
 

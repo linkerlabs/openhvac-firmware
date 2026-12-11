@@ -25,8 +25,8 @@ class TestComposer(unittest.TestCase):
 
             content = composed_path.read_text(encoding="utf-8")
 
-            # Must have clean device friendly name "<Brand> - OpenHVAC" (without MAC clutter)
-            expected_friendly_name = f'friendly_name: "{brand.replace("_", " ").title()} - OpenHVAC"'
+            # Must have the brand-free friendly name "OpenHVAC" (ESPHome appends the MAC suffix)
+            expected_friendly_name = 'friendly_name: "OpenHVAC"'
             self.assertIn(expected_friendly_name, content)
 
             # Must have static node name "openhvac" across all brands

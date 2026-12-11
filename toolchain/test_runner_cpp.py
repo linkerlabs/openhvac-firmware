@@ -73,6 +73,7 @@ def get_test_sources() -> list[str]:
         "tests/cpp/test_rtc_state_store.cpp",
         "tests/cpp/test_restart_diagnostics.cpp",
         "tests/cpp/test_fault_schedule.cpp",
+        "tests/cpp/test_setup_ap_name.cpp",
         "components/openhvac_core/modules/hardware/board_profile.cpp",
         "components/openhvac_core/modules/hardware/board_descriptor.cpp",
         "components/openhvac_core/modules/hardware/hardware_identity.cpp",

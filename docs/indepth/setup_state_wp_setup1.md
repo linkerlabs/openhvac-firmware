@@ -170,7 +170,7 @@ which can be lost to the restart.
 
 - Scope `setup`: it keeps running on its Wi-Fi with the compiled recipe and `setup_state=virgin`; HA sees the event and can start the
   onboarding immediately. The installed brand is unchanged.
-- Scope `full`: it boots with no saved Wi-Fi: the setup AP and captive portal (`<friendly_name> Setup`) come up, mDNS `_linkerlabs`
+- Scope `full`: it boots with no saved Wi-Fi: the setup AP and captive portal (`OpenHVAC <MAC6> Setup`) come up, mDNS `_linkerlabs`
   follows once on the network, and `device_boot` reports `setup_state=virgin`, `kind=none` (the history key survived, so the boot is
   not a `first_install`). The installed brand is unchanged.
 

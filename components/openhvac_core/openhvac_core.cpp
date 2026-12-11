@@ -72,6 +72,7 @@ void OpenHVACCore::setup() {
     this->hvac_component_->mark_failed();
     ESP_LOGW(TAG, "Safe Recovery: the HVAC library is disabled (marked failed); restart, power cycle or a new image re-arms it");
   }
+  apply_setup_ap_name();  // before Wi-Fi setup too: the hotspot name gets the board's MAC suffix
   apply_setup_ap_password();  // before Wi-Fi setup (priority WIFI), which may start the hotspot at once
   this->setup_state_.setup();  // the one read of the advisory onboarding flag (NVS ohv_setup/done), cached in RAM
   this->wire_subsystems();

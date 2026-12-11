@@ -40,7 +40,7 @@ uart:
 climate:
   - platform: midea
     id: hvac_unit
-    name: "${friendly_name}"
+    name: None  # the main entity takes the device name ("OpenHVAC 92C2D4"), no brand in the entity id
     period: 2s
     visual:
       min_temperature: 16 °C

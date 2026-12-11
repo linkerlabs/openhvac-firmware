@@ -12,5 +12,5 @@ climate:
   - id: !remove hvac_unit
   - platform: openhvac_fault_climate
     id: hvac_unit
-    name: "${friendly_name}"
+    name: None  # the main entity takes the device name ("OpenHVAC 92C2D4"), no brand in the entity id
     fault_mode: "${fault_injection}"

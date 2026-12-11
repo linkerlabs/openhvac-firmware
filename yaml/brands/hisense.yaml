@@ -55,7 +55,7 @@ uart:
 climate:
   - platform: ac_hi
     id: hvac_unit
-    name: "${friendly_name}"
+    name: None  # the main entity takes the device name ("OpenHVAC 92C2D4"), no brand in the entity id
     uart_id: hvac_uart
     update_interval: 2s
     enable_presets: true

@@ -19,7 +19,7 @@
 
 ### 1.1 Purpose and Boundaries
 
-When the device cannot join a network it starts an access point (`"<friendly_name> Setup"`). A phone that connects is
+When the device cannot join a network it starts an access point (`"OpenHVAC <MAC6> Setup"`, e.g. `OpenHVAC 92C2D4 Setup`: the YAML base `${friendly_name} Setup` plus the board's MAC suffix, `apply_setup_ap_name()`). A phone that connects is
 redirected to the portal, which lists nearby networks and saves the chosen credentials. The component:
 
 - **Owns:** the AP-mode DNS catch-all, the page, `/config.json` (device and scan data), `/wifisave` (credential save) and `/resetkey` (removes the API security key).
