@@ -19,4 +19,4 @@
 
 ## What is not in this list yet
 
-A field-by-field console output reference (banner, health block, `[OPENHVAC:...]` markers; today the token table is in [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md)) and a consolidated resource budget (flash, DRAM, IRAM, stack per task; today per spec §4 and `dist/<brand>/memory_map.txt`).
+The banner and health fields are in [`console_reference.md`](console_reference.md) and the memory numbers in [`resource_budget.md`](resource_budget.md). Still missing: per-module RAM in one table.

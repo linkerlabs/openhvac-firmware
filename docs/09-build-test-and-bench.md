@@ -14,6 +14,7 @@
 | Run the OTA bench | [`indepth/ota_bench_cases.md`](indepth/ota_bench_cases.md) |
 | Understand the guards in the build | [`indepth/build_guards.md`](indepth/build_guards.md) |
 | Compose and flash locally | [`development.md`](development.md); command and module reference in [`toolchain.md`](toolchain.md) |
+| Read the console | [`console_reference.md`](console_reference.md); memory numbers in [`resource_budget.md`](resource_budget.md) |
 | Find the cause of a symptom | [`troubleshooting.md`](troubleshooting.md) |
 
 Rules for contributors and agents are in [`../AGENTS.md`](../AGENTS.md).

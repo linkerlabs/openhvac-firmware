@@ -47,6 +47,8 @@ The **working notes** in [`notes/`](notes/) and the root `checkpoint*.md` files 
 | A3 | [`development.md`](development.md) | Repo layout, composition model, `build.py` commands |
 | A5 | [`toolchain.md`](toolchain.md) | `build.py` commands, `toolchain/` modules, `yaml/` layout, `contract/` |
 | A6 | [`troubleshooting.md`](troubleshooting.md) | Symptom, cause, check |
+| A7 | [`console_reference.md`](console_reference.md) | What the console prints, in order, and what each box and marker means |
+| A8 | [`resource_budget.md`](resource_budget.md) | Flash, DRAM, IRAM, heap and stack, measured |
 | A4 | [`indepth/architecture_overview.md`](indepth/architecture_overview.md) | Mediator design, boot and loop order, domain map, eleven invariants |
 
 ### Part B: Module Specifications (`docs/indepth/`, one per domain, same template)
@@ -147,17 +149,16 @@ How completely each area of the repository is documented, and what to write next
 | Fault-injection profiles | B3 §5, D8 | Partial: the profiles are listed; there is no per-profile expected-outcome table in the specs |
 | Toolchain internals (`toolchain/`, `yaml/`, `contract/`) | [`toolchain.md`](toolchain.md), `build_guards.md`, `development.md` | Reference written 2026-12-11; per-module behaviour still read from the code |
 | Release tooling (`openhvac-production`, `openhvac_production/`: release, sync_ha, git_sync, github_client, binary_splicer, sniffer, bench drivers) | D4-D8 | Partial: workflows documented, per-tool contracts are not |
-| Console output reference (boot banner layout, health block fields, `[OPENHVAC:...]` markers) | B6 (mechanics only) | **Gap:** no field-by-field reference; the banner is read from code |
+| Console output reference | [`console_reference.md`](console_reference.md), B6 §3.5 | Written 2026-12-11 from a bench capture |
 | Security model (OTA lock, keyed diagnostic port, hotspot, identity) | B9, chapter 5, B1, `device_authenticity_v2.md` | **Complete** as of 2026-12-11 (TCP 8888 is Noise-encrypted once the unit has a key) |
-| Consolidated resource budget (flash, DRAM, IRAM, stack per task, per-module RAM) | §4 of each spec, audit baseline | **Gap:** no single table to review against before adding features |
+| Consolidated resource budget (flash, DRAM, IRAM, stack) | [`resource_budget.md`](resource_budget.md) | Written 2026-12-11 (per-module RAM still in each spec's §4) |
 | `ha-linkerlabs` integration (separate repository) | C2 (firmware side only) | Out of repo: link the integration's own docs here |
 | RP2040 test jig firmware (separate repository) | mentioned in B5 and D5 | Out of repo |
 | Per-brand wiring and quirks | D2, brand YAML comments | Partial: no per-brand page; protocol defaults are in the UART sandbox spec §3.4 |
 | Troubleshooting guide (symptom → cause → check) | [`troubleshooting.md`](troubleshooting.md) | Started 2026-12-11 (11 symptoms); grows with field reports |
 | Glossary | §6 below | Started here |
 
-Recommended next documents, in order of value: **console output reference**, **resource budget** (both listed at the end of
-[`troubleshooting.md`](troubleshooting.md)), then the per-module toolchain spec.
+Recommended next documents: the per-module toolchain spec, and a per-module RAM table.
 
 ---
 
