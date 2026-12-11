@@ -138,7 +138,8 @@ void OpenHVACCore::loop() {
   this->power_monitor_.loop(now);
   bool is_safe = this->is_hardware_safe();
   bool is_wifi = this->is_wifi_connected();
-  this->lifecycle_.loop(now, is_safe, is_wifi);
+  this->loop_profile_.tick(now, now - this->lifecycle_.get_boot_time());
+  this->lifecycle_.loop(now, is_safe, is_wifi, this->loop_profile_.max_duration_ms);
 
   // 2. Wi-Fi Association & Post-RF Rail Voltage Sampling (One-shot)
   this->handle_wifi_association(now);
@@ -388,11 +389,11 @@ void OpenHVACCore::tick_health_telemetry(uint32_t now) {
   const PlatformSnapshot snap = this->snapshot();
   SystemHealthTelemetry health{};
   this->health_.commit_windows(health);
-  health.loop = this->lifecycle_.commit_loop_window();
+  health.loop = this->loop_profile_.windowed.commit_window();
   health.rail = this->power_monitor_.commit_voltage_window();
   health.lifetime_min_heap = snap.health.min_free_heap;
   health.task_stack_free = snap.health.task_stack_free;
-  health.lifetime_max_loop = snap.lifecycle.max_loop_ms;
+  health.lifetime_max_loop = this->loop_profile_.max_duration_ms;
   health.voltage_dip_mv = snap.power.max_dip_mv;
   health.core_temp_c = snap.health.core_temp_c;
   health.uptime_sec = now / 1000;

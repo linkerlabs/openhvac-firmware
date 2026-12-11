@@ -54,10 +54,9 @@ classDiagram
     class SystemLifecycle {
         -LifecycleState state_
         -OtaBootState ota_state_
-        -LoopProfile loop_profile_
         +setup(led, mode) RadioMode
         +init()
-        +loop(now, hw_safe, wifi)
+        +loop(now, hw_safe, wifi, max_loop_ms)
         +poll_runtime(...)
         +is_safe_recovery() bool
         +is_ota_trial() bool

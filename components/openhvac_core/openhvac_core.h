@@ -16,6 +16,7 @@
 #include "modules/hardware/status_led_manager.h"
 #include "modules/platform_snapshot.h"
 #include "modules/utils/health_pacer.h"
+#include "modules/utils/loop_profile.h"
 #include "modules/utils/system_health.h"
 #include "modules/lifecycle/boot_reporter.h"
 #include "modules/setup/setup_state.h"
@@ -122,6 +123,7 @@ class OpenHVACCore : public Component {
   OtaSlotManager ota_manager_;
   HardwareIdentity identity_{};
   SystemLifecycle lifecycle_{};
+  LoopProfile loop_profile_{};  // main loop pacing, fed to the lifecycle as boot evidence and to telemetry
   EventDispatcher event_dispatcher_{};
   StatusLedManager status_led_{};
   SystemHealthSampler health_{};

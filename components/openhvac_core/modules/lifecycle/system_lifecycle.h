@@ -10,7 +10,6 @@
 #include <esp_system.h>
 #include "../../openhvac_config.h"
 #include "../events/openhvac_events.h"
-#include "../utils/metric_recorder.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -64,26 +63,6 @@ inline bool is_unstable_reset(esp_reset_reason_t reason) {
   }
 }
 
-struct LoopProfile {
-  uint32_t last_iteration_ms{0};
-  uint32_t last_duration_ms{0};
-  uint32_t max_duration_ms{0};
-  WindowedMetric<uint32_t> windowed{};
-
-  void tick(uint32_t now) {
-    if (this->last_iteration_ms > 0) {
-      this->last_duration_ms = now - this->last_iteration_ms;
-      if (this->last_duration_ms > this->max_duration_ms) {
-        this->max_duration_ms = this->last_duration_ms;
-      }
-      this->windowed.record(this->last_duration_ms);
-    }
-    this->last_iteration_ms = now;
-  }
-
-  void reset_max() { this->max_duration_ms = 0; }
-};
-
 // Pure FSM Evaluation Functions (Functional Core)
 const char *lifecycle_state_to_string(LifecycleState state);
 const char *reset_reason_str(uint8_t reason_code);
@@ -112,12 +91,13 @@ class SystemLifecycle {
   void init(uint32_t current_token = get_running_firmware_token(), bool image_is_new = true);
 
   // Cooperative main loop tick: profiles loop execution and qualifies boot slot stability (> 30s)
-  void loop(uint32_t now, bool is_hardware_safe = true, bool is_wifi_connected = true);
+  // max_loop_ms: peak main-loop pass since boot settled (the core's LoopProfile), evidence for the starvation gate.
+  void loop(uint32_t now, bool is_hardware_safe = true, bool is_wifi_connected = true, uint32_t max_loop_ms = 0);
 
   // Status & Telemetry accessors
   LifecycleState get_state() const { return this->state_; }
   const char *get_state_name() const;
-  void poll_runtime(uint32_t uptime_ms, bool is_hardware_safe = true, bool is_wifi_connected = true);
+  void poll_runtime(uint32_t uptime_ms, bool is_hardware_safe = true, bool is_wifi_connected = true, uint32_t max_loop_ms = 0);
   const char *get_reset_reason() const { return this->reset_info_.description; }
   uint8_t get_reset_reason_code() const { return this->reset_info_.raw_code(); }
   esp_reset_reason_t get_esp_reset_reason() const { return this->reset_info_.reason; }
@@ -142,12 +122,6 @@ class SystemLifecycle {
 
   // Execution timings & profiling
   uint32_t get_boot_time() const { return this->boot_time_; }
-  const LoopProfile &get_loop_profile() const { return this->loop_profile_; }
-  uint32_t get_loop_time_ms() const { return this->loop_profile_.last_duration_ms; }
-  uint32_t get_max_loop_time_ms() const { return this->loop_profile_.max_duration_ms; }
-  MetricSnapshot<uint32_t> commit_loop_window() { return this->loop_profile_.windowed.commit_window(); }
-  const MetricSnapshot<uint32_t> &get_loop_stats() const { return this->loop_profile_.windowed.published(); }
-  void reset_max_loop_time() { this->loop_profile_.reset_max(); }
 
   // Radio & Recovery Modes
   RadioMode get_radio_mode() const { return this->radio_mode_; }
@@ -208,8 +182,6 @@ class SystemLifecycle {
   std::string failed_ver_{""};
   std::string rollback_reason_{"bootloop_detected"};
   uint32_t rollback_count_{0};
-  LoopProfile loop_profile_{};
-  bool loop_settled_{false};
   bool probation_checkpoint_logged_{false};
   uint32_t last_probation_eval_ms_{0};
   const char *seal_reason_{""};

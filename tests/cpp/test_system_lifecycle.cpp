@@ -1,6 +1,7 @@
 #include "framework/test_framework.h"
 #include "test_helpers.h"
 #include "modules/lifecycle/system_lifecycle.h"
+#include "modules/utils/loop_profile.h"
 #include "modules/lifecycle/ota_slot_manager.h"
 #include "modules/lifecycle/system_rtc_store.h"
 #include "esphome/core/hal.h"
@@ -18,7 +19,7 @@ TEST_CASE(system_lifecycle_state_name_mapping) {
   CHECK_EQ(std::string(lifecycle_state_to_string(static_cast<LifecycleState>(99))), "Unknown");
 }
 
-TEST_CASE(system_lifecycle_loop_profiling_and_peak_tracking) {
+TEST_CASE(loop_profile_peak_tracking) {
   LoopProfile prof{};
   CHECK_EQ(prof.last_iteration_ms, 0u);
   CHECK_EQ(prof.last_duration_ms, 0u);
@@ -169,23 +170,23 @@ TEST_CASE(system_lifecycle_loop_tick_integration) {
   // Tick loop with hardware fault
   sys.loop(120, false);
   CHECK_EQ(sys.get_state(), LifecycleState::DEGRADED_OPERATION);
+}
 
-  // Loop profiling accurately tracked the 20ms delta
-  CHECK_EQ(sys.get_loop_time_ms(), 20u);
+TEST_CASE(loop_profile_windowed_stats) {
+  LoopProfile prof{};
+  prof.tick(100);
+  prof.tick(120);  // 20 ms
+  prof.tick(150);  // 30 ms
+  CHECK_EQ(prof.last_duration_ms, 30u);
 
-  // Tick loop at t=150ms (delta 30ms)
-  sys.loop(150, true);
-  CHECK_EQ(sys.get_loop_time_ms(), 30u);
-
-  // Verify encapsulated statistical window commit & stats
-  auto snap = sys.commit_loop_window();
+  auto snap = prof.windowed.commit_window();
   CHECK_EQ(snap.count, 2u);
   CHECK_EQ(snap.min, 20u);
   CHECK_EQ(snap.max, 30u);
   CHECK_EQ(snap.avg, 25u);
   CHECK_EQ(snap.last, 30u);
 
-  const auto &stats = sys.get_loop_stats();
+  const auto &stats = prof.windowed.published();
   CHECK_EQ(stats.count, 2u);
   CHECK_EQ(stats.avg, 25u);
 }
@@ -515,4 +516,17 @@ TEST_CASE(failsafe_rearm_without_a_count_changes_nothing) {
   b.init();
   SystemLifecycle::rearm_hvac_library();
   CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
+}
+
+TEST_CASE(loop_profile_forgets_the_setup_burst_once) {
+  LoopProfile prof{};
+  prof.tick(100, 100);
+  prof.tick(1000, 1000);  // a slow pass during setup
+  CHECK_EQ(prof.max_duration_ms, 900u);
+  prof.tick(1020, esphome::openhvac_core::ota_constants::LOOP_SETTLE_MS);  // settles: peak restarts
+  CHECK_EQ(prof.max_duration_ms, 0u);
+  prof.tick(1100, esphome::openhvac_core::ota_constants::LOOP_SETTLE_MS + 80);
+  CHECK_EQ(prof.max_duration_ms, 80u);
+  prof.tick(1110, esphome::openhvac_core::ota_constants::LOOP_SETTLE_MS + 90);  // no second reset
+  CHECK_EQ(prof.max_duration_ms, 80u);
 }

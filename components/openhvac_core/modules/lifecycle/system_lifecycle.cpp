@@ -99,7 +99,6 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
   this->ota_state_ = {};
   this->wifi_boot_ = {};
   this->rollback_count_ = 0;
-  this->loop_settled_ = false;
   this->state_ = LifecycleState::BOOT_INIT;
   this->probation_checkpoint_logged_ = false;
   this->last_probation_eval_ms_ = 0;
@@ -183,18 +182,9 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
   }
 }
 
-void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe, bool is_wifi_connected) {
-  // 0. Loop execution duration profiling & high-water mark
-  this->loop_profile_.tick(now);
-
-  // Clear setup burst jitter after settlement threshold (e.g. 5000ms)
-  if (!this->loop_settled_ && (now - this->boot_time_ >= ota_constants::LOOP_SETTLE_MS)) {
-    this->loop_profile_.reset_max();
-    this->loop_settled_ = true;
-  }
-
+void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe, bool is_wifi_connected, uint32_t max_loop_ms) {
   // 1. 30-Second Stability Rollback Qualification (only for active OTA trials)
-  poll_runtime(now - this->boot_time_, is_hardware_safe, is_wifi_connected);
+  poll_runtime(now - this->boot_time_, is_hardware_safe, is_wifi_connected, max_loop_ms);
 
   // 2. Update formal Lifecycle State via pure FSM evaluator
   this->state_ = evaluate_lifecycle_state(this->state_, this->ota_state_, is_hardware_safe);
@@ -210,12 +200,12 @@ OtaRollbackEvent SystemLifecycle::get_rollback_event(const char *running_slot) c
   return evt;
 }
 
-void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bool is_wifi_connected) {
+void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bool is_wifi_connected, uint32_t max_loop_ms) {
   RtcStateStore::record_live_uptime(uptime_ms / 1000);
   this->wifi_connected_last_ = is_wifi_connected;
 
   auto gather_metrics = [&]() {
-    return BootQualifier::gather_metrics(uptime_ms, this->loop_profile_.max_duration_ms, is_wifi_connected,
+    return BootQualifier::gather_metrics(uptime_ms, max_loop_ms, is_wifi_connected,
                                          this->wifi_boot_.assoc_ms);
   };
 
@@ -384,8 +374,6 @@ LifecycleSnapshot SystemLifecycle::snapshot() const {
     s.wifi_own_ssid_seen = ev.own_ssid_seen;
     s.wifi_last_reason = ev.last_reason;
   }
-  s.loop_ms = this->get_loop_time_ms();
-  s.max_loop_ms = this->get_max_loop_time_ms();
   return s;
 }
 

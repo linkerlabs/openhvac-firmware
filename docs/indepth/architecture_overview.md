@@ -99,7 +99,7 @@ sequenceDiagram
 
 1. `FaultInjector::on_loop_tick` (bench builds only).
 2. `PowerMonitor::loop()` and the hardware-safe predicate (`!power_fault`; board identity is not a hardware fault).
-3. `SystemLifecycle::loop()`: loop profiling, probation qualification, state evaluation.
+3. `LoopProfile::tick()` (core-owned, `modules/utils/loop_profile.h`) then `SystemLifecycle::loop()`: probation qualification (the loop peak is passed in as evidence), state evaluation.
 4. `handle_wifi_association()`: on first Wi-Fi connection record association time, take the post-RF voltage sample,
    start the diagnostic TCP server (port 8888), print the Wi-Fi marker.
 5. Unless in Safe Recovery: `BusMonitor::loop()` then `DiagServer::loop()`.
