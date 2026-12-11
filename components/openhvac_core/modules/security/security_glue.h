@@ -1,7 +1,6 @@
 #pragma once
 
-// The ESPHome side of the two security rules. The decisions are pure and host tested (ota_lock.h, parse_ap_password() in
-// modules/hardware/factory_data.h); these calls reach into the API server, the OTA server and the Wi-Fi component.
+// The ESPHome side of the OTA lock rule. The decision is pure and host tested (ota_lock.h); this call reaches into the API server and the OTA server. The setup hotspot (name, password) is modules/setup/setup_hotspot.h.
 
 #include "ota_lock.h"
 
@@ -9,13 +8,6 @@ namespace esphome {
 class ESPHomeOTAComponent;
 
 namespace openhvac_core {
-
-// Gives the setup hotspot the per-device WPA2 password of factory_data; without a valid block it stays open. Call in setup()
-// before the Wi-Fi component is set up.
-void apply_setup_ap_password();
-
-// Puts the board's MAC suffix into the setup hotspot name (setup_ap_name.h). Call in setup() before the Wi-Fi component is set up.
-void apply_setup_ap_name();
 
 // Applies the OTA lock policy (ota_lock.h) to the native OTA component.
 class OtaLockGuard {

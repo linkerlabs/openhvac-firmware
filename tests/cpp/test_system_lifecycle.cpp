@@ -311,15 +311,12 @@ TEST_CASE(test_option_2_safe_baseline_recovery_on_stable_crashloop) {
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 3u);
 
     // Safe Recovery does not clear itself, however long it runs with Wi-Fi: the HVAC library is disabled there and only a new
-    // image, a requested restart or a power cycle ends it. No safe_recovery_cleared event is sent.
-    bool cleared_event = false;
-    boot3.set_recovery_cleared_callback([&](const char *, uint32_t) { cleared_event = true; });
+    // image, a requested restart or a power cycle ends it (nothing sends safe_recovery_cleared any more).
     boot3.poll_runtime(30000, true, true);
     boot3.poll_runtime(ota_constants::UNSTABLE_CLEAR_MS + 1000, true, true);
     boot3.poll_runtime(3600000, true, true);
     CHECK_EQ(boot3.get_state(), LifecycleState::SAFE_RECOVERY);
     CHECK(boot3.is_safe_recovery());
-    CHECK_FALSE(cleared_event);
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 3u);
   }
   test::reset_simulated_reset_reason();

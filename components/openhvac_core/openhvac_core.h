@@ -21,6 +21,7 @@
 #include "modules/setup/setup_state.h"
 #include "modules/commands/core_commands.h"
 #include "modules/security/security_glue.h"
+#include "modules/setup/setup_hotspot.h"
 #include "modules/security/diag_noise_security.h"
 
 #include "openhvac_build_info.h"

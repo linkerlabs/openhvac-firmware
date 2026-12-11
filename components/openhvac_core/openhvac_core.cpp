@@ -264,15 +264,6 @@ void OpenHVACCore::wire_subsystems() {
     this->reporter_.on_image_committed();
   });
 
-  // Stack: runs from SystemLifecycle::loop on the loop task; the dispatch may flush every pending latch (the payload is the
-  // dispatcher's member), then one 224-byte token buffer.
-  this->lifecycle_.set_recovery_cleared_callback([this](const char *slot, uint32_t uptime_s) {
-    const SafeRecoveryClearedEvent cleared{slot, uptime_s};
-    this->event_dispatcher_.dispatch_safe_recovery_cleared(cleared);
-    char line[lifecycle_tokens::TOKEN_BUF_LEN];
-    this->emit_token(line, lifecycle_tokens::format_recovery_cleared(line, sizeof(line), cleared, millis()));
-  });
-
   // The bus state machine is the single source of `bus_status_changed` (one event per verdict / AC link change).
   this->bus_monitor_.set_status_callback([this](const BusStatusEvent &e) {
     this->event_dispatcher_.dispatch_bus_status(e);

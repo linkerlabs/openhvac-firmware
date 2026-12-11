@@ -542,7 +542,6 @@ using BusStatusCallback          = std::function<void(const BusStatusEvent &even
 using HvacOnlineCallback         = std::function<void(const HvacOnlineEvent &event)>;
 using WifiConnectedCallback      = std::function<void(const WifiConnectedEvent &event)>;
 using StabilityQualifiedCallback = std::function<void(const StabilityQualifiedEvent &event)>;
-using SafeRecoveryClearedCallback = std::function<void(const char *slot, uint32_t uptime_s)>;
 
 // Low-overhead C function pointer delegates (for zero-heap contexts / ISR / HAL)
 using BusFrameCallbackFn         = void (*)(const BusFrameEvent &event, void *context);

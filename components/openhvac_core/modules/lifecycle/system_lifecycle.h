@@ -127,7 +127,6 @@ class SystemLifecycle {
   const WifiBootMetrics &get_wifi_boot_metrics() const { return this->wifi_boot_; }
   void record_wifi_connected(uint16_t assoc_ms, int8_t rssi);
   void set_stability_callback(StabilityQualifiedCallback cb) { this->stability_callback_ = std::move(cb); }
-  void set_recovery_cleared_callback(SafeRecoveryClearedCallback cb) { this->recovery_cleared_callback_ = std::move(cb); }
   // Called once per trial when PROBATION_MS passed without a commit (the Wi-Fi gate keeps waiting).
   void set_trial_extended_callback(std::function<void(const TrialExtendedEvent &)> cb) {
     this->trial_extended_callback_ = std::move(cb);
@@ -219,7 +218,6 @@ class SystemLifecycle {
   bool wifi_connected_last_{false};
   RadioMode radio_mode_{RadioMode::NORMAL_WIFI};
   StabilityQualifiedCallback stability_callback_{nullptr};
-  SafeRecoveryClearedCallback recovery_cleared_callback_{nullptr};
 };
 
 }  // namespace openhvac_core

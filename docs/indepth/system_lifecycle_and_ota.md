@@ -223,6 +223,18 @@ The otadata state "running VALID, other slot INVALID/ABORTED" is persistent (it 
 OTA), so it is accepted only when the RTC alert is pending **or** the firmware history says the running image is new
 (`accept_rollback_signal()`); without that gate every later boot re-reported the rollback (finding F-33, fixed).
 
+**Safe Recovery at a glance (single source; the paragraphs below give the detail):**
+
+| | |
+| :--- | :--- |
+| Enters when | 3 crash-class resets (panic, INT_WDT, TASK_WDT, WDT, CPU lockup, unknown) on a committed image, each counted by `RtcStateStore`; the count is forgiven only after 5 minutes of running with Wi-Fi proof (`UNSTABLE_CLEAR_MS`) |
+| Who acts | `SystemLifecycle` decides (`is_safe_recovery()`); `OpenHVACCore::setup()` acts: marks the HVAC component failed, skips the bus monitor and the diagnostic server, forces Wi-Fi on |
+| Disabled | the HVAC library (no `setup`, `loop`, `update`, timers; a Home Assistant command still reaches its `control()`, which only queues) |
+| Still working | Wi-Fi, the setup hotspot, the native OTA port (a fixed image can be pushed), events to Home Assistant |
+| Leaves by | a requested restart (`SystemLifecycle::rearm_hvac_library()`), a power cycle (RTC is lost), or a new image (OTA or serial flash). Never by itself |
+| Reported as | `safe_recovery_entered` (with `hvac_disabled: true`), console `[OPENHVAC:RECOVERY]`. `safe_recovery_cleared` is legacy: the type and its latch remain for older units and Home Assistant, nothing emits it |
+| Board evidence | `checkpoint_safe.md` (early, late, timer hang, restart, OTA rescue, power cycle) |
+
 **D. Crash loop on a committed image**: 3 or more unstable reboots with no trial. Only crash-class resets count
 (`is_unstable_reset(reason)`: `ESP_RST_PANIC`, `INT_WDT`, `TASK_WDT`, `WDT`, `CPU_LOCKUP`, and `UNKNOWN` so a crash that left no
 reason cannot hide a boot loop). Planned reboots (`ESP_RST_SW`: OTA reboot, HA restart button, `App.safe_reboot()`, slot swap),
