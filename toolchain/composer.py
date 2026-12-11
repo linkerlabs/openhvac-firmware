@@ -73,6 +73,9 @@ def compose_target(
     version_str = version
     fault_val = fault_type if fault_type else "none"
 
+    # A hvac_* fault profile replaces the brand climate with the test-only fault climate (yaml/fault/hvac_fault.yaml).
+    fault_package = "  fault: !include ../../yaml/fault/hvac_fault.yaml"+chr(10) if fault_val.startswith("hvac_") else ""
+
     # Composed YAML content
     # Note: Relative !include paths reference from .build/configs/ back to yaml/
     content = f"""# ==============================================================================
@@ -93,7 +96,7 @@ packages:
   services: !include ../../yaml/services/common.yaml
   core: !include ../../yaml/services/core.yaml
   brand: !include ../../yaml/{category}/{brand}.yaml
-"""
+{fault_package}"""
 
     with open(composed_file, "w", encoding="utf-8") as f:
         f.write(content)

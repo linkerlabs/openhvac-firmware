@@ -1,0 +1,16 @@
+# ==============================================================================
+# TEST ONLY. Included by the composer for fault profiles named hvac_*.
+# Replaces the brand's climate (id hvac_unit) with the fault climate; the mode is the fault profile name.
+# ==============================================================================
+external_components:
+  - source:
+      type: local
+      path: ../../components
+    components: [ openhvac_fault_climate ]
+
+climate:
+  - id: !remove hvac_unit
+  - platform: openhvac_fault_climate
+    id: hvac_unit
+    name: "${friendly_name}"
+    fault_mode: "${fault_injection}"
