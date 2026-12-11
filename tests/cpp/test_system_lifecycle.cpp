@@ -310,12 +310,51 @@ TEST_CASE(test_option_2_safe_baseline_recovery_on_stable_crashloop) {
     CHECK_FALSE(boot3.is_ota_rolled_back());
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 3u);
 
-    // Survives past 30s with Wi-Fi: clears SAFE_RECOVERY back to COMMITTED_STABLE
+    // Safe Recovery does not clear itself, however long it runs with Wi-Fi: the HVAC library is disabled there and only a new
+    // image, a requested restart or a power cycle ends it. No safe_recovery_cleared event is sent.
+    bool cleared_event = false;
+    boot3.set_recovery_cleared_callback([&](const char *, uint32_t) { cleared_event = true; });
     boot3.poll_runtime(30000, true, true);
-    CHECK_EQ(boot3.get_state(), LifecycleState::COMMITTED_STABLE);
-    CHECK_FALSE(boot3.is_safe_recovery());
-    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
+    boot3.poll_runtime(ota_constants::UNSTABLE_CLEAR_MS + 1000, true, true);
+    boot3.poll_runtime(3600000, true, true);
+    CHECK_EQ(boot3.get_state(), LifecycleState::SAFE_RECOVERY);
+    CHECK(boot3.is_safe_recovery());
+    CHECK_FALSE(cleared_event);
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 3u);
   }
+  test::reset_simulated_reset_reason();
+}
+
+TEST_CASE(failsafe_unstable_count_survives_a_hang_later_than_30_seconds) {
+  test::reset_test_rtc();
+  test::set_simulated_reset_reason(ESP_RST_TASK_WDT);
+  // Two earlier crash-class resets, then a boot that runs 30 s to 5 min with Wi-Fi and hangs again: the count must not be forgiven.
+  { SystemLifecycle b; b.init(); }
+  SystemLifecycle b2;
+  b2.init();
+  CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 2u);
+  b2.poll_runtime(30000, true, true);
+  b2.poll_runtime(180000, true, true);
+  b2.poll_runtime(ota_constants::UNSTABLE_CLEAR_MS - 1, true, true);
+  CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 2u);
+  // The next crash-class reset is the third: Safe Recovery.
+  SystemLifecycle b3;
+  b3.init();
+  CHECK(b3.is_safe_recovery());
+  test::reset_simulated_reset_reason();
+}
+
+TEST_CASE(failsafe_unstable_count_is_forgiven_after_five_minutes_with_wifi) {
+  test::reset_test_rtc();
+  test::set_simulated_reset_reason(ESP_RST_TASK_WDT);
+  { SystemLifecycle b; b.init(); }
+  SystemLifecycle b2;
+  b2.init();
+  CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 2u);
+  b2.poll_runtime(ota_constants::UNSTABLE_CLEAR_MS, true, false);  // no Wi-Fi proof yet (assoc_ms is 0 on the host)
+  CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 2u);
+  b2.poll_runtime(ota_constants::UNSTABLE_CLEAR_MS, true, true);
+  CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
   test::reset_simulated_reset_reason();
 }
 
@@ -445,4 +484,38 @@ TEST_CASE(system_lifecycle_rollback_event_defaults_and_fields) {
   CHECK_EQ(std::string(evt.reverted_slot), "ota_0");
   CHECK_EQ(std::string(evt.reason), "bootloop_detected");
   CHECK_EQ(evt.rollback_count, 0u);
+}
+
+TEST_CASE(failsafe_a_requested_restart_rearms_the_hvac_library) {
+  test::reset_test_rtc();
+  test::set_simulated_reset_reason(ESP_RST_TASK_WDT);
+  { SystemLifecycle b; b.init(); }
+  { SystemLifecycle b; b.init(); }
+  SystemLifecycle recovery;
+  recovery.init();
+  CHECK(recovery.is_safe_recovery());
+  // Someone restarts the unit from Home Assistant: the next boot of the same image is not a recovery boot
+  SystemLifecycle::rearm_hvac_library();
+  CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
+  test::set_simulated_reset_reason(ESP_RST_SW);  // a requested restart reads as a software reset, which is not crash-class
+  SystemLifecycle next;
+  next.init();
+  CHECK_FALSE(next.is_safe_recovery());
+  CHECK_EQ(next.get_state(), LifecycleState::COMMITTED_STABLE);
+  // Three more crash-class resets bring it back: the library gets its three attempts again
+  test::set_simulated_reset_reason(ESP_RST_TASK_WDT);
+  { SystemLifecycle b; b.init(); }
+  { SystemLifecycle b; b.init(); }
+  SystemLifecycle again;
+  again.init();
+  CHECK(again.is_safe_recovery());
+  test::reset_simulated_reset_reason();
+}
+
+TEST_CASE(failsafe_rearm_without_a_count_changes_nothing) {
+  test::reset_test_rtc();
+  SystemLifecycle b;
+  b.init();
+  SystemLifecycle::rearm_hvac_library();
+  CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
 }

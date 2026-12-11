@@ -178,6 +178,7 @@ async def to_code(config):
     if CONF_CLIMATE_ID in config:
         climate_comp = await cg.get_variable(config[CONF_CLIMATE_ID])
         cg.add(var.telemetry().set_climate(climate_comp))
+        cg.add(var.set_hvac_component(climate_comp))
 
     cg.add_define("OPENHVAC_BRAND", config[CONF_BRAND])
     cg.add_define("OPENHVAC_FIRMWARE_VERSION", config[CONF_FIRMWARE_VERSION])

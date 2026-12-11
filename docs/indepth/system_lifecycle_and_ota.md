@@ -134,7 +134,7 @@ stateDiagram-v2
     TRIAL_QUALIFYING --> TRIAL_QUALIFYING : Wi-Fi gate has no evidence at 300 s (waits; a reset rolls back)
     COMMITTED_STABLE --> DEGRADED_OPERATION : hardware not safe
     DEGRADED_OPERATION --> COMMITTED_STABLE : hardware safe again
-    SAFE_RECOVERY --> COMMITTED_STABLE : 30 s stable runtime with Wi-Fi proof
+    SAFE_RECOVERY --> COMMITTED_STABLE : a requested restart, a power cycle or a new image (never by itself)
     ROLLBACK_TRIGGERED --> [*] : terminal (bootloader reboots into the previous slot)
 ```
 
@@ -228,11 +228,9 @@ OTA), so it is accepted only when the RTC alert is pending **or** the firmware h
 reason cannot hide a boot loop). Planned reboots (`ESP_RST_SW`: OTA reboot, HA restart button, `App.safe_reboot()`, slot swap),
 power-on, external reset, deep sleep and the electrical causes (brownout, power glitch) never count, so a healthy device
 cannot be pushed into Safe Recovery by restarts (WP-OTA-2). The counter is cleared at the probation commit, at an OTA start,
-and after 30 s of stable runtime with Wi-Fi proof (this last clear also leaves `SAFE_RECOVERY`); semantics unchanged. State becomes `SAFE_RECOVERY`:
+and after 5 minutes of stable runtime with Wi-Fi proof (`UNSTABLE_CLEAR_MS`; 300 s, not 30 s, so a library that hangs 3 minutes after boot still accumulates; never cleared this way while in `SAFE_RECOVERY`). A requested restart (`on_safe_shutdown`, `on_shutdown`, factory-reset restart) also clears it (`SystemLifecycle::rearm_hvac_library()`); a slot swap or probation rollback does not. State becomes `SAFE_RECOVERY`:
 `OpenHVACCore` skips the bus monitor and diagnostic server, Wi-Fi is forced on (`RECOVERY_OVERRIDE`), and the OTA
-path stays open so a fixed image can be pushed. After 30 s of stable runtime with Wi-Fi proof the counter resets and the
-state returns to `COMMITTED_STABLE` (`safe_recovery_cleared` event, latched until Home Assistant received it and never sent
-before a pending `safe_recovery_entered`).
+path stays open so a fixed image can be pushed. **The HVAC library is disabled** (`OpenHVACCore::setup()` calls `mark_failed()` on the climate component, so ESPHome skips its `setup`, `loop`, `update` and timers; HA commands still reach its `control()`, which only queues). Recovery no longer clears itself: it ends with a requested restart (re-arms the library), a power cycle (RTC lost) or a new image (OTA or serial flash). The `safe_recovery_cleared` event is no longer sent (the callback API remains, never fired). `safe_recovery_entered` carries `hvac_disabled: true`. Board results: `checkpoint_safe.md`.
 
 **E. Manual swap (`rollback_boot_slot` service)**: `OpenHVACCore::request_slot_swap()` first asks
 `swap_refusal_reason()` (3.7). If allowed, `execute_safe_slot_swap()` arms the trial latch with the current slot as
@@ -725,7 +723,7 @@ defined per profile (trigger time, console, tokens, events, end state) in [`ota_
 Notes on the injector: `BOOT_PANIC` aborts at the end of `setup()` (after the history stamp and the boot tokens, so the rollback is
 reportable); `WIFI_BLACKOUT` also reports a scan that lists the own SSID, so the 300 s ceiling condemns the image instead of
 waiting on `no_evidence`; `SAFE_RECOVERY_LOOP` crashes 5 s into every boot after the first crash (the first run crashes after its
-commit), because the unstable counter is cleared at 30 s of stable runtime; the injector is disarmed in Safe Recovery.
+commit), because the unstable counter is cleared after 5 minutes of stable runtime; the injector is disarmed in Safe Recovery.
 
 ---
 

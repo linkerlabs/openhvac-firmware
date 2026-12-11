@@ -65,6 +65,13 @@ void OpenHVACCore::setup() {
   this->bind_boot_reporter();
   this->reporter_.load_firmware_history();  // first: the lifecycle needs the verdict to dedupe a rollback
   this->bootstrap_hardware();
+  // Safe Recovery: the HVAC library is the suspect, so it does not run. Our setup priority (HARDWARE) is above every library's, so
+  // ESPHome has not set it up yet and, from now on, skips its setup, loop, poller and timers. Home Assistant commands can still
+  // reach its control(); the fault tests check that this is harmless.
+  if (this->lifecycle_.is_safe_recovery() && this->hvac_component_ != nullptr) {
+    this->hvac_component_->mark_failed();
+    ESP_LOGW(TAG, "Safe Recovery: the HVAC library is disabled (marked failed); restart, power cycle or a new image re-arms it");
+  }
   apply_setup_ap_password();  // before Wi-Fi setup (priority WIFI), which may start the hotspot at once
   this->setup_state_.setup();  // the one read of the advisory onboarding flag (NVS ohv_setup/done), cached in RAM
   this->wire_subsystems();
@@ -107,10 +114,12 @@ void OpenHVACCore::setup() {
 // Both only record the cause (one RTC write, first note wins: safe_reboot runs on_safe_shutdown before on_shutdown) and flush.
 void OpenHVACCore::on_safe_shutdown() {
   restart_diag::note_requested(restart_diag::Cause::SAFE_REBOOT);
+  SystemLifecycle::rearm_hvac_library();
   console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS);
 }
 void OpenHVACCore::on_shutdown() {
   restart_diag::note_requested(restart_diag::Cause::REBOOT);
+  SystemLifecycle::rearm_hvac_library();
   console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS);
 }
 
@@ -317,6 +326,7 @@ void OpenHVACCore::wire_subsystems() {
   ports.schedule_restart = [this]() {
     this->set_timeout("ohv_factory_reset", 1000, []() {
       restart_diag::note_requested(restart_diag::Cause::FACTORY_RESET);
+      SystemLifecycle::rearm_hvac_library();
       console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS);
       esp_restart();
     });

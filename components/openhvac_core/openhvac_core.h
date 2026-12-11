@@ -50,6 +50,9 @@ class OpenHVACCore : public Component {
   const BusMonitor &bus() const { return this->bus_monitor_; }
   DiagServer &diag() { return this->diag_server_; }
   const DiagServer &diag() const { return this->diag_server_; }
+  // The HVAC library's component (the climate), set from the YAML climate_id. In Safe Recovery setup() marks it failed, so ESPHome
+  // skips its setup, loop, poller and timers; it stays disabled until a new image, a requested restart or a power cycle.
+  void set_hvac_component(Component *component) { this->hvac_component_ = component; }
   TelemetryStreamer &telemetry() { return this->telemetry_; }
   const TelemetryStreamer &telemetry() const { return this->telemetry_; }
   OtaSlotManager &ota() { return this->ota_manager_; }
@@ -114,6 +117,7 @@ class OpenHVACCore : public Component {
   DiagServer diag_server_;
   NoiseDiagSecurity diag_security_;  // modules/security/diag_noise_security.h
   TelemetryStreamer telemetry_;
+  Component *hvac_component_{nullptr};
   OtaSlotManager ota_manager_;
   HardwareIdentity identity_{};
   SystemLifecycle lifecycle_{};

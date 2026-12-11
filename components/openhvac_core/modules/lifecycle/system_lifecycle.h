@@ -157,6 +157,11 @@ class SystemLifecycle {
   static bool is_rtc_recovery_override();
   bool is_safe_recovery() const { return this->state_ == LifecycleState::SAFE_RECOVERY; }
 
+  // Called by the restart hooks for a restart someone asked for (HA button, API, factory reset), never for the firmware's own restarts
+  // (slot swap, probation rollback). Forgives the unstable-boot count, so the next boot of this image starts with the HVAC library
+  // enabled and earns its three attempts again; this is how a unit leaves Safe Recovery without a new image or a power cycle.
+  static void rearm_hvac_library();
+
   // OTA Trial & Rollback status (evaluated once at boot, cached in RAM)
   bool is_ota_trial() const { return this->ota_state_.is_trial; }
   bool is_ota_rolled_back() const { return this->ota_state_.is_rolled_back; }

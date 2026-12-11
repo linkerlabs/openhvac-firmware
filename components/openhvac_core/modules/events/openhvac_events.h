@@ -95,6 +95,7 @@ static constexpr const char *BOOT_COUNT        = "boot_count";
 static constexpr const char *UNSTABLE_BOOTS    = "unstable_boots";
 static constexpr const char *RESET_REASON      = "reset_reason";
 static constexpr const char *BUS_SUPPRESSED    = "bus_suppressed";
+static constexpr const char *HVAC_DISABLED     = "hvac_disabled";
 static constexpr const char *FROM_SLOT         = "from_slot";
 static constexpr const char *TARGET_SLOT       = "target_slot";
 static constexpr const char *TARGET_VERSION    = "target_version";
@@ -303,6 +304,7 @@ struct SafeRecoveryEnteredEvent {
   uint32_t    unstable_boots{3};
   FixedText<24> reset_reason{event_defaults::BOOTLOOP_DETECTED};
   bool        bus_suppressed{true};
+  bool        hvac_disabled{true};  // the HVAC library is not running (mark_failed in setup): the air conditioner is not controlled
 };
 
 /**
@@ -466,6 +468,7 @@ inline void populate_event_payload(const SafeRecoveryEnteredEvent &e, EventPaylo
   data.put(event_keys::UNSTABLE_BOOTS, e.unstable_boots);
   data.put(event_keys::RESET_REASON, (!e.reset_reason.empty()) ? e.reset_reason.c_str() : event_defaults::BOOTLOOP_DETECTED);
   data.put(event_keys::BUS_SUPPRESSED, e.bus_suppressed);
+  data.put(event_keys::HVAC_DISABLED, e.hvac_disabled);
 }
 
 inline void populate_event_payload(const SafeRecoveryClearedEvent &e, EventPayload &data) {

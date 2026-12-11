@@ -154,7 +154,7 @@ void BootReporter::dispatch_boot_verdicts() {
   SafeRecoveryEnteredEvent recovery;
   if (in_recovery) {
     recovery = SafeRecoveryEnteredEvent{slot, SystemLifecycle::get_unstable_reboot_count(),
-                                        this->ports_.lifecycle->get_reset_reason(), true};
+                                        this->ports_.lifecycle->get_reset_reason(), true, true};
     this->ports_.events->dispatch_safe_recovery_entered(recovery);
   }
 

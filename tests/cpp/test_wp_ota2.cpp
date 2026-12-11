@@ -93,10 +93,12 @@ TEST_CASE(test_planned_reboots_never_enter_safe_recovery) {
     boot.init(0x5EED0002u);
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 3u);
     CHECK(boot.is_safe_recovery());
-    // The counter is cleared as before once the image runs stable for 30 s with Wi-Fi
+    // Safe Recovery no longer clears itself (the HVAC library is disabled there); a requested restart forgives the count
     boot.poll_runtime(30000, true, true);
+    CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 3u);
+    CHECK(boot.is_safe_recovery());
+    SystemLifecycle::rearm_hvac_library();
     CHECK_EQ(SystemLifecycle::get_unstable_reboot_count(), 0u);
-    CHECK_FALSE(boot.is_safe_recovery());
   }
 
   // A planned reboot in the middle of a crash streak does not add to it (and does not erase it either)

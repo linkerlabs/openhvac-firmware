@@ -115,7 +115,7 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | `flash_stability_sealed` | latched | `slot`, `uptime_s`, `reason` (`probation_passed` \| `ota_started` \| `router_absent` \| `credentials_changed` \| `setup_ap_ok`), `[wifi_gate]` (live verdict) | `SystemLifecycle` stability callback (probation pass, Wi-Fi gate at 300 s, or OTA start during the trial) |
 | `ota_trial_started` | latched | `slot`, `version`, `probation_s`, `boot_count` | Boot verdicts |
 | `trial_extended` | latched, once per trial, dropped by the seal | `slot`, `reason` (`wifi_waiting`), `wifi_gate`, `ceiling_s` (300) | `SystemLifecycle::poll_runtime` when `PROBATION_MS` passed without a commit |
-| `safe_recovery_entered` | latched | `slot`, `unstable_boots`, `reset_reason`, `bus_suppressed` | Boot verdicts |
+| `safe_recovery_entered` | latched | `slot`, `unstable_boots`, `reset_reason`, `bus_suppressed`, `hvac_disabled` | Boot verdicts |
 | `profile_mismatch` | latched | `newest_known`, `detected` | Boot verdicts |
 | `safe_recovery_cleared` | latched, never before a pending `safe_recovery_entered` | `slot`, `uptime_s` (uptime when recovery ended, not when delivered) | Recovery cleared callback |
 | `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` (the OpenHVAC version of the target image, e.g. `0.1.0-alpha.6`; `unknown` when its descriptor cannot be read; not the ESPHome version) | `rollback_boot_slot` service |
@@ -169,7 +169,7 @@ flowchart TD
   (a later occurrence is latched again). A rollback additionally clears the RTC alert
   (via the injected `set_rollback_ack_callback`, wired to `RtcStateStore::acknowledge_alert()` in
   `OpenHVACCore::wire_subsystems()`) when delivered. A pending latch lives in RAM only and is lost on a reboot.
-- **`safe_recovery_cleared`** is latched because Safe Recovery ends by itself (30 s of uptime with Wi-Fi), often while Home Assistant
+- **`safe_recovery_cleared` is no longer sent (2026-12-11): Safe Recovery does not end by itself any more (restart, power cycle or a new image end it). The text below is the history.** It was latched because Safe Recovery ends by itself (30 s of uptime with Wi-Fi), often while Home Assistant
   is not connected. A pending `safe_recovery_entered` is not dropped: Home Assistant gets both, `entered` first. Tests: the
   `test_event_dispatcher_recovery_cleared_*` cases.
 - **`device_boot`** carries the change of this boot (`kind`, always present, `none` when nothing changed) and is sent on every connect with

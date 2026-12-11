@@ -148,6 +148,7 @@ TEST_CASE(test_event_dispatcher_safe_recovery_latching_and_cleared) {
   CHECK_EQ(captured_events[0].second.at("unstable_boots"), "3");
   CHECK_EQ(captured_events[0].second.at("reset_reason"), "Software Crash (Panic)");
   CHECK_EQ(captured_events[0].second.at("bus_suppressed"), "true");
+  CHECK_EQ(captured_events[0].second.at("hvac_disabled"), "true");  // the HVAC library is not running in Safe Recovery
 
   // 3. Device survives 30s in Safe Recovery with the client still connected: dispatches safe_recovery_cleared
   dispatcher.set_connection_predicate([]() { return true; });

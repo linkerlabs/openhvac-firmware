@@ -277,22 +277,23 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
     }
   }
 
-  // 2. Reset reboot failsafe counter once stable runtime threshold is achieved AND network proof-of-life confirmed
+  // 2. Forgive earlier crash-class resets only after UNSTABLE_CLEAR_MS (5 min) of running with Wi-Fi proven: a hang that comes later
+  // than the old 30 s still counts toward Safe Recovery. Never while in Safe Recovery: there the HVAC library is disabled
+  // (OpenHVACCore::setup) and the state ends only by a new image, a requested restart (restart_diag::note_requested) or a power cycle,
+  // so nothing clears itself and no safe_recovery_cleared is sent.
   bool wifi_proven = is_wifi_connected || (this->wifi_boot_.assoc_ms > 0);
-  if (uptime_ms >= ota_constants::PROBATION_MS && wifi_proven) {
-    if (RtcStateStore::unstable_reboot_count() > 0) {
-      RtcStateStore::clear_unstable_reboots();
-      fputs("[SYSTEM] Stable runtime threshold reached (30s). Reboot failsafe counter reset.\n", stdout);
-      fflush(stdout);
-    }
-    if (this->state_ == LifecycleState::SAFE_RECOVERY) {
-      this->state_ = LifecycleState::COMMITTED_STABLE;
-      fputs("[SYSTEM] Safe Recovery cleared after reaching stable runtime.\n", stdout);
-      fflush(stdout);
-      if (this->recovery_cleared_callback_) {
-        this->recovery_cleared_callback_(OtaSlotManager::get_running_partition_name(), uptime_ms / 1000);
-      }
-    }
+  if (this->state_ != LifecycleState::SAFE_RECOVERY && uptime_ms >= ota_constants::UNSTABLE_CLEAR_MS && wifi_proven &&
+      RtcStateStore::unstable_reboot_count() > 0) {
+    RtcStateStore::clear_unstable_reboots();
+    fputs("[SYSTEM] Stable runtime threshold reached (5 min). Reboot failsafe counter reset.\n", stdout);
+    fflush(stdout);
+  }
+}
+
+void SystemLifecycle::rearm_hvac_library() {
+  if (RtcStateStore::unstable_reboot_count() > 0) {
+    RtcStateStore::clear_unstable_reboots();
+    fputs("[SYSTEM] Restart requested: reboot failsafe counter reset, the HVAC library is re-armed.\n", stdout);
   }
 }
 

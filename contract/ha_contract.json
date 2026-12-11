@@ -165,7 +165,7 @@
       "ota_rollback": {"rollback_count": "int"},
       "flash_stability_sealed": {"uptime_s": "int"},
       "ota_trial_started": {"probation_s": "int", "boot_count": "int"},
-      "safe_recovery_entered": {"unstable_boots": "int", "bus_suppressed": "bool"},
+      "safe_recovery_entered": {"unstable_boots": "int", "bus_suppressed": "bool", "hvac_disabled": "bool"},
       "safe_recovery_cleared": {"uptime_s": "int"},
       "power_fault_triggered": {"dip_mv": "int", "supply_mv": "int"},
       "power_fault_cleared": {"dip_mv": "int", "supply_mv": "int"},
@@ -209,7 +209,7 @@
         "values": {"slot": ["ota_0", "ota_1"]}
       },
       "safe_recovery_entered": {
-        "keys": ["slot", "unstable_boots", "reset_reason", "bus_suppressed"],
+        "keys": ["slot", "unstable_boots", "reset_reason", "bus_suppressed", "hvac_disabled"],
         "conditional": [],
         "values": {
           "slot": ["ota_0", "ota_1"],
