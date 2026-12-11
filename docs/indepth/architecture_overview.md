@@ -86,7 +86,7 @@ sequenceDiagram
     Core->>BUS: setup(): load recipe, apply UART config
     Core->>Core: diag server on-connect -> telemetry.on_diag_connect
     Core->>TEL: setup(diag)
-    Core->>LC: stability and recovery-cleared callbacks -> events
+    Core->>LC: stability callback -> events
     Core->>BUS: link callback -> events
     Note over Core: BootReporter::dispatch_boot_verdicts()
     Core->>EV: trial started, safe recovery entered, rollback, profile mismatch
@@ -110,8 +110,9 @@ sequenceDiagram
 ### 2.3 Safe Recovery
 
 When a committed image has crashed three or more times in a row, `SystemLifecycle` enters `SAFE_RECOVERY`: the bus
-monitor and diagnostic server are skipped, Wi-Fi is forced on, and OTA stays reachable. It clears itself after 30 s of
-stable runtime with network proof of life. Details: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md).
+monitor and diagnostic server are skipped, Wi-Fi is forced on, OTA stays reachable, and the HVAC library is disabled
+(`mark_failed()`), so a hanging third-party driver cannot take the unit down again. It never clears itself: a requested
+restart, a power cycle or a new image ends it. Details: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md).
 
 ---
 

@@ -27,6 +27,7 @@ OpenHVAC is split into three focused repositories so nothing gets buried:
 | **[openhvac](https://github.com/LinkerLabs/openhvac)** | Project overview, KiCad hardware, 3D-printable case CADs, and quick setup |
 | **[ha-linkerlabs](https://github.com/LinkerLabs/ha-linkerlabs)** | Home Assistant Companion app (auto-discovery, fleet panel, LAN firmware updates) |
 | **openhvac-firmware** *(this repo)* | ESP32 firmware, brand protocol drivers, `build.py` CLI, and engineering docs |
+| *openhvac-production, openhvac-factory-jig* | Private: release pipeline, factory data, the RP2040 jig and the bench |
 
 If you just want to plug in a board and add it to Home Assistant, start at **[openhvac](https://github.com/LinkerLabs/openhvac)** or **[ha-linkerlabs](https://github.com/LinkerLabs/ha-linkerlabs)**. This repository is for building, flashing, testing, and extending the firmware itself.
 
@@ -100,19 +101,24 @@ See the [Developer Guide](docs/development.md) for composition details, diagnost
 
 ---
 
-## Documentation Chapters
+## Documentation
 
-The [`docs/`](docs/) directory is organized into chapters, reading paths, and per-module specs. Start at the **[Documentation Index](docs/README.md)** or jump straight to a chapter:
+The documentation is a book: read [`docs/`](docs/README.md) front to back, or jump to the chapter you need. Each chapter opens with a one-minute summary and links to the module specs for the detail.
 
-| Chapter | What It Covers |
-| :--- | :--- |
-| **[Documentation Index](docs/README.md)** | Full chapter map, reading paths by role, and glossary |
-| **[Firmware Architecture](docs/firmware.md)** | Layered design, TCP/UDP ports, supervisor subsystems, and physical layer |
-| **[Hardware Specification](docs/hardware.md)** | Pinouts, 3.3V/5V level shifting, power rail sensing, and RF antenna notes |
-| **[Developer Guide](docs/development.md)** | Repository layout, target composition, and `build.py` workflows |
-| **[Community & DIY Guide](docs/diy-guide.md)** | Bill of materials, level-shifter wiring schematic, and brand connectors |
-| **[Adding New HVAC Brands](docs/adding-brands.md)** | How to integrate a new HVAC protocol driver |
-| **[Module Specifications](docs/README.md#part-b-module-specifications-docsindepth-one-per-domain-same-template)** | In-depth C++ specs, storage map, HA interface contract, and test coverage |
+| | Chapter | |
+| :-: | :--- | :--- |
+| 1 | [Overview](docs/01-overview.md) | What this is, the rules it is held to, how the repositories fit |
+| 2 | [Architecture](docs/02-architecture.md) | `openhvac_core`, the HVAC library and ESPHome |
+| 3 | [Boot, lifecycle and Safe Recovery](docs/03-boot-lifecycle-and-safe-recovery.md) | Protection against a crashing library |
+| 4 | [Updates and rollback](docs/04-updates-and-rollback.md) | Dual slots, probation, history, recipes |
+| 5 | [Security and the setup hotspot](docs/05-security-and-setup.md) | Keys, encrypted channels, identity, the rescue hotspot |
+| 6 | [The Home Assistant contract](docs/06-home-assistant-contract.md) | Events, telemetry, naming |
+| 7 | [Hardware and factory](docs/07-hardware-and-factory.md) | Pins, power, identity, the private factory docs |
+| 8 | [Brands, recipes and libraries](docs/08-brands-and-recipes.md) | Adding a brand, wrapping a library |
+| 9 | [Build, test and bench](docs/09-build-test-and-bench.md) | `build.py`, the test suites, the bench |
+| 10 | [Quality and open items](docs/10-quality-and-open-items.md) | Known gaps and what is decided but not built |
+
+The [Documentation Index](docs/README.md) adds reading paths by role, the module specifications and a glossary. Check the docs with `python scripts/check_docs.py`.
 
 ---
 

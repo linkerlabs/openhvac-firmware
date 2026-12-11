@@ -95,7 +95,7 @@ Taken on a live Mitsubishi unit on 2026-11-22, then re-checked for size on 2026-
 | Rail (3.3 V) | about 3.28 V, dip about 34 mV |
 | Diagnostic client cost | about 1.8 KB heap while connected, reclaimed on disconnect |
 | Image size (2026-11-26, Mitsubishi) | 1,032,496 B of 2,031,616 B (50.8 %); DRAM 35.3 % |
-| Test suites (2026-11-26) | 158 C++ host tests and 59 Python tests passing |
+| Test suites (2026-12-11) | 525 C++ host test cases and 169 Python tests passing |
 
 ---
 

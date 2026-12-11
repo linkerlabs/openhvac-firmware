@@ -308,13 +308,13 @@ void request_factory_reset(const std::string &confirm, const std::string &scope)
   or re-flashed unit is `virgin` with no customer Wi-Fi (verified on `dist/mitsubishi/...factory.bin`). The one exception is the jig's own
   `preserve_nvs` recovery option (`flash_assembler.py` backs the NVS up in RAM and splices it back): it keeps the Wi-Fi AND the setup flag on
   purpose. **Never `erase_flash`**: it wipes `factory_data` at `0x3FF000`.
-- **`ha-linkerlabs`**: drift to verify, `scripts/reset_device.py` (a stale dev-only tool: it also mentions `factory_cal` at `0xf000`) uses `PARTITION_NVS_SIZE = 0x4000` in
+- **`ha-linkerlabs`**: drift to verify, `ha-linkerlabs/scripts/reset_device.py` (a stale dev-only tool: it also mentions `factory_cal` at `0xf000`) uses `PARTITION_NVS_SIZE = 0x4000` in
   `dev_config.py` while the `nvs` partition is `0x5000`, so the last 4 KB page survives. HA onboarding: raise the flow when `contract_version >= 3` and `setup_state=virgin`;
   call `complete_setup` after the commit event (D5); on every adoption of a unit that is `virgin` (including DIY) finish with
   `complete_setup`; offer two actions: "Re-run setup" (`scope=setup`, the unit stays online, start the onboarding on the
   `setup_state_changed` event) and "Factory reset" (`scope=full`, warn that the unit goes offline until Wi-Fi is entered through its
   setup AP; disable it while `trial_active`); expect `device_boot` with `setup_state=virgin` after either.
-- **`openhvac-production`** (firmware session scope): no code. `docs/manufacturing.md` step 3 gets a note that flashing `factory.bin` overwrites
+- **`openhvac-production`** (firmware session scope): no code. `openhvac-production/docs/manufacturing.md` step 3 gets a note that flashing `factory.bin` overwrites
   the NVS (so a shipped unit is `virgin`), that `preserve_nvs` is the exception, and the `erase_flash` warning. The release pipeline does not change.
   Open question for the owner, unrelated to this package: `nvs_generator.py` (the legacy `--nvs` identity generator, see
   `storage_and_partitions.md` §6) is still referenced by `manufacturing.md`.

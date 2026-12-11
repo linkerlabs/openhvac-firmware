@@ -7,7 +7,7 @@ erase is `recipe_changed source=brand_switch`; `rollback_count` counts every rol
 
 This file says WHAT SHOULD HAPPEN for each board test in `checkpoint.md` section 7. Related documents:
 
-- The recorder (how the bench runs and records): `RP2040_HVAC_Jig/doc/18_OTA_BENCH_RECORDER_HANDOFF.md`. It copies the case
+- The recorder (how the bench runs and records): `openhvac-factory-jig/doc/18_OTA_BENCH_RECORDER_HANDOFF.md`. It copies the case
   sections below verbatim into each bundle's `HANDOFF.md`.
 - What the bench reads from Home Assistant: `ha-linkerlabs/docs/ota_bench_ha_integration_plan.md`.
 - Token format (keys, order, reasons): [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) section 3.5. The token
@@ -347,7 +347,7 @@ Expect:
    `[FAULT INJECTION] Safe Recovery Mode active: fault injection disarmed`; the diagnostic TCP server and the bus monitor are off (no TCP banner), Wi-Fi and OTA stay up.
 4. HA: `safe_recovery_entered` once.
 5. Rescue: the bench pushes A directly while in Safe Recovery (the fault is disarmed there). A runs a normal trial: TRIAL, `[OPENHVAC:COMMIT]` at about 30 s, then
-   `ensure_baseline()`. If no rescue is pushed, after 30 s of stable runtime `[OPENHVAC:RECOVERY] state=cleared` appears and HA gets `safe_recovery_cleared`.
+   `ensure_baseline()`. If no rescue is pushed, the unit stays in Safe Recovery (it no longer clears itself; since 2026-12-11 only a requested restart, a power cycle or a new image ends it).
 6. End state before the rescue: the fault image running and committed in its slot, A in the other slot `bootable`. No `[OPENHVAC:ROLLBACK]` anywhere.
 Not a failure: `Unstable: 1` and `Unstable: 2` in the banners of boots 2 and 3; a TCP client sees the connection drop at each panic.
 

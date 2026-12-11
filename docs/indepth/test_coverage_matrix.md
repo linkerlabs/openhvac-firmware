@@ -1,7 +1,7 @@
 # Test Coverage Matrix
 
 > Which code is exercised by which host test, and what is not. Counts are test cases as of 2026-11-26:
-> **158 C++** and **59 Python**, all passing. Method and rules: [`unit_testing_guide.md`](unit_testing_guide.md).
+> **525 C++** and **169 Python** (2026-12-11), all passing; the per-suite counts in the table below are older. Method and rules: [`unit_testing_guide.md`](unit_testing_guide.md).
 > "Covered" means a test calls the module's logic; it is not a line-coverage percentage. Gaps feed the register in
 > [`architecture_audit_status.md`](architecture_audit_status.md) (F-23).
 

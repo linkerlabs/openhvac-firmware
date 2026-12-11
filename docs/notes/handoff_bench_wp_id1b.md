@@ -1,10 +1,10 @@
 # Handoff to the OTA bench (jig repo): WP-ID-1b changes the HA events your recorder correlates
 
 Status 2026-11-29, firmware WP-ID-1b (event contract v2, uncommitted until the owner commits). Audience: the session that owns
-`RP2040_HVAC_Jig` (doc 18, the `expected_ha_events` table, the real-capture fixtures) and `ha-linkerlabs/docs/ota_bench_ha_integration_plan.md`.
+`openhvac-factory-jig` (doc 18, the `expected_ha_events` table, the real-capture fixtures) and `ha-linkerlabs/docs/ota_bench_ha_integration_plan.md`.
 The console tokens keep their names, key order and formats; what changes is which Home Assistant event each token is compared with, and
 two token values. Source of truth: `contract/ha_contract.json` (`contract_version` 2) and
-[`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) section 3.5 (token table and the token to event mapping).
+[`telemetry_and_diagnostics.md`](../indepth/telemetry_and_diagnostics.md) section 3.5 (token table and the token to event mapping).
 
 ## 1. Token to HA event mapping
 

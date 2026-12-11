@@ -126,7 +126,7 @@ Once your device is connected to Wi-Fi, you can adopt it into your Home Assistan
 
 1. **Power Up**: Connect your OpenHVAC module to power. The onboard LED will pulse.
 2. **Join Setup AP**: On your phone or computer, connect to the Wi-Fi access point:  
-   **`OpenHVAC Setup`** (or `OpenHVAC Mitsubishi Setup`).
+   **`OpenHVAC <MAC6> Setup`** (the last six hex digits of the board's MAC, upper case, e.g. `OpenHVAC 9363A8 Setup`).
 3. **Configure Wi-Fi**: The captive portal will open automatically. Select your home 2.4 GHz Wi-Fi network, enter your password, and click **Save**.
 4. **Discover in Home Assistant**:
    * Open **Home Assistant** $\rightarrow$ **Settings** $\rightarrow$ **Devices & Services**.

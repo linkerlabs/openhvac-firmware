@@ -7,7 +7,7 @@ using namespace esphome::openhvac_core;
 
 namespace {
 
-// The example block of docs/hotspot_password_handoff.md, built with Python struct + zlib.crc32.
+// The example block of docs/indepth/hotspot_password_handoff.md, built with Python struct + zlib.crc32.
 const char *const EXAMPLE_HEX = "4f48415001000c005465737450617373323334350000000000000000000000001cc81cdf";
 
 OpenHVACApPasswordBlock example_block() {

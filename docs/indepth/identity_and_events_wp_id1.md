@@ -2,7 +2,7 @@
 
 Status: **specified 2026-11-28; 1a done 2026-11-29; 1b (event contract v2) implemented 2026-11-29 (see section 12.7); 1c (identity) implemented 2026-11-29 (uncommitted, see section 12.8).** Firmware work-package for a coding agent. Follows `MODULE_TEMPLATE.md`
 (sections 1 to 6; section 7 and 8 are the package-specific parts). Companion handoff for Home Assistant:
-`ha-linkerlabs/docs/identity_and_events_handoff.md`. Inputs: `docs/ha_integration_event_requests.md`,
+`ha-linkerlabs/docs/identity_and_events_handoff.md`. Inputs: `docs/notes/ha_integration_event_requests.md`,
 `docs/indepth/device_authenticity_v2.md` §4, `docs/indepth/events_and_status_led.md`.
 Rules that apply: `fputs`/`snprintf` only (nano-printf 256 B), no heap churn in the domain, no legacy or compatibility code
 (no devices in the field; HA changes in lockstep and gates on `contract_version`), universal multi-brand dongle.
@@ -326,7 +326,7 @@ file (`field_groups.h`: `w.put("key", ...)` lines, `if` blocks = conditional) an
 - `events_and_status_led.md` §2.2: catalogue and the new policy "per-connect"; class diagram (KvPayload, latches removed).
 - `hardware_identity_and_provisioning.md`: format, who verifies, honest `identity_status`.
 - `telemetry_and_diagnostics.md` and `device_authenticity_v2.md` (status line, §4 done), `architecture_audit_status.md` rows,
-  `docs/ha_integration_event_requests.md` header (answered by this package).
+  `docs/notes/ha_integration_event_requests.md` header (answered by this package).
 - `bounded_json_writer.h` comment: cite `json_util.h:23` and the 639-char rule.
 
 ### 8.3 Authenticity tasks (`device_authenticity_v2.md` §4)
@@ -356,7 +356,7 @@ file (`field_groups.h`: `w.put("key", ...)` lines, `if` blocks = conditional) an
 
 ## 10. Tests to add
 
-C++ host (`tests/cpp/test_wp_id1.cpp`, plus edits to `test_event_dispatcher.cpp`, `test_telemetry_dispatcher.cpp`):
+C++ host (`tests/cpp/test_wp_id1b.cpp` and `test_wp_id1c.cpp`, plus edits to `test_event_dispatcher.cpp`, `test_telemetry_dispatcher.cpp`):
 - every writer: keys emitted through `BoundedJsonWriter` (mock_json) equal keys emitted through `KvPayload` for the same input;
 - `device_boot` keys (full and minimal inputs) equal the contract list; max 34 keys, no overflow, longest values fit;
 - `boot_id`: 16 hex chars, identical across two connects of one boot, different after `reset()`/new core;

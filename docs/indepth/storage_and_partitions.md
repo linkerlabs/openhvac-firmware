@@ -1,7 +1,7 @@
 # Storage, Partitions & Factory Data
 
 > What lives where in the 4 MB flash, in NVS, in eFuse and in RTC RAM; who writes it; and what survives what.
-> Replaces the former `docs/implementations/` notes. Reader and writer code:
+> Replaces the former implementation notes. Reader and writer code:
 > [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md), [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md),
 > [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md).
 
@@ -114,8 +114,8 @@ is virgin (only the jig's `preserve_nvs` recovery option keeps it). Never `erase
 | `manifest.json` | n/a | Brand, version, embedded descriptor (offset, git commit, official flag, ELF SHA), memory analysis, partition list |
 | `memory_map.txt`, `SHA256SUMS.txt` | n/a | Size report and checksums |
 
-`docs/manufacturing.md` in the `openhvac-production` repository describes the factory flow; versioning and channels are in
-`docs/versioning_and_pipeline_architecture.md` there.
+`openhvac-production/docs/manufacturing.md` describes the factory flow; versioning and channels are in
+`openhvac-production/docs/versioning_and_pipeline_architecture.md`.
 
 ---
 

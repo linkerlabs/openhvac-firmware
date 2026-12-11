@@ -115,7 +115,7 @@ because that image ignores the key. To erase the key afterwards, call `factory_r
 
 ## 5. Test plan
 
-Uploads use `ha-linkerlabs` `scripts/push_ota.py` (it now speaks Noise, uncommitted there; stage 1 used it for the encrypted
+Uploads use `ha-linkerlabs/scripts/push_ota.py` (it now speaks Noise, uncommitted there; stage 1 used it for the encrypted
 upload) or ESPHome's own uploader (`esphome.espota2` in Docker).
 
 ### 5.1 Build and key

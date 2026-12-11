@@ -312,7 +312,7 @@ Examples (one OTA that is sealed, then a rollback boot):
 | `ROLLBACK` | `ota_rollback` and `device_boot.kind=rollback` | `count` is the number of rollbacks since power-on, every rollback counted once (bootloader rollbacks included) |
 | `SWAP` | `ota_slot_swap_initiated`, `slot_swap_refused` | `refused` now carries `from`, `target`, `target_version` |
 | `OTA` | `ota_rejected`, `ota_failed` (and `trial_extended` is unrelated: it is the 30 s probation passing without a commit) | `state=started` has no event |
-| `RECOVERY` | `safe_recovery_entered`, `safe_recovery_cleared` | unchanged |
+| `RECOVERY` | `safe_recovery_entered` (with `hvac_disabled`) | `state=entered` only; `safe_recovery_cleared` is legacy and no longer sent |
 | `SLOTS` | `device_boot.prev_*` | the other slot, now also pushed with every `device_boot` |
 | (bus) `HVAC_ONLINE` | `bus_status_changed` (`hvac_online=true`) | `bus_connected` / `bus_disconnected` are gone; one event per transition |
 

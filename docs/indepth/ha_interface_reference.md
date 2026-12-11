@@ -77,8 +77,8 @@ in [`events_and_status_led.md`](events_and_status_led.md) §2.2. **Contract vers
 | :--- | :--- | :--- |
 | `device_boot` | per connect: re-armed on EVERY API connect edge, always first, retried until a subscribed client received it | see below |
 | `ota_rollback` | latched | `failed_slot, failed_ver, reverted_slot, reason, rollback_count` |
-| `safe_recovery_entered` | latched | `slot, unstable_boots, reset_reason, bus_suppressed` |
-| `safe_recovery_cleared` | latched, never before a pending `safe_recovery_entered` (both arrive when HA was away) | `slot, uptime_s` (uptime when recovery ended, not when delivered) |
+| `safe_recovery_entered` | latched | `slot, unstable_boots, reset_reason, bus_suppressed, hvac_disabled` |
+| `safe_recovery_cleared` | **legacy, no longer sent (2026-12-11)**: Safe Recovery does not end by itself; HA learns of the end from the next `device_boot` | `slot, uptime_s` |
 | `ota_trial_started` | latched | `slot, version, probation_s, boot_count` |
 | `profile_mismatch` | latched | `newest_known` (newest board revision this firmware has a profile for), `detected` |
 | `ota_rejected` | live: immediate; re-sent after the reboot (latched) with `after_reboot=true` | `reason, found_brand, running_brand, after_reboot` |

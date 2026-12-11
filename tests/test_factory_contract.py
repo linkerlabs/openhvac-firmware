@@ -27,7 +27,7 @@ class FactoryContractTest(unittest.TestCase):
         self.assertEqual((ap["offset"], ap["magic"], ap["struct_version"]), (96, "0x5041484F", 1))
         self.assertEqual(ap["fields"], ["magic", "struct_version", "password_len", "password", "crc32"])
         self.assertEqual(struct.calcsize(ap["format"]), 36)
-        # the example block of docs/hotspot_password_handoff.md and tests/cpp/test_ap_password.cpp
+        # the example block of docs/indepth/hotspot_password_handoff.md and tests/cpp/test_ap_password.cpp
         head = struct.pack("<IHH24s", int(ap["magic"], 16), 1, 12, b"TestPass2345")
         block = head + struct.pack("<I", zlib.crc32(head))
         self.assertEqual(block.hex(), "4f48415001000c005465737450617373323334350000000000000000000000001cc81cdf")

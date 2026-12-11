@@ -1,14 +1,27 @@
-# OpenHVAC Documentation Index
+# OpenHVAC Firmware: the documentation
 
-> The map of every document in this repository: what each chapter covers, where to find an answer fast, which code and
-> tests it belongs to, and an honest audit of what is still missing. Start here.
->
-> **Verified against:** commit `331e966` plus the working tree of 2026-11-26 (158 C++ and 59 Python tests passing; the
-> Mitsubishi build compiles in Docker). Spec rules live in [`indepth/MODULE_TEMPLATE.md`](indepth/MODULE_TEMPLATE.md).
+> The book of this repository. Read chapters 1 to 10 front to back for the story of one unit, or jump to a reading path. Each
+> chapter opens with a one-minute summary and links to the module specs that hold the detail. Verified on 2026-12-11 (525 C++ and 169 Python tests passing); `python scripts/check_docs.py` checks links, paths, stale names and orphans.
 
----
+## The chapters
 
-## 1. Reading Paths
+| | Chapter | Question it answers |
+| :-: | :--- | :--- |
+| 1 | [Overview](01-overview.md) | What is this, what are the rules it is held to, how do the repositories fit? |
+| 2 | [Architecture](02-architecture.md) | How are `openhvac_core`, the HVAC library and ESPHome arranged? |
+| 3 | [Boot, lifecycle and Safe Recovery](03-boot-lifecycle-and-safe-recovery.md) | What happens at boot, and what protects the unit from a crashing library? |
+| 4 | [Updates and rollback](04-updates-and-rollback.md) | How is a new image installed, proven and reverted? |
+| 5 | [Security and the setup hotspot](05-security-and-setup.md) | Keys, encrypted channels, identity, and how a unit is rescued without a router |
+| 6 | [The Home Assistant contract](06-home-assistant-contract.md) | What does the board tell Home Assistant, and how is it named? |
+| 7 | [Hardware and factory](07-hardware-and-factory.md) | Pins, power, identity, and where the private factory docs are |
+| 8 | [Brands, recipes and libraries](08-brands-and-recipes.md) | How a brand is added and how libraries are wrapped |
+| 9 | [Build, test and bench](09-build-test-and-bench.md) | How to build, test and prove behaviour on a real board |
+| 10 | [Quality and open items](10-quality-and-open-items.md) | What is wrong, decided but not built, or waiting on others |
+
+The chapters are the current truth. The **module specifications** (Part B below) are the reference annex they link to.
+The **working notes** in [`notes/`](notes/) and the root `checkpoint*.md` files record how decisions were reached.
+
+## 1. Reading Paths (by role)
 
 | If you are... | Read in this order |
 | :--- | :--- |
@@ -17,7 +30,7 @@
 | **Adding an HVAC brand** | [`adding-brands.md`](adding-brands.md) → [`indepth/uart_sandbox.md`](indepth/uart_sandbox.md) → [`indepth/hvac_bus_monitor_and_recipes.md`](indepth/hvac_bus_monitor_and_recipes.md) → [`compatibility-matrix.md`](compatibility-matrix.md) |
 | **Integrating Home Assistant** | [`indepth/ha_interface_reference.md`](indepth/ha_interface_reference.md) → [`indepth/events_and_status_led.md`](indepth/events_and_status_led.md) → [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) |
 | **Debugging a device** | [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) (TCP 8888 stream) → [`indepth/system_lifecycle_and_ota.md`](indepth/system_lifecycle_and_ota.md) (boots, rollbacks) → [`indepth/power_monitoring.md`](indepth/power_monitoring.md) |
-| **Manufacturing / releasing** | `README.md` → `docs/manufacturing.md` in the private `openhvac-production` repository → [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md) → [`versioning-philosophy.md`](versioning-philosophy.md) |
+| **Manufacturing / releasing** | `README.md` → `openhvac-production/docs/manufacturing.md` (private repository) → [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md) → [`versioning-philosophy.md`](versioning-philosophy.md) |
 | **Building a DIY unit** | [`diy-guide.md`](diy-guide.md) → [`hardware.md`](hardware.md) |
 | **Auditing quality** | [`indepth/architecture_audit_status.md`](indepth/architecture_audit_status.md) → [`indepth/test_coverage_matrix.md`](indepth/test_coverage_matrix.md) |
 
@@ -32,6 +45,8 @@
 | A1 | [`firmware.md`](firmware.md) | One-page system overview: layers, ports, core mechanics, partitions, workflows |
 | A2 | [`hardware.md`](hardware.md) | Pinout, level shifting, power sensing, identity and the rainbow table |
 | A3 | [`development.md`](development.md) | Repo layout, composition model, `build.py` commands |
+| A5 | [`toolchain.md`](toolchain.md) | `build.py` commands, `toolchain/` modules, `yaml/` layout, `contract/` |
+| A6 | [`troubleshooting.md`](troubleshooting.md) | Symptom, cause, check |
 | A4 | [`indepth/architecture_overview.md`](indepth/architecture_overview.md) | Mediator design, boot and loop order, domain map, eleven invariants |
 
 ### Part B: Module Specifications (`docs/indepth/`, one per domain, same template)
@@ -45,7 +60,10 @@
 | B5 | [`uart_sandbox.md`](indepth/uart_sandbox.md) | `modules/hvac/uart_sandbox` | `test_uart_sandbox` |
 | B6 | [`telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) | `modules/telemetry/` | `test_diag_orchestrator`, `test_flight_log_buffer`, `test_diagnostic_tag_filter`, `test_telemetry_dispatcher` |
 | B7 | [`events_and_status_led.md`](indepth/events_and_status_led.md) | `modules/events/`, `status_led_manager` | `test_event_dispatcher`, `test_status_led` |
-| B8 | [`captive_portal.md`](indepth/captive_portal.md) | `components/captive_portal/` | none |
+| B8 | [`captive_portal.md`](indepth/captive_portal.md) | `components/captive_portal/` | `test_captive_portal` |
+| B9 | [`security_and_ota_lock.md`](indepth/security_and_ota_lock.md) | `modules/security/`, `modules/setup/setup_hotspot.*` | `test_ota_lock`, `test_ap_password`, `test_setup_ap_name` |
+| B10 | [`core_wiring_and_commands.md`](indepth/core_wiring_and_commands.md) | `openhvac_core.*`, `modules/commands/`, `boot_reporter`, `platform_snapshot`, `loop_profile` | `test_boot_reporter`, `test_platform_snapshot` |
+| B11 | [`fault_library_and_injection.md`](indepth/fault_library_and_injection.md) | `components/openhvac_fault_climate/`, `modules/diagnostics/` | `test_fault_schedule` |
 
 ### Part C: Cross-Cutting References
 
@@ -81,6 +99,21 @@
 
 ---
 
+### Part F: Bench, contracts and working notes
+
+| Document | What it is |
+| :--- | :--- |
+| [`fault_bench_runbook.md`](fault_bench_runbook.md) | Proving the fail-safe on the bench board with the fault library and the jig |
+| [`indepth/ota_bench_cases.md`](indepth/ota_bench_cases.md) | OTA bench cases and the events each must produce |
+| [`indepth/device_authenticity_v2.md`](indepth/device_authenticity_v2.md) | MAC-bound factory signature, shared with the jig and Home Assistant |
+| [`indepth/hotspot_password_handoff.md`](indepth/hotspot_password_handoff.md) | The per-board hotspot password block shared with the jig (tested by `test_ap_password`) |
+| [`indepth/diag_encryption_spec.md`](indepth/diag_encryption_spec.md) | Encryption of the diagnostic stream on TCP 8888 |
+| [`../checkpoint_safe.md`](../checkpoint_safe.md) | The fail-safe walkthrough: decisions, board results T1 to T7, soak |
+| [`../checkpoint.md`](../checkpoint.md) | The working log of the firmware project |
+| [`notes/`](notes/) | Hand-offs, plans and spikes ([climate unavailable](notes/climate_unavailable_handoff.md), [device naming](notes/device_naming_handoff.md), [diag encryption](notes/diag_encryption_handoff.md), [HA event requests](notes/ha_integration_event_requests.md), [encryption spike](notes/encryption_spike_spec.md), [bench WP-ID-1b](notes/handoff_bench_wp_id1b.md)): how a decision was reached, not the current truth |
+
+---
+
 ## 3. Find It Fast
 
 | I want to know... | Go to |
@@ -112,19 +145,19 @@ How completely each area of the repository is documented, and what to write next
 | Testing method and current coverage | C3, C4 | **Complete** |
 | Known issues and decisions | C5 | **Complete** (kept current by process, see §5) |
 | Fault-injection profiles | B3 §5, D8 | Partial: the profiles are listed; there is no per-profile expected-outcome table in the specs |
-| Toolchain internals (`toolchain/`: composer, boards, docker runner, memory analyzer, binary inspector, build lock, git tracker) | `development.md`, D4-D6 | **Gap:** no module-level spec; behavior is described only through CLI usage |
+| Toolchain internals (`toolchain/`, `yaml/`, `contract/`) | [`toolchain.md`](toolchain.md), `build_guards.md`, `development.md` | Reference written 2026-12-11; per-module behaviour still read from the code |
 | Release tooling (`openhvac-production`, `openhvac_production/`: release, sync_ha, git_sync, github_client, binary_splicer, sniffer, bench drivers) | D4-D8 | Partial: workflows documented, per-tool contracts are not |
 | Console output reference (boot banner layout, health block fields, `[OPENHVAC:...]` markers) | B6 (mechanics only) | **Gap:** no field-by-field reference; the banner is read from code |
-| Security model (identity signature, OTA trust and brand lineage, portal credentials, diagnostic port exposure) | scattered findings F-01, F-08, F-21 | **Gap:** needs one `security_model.md`; TCP 8888 is unauthenticated and plain text by design |
+| Security model (OTA lock, keyed diagnostic port, hotspot, identity) | B9, chapter 5, B1, `device_authenticity_v2.md` | **Complete** as of 2026-12-11 (TCP 8888 is Noise-encrypted once the unit has a key) |
 | Consolidated resource budget (flash, DRAM, IRAM, stack per task, per-module RAM) | §4 of each spec, audit baseline | **Gap:** no single table to review against before adding features |
 | `ha-linkerlabs` integration (separate repository) | C2 (firmware side only) | Out of repo: link the integration's own docs here |
 | RP2040 test jig firmware (separate repository) | mentioned in B5 and D5 | Out of repo |
 | Per-brand wiring and quirks | D2, brand YAML comments | Partial: no per-brand page; protocol defaults are in the UART sandbox spec §3.4 |
-| Troubleshooting guide (symptom → cause → check) | spread across specs | **Gap:** a short runbook built from the specs would help field support |
+| Troubleshooting guide (symptom → cause → check) | [`troubleshooting.md`](troubleshooting.md) | Started 2026-12-11 (11 symptoms); grows with field reports |
 | Glossary | §6 below | Started here |
 
-Recommended next documents, in order of value: **security model**, **console output reference**, **resource budget**,
-**toolchain spec**, **troubleshooting runbook**.
+Recommended next documents, in order of value: **console output reference**, **resource budget** (both listed at the end of
+[`troubleshooting.md`](troubleshooting.md)), then the per-module toolchain spec.
 
 ---
 
@@ -150,7 +183,7 @@ Recommended next documents, in order of value: **security model**, **console out
 | **Unprovisioned** | Neither eFuse nor `factory_data` valid; the firmware halts |
 | **Trial / probation** | The first 30 s (extended to 300 s without Wi-Fi) of a newly installed OTA image, before it is committed |
 | **Committed / sealed** | The image passed qualification and was marked valid; rollback no longer applies |
-| **Safe Recovery** | Mode entered after 3 unstable reboots on a committed image: bus and diag server skipped, Wi-Fi forced on |
+| **Safe Recovery** | Mode entered after 3 crash-class reboots in a row on a committed image: the HVAC library is disabled, bus and diag server skipped, Wi-Fi and OTA stay up. Ends only by a requested restart, a power cycle or a new image |
 | **Unstable reboot** | A restart that is not a brownout and not preceded by 30 s of stable runtime |
 | **Recipe** | The 32-byte NVS record describing a unit's UART parameters and polarity |
 | **Setup state** | The advisory onboarding flag (NVS `ohv_setup/done`): `virgin` until Home Assistant calls `complete_setup`, then `configured`. Never gates the HVAC driver. `factory_reset` (scope `setup` or `full`) returns the unit to `virgin` |
