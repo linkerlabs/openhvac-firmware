@@ -56,7 +56,7 @@ or touching another repository (`openhvac-production` needs the owner's OK for t
 - **Persistent by design:** hangs recur on every boot, so recovery is reachable and "re-arm" can be tested.
 - **Build:** through `openhvac-production` `build_production.py --fault <profile>` (fault images stay in `dist/<brand>/test_suite`, excluded from releases). First check how `compose_target` selects the climate platform for a fault build; if it supports only defines, use defines as the injector does.
   New profile names are added to production's `ROGUE_FAULT_PROFILES` (private repo: ask first). Never rebuild over the five official rogue images in `dist/mitsubishi/test_suite` without need (checkpoint section 1).
-- **Board (owner, 2026-12-11):** the jig bench board, `192.168.3.175` (Hisense, keyed, jig mock as the HVAC side). Procedure: `docs/fault_bench_runbook.md` (build, serial flash with `docs/fault_bench_tools/flash_image.py`, record, restore with `recover`). Ask before every flash.
+- **Board (owner, 2026-12-11):** the jig bench board, `192.168.3.175` (Hisense, keyed, jig mock as the HVAC side). Procedure: `docs/guides/bench/fault_bench_runbook.md` (build, serial flash with `docs/guides/bench/tools/flash_image.py`, record, restore with `recover`). Ask before every flash.
 
 ## 5. Walkthrough (in order; tick when done)
 - [x] **0. Preconditions.** Owner OK given 2026-12-11: `HVAC_FAULT_PROFILES` added in `openhvac-production` (`rogue_profiles.py`, outside the rollback matrix; `--fault` accepts them; 82 production tests pass, uncommitted). Original text: Owner OK to edit production's fault profile list. Pick the victim board and confirm its state (keyed or not, address) as `checkpoint.md` asks before any bench run.
