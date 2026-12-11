@@ -8,6 +8,7 @@ Checks, over every tracked Markdown file:
   2. Every repository path named in `backticks` exists (components/, yaml/, toolchain/, tests/, docs/ ...).
   3. No name the project has left behind (`STALE_NAMES`).
   4. Every file under docs/ can be reached from docs/README.md by following links (nothing is orphaned).
+  5. HTML pages under docs/: relative href/src and GitHub links into this repository (blob/main/...) point at files that exist.
 """
 
 from __future__ import annotations
@@ -111,6 +112,27 @@ def check_reachable(graph: dict[Path, set[Path]], problems: list[str]) -> None:
             problems.append(f"{rel}: not reachable from docs/README.md")
 
 
+HTML_REF = re.compile(r'(?:href|src)="([^"#]+)(?:#[^"]*)?"')
+REPO_BLOB = re.compile(r"https://github\.com/[Ll]inker[Ll]abs/openhvac-firmware/(?:blob|tree)/main/(.+)")
+
+
+def check_html(problems: list[str]) -> None:
+    for html in sorted((ROOT / "docs").glob("*.html")):
+        text = read(html)
+        for ref in HTML_REF.findall(text):
+            m = REPO_BLOB.match(ref)
+            if "$" in ref or "{" in ref:  # built by script at run time
+                continue
+            if m:
+                dest = ROOT / m.group(1)
+            elif re.match(r"(https?:|mailto:|data:|//|javascript:)", ref):
+                continue
+            else:
+                dest = (html.parent / ref).resolve()
+            if not dest.exists():
+                problems.append(f"{html.relative_to(ROOT)}: link does not exist -> {ref}")
+
+
 def main() -> int:
     problems: list[str] = []
     graph: dict[Path, set[Path]] = {}
@@ -120,6 +142,7 @@ def main() -> int:
         check_paths(md, text, problems)
         check_stale(md, text, problems)
     check_reachable({k: v for k, v in graph.items()}, problems)
+    check_html(problems)
     for line in problems:
         print(line)
     print(f"\n{len(graph)} Markdown files checked, {len(problems)} problem(s)")
