@@ -26,7 +26,7 @@
 | `yaml/brands/` | released brands: `mitsubishi`, `hisense` |
 | `yaml/experimental/` | `daikin`, `midea`, `panasonic`, `hisense_akrabi` |
 | `yaml/services/` | `common.yaml` and `core.yaml`, shared by every target |
-| `yaml/fault/` | the test-only fault climate target ([`indepth/fault_library_and_injection.md`](indepth/fault_library_and_injection.md)) |
+| `yaml/fault/` | the test-only fault climate target ([`../indepth/fault_library_and_injection.md`](../indepth/fault_library_and_injection.md)) |
 | `contract/` | `ha_contract.json` (events, slices, services) and `factory_data.json` (generated from `factory_data.h` by `toolchain/factory_contract.py`) |
 | `data/` | `compatibility.json` and the recipe catalogue |
 | `dist/` | staged build outputs (never restored from releases) |
@@ -38,7 +38,7 @@
 | `composer.py`, `boards.py`, `brands.py` | compose target YAML from board, brand and services; discover boards and brands |
 | `docker_runner.py`, `execution.py`, `lock.py` | run ESPHome in Docker, resolve targets, one build at a time |
 | `artifacts.py`, `binary_inspector.py`, `memory_analyzer.py` | stage artifacts; check the app descriptor; memory map and partition use |
-| `build_guards.py` | fail the build when a change would remove a way to reach, update or recover a unit ([`indepth/build_guards.md`](indepth/build_guards.md)) |
+| `build_guards.py` | fail the build when a change would remove a way to reach, update or recover a unit ([`../indepth/build_guards.md`](../indepth/build_guards.md)) |
 | `config.py`, `git_tracker.py`, `semver.py` | version, build info header, dist roots, SemVer rules |
 | `recipes.py`, `compatibility.py` | recipe catalogue validation; model lookup |
 | `diag_link.py`, `sniffer.py` | the byte stream of the diagnostic port and its client |

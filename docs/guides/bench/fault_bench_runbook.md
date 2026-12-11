@@ -50,7 +50,7 @@ The build is marked UNOFFICIAL while the firmware tree is dirty. That is fine fo
 and reads the console (CDC0) for `--capture-s` seconds into `--log` (`[+seconds] line`), then switches the rail OFF. Leave out `--image` to capture without flashing.
 ```
 cd openhvac-factory-jig
-host\.venv\Scripts\python.exe ..\openhvac-firmware\docs\fault_bench_tools\flash_image.py ^
+host\.venv\Scripts\python.exe ..\openhvac-firmware\docs\guides\bench\tools\flash_image.py ^
   --image <path to firmware.factory.bin> --protocol HISENSE --capture-s 360 --log <out>.log
 ```
 It uses the jig's one authoritative flash pipeline (`FLASH_ONLY`, `preserve_nvs`): the board's NVS (Wi-Fi, key) is read into RAM, the image is written at 0x0, otadata is wiped so the new image boots first and is **committed** (not a trial).

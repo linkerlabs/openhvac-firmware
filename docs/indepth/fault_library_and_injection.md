@@ -1,7 +1,7 @@
 # Module Specification: Fault library and fault injection (test-only)
 
 > `components/openhvac_fault_climate/`, `yaml/fault/hvac_fault.yaml`, `modules/diagnostics/fault_injector.*`.
-> Tests: `test_fault_schedule`. Bench method: [`../fault_bench_runbook.md`](../fault_bench_runbook.md); results: [`../../checkpoint_safe.md`](../../checkpoint_safe.md).
+> Tests: `test_fault_schedule`. Bench method: [`../guides/bench/fault_bench_runbook.md`](../guides/bench/fault_bench_runbook.md); results: [`../../checkpoint_safe.md`](../../checkpoint_safe.md).
 > **Neither is part of a released image.**
 
 ## 1. Two separate tools

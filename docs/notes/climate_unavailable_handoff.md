@@ -46,7 +46,7 @@ leaves it), and `safe_recovery_entered.hvac_disabled` stays the single source of
 
 ## Acceptance
 
-- On a bench board forced into Safe Recovery (`fault_hvac_hang_*` images, see `docs/fault_bench_runbook.md`), the climate entity is
+- On a bench board forced into Safe Recovery (`fault_hvac_hang_*` images, see `docs/guides/bench/fault_bench_runbook.md`), the climate entity is
   unavailable (or absent) in Home Assistant until the restart, and normal again after it.
 - No change when not in Safe Recovery.
 

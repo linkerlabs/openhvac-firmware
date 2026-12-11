@@ -18,7 +18,7 @@ flowchart LR
 - **Firmware history.** One NVS key records the image the unit last handled, so Home Assistant learns what changed (`device_boot.kind`) and a rollback is reported exactly once ([`indepth/identity_and_events_wp_id1.md`](indepth/identity_and_events_wp_id1.md)).
 - **OTA lock.** Once the unit has an API key, plain uploads are refused; encrypted OTA and the hotspot page remain.
 - **Recipes.** Model-specific UART settings (line inversion) are a 32-byte NVS record applied on top of the compiled brand profile ([`indepth/hvac_bus_monitor_and_recipes.md`](indepth/hvac_bus_monitor_and_recipes.md)).
-- **Partitions, sizes and what survives** are in [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md); version rules in [`versioning-philosophy.md`](versioning-philosophy.md).
+- **Partitions, sizes and what survives** are in [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md); version rules in [`reference/versioning-philosophy.md`](reference/versioning-philosophy.md).
 
 ## Testing it
 

@@ -47,7 +47,7 @@ OpenHVAC implements a segregated networking model separating consumer control, a
 | Protocol | Port | Transport | Purpose & Mechanics |
 | :--- | :--- | :--- | :--- |
 | **ESPHome Native API** | `6053` | TCP | **Primary Home Assistant Control Plane**. Encrypted with a key that Home Assistant creates and sends to a new unit; unencrypted until then. Handles real-time climate telemetry, sensor states, dynamic configuration services, and commands with sub-second response times. |
-| **Diagnostic Sniffer** | `8888` | TCP | **Out-of-Band Bus Telemetry (`openhvac.diag_tcp`)**. ASCII/hex telemetry stream, plain while the unit has no API key and Noise-encrypted once it has one ([`indepth/diag_encryption_spec.md`](indepth/diag_encryption_spec.md)); off in Safe Recovery. Used by developers and factory tools (`build.py --sniff`) for non-intrusive live bus packet sniffing, health telemetry, and flight log dumps. Governed by a **10-second inactivity watchdog**. |
+| **Diagnostic Sniffer** | `8888` | TCP | **Out-of-Band Bus Telemetry (`openhvac.diag_tcp`)**. ASCII/hex telemetry stream, plain while the unit has no API key and Noise-encrypted once it has one ([`../indepth/diag_encryption_spec.md`](../indepth/diag_encryption_spec.md)); off in Safe Recovery. Used by developers and factory tools (`build.py --sniff`) for non-intrusive live bus packet sniffing, health telemetry, and flight log dumps. Governed by a **10-second inactivity watchdog**. |
 | **ESPHome OTA v2** | `3232` | TCP | **Firmware Updates**. Once the unit holds an API key only encrypted uploads are accepted; without a key plain uploads are. Dual-slot A/B OTA updater protocol. Handles block-by-block writes to the standby partition (`ota_0` / `ota_1`) with CRC validation and rollback protection. |
 | **Web Server** | `80` | TCP | **Setup hotspot only**. Wi-Fi credential entry and browser-based `.ota.bin` upload (the fallback when Home Assistant or the key is unavailable). Nothing listens on the home network. |
 | **Captive Portal DNS** | `53` | UDP | **Wi-Fi Onboarding DNS Redirect**. In SoftAP fallback mode (`OpenHVAC <MAC6> Setup`, e.g. `OpenHVAC 9363A8 Setup`), intercepts DNS requests and resolves all domain queries to the ESP32 AP gateway (`192.168.4.1`). |
@@ -78,30 +78,30 @@ The `openhvac_core` C++ component runs as an active supervisor (`setup_priority:
 - **Identity sources:** the board revision and production batch come from the signed `factory_data` partition at `0x3FF000` (the normal production case) or, when present and valid, from the 12-byte eFuse record (`EFUSE_BLK3`), which wins. Revisions are `MAJOR.MINOR` (for example `1.0`). Resolved once by `resolve_board_descriptor()` and owned by `HardwareIdentity`. Every firmware runs on every revision; the profile is chosen at boot.
 - **Provisioning guard:** if neither source is valid the core halts startup and blinks the LED, so unknown silicon never drives the pins.
 - **Factory self-calibration (GPIO0):** holding the BOOT pin during the 500 ms boot window starts a Wi-Fi-off ADC calibration (128 oversampled measurements). The result is currently reported on the console only; it is not stored or applied (see the findings register).
-- Details: [`indepth/hardware_identity_and_provisioning.md`](indepth/hardware_identity_and_provisioning.md).
+- Details: [`../indepth/hardware_identity_and_provisioning.md`](../indepth/hardware_identity_and_provisioning.md).
 
 ### 3.2 Power Rail & RF Inrush Supervisory
 - **Active ADC divider monitoring:** samples the 3.3 V buck rail every loop tick via `GPIO33` (ADC1_CH5) and classifies it as nominal, undervoltage, overvoltage, unpowered or sensor-floating.
 - **RF dip analysis:** captures a cold-boot voltage before Wi-Fi starts and a post-RF sample right after association; the largest dip below the cold baseline is latched (`rf_sag_warning` above 250 mV).
 - **Brownout and reset tracking:** reset reasons and brownout/boot counters live in RTC fast RAM (`RTC_NOINIT`), so they survive soft resets but not power loss.
-- Details: [`indepth/power_monitoring.md`](indepth/power_monitoring.md).
+- Details: [`../indepth/power_monitoring.md`](../indepth/power_monitoring.md).
 
 ### 3.3 UART Bus Monitor & Health Watchdogs
 - **Hardware error counters:** framing, parity, break and FIFO-overflow flags are read from the ESP32 UART peripheral and exposed in telemetry.
 - **Bus state machine:** `BOOT_GRACE` (30 s) then `SYNCED_ACTIVE`, or a fault state: `CABLE_DISCONNECTED` (no activity for 5 s, or three unanswered polls), `POLARITY_INVERTED`, `NOISY_OR_BAUD_FAULT`, `PARITY_ERROR`. Faults are debounced for 1 s. The state is published in the `bus` and `live` telemetry slices and as `bus_status_changed` events (one per verdict or AC link change).
 - **Polarity is never changed automatically.** Inversion comes from the brand default or a recipe pushed by Home Assistant.
-- Details: [`indepth/hvac_bus_monitor_and_recipes.md`](indepth/hvac_bus_monitor_and_recipes.md), [`indepth/uart_sandbox.md`](indepth/uart_sandbox.md).
+- Details: [`../indepth/hvac_bus_monitor_and_recipes.md`](../indepth/hvac_bus_monitor_and_recipes.md), [`../indepth/uart_sandbox.md`](../indepth/uart_sandbox.md).
 
 ### 3.4 Boot Log Capture & Diagnostic Stream
 - **Boot capture:** an 8 KB statically allocated buffer records log lines and bus frames until its memory limit (8 KB) or its time limit (120 s after boot), whichever comes first, then freezes.
 - **Diagnostic stream (TCP 8888, encrypted on a keyed unit):** on connect the client receives the boot banner, the replayed boot capture (paced, never blocking the loop), any frames held during the replay, then live frames and logs. A 10 s inactivity watchdog closes idle sessions.
-- Details: [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md).
+- Details: [`../indepth/telemetry_and_diagnostics.md`](../indepth/telemetry_and_diagnostics.md).
 
 ### 3.5 Runtime Dynamic HVAC Reconfiguration
 Home Assistant can apply a model-specific **recipe** on top of the brand's compiled UART profile without recompiling firmware:
 - Services: `apply_hvac_recipe`, `reset_hvac_config`.
 - Currently supported override: RX/TX line inversion (baud/parity/stop-bit overrides are rejected until `UART_FORMAT` lands). The compiled brand profile is the immutable base.
-- Saved atomically as one 32-byte override record in user NVS (`hvac_cfg`/`recipe`). Details: [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md).
+- Saved atomically as one 32-byte override record in user NVS (`hvac_cfg`/`recipe`). Details: [`../indepth/storage_and_partitions.md`](../indepth/storage_and_partitions.md).
 
 ---
 
@@ -146,7 +146,7 @@ The 4 MB flash uses two symmetric 1,984 KB application slots:
 - `reserved` (`0x3F0000`, 60 KB): unused.
 - `factory_data` (`0x3FF000`, 4 KB, read-only): hardware identity block written once at the factory.
 
-See [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md).
+See [`../indepth/storage_and_partitions.md`](../indepth/storage_and_partitions.md).
 
 ---
 

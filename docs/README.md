@@ -18,20 +18,33 @@
 | 9 | [Build, test and bench](09-build-test-and-bench.md) | How to build, test and prove behaviour on a real board |
 | 10 | [Quality and open items](10-quality-and-open-items.md) | What is wrong, decided but not built, or waiting on others |
 
+## How the folder is organised
+
+| Folder | Holds | Rule |
+| :--- | :--- | :--- |
+| `docs/` (this level) | The book: chapters `01` to `10` and this map | the current truth, one story |
+| [`guides/`](guides/) | How to do things: [development](guides/development.md), [toolchain](guides/toolchain.md), [adding a brand](guides/adding-brands.md), [DIY unit](guides/diy-guide.md), [troubleshooting](guides/troubleshooting.md), and [`bench/`](guides/bench/) (runbook and the jig tools) | task-oriented, steps you follow |
+| [`reference/`](reference/) | Facts to look up: [firmware overview and ports](reference/firmware.md), [hardware](reference/hardware.md), [console output](reference/console_reference.md), [resource budget](reference/resource_budget.md), [compatibility](reference/compatibility-matrix.md), [versioning](reference/versioning-philosophy.md), upstream issue drafts | dated numbers, re-measure rather than edit |
+| [`indepth/`](indepth/) | One specification per domain, same template | behaviour claims name the code they come from |
+| [`notes/`](notes/) | Hand-offs, plans, spikes, the checkpoint history | how a decision was reached, never the current truth |
+| `mockups/`, `index.html`, `small_logo.svg`, `compatibility.json` | Landing page and assets that the tools read (`update_svg`, `sync_compatibility`) | do not move without changing the tool |
+
+Outside `docs/`: `checkpoint.md` (open items and status) and `checkpoint_safe.md` (the fail-safe walkthrough) at the repository root.
+
 The chapters are the current truth. The **module specifications** (Part B below) are the reference annex they link to.
-The **working notes** in [`notes/`](notes/) and the root `checkpoint*.md` files record how decisions were reached.
+The **working notes** in [`notes`](notes) and the root `checkpoint*.md` files record how decisions were reached.
 
 ## 1. Reading Paths (by role)
 
 | If you are... | Read in this order |
 | :--- | :--- |
-| **New to the project** | [`firmware.md`](firmware.md) → [`indepth/architecture_overview.md`](indepth/architecture_overview.md) → [`hardware.md`](hardware.md) → [`development.md`](development.md) |
+| **New to the project** | [`reference/firmware.md`](reference/firmware.md) → [`indepth/architecture_overview.md`](indepth/architecture_overview.md) → [`reference/hardware.md`](reference/hardware.md) → [`guides/development.md`](guides/development.md) |
 | **Changing C++ firmware** | [`indepth/architecture_overview.md`](indepth/architecture_overview.md) → the module spec for your domain (chapter table below) → [`indepth/unit_testing_guide.md`](indepth/unit_testing_guide.md) → [`indepth/architecture_audit_status.md`](indepth/architecture_audit_status.md) |
-| **Adding an HVAC brand** | [`adding-brands.md`](adding-brands.md) → [`indepth/uart_sandbox.md`](indepth/uart_sandbox.md) → [`indepth/hvac_bus_monitor_and_recipes.md`](indepth/hvac_bus_monitor_and_recipes.md) → [`compatibility-matrix.md`](compatibility-matrix.md) |
+| **Adding an HVAC brand** | [`guides/adding-brands.md`](guides/adding-brands.md) → [`indepth/uart_sandbox.md`](indepth/uart_sandbox.md) → [`indepth/hvac_bus_monitor_and_recipes.md`](indepth/hvac_bus_monitor_and_recipes.md) → [`reference/compatibility-matrix.md`](reference/compatibility-matrix.md) |
 | **Integrating Home Assistant** | [`indepth/ha_interface_reference.md`](indepth/ha_interface_reference.md) → [`indepth/events_and_status_led.md`](indepth/events_and_status_led.md) → [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) |
 | **Debugging a device** | [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) (TCP 8888 stream) → [`indepth/system_lifecycle_and_ota.md`](indepth/system_lifecycle_and_ota.md) (boots, rollbacks) → [`indepth/power_monitoring.md`](indepth/power_monitoring.md) |
-| **Manufacturing / releasing** | `README.md` → `openhvac-production/docs/manufacturing.md` (private repository) → [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md) → [`versioning-philosophy.md`](versioning-philosophy.md) |
-| **Building a DIY unit** | [`diy-guide.md`](diy-guide.md) → [`hardware.md`](hardware.md) |
+| **Manufacturing / releasing** | `README.md` → `openhvac-production/docs/manufacturing.md` (private repository) → [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md) → [`reference/versioning-philosophy.md`](reference/versioning-philosophy.md) |
+| **Building a DIY unit** | [`guides/diy-guide.md`](guides/diy-guide.md) → [`reference/hardware.md`](reference/hardware.md) |
 | **Auditing quality** | [`indepth/architecture_audit_status.md`](indepth/architecture_audit_status.md) → [`indepth/test_coverage_matrix.md`](indepth/test_coverage_matrix.md) |
 
 ---
@@ -42,13 +55,13 @@ The **working notes** in [`notes/`](notes/) and the root `checkpoint*.md` files 
 
 | # | Document | What it answers |
 | :---: | :--- | :--- |
-| A1 | [`firmware.md`](firmware.md) | One-page system overview: layers, ports, core mechanics, partitions, workflows |
-| A2 | [`hardware.md`](hardware.md) | Pinout, level shifting, power sensing, identity and the rainbow table |
-| A3 | [`development.md`](development.md) | Repo layout, composition model, `build.py` commands |
-| A5 | [`toolchain.md`](toolchain.md) | `build.py` commands, `toolchain/` modules, `yaml/` layout, `contract/` |
-| A6 | [`troubleshooting.md`](troubleshooting.md) | Symptom, cause, check |
-| A7 | [`console_reference.md`](console_reference.md) | What the console prints, in order, and what each box and marker means |
-| A8 | [`resource_budget.md`](resource_budget.md) | Flash, DRAM, IRAM, heap and stack, measured |
+| A1 | [`reference/firmware.md`](reference/firmware.md) | One-page system overview: layers, ports, core mechanics, partitions, workflows |
+| A2 | [`reference/hardware.md`](reference/hardware.md) | Pinout, level shifting, power sensing, identity and the rainbow table |
+| A3 | [`guides/development.md`](guides/development.md) | Repo layout, composition model, `build.py` commands |
+| A5 | [`guides/toolchain.md`](guides/toolchain.md) | `build.py` commands, `toolchain/` modules, `yaml/` layout, `contract/` |
+| A6 | [`guides/troubleshooting.md`](guides/troubleshooting.md) | Symptom, cause, check |
+| A7 | [`reference/console_reference.md`](reference/console_reference.md) | What the console prints, in order, and what each box and marker means |
+| A8 | [`reference/resource_budget.md`](reference/resource_budget.md) | Flash, DRAM, IRAM, heap and stack, measured |
 | A4 | [`indepth/architecture_overview.md`](indepth/architecture_overview.md) | Mediator design, boot and loop order, domain map, eleven invariants |
 
 ### Part B: Module Specifications (`docs/indepth/`, one per domain, same template)
@@ -81,21 +94,21 @@ The **working notes** in [`notes/`](notes/) and the root `checkpoint*.md` files 
 
 | # | Document | What it answers |
 | :---: | :--- | :--- |
-| D1 | [`adding-brands.md`](adding-brands.md) | Creating a brand YAML |
-| D2 | [`compatibility-matrix.md`](compatibility-matrix.md), `compatibility.json` | Supported units and wiring tiers |
-| D3 | [`versioning-philosophy.md`](versioning-philosophy.md) | SemVer for firmware vs hardware, scoped brand tags |
+| D1 | [`guides/adding-brands.md`](guides/adding-brands.md) | Creating a brand YAML |
+| D2 | [`reference/compatibility-matrix.md`](reference/compatibility-matrix.md), `compatibility.json` | Supported units and wiring tiers |
+| D3 | [`reference/versioning-philosophy.md`](reference/versioning-philosophy.md) | SemVer for firmware vs hardware, scoped brand tags |
 | D4 | `openhvac-production/README.md` | Factory, jig and release CLI |
 | D5 | `openhvac-production/docs/manufacturing.md` | Artifact structure, inspection, flashing |
 | D6 | `openhvac-production/docs/versioning_and_pipeline_architecture.md` | Release pipeline, channels, board revision handling |
 | D7 | `openhvac-production/docs/home_assistant_ota_triage.md` | How Home Assistant update entities choose a binary |
 | D8 | `openhvac-production/docs/rogue_firmware_and_ota_rollback_testing.md` | Bench matrix of fault profiles for rollback validation |
-| D9 | [`diy-guide.md`](diy-guide.md) | Building a unit on a dev board |
+| D9 | [`guides/diy-guide.md`](guides/diy-guide.md) | Building a unit on a dev board |
 
 ### Part E: Reference Material
 
 | Document | Notes |
 | :--- | :--- |
-| [`references/upstream_cn105_uart0_collision.md`](references/upstream_cn105_uart0_collision.md) | Upstream issue/PR draft for the CN105 driver; background for the UART sandbox |
+| [`reference/upstream_cn105_uart0_collision.md`](reference/upstream_cn105_uart0_collision.md) | Upstream issue/PR draft for the CN105 driver; background for the UART sandbox |
 | [`mockups/captive_portal_preview.html`](mockups/captive_portal_preview.html) | Visual preview of the portal page |
 | [`index.html`](index.html) | Static project landing page |
 
@@ -105,14 +118,14 @@ The **working notes** in [`notes/`](notes/) and the root `checkpoint*.md` files 
 
 | Document | What it is |
 | :--- | :--- |
-| [`fault_bench_runbook.md`](fault_bench_runbook.md) | Proving the fail-safe on the bench board with the fault library and the jig |
+| [`guides/bench/fault_bench_runbook.md`](guides/bench/fault_bench_runbook.md) | Proving the fail-safe on the bench board with the fault library and the jig |
 | [`indepth/ota_bench_cases.md`](indepth/ota_bench_cases.md) | OTA bench cases and the events each must produce |
 | [`indepth/device_authenticity_v2.md`](indepth/device_authenticity_v2.md) | MAC-bound factory signature, shared with the jig and Home Assistant |
 | [`indepth/hotspot_password_handoff.md`](indepth/hotspot_password_handoff.md) | The per-board hotspot password block shared with the jig (tested by `test_ap_password`) |
 | [`indepth/diag_encryption_spec.md`](indepth/diag_encryption_spec.md) | Encryption of the diagnostic stream on TCP 8888 |
 | [`../checkpoint_safe.md`](../checkpoint_safe.md) | The fail-safe walkthrough: decisions, board results T1 to T7, soak |
 | [`../checkpoint.md`](../checkpoint.md) | The working log of the firmware project |
-| [`notes/`](notes/) | Hand-offs, plans and spikes ([climate unavailable](notes/climate_unavailable_handoff.md), [device naming](notes/device_naming_handoff.md), [diag encryption](notes/diag_encryption_handoff.md), [HA event requests](notes/ha_integration_event_requests.md), [encryption spike](notes/encryption_spike_spec.md), [bench WP-ID-1b](notes/handoff_bench_wp_id1b.md)): how a decision was reached, not the current truth |
+| [`notes`](notes) | Hand-offs, plans and spikes ([climate unavailable](notes/climate_unavailable_handoff.md), [device naming](notes/device_naming_handoff.md), [diag encryption](notes/diag_encryption_handoff.md), [HA event requests](notes/ha_integration_event_requests.md), [encryption spike](notes/encryption_spike_spec.md), [bench WP-ID-1b](notes/handoff_bench_wp_id1b.md)): how a decision was reached, not the current truth |
 
 ---
 
@@ -147,15 +160,15 @@ How completely each area of the repository is documented, and what to write next
 | Testing method and current coverage | C3, C4 | **Complete** |
 | Known issues and decisions | C5 | **Complete** (kept current by process, see §5) |
 | Fault-injection profiles | B3 §5, D8 | Partial: the profiles are listed; there is no per-profile expected-outcome table in the specs |
-| Toolchain internals (`toolchain/`, `yaml/`, `contract/`) | [`toolchain.md`](toolchain.md), `build_guards.md`, `development.md` | Reference written 2026-12-11; per-module behaviour still read from the code |
+| Toolchain internals (`toolchain/`, `yaml/`, `contract/`) | [`guides/toolchain.md`](guides/toolchain.md), `build_guards.md`, `development.md` | Reference written 2026-12-11; per-module behaviour still read from the code |
 | Release tooling (`openhvac-production`, `openhvac_production/`: release, sync_ha, git_sync, github_client, binary_splicer, sniffer, bench drivers) | D4-D8 | Partial: workflows documented, per-tool contracts are not |
-| Console output reference | [`console_reference.md`](console_reference.md), B6 §3.5 | Written 2026-12-11 from a bench capture |
+| Console output reference | [`reference/console_reference.md`](reference/console_reference.md), B6 §3.5 | Written 2026-12-11 from a bench capture |
 | Security model (OTA lock, keyed diagnostic port, hotspot, identity) | B9, chapter 5, B1, `device_authenticity_v2.md` | **Complete** as of 2026-12-11 (TCP 8888 is Noise-encrypted once the unit has a key) |
-| Consolidated resource budget (flash, DRAM, IRAM, stack) | [`resource_budget.md`](resource_budget.md) | Written 2026-12-11 (per-module RAM still in each spec's §4) |
+| Consolidated resource budget (flash, DRAM, IRAM, stack) | [`reference/resource_budget.md`](reference/resource_budget.md) | Written 2026-12-11 (per-module RAM still in each spec's §4) |
 | `ha-linkerlabs` integration (separate repository) | C2 (firmware side only) | Out of repo: link the integration's own docs here |
 | RP2040 test jig firmware (separate repository) | mentioned in B5 and D5 | Out of repo |
 | Per-brand wiring and quirks | D2, brand YAML comments | Partial: no per-brand page; protocol defaults are in the UART sandbox spec §3.4 |
-| Troubleshooting guide (symptom → cause → check) | [`troubleshooting.md`](troubleshooting.md) | Started 2026-12-11 (11 symptoms); grows with field reports |
+| Troubleshooting guide (symptom → cause → check) | [`guides/troubleshooting.md`](guides/troubleshooting.md) | Started 2026-12-11 (11 symptoms); grows with field reports |
 | Glossary | §6 below | Started here |
 
 Recommended next documents: the per-module toolchain spec, and a per-module RAM table.

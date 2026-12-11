@@ -60,7 +60,7 @@ Different HVAC manufacturers use varying logic levels on their expansion headers
 Power telemetry is driven by the resolved hardware profile (`components/openhvac_core/modules/hardware/board_variants.h`), not by YAML pins:
 * **Rev 1.0 (output rail sense):** the 3.3 V buck output is sensed on `GPIO33` through a 2x 100 kOhm divider (`divider_ratio = 2.0`) with a 0.1 uF filter capacitor. Acceptance window 3.0 V to 3.6 V.
 * **Rev 1.1+ (input bus sense):** the raw HVAC input line is sensed on `GPIO36` through a 100 kOhm / 6.8 kOhm divider (`divider_ratio = 15.70588`). Acceptance window 4.2 V to 24.0 V, which keeps the buck converter above its dropout floor on both 5 V Daikin and 12 V Mitsubishi systems.
-* **Reading:** the ADC value is read in millivolts with the ESP32 factory calibration curve applied by the HAL, multiplied by the profile's divider ratio, smoothed, and classified. See [`indepth/power_monitoring.md`](indepth/power_monitoring.md).
+* **Reading:** the ADC value is read in millivolts with the ESP32 factory calibration curve applied by the HAL, multiplied by the profile's divider ratio, smoothed, and classified. See [`../indepth/power_monitoring.md`](../indepth/power_monitoring.md).
 * **Home Assistant:** the `Power Supply Voltage` sensor, and the `power` / `live` telemetry slices (`power_status`: `nominal`, `rf_sag_warning`, `brownout_risk`), plus `power_fault_triggered` / `power_fault_cleared` events.
 
 ### 3. Factory & Diagnostic Interface
@@ -100,10 +100,10 @@ One firmware binary per brand runs on every supported PCB revision. The board id
 4. A revision that is not in the table runs on the newest known profile, reports `identity_status "unknown_revision"` and fires the `profile_mismatch` event once. It is not a hardware fault.
 
 ### What is stored where
-The factory block carries only identity (revision, variant, build year and week, key id, SKU, hardware flags) and a signature field; it does **not** carry ADC calibration constants. Full layout, partition map and the tooling that writes it: [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md). Behavior and open issues (for example, the signature is not verified on the device): [`indepth/hardware_identity_and_provisioning.md`](indepth/hardware_identity_and_provisioning.md).
+The factory block carries only identity (revision, variant, build year and week, key id, SKU, hardware flags) and a signature field; it does **not** carry ADC calibration constants. Full layout, partition map and the tooling that writes it: [`../indepth/storage_and_partitions.md`](../indepth/storage_and_partitions.md). Behavior and open issues (for example, the signature is not verified on the device): [`../indepth/hardware_identity_and_provisioning.md`](../indepth/hardware_identity_and_provisioning.md).
 
 ### Diagnostic information in Home Assistant
 The firmware publishes few native entities and exposes the rest on demand:
 * **Entities:** `Power Supply Voltage`, `Internal Temperature`, `WiFi Signal`, `Uptime`, `Restart Controller` and the climate entity.
-* **Telemetry service `request_telemetry`** with subpath `static` (identity, firmware, board, boot count, build time), `live`, `ota`, `power`, `bus` or `system`. Fields: [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) §3.3.
-* **Events** `esphome.openhvac_event` for rollbacks, trials, safe recovery, power faults and bus link changes: [`indepth/events_and_status_led.md`](indepth/events_and_status_led.md).
+* **Telemetry service `request_telemetry`** with subpath `static` (identity, firmware, board, boot count, build time), `live`, `ota`, `power`, `bus` or `system`. Fields: [`../indepth/telemetry_and_diagnostics.md`](../indepth/telemetry_and_diagnostics.md) §3.3.
+* **Events** `esphome.openhvac_event` for rollbacks, trials, safe recovery, power faults and bus link changes: [`../indepth/events_and_status_led.md`](../indepth/events_and_status_led.md).

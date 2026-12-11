@@ -24,7 +24,7 @@
 | Static DRAM used | 71.2 KB of 176.5 KB (40.4 %) | 73.1 KB (41.4 %) |
 | IRAM used | 75.9 KB of 128 KB (59.3 %) | 75.5 KB (59.0 %) |
 
-The build fails when the app does not fit its slot, when static DRAM or IRAM exceed their budget, or when the partition table loses a guarded partition ([`indepth/build_guards.md`](indepth/build_guards.md)).
+The build fails when the app does not fit its slot, when static DRAM or IRAM exceed their budget, or when the partition table loses a guarded partition ([`../indepth/build_guards.md`](../indepth/build_guards.md)).
 
 ## Run time (bench board, Hisense, Wi-Fi up, 2026-12-11)
 
@@ -34,9 +34,9 @@ The build fails when the app does not fit its slot, when static DRAM or IRAM exc
 | Largest free block | 108 KB | at least 16 384 B |
 | `loopTask` stack headroom | about 4 KB (5.7 KB at the banner) | at least 1 024 B |
 | Main loop pass | 17 ms average, peak about 40 ms | below 250 ms |
-| Telemetry JSON per slice | at most 639 characters, so it stays off the heap | enforced by tests ([`indepth/identity_and_events_wp_id1.md`](indepth/identity_and_events_wp_id1.md)) |
+| Telemetry JSON per slice | at most 639 characters, so it stays off the heap | enforced by tests ([`../indepth/identity_and_events_wp_id1.md`](../indepth/identity_and_events_wp_id1.md)) |
 
-Constants are in `openhvac_config.h` and tabled in [`indepth/system_lifecycle_and_ota.md`](indepth/system_lifecycle_and_ota.md). The OTA handler runs inside ESPHome's stack, so anything added to it needs a stack check ([`indepth/system_lifecycle_and_ota.md`](indepth/system_lifecycle_and_ota.md) section on `OtaCompletedGuard`).
+Constants are in `openhvac_config.h` and tabled in [`../indepth/system_lifecycle_and_ota.md`](../indepth/system_lifecycle_and_ota.md). The OTA handler runs inside ESPHome's stack, so anything added to it needs a stack check ([`../indepth/system_lifecycle_and_ota.md`](../indepth/system_lifecycle_and_ota.md) section on `OtaCompletedGuard`).
 
 ## Before adding a feature
 

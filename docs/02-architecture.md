@@ -26,7 +26,7 @@ flowchart TB
 
 - **One task.** ESPHome runs every component in a single `loopTask`; the core and the library are siblings in that loop. A library that blocks blocks everything, which is why the task watchdog stays on as the detector and why the core must never feed it on the library's behalf (chapter 3).
 - **Boot and loop order** are fixed and documented in [`indepth/architecture_overview.md`](indepth/architecture_overview.md) §2, with the eleven invariants every change must keep.
-- **Composition.** A build is board + brand + services YAML merged by `toolchain/composer.py`; one binary serves every board revision because the unit detects its revision at boot ([`firmware.md`](firmware.md) §1).
+- **Composition.** A build is board + brand + services YAML merged by `toolchain/composer.py`; one binary serves every board revision because the unit detects its revision at boot ([`reference/firmware.md`](reference/firmware.md) §1).
 
 ## Where to read next, by domain
 
@@ -43,7 +43,7 @@ flowchart TB
 | Security (OTA lock, diagnostic port, hotspot) | [`indepth/security_and_ota_lock.md`](indepth/security_and_ota_lock.md) |
 | Setup state and hotspot | [`indepth/setup_state_wp_setup1.md`](indepth/setup_state_wp_setup1.md), [`indepth/captive_portal.md`](indepth/captive_portal.md) |
 
-Network ports and what listens on each are in [`firmware.md`](firmware.md) §2; flash, NVS, eFuse and RTC in [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md).
+Network ports and what listens on each are in [`reference/firmware.md`](reference/firmware.md) §2; flash, NVS, eFuse and RTC in [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md).
 
 ---
 

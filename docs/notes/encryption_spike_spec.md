@@ -214,7 +214,7 @@ Stop and discuss before going on if:
 - No control or restart from a browser; control goes through Home Assistant.
 - Without Home Assistant, a keyed unit can only be controlled or updated through the hotspot or with its key.
 - Diagnostics 8888 stays readable by anyone on the LAN (for now).
-- `docs/indepth/captive_portal.md` (it documents the station-mode page on purpose) and `docs/firmware.md` need updating.
+- `docs/indepth/captive_portal.md` (it documents the station-mode page on purpose) and `docs/reference/firmware.md` need updating.
 
 ## 10. Results: stage 1 (2026-12-02)
 

@@ -9,8 +9,8 @@
 
 | Time | Line | Meaning |
 | :--- | :--- | :--- |
-| 0.1 s | `boot.esp32`, `boot: Partition Table`, `esp_image` | ROM and second-stage bootloader; the six partitions ([`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md)) |
-| 0.6 s | `openhvac.core: OTA lock: locked (plain uploads refused)` | the OTA lock is applied before the OTA server listens ([`indepth/security_and_ota_lock.md`](indepth/security_and_ota_lock.md)) |
+| 0.1 s | `boot.esp32`, `boot: Partition Table`, `esp_image` | ROM and second-stage bootloader; the six partitions ([`../indepth/storage_and_partitions.md`](../indepth/storage_and_partitions.md)) |
+| 0.6 s | `openhvac.core: OTA lock: locked (plain uploads refused)` | the OTA lock is applied before the OTA server listens ([`../indepth/security_and_ota_lock.md`](../indepth/security_and_ota_lock.md)) |
 | 1.1 s | `Setup hotspot name: OpenHVAC 9363A8 Setup`; `Setup hotspot: open (no password block in factory_data)` | the hotspot name, and whether the board has a per-board password (this bench board has none, so its hotspot is open) |
 | 1.2 s | `[OPENHVAC:BOOT]` and the banner box | identity, reset reason, memory, pins (section 2) |
 | 1.4 s | `[OPENHVAC:CHANGE]`, `[OPENHVAC:PREV]`, `[OPENHVAC:SLOTS]` | what changed since the last boot, how the last one ended, the state of both slots |
@@ -53,11 +53,11 @@ Windowed values (Min, Max, Avg over the last 10 s) with lifetime extremes where 
 ## 4. The `[OPENHVAC:*]` markers
 
 The full token table (fields, when each is printed, the Home Assistant event each maps to) is in
-[`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) section 3.5. Tokens: `BOOT`, `CHANGE`, `PREV`, `DEVICE_BOOT`, `TRIAL`, `COMMIT`,
+[`../indepth/telemetry_and_diagnostics.md`](../indepth/telemetry_and_diagnostics.md) section 3.5. Tokens: `BOOT`, `CHANGE`, `PREV`, `DEVICE_BOOT`, `TRIAL`, `COMMIT`,
 `ROLLBACK`, `SWAP`, `OTA`, `RECOVERY`, `SLOTS`, `WIFI_ONLINE`, `HVAC_ONLINE`, `DEBUG`. Format: `[OPENHVAC:TOKEN] key=value key=value ...`, one line, no spaces inside values.
 
 ## 5. Rules for the console
 
-- Boxes are for people and may change; markers are an interface and change only with the contract ([chapter 6](06-home-assistant-contract.md)).
-- Output goes through one path with a rate pacer so a burst cannot starve the loop ([`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) section 4, "Console output rule").
+- Boxes are for people and may change; markers are an interface and change only with the contract ([chapter 6](../06-home-assistant-contract.md)).
+- Output goes through one path with a rate pacer so a burst cannot starve the loop ([`../indepth/telemetry_and_diagnostics.md`](../indepth/telemetry_and_diagnostics.md) section 4, "Console output rule").
 - The boot log is replayed to a diagnostic client that connects later, then live output follows.

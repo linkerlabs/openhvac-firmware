@@ -5,8 +5,8 @@
 
 | Topic | Where |
 | :--- | :--- |
-| Pinout, level shifting, power sensing, revisions | [`hardware.md`](hardware.md) |
-| Building a unit on a dev board | [`diy-guide.md`](diy-guide.md) |
+| Pinout, level shifting, power sensing, revisions | [`reference/hardware.md`](reference/hardware.md) |
+| Building a unit on a dev board | [`guides/diy-guide.md`](guides/diy-guide.md) |
 | Identity, factory block, revision table | [`indepth/hardware_identity_and_provisioning.md`](indepth/hardware_identity_and_provisioning.md) |
 | Flash map, NVS keys, factory block layout | [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md) |
 | Power supervision (RF inrush, brownout) | [`indepth/power_monitoring.md`](indepth/power_monitoring.md) |

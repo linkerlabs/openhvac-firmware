@@ -3,7 +3,7 @@
 > Linker-level guard that keeps third-party HVAC drivers away from the console UART and system GPIOs, and keeps the
 > active polarity recipe from being undone. Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md).
 > Bus state and recipes: [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md).
-> Origin incident and upstream report: [`../references/upstream_cn105_uart0_collision.md`](../references/upstream_cn105_uart0_collision.md).
+> Origin incident and upstream report: [`../reference/upstream_cn105_uart0_collision.md`](../reference/upstream_cn105_uart0_collision.md).
 
 ---
 
@@ -190,4 +190,4 @@ definition, plus a pure decision function and a test.
   macros (board YAML) and are `static_assert`ed to the frozen values, since they are fixed across PCB revisions. The
   protected `2`/`33` entries in the guard lists are still literals.
 - **Upstream.** The root-cause report for the CN105 driver lives in
-  [`../references/upstream_cn105_uart0_collision.md`](../references/upstream_cn105_uart0_collision.md).
+  [`../reference/upstream_cn105_uart0_collision.md`](../reference/upstream_cn105_uart0_collision.md).

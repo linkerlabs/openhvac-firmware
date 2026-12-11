@@ -6,9 +6,17 @@
 
 **100% Local &bull; Powered by ESPHome &bull; Zero Cloud &bull; By [LinkerLabs](https://github.com/LinkerLabs)**
 
-[![ESPHome](https://img.shields.io/badge/ESPHome-stable-blue?logo=esphome)](https://esphome.io)
-[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Local%20API-brightgreen?logo=home-assistant)](https://www.home-assistant.io)
+[![CI](https://github.com/LinkerLabs/openhvac-firmware/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
+[![ESPHome](https://img.shields.io/badge/ESPHome-2026.10-blue?logo=esphome&logoColor=white)](https://esphome.io)
+[![ESP32](https://img.shields.io/badge/ESP32-ESP--IDF%205.5-E7352C?logo=espressif&logoColor=white)](docs/reference/hardware.md)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.10%2B-18bcf2?logo=home-assistant&logoColor=white)](https://github.com/LinkerLabs/ha-linkerlabs)
+[![Tests](https://img.shields.io/badge/tests-525%20C%2B%2B%20%7C%20169%20Python-brightgreen)](docs/indepth/unit_testing_guide.md)
+[![Docs](https://img.shields.io/badge/docs-10%20chapters-informational)](docs/README.md)
+[![Fail-safe](https://img.shields.io/badge/fail--safe-bench%20proven-success)](checkpoint_safe.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+[Documentation](docs/README.md) &nbsp;&bull;&nbsp; [Build &amp; flash](#build-flash--test) &nbsp;&bull;&nbsp; [Safe by design](#built-to-be-worry-free) &nbsp;&bull;&nbsp; [Contributing](AGENTS.md)
+
 
 <p align="center">
   <img src="assets/OpenHVAC_Board.png" alt="OpenHVAC Hardware Board" width="680" />
@@ -47,7 +55,7 @@ Published releases cover **Mitsubishi Electric** and **Hisense**. Experimental b
 | **Midea** *(Carrier, Pioneer, MrCool, Senville)* | `SmartPort` / `UART` | Native ESPHome Midea protocol, climate & mode control | Experimental |
 | **Panasonic** | `CN-CNT` | Climate, swing modes, target temperature | Experimental |
 
-See the [Compatibility Matrix](docs/compatibility-matrix.md) for tested units and wiring notes, or [Adding New HVAC Brands](docs/adding-brands.md) to contribute a driver.
+See the [Compatibility Matrix](docs/reference/compatibility-matrix.md) for tested units and wiring notes, or [Adding New HVAC Brands](docs/guides/adding-brands.md) to contribute a driver.
 
 ---
 
@@ -57,10 +65,11 @@ A lot of thought went into making sure an update never leaves you on a ladder wi
 
 * **One binary across board revisions**: Whether you run an early `Rev 1.0` board or a newer revision, you flash the same firmware. The device detects its hardware at boot and binds pins and calibration automatically.
 * **Automatic crash recovery**: Every OTA update boots into a trial window on a dual-slot partition layout. If a build fails to stabilize, the bootloader reverts to the previous working slot on its own.
+* **A crashing driver cannot strand a unit**: after three crash-class reboots in a row the HVAC library is switched off, while Wi-Fi and OTA stay up, so a fixed image can be pushed. Proven on the bench board with a purpose-built fault library ([chapter 3](docs/03-boot-lifecycle-and-safe-recovery.md)).
 * **Your settings survive updates**: Upgrades, downgrades, and brand switches never erase your Wi-Fi credentials or Home Assistant pairing keys.
 * **Protected calibration**: Board identity and factory analog trims live in an isolated, read-only flash partition that OTA updates cannot touch.
 
-For the flash map, boot flow, and C++ supervisor internals, read [Firmware Architecture](docs/firmware.md) and the [Documentation Index](docs/README.md).
+For the flash map, boot flow, and C++ supervisor internals, read [Firmware Architecture](docs/reference/firmware.md) and the [Documentation Index](docs/README.md).
 
 ---
 
@@ -97,7 +106,7 @@ python build.py --brand mitsubishi -a run
 python build.py --test
 ```
 
-See the [Developer Guide](docs/development.md) for composition details, diagnostic sniffing (`--sniff`), and Docker notes. Building your own hardware on a generic ESP32 dev board? Follow the [Community & DIY Guide](docs/diy-guide.md).
+See the [Developer Guide](docs/guides/development.md) for composition details, diagnostic sniffing (`--sniff`), and Docker notes. Building your own hardware on a generic ESP32 dev board? Follow the [Community & DIY Guide](docs/guides/diy-guide.md).
 
 ---
 

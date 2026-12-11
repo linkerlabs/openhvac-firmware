@@ -208,7 +208,7 @@ and includes the IDF components `esp_adc`, `bootloader_support` and `app_update`
 
 Required substitutions: `hvac_brand_name`, `hvac_protocol_port`, `hvac_integration`, `hvac_lib_version`, `brand_version`,
 `hvac_diagnostic_tags`. The brand file declares the `uart:` block using `${hvac_tx_pin}` / `${hvac_rx_pin}` and its
-`external_components` entry. See [`../adding-brands.md`](../adding-brands.md).
+`external_components` entry. See [`../guides/adding-brands.md`](../guides/adding-brands.md).
 
 ## Machine-readable contract (`contract/ha_contract.json`)
 

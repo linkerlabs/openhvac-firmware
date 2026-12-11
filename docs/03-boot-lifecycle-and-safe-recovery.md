@@ -37,7 +37,7 @@ Details, with the state diagram and the counter rules, in [`indepth/system_lifec
 
 The fail-safe was proven on the bench board through the factory jig with a slim purpose-built fault library: early, late and
 timer hangs, OTA rescue, requested-restart re-arm and power cycle all pass; see [`../checkpoint_safe.md`](../checkpoint_safe.md) for
-the walkthrough and results, and [`fault_bench_runbook.md`](fault_bench_runbook.md) to repeat them.
+the walkthrough and results, and [`guides/bench/fault_bench_runbook.md`](guides/bench/fault_bench_runbook.md) to repeat them.
 
 ## Open items
 
