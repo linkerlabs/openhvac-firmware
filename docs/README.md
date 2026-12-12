@@ -91,6 +91,7 @@ Outside `docs/`: [`../checkpoint.md`](../checkpoint.md) (where the project stand
 | [`notes`](notes) | Hand-offs, plans and spikes ([climate unavailable](notes/climate_unavailable_handoff.md), [device naming](notes/device_naming_handoff.md), [diag encryption](notes/diag_encryption_handoff.md), [HA event requests](notes/ha_integration_event_requests.md), [encryption spike](notes/encryption_spike_spec.md), [bench WP-ID-1b](notes/handoff_bench_wp_id1b.md)): how a decision was reached, not the current truth |
 | [`notes/handoff_no_port_labels.md`](notes/handoff_no_port_labels.md) | Ports belong to the compatibility matrix, not the catalog: what HA and the jig still have to change |
 | [`notes/handoff_release_notes.md`](notes/handoff_release_notes.md) | The release notes users see: one file per brand and version in `data/release_notes/` |
+| [`notes/handoff_hw_flags_conflict.md`](notes/handoff_hw_flags_conflict.md) | The `hw_flags_conflict` telemetry key: what Home Assistant still has to change |
 
 ## Find it fast
 
