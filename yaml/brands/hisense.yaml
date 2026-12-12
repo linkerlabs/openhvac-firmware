@@ -1,6 +1,6 @@
 # ==============================================================================
 # OpenHVAC Brand Integration: Hisense (Druidblack/AC-Hisense fork)
-# Alternate community driver with iFeel and extended electrical telemetry.
+# Community driver with iFeel and extended electrical telemetry.
 # NOTE: Requires RS-485 transceiver (MAX3485) between OpenHVAC UART and AC unit.
 # ==============================================================================
 
@@ -17,8 +17,7 @@ substitutions:
   hvac_baud_rate: "9600"
   hvac_parity: "NONE"
   hvac_stop_bits: "1"
-  hvac_brand_name: "Hisense"
-  hvac_protocol_port: "UART (Druidblack)"
+  hvac_brand_name: "Hisense Druidblack"
   hvac_integration: "Druidblack/AC-Hisense"
   hvac_lib_version: "1.6"
   brand_version: "0.1.0-rc.1"

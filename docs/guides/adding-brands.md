@@ -14,7 +14,6 @@ When developing and qualifying a new HVAC driver on the bench (e.g. Fujitsu, Tos
 
 substitutions:
   hvac_brand_name: "Fujitsu General"
-  hvac_protocol_port: "UART"
   hvac_integration: "username/esphome-fujitsu-ac"
   hvac_lib_version: "v1.0.0"
   brand_version: "1.0.0"      # Starting initial SemVer for this brand

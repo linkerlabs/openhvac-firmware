@@ -128,13 +128,9 @@ class TestIndependentBrandVersioning(unittest.TestCase):
         mitsu = get_brand_display_metadata("mitsubishi")
         self.assertEqual(mitsu["brand"], "mitsubishi")
         self.assertEqual(mitsu["brand_name"], "Mitsubishi Electric")
-        self.assertEqual(mitsu["protocol_port"], "CN105")
-        self.assertEqual(mitsu["display_name"], "Mitsubishi Electric (CN105)")
 
         daikin = get_brand_display_metadata("daikin")
         self.assertEqual(daikin["brand_name"], "Daikin")
-        self.assertEqual(daikin["protocol_port"], "S21")
-        self.assertEqual(daikin["display_name"], "Daikin (S21)")
 
     def test_all_brands_have_declared_brand_version(self):
         """Verify every production brand declares an explicit brand_version in its YAML."""

@@ -10,7 +10,6 @@ substitutions:
   hvac_parity: "NONE"
   hvac_stop_bits: "1"
   hvac_brand_name: "Midea"
-  hvac_protocol_port: "UART SmartPort"
   hvac_integration: "esphome.midea"
   hvac_lib_version: "native"
   brand_version: "0.0.0"

@@ -2,7 +2,7 @@
 
 > **In one minute.** `build.py` is a standard-library-only CLI over the `toolchain/` package. It composes an ESPHome YAML for a
 > brand and a board, runs ESPHome (native or in Docker), stages the artifacts into `diy/` (releases: `dist/`), runs guards, and runs the tests.
-> Production imports this package (`TOOLCHAIN_API = 1`), never the other way round.
+> Production imports this package (`TOOLCHAIN_API = 2`), never the other way round.
 
 ## Commands
 
@@ -29,7 +29,7 @@
 | `yaml/services/` | `common.yaml` and `core.yaml`, shared by every target |
 | `yaml/fault/` | the test-only fault climate target ([`../indepth/fault_library_and_injection.md`](../indepth/fault_library_and_injection.md)) |
 | `contract/` | `ha_contract.json` (events, slices, services) and `factory_data.json` (generated from `factory_data.h` by `toolchain/factory_contract.py`) |
-| `data/` | the recipe catalogue and `hardware_variants.json` |
+| `data/` | the recipe catalogue, `hardware_variants.json` and `release_notes/<brand>/<version>.md` |
 | `diy/` | output of `build.py`: self-built images and identity sectors |
 | `dist/` | release outputs of the production tooling (never restored from releases) |
 

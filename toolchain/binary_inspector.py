@@ -26,13 +26,13 @@ except ImportError:
     )
 
 
-def get_brand_profiles() -> list[tuple[str, str, str]]:
-    """Dynamically resolves brand keys, names, and protocol ports from brand YAML definitions."""
+def get_brand_profiles() -> list[tuple[str, str]]:
+    """Dynamically resolves brand keys and names from brand YAML definitions."""
     profiles = []
     try:
         for b in get_available_brands():
             meta = get_brand_display_metadata(b)
-            profiles.append((b, meta["brand_name"], meta["protocol_port"]))
+            profiles.append((b, meta["brand_name"]))
     except Exception:
         pass
     return profiles
@@ -177,23 +177,20 @@ def inspect_binary(filepath: Path) -> dict | None:
                 pass
             search_pos = desc_offset + 4
 
-    # 1. Resolve HVAC Brand Target & Protocol Port from .rodata
+    # 1. Resolve HVAC Brand Target from .rodata
     brand_key = "unknown"
     brand_name = "Unknown"
-    protocol_port = "Unknown"
     if structured_desc and structured_desc["brand"] and structured_desc["brand"] != "unknown":
         brand_key = structured_desc["brand"]
-        for b_key, b_name, b_port in get_brand_profiles():
+        for b_key, b_name in get_brand_profiles():
             if b_key == brand_key:
                 brand_name = b_name
-                protocol_port = b_port
                 break
     else:
-        for b_key, b_name, b_port in get_brand_profiles():
-            if b_name.encode() in data or b_port.encode() in data or f"openhvac-{b_key}".encode() in data:
+        for b_key, b_name in get_brand_profiles():
+            if b_name.encode() in data or f"openhvac-{b_key}".encode() in data:
                 brand_key = b_key
                 brand_name = b_name
-                protocol_port = b_port
                 break
 
     # 2. Extract Firmware Version
@@ -247,7 +244,6 @@ def inspect_binary(filepath: Path) -> dict | None:
         "descriptor_offset": hex(offset),
         "brand": brand_key,
         "brand_name": brand_name,
-        "protocol_port": protocol_port,
         "firmware_version": fw_ver,
         "board_revision": board_rev,
         "build_timestamp": build_timestamp,
@@ -272,7 +268,7 @@ def print_binary_info(filepath: Path):
     print("\n" + "=" * 65)
     print(f"ESP32 Embedded Binary Descriptor ({info['file']})")
     print("=" * 65)
-    brand_disp = f"{info['brand_name']} ({info['protocol_port']})" if info.get("brand_name") != "Unknown" else info["brand"]
+    brand_disp = info["brand_name"] if info.get("brand_name") != "Unknown" else info["brand"]
     print(f"  Brand Target     : {brand_disp}")
     print(f"  Firmware Version : {info['firmware_version']}")
     print(f"  Build Origin     : {info.get('build_origin', 'Community / DIY Build')}")

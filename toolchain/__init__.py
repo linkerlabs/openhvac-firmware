@@ -72,7 +72,7 @@ from .semver import (
 
 # Version of the public toolchain surface used by the separate openhvac-production tooling.
 # Bump only on a breaking change to that surface (renamed or removed symbol, changed meaning).
-TOOLCHAIN_API = 1
+TOOLCHAIN_API = 2
 
 # Every entry point (build.py, production tooling, unittest discovery) imports this package first.
 ensure_utf8_stdio()

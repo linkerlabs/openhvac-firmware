@@ -292,7 +292,6 @@ defaults and the diagnostic tags:
 
 ```yaml
 substitutions:
-  hvac_protocol_port: "CN105"
   hvac_diagnostic_tags: "CN105,CN105_CONN,FSM,STATUS"
 ```
 

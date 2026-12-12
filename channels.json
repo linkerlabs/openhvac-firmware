@@ -1,12 +1,10 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-02T10:48:10.754028+00:00",
+  "generated_at": "2026-12-12T19:53:03.402161+00:00",
   "brands": {
     "hisense": {
       "brand": "hisense",
-      "brand_name": "Hisense",
-      "display_name": "Hisense (UART (Druidblack))",
-      "protocol_port": "UART (Druidblack)",
+      "brand_name": "Hisense Druidblack",
       "stable": null,
       "prerelease": {
         "version": "0.1.0-rc.1",
@@ -16,7 +14,8 @@
         "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/hisense/v0.1.0-rc.1/openhvac-hisense-0.1.0-rc.1.ota.bin",
         "sha256": "d8e0a1377a0e3eb0cca54fca9e49d4a10b70d3570f3d649fc90ce2e464152e25",
         "size_bytes": 991840,
-        "published_at": "2026-12-02T10:17:02.608393+00:00"
+        "published_at": "2026-12-02T10:17:02.608393+00:00",
+        "notes": "First test release of the Hisense firmware (needs an RS-485 transceiver).\nLocal control from Home Assistant, with no cloud."
       },
       "history": [
         {
@@ -27,7 +26,8 @@
           "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/hisense/v0.1.0-rc.1/openhvac-hisense-0.1.0-rc.1.ota.bin",
           "sha256": "d8e0a1377a0e3eb0cca54fca9e49d4a10b70d3570f3d649fc90ce2e464152e25",
           "size_bytes": 991840,
-          "published_at": "2026-12-02T10:17:02.608393+00:00"
+          "published_at": "2026-12-02T10:17:02.608393+00:00",
+          "notes": "First test release of the Hisense firmware (needs an RS-485 transceiver).\nLocal control from Home Assistant, with no cloud."
         }
       ],
       "uart": {
@@ -42,8 +42,6 @@
     "mitsubishi": {
       "brand": "mitsubishi",
       "brand_name": "Mitsubishi Electric",
-      "display_name": "Mitsubishi Electric (CN105)",
-      "protocol_port": "CN105",
       "stable": null,
       "prerelease": {
         "version": "0.1.0-rc.1",
@@ -53,7 +51,8 @@
         "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-rc.1/openhvac-mitsubishi-0.1.0-rc.1.ota.bin",
         "sha256": "0d7bc020d71e0666f5a35b803ae8f1e1f5685d7b01222c59652e4ec9dbeb1f69",
         "size_bytes": 1054848,
-        "published_at": "2026-12-02T10:48:10.527748+00:00"
+        "published_at": "2026-12-02T10:48:10.527748+00:00",
+        "notes": "First test release of the Mitsubishi Electric firmware.\nLocal control from Home Assistant, with no cloud."
       },
       "history": [
         {
@@ -64,7 +63,8 @@
           "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/mitsubishi/v0.1.0-rc.1/openhvac-mitsubishi-0.1.0-rc.1.ota.bin",
           "sha256": "0d7bc020d71e0666f5a35b803ae8f1e1f5685d7b01222c59652e4ec9dbeb1f69",
           "size_bytes": 1054848,
-          "published_at": "2026-12-02T10:48:10.527748+00:00"
+          "published_at": "2026-12-02T10:48:10.527748+00:00",
+          "notes": "First test release of the Mitsubishi Electric firmware.\nLocal control from Home Assistant, with no cloud."
         }
       ],
       "uart": {

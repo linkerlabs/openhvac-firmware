@@ -62,10 +62,9 @@ class TestBrandConfigs(unittest.TestCase):
             self.assertGreater(load_brand_uart_base(brand, EXPERIMENTAL_DIR)["baud"], 0)
 
     def test_brand_metadata_and_substitutions(self):
-        """Ensure each brand defines clean brand name, protocol port, and integration."""
+        """Ensure each brand defines clean brand name and integration."""
         required_substitutions = [
             "hvac_brand_name",
-            "hvac_protocol_port",
             "hvac_integration",
             "hvac_lib_version",
             "hvac_diagnostic_tags",

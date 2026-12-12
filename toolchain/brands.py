@@ -63,39 +63,18 @@ def get_brand_driver_info(brand: str) -> dict[str, str]:
 
 def get_brand_display_metadata(brand: str) -> dict[str, str]:
     """
-    Extracts brand display name, protocol port, and display label
-    from yaml/brands/<brand>.yaml substitutions block.
-    Guarantees self-describing brand metadata for Home Assistant consumption.
+    The brand key and the name users see, from the substitutions of yaml/brands/<brand>.yaml.
+    Ports and wiring are not firmware metadata: the compatibility matrix owns them.
     """
     try:
         path, _ = resolve_brand_file(brand)
         content = path.read_text(encoding="utf-8")
-
         name_m = re.search(r"hvac_brand_name:\s*['\"]?([^'\"\n]+)['\"]?", content)
-        port_m = re.search(r"hvac_protocol_port:\s*['\"]?([^'\"\n]+)['\"]?", content)
-
-        brand_name = name_m.group(1).strip() if name_m else brand.replace("_", " ").title()
-        protocol_port = port_m.group(1).strip() if port_m else "UART"
-
-        if protocol_port and protocol_port != "UART" and protocol_port not in brand_name:
-            display_name = f"{brand_name} ({protocol_port})"
-        else:
-            display_name = brand_name
-
-        return {
-            "brand": brand,
-            "brand_name": brand_name,
-            "protocol_port": protocol_port,
-            "display_name": display_name,
-        }
+        if name_m:
+            return {"brand": brand, "brand_name": name_m.group(1).strip()}
     except Exception:
-        clean_name = brand.replace("_", " ").title()
-        return {
-            "brand": brand,
-            "brand_name": clean_name,
-            "protocol_port": "UART",
-            "display_name": clean_name,
-        }
+        pass
+    return {"brand": brand, "brand_name": brand.replace("_", " ").title()}
 
 
 def get_brand_version(brand: str) -> str | None:
