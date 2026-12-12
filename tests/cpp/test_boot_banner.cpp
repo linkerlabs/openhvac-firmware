@@ -152,7 +152,7 @@ TEST_CASE(test_banner_tcp_kv_lines_and_crlf) {
   CHECK(contains(out, " IP Address       : 192.168.1.50\r\n"));
   CHECK(contains(out, " Diagnostic Link  : Active TCP Stream [Port 8888]\r\n"));
   CHECK(contains(out, " Hardware Variant : Rev 1.0 [OH-ESP32-R10] (ADC: GPIO33 | Divider: 2.00)\r\n"));
-  CHECK(contains(out, " Silicon Identity : factory_data [CRC: 0x0000] | Batch: 2026-W12 | Variant: 0\r\n"));
+  CHECK(contains(out, " Silicon Identity : factory_data | Batch: 2026-W12 | Variant: 0\r\n"));
   CHECK(contains(out, " Signature        : 5a5a5a5a5a5a5a5a... [signature present, not verified on device]\r\n"));
   CHECK(contains(out, " Hardware Divider : Ratio=2.00x (from board profile)\r\n"));
   CHECK(contains(out, " Build Timestamp  : "));
@@ -168,6 +168,18 @@ TEST_CASE(test_banner_tcp_kv_lines_and_crlf) {
   CHECK(contains(out, " Factory Diag Port: TX=GPIO1 | RX=GPIO3 (115200 baud)\r\n"));
   CHECK(contains(out, "========================================================\r\n"));
   CHECK_FALSE(contains(out, "NOTICE"));
+}
+
+TEST_CASE(test_banner_shows_the_crc_of_an_efuse_identity) {
+  BannerFixture f;
+  IdentityInputs in;
+  in.efuse_valid = true;
+  in.efuse = test_make_efuse(1, 0);
+  f.identity.resolve(in);
+
+  char expected[64];
+  snprintf(expected, sizeof(expected), " Silicon Identity : eFuse (locked) [CRC: 0x%04X] | ", in.efuse.crc16);
+  CHECK(contains(tcp_dump(f), expected));
 }
 
 TEST_CASE(test_banner_uart_sink_prefixes_and_flushes) {

@@ -27,7 +27,7 @@
 | Firmware Version, Build Tracking | version, brand, `branch@commit` (`-dirty` when built from a modified tree), build time |
 | HVAC Integration | the third-party library and its pinned version (`Druidblack/AC-Hisense @1.6`) |
 | Hardware Variant, Power Topology | board revision from the rainbow table, ADC pin and divider, accepted rail window |
-| Silicon Identity, Signature | factory block CRC, batch, variant; whether a signature is present (never verified on the device) |
+| Silicon Identity, Signature | identity source (with the eFuse CRC when eFuse is the source), batch, variant; whether a signature is present (never verified on the device) |
 | Active Boot Slot, Other Slot | the slot that booted, and the state of the other one |
 | Firmware Change | `none`, `first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert` (the same `kind` as `device_boot`) |
 | Reset Reason, Previous Boot | ESP reset reason with raw codes; how the previous boot ended |

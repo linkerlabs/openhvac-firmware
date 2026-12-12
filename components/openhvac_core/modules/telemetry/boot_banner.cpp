@@ -236,8 +236,12 @@ R"(========================================================
            hw->power_target_name, hw->min_operating_v, hw->max_operating_v, snap.power.voltage_v);
   }
 
-  out.kv("Silicon Identity", "%s [CRC: 0x%04X] | Batch: %s | Variant: %u",
-         id.source_label, id.crc, id.mfg_batch, id.hw_variant);
+  // Only the eFuse identity carries a CRC; printing 0x0000 for factory_data reads like a failed check.
+  char efuse_crc[24] = "";
+  if (id.source == static_cast<uint8_t>(IdentitySource::EFUSE_OTP)) {
+    snprintf(efuse_crc, sizeof(efuse_crc), " [CRC: 0x%04X]", id.crc);
+  }
+  out.kv("Silicon Identity", "%s%s | Batch: %s | Variant: %u", id.source_label, efuse_crc, id.mfg_batch, id.hw_variant);
   if (id.has_signature) {
     out.kv("Signature", "%s... [signature present, not verified on device]", id.auth_sig);
   } else {
