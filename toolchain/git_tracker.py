@@ -193,7 +193,7 @@ def sync_build_info_header(board: str | None = None) -> Path:
     branch = get_git_branch()
 
     pin_tx, pin_rx, pin_led, pin_diag_tx, pin_diag_rx = 17, 16, 2, 1, 3
-    board_target = board or "rev1_0"
+    board_target = board or "esp32_4mb"
     try:
         from .boards import load_board_profile
         _, subs, _ = load_board_profile(board_target)

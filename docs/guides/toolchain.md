@@ -23,7 +23,7 @@
 
 | Path | Holds |
 | :--- | :--- |
-| `yaml/board/` | board profile (`rev1_0.yaml`) and `partitions.csv` |
+| `yaml/board/` | board profile (`esp32_4mb.yaml`) and `partitions.csv` |
 | `yaml/brands/` | released brands: `mitsubishi`, `hisense` |
 | `yaml/experimental/` | `daikin`, `midea`, `panasonic`, `hisense_akrabi` |
 | `yaml/services/` | `common.yaml` and `core.yaml`, shared by every target |

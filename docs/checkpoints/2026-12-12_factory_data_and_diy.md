@@ -30,7 +30,7 @@ Status: **DIY path and releases done and pushed; the jig side is not built.** No
 
 - One image runs on every revision. Per-revision wiring is in `modules/hardware/board_variants.h` (Rev 1.0 and Rev 1.1 are listed).
 - Populated parts are `hw_flags` bits in the factory block (`factory_data.h`). A new variant needs no new image and no new board YAML.
-- `yaml/board/rev1_0.yaml` describes the build target for every revision; its name suggests otherwise.
+- The one board file (then named `rev1_0.yaml`) describes the build target for every revision; its name suggests otherwise.
 - Firmware never writes the factory block. What is written at manufacture stays on the unit.
 - The layout is published in `contract/factory_data.json`. The only unsigned generator is in the private production repository.
 
@@ -54,7 +54,7 @@ Status: **DIY path and releases done and pushed; the jig side is not built.** No
 | Production: releases carry no factory data and attach the variants file | done |
 | Jig: variant selection, boot check, eFuse from the variant | designed, not built |
 | Docs: "One image, one label" (chapter 7), flashing guide, no-USB wording | done; photo of the test pads still missing |
-| Rename `yaml/board/rev1_0.yaml` to a board-neutral name (`esp32_4mb`) | proposed, separate step |
+| Rename the board file `rev1_0.yaml` to a board-neutral name (`esp32_4mb`) | **done 2026-12-12** |
 | RS485 support in firmware, then an `rs485` variant | deferred |
 
 DIY output goes to `diy/` (git-ignored), not `dist/`, so it cannot end up in a release.

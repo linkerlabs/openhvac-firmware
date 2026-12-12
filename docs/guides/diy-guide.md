@@ -42,7 +42,7 @@ To build a DIY OpenHVAC controller, you will need:
  └───────────────────┘                  └───────────────────┘                 └───────────────────┘
 ```
 
-### Pin Mapping Table (Hardware Profile `rev1_0`)
+### Pin Mapping Table (build profile `esp32_4mb`)
 
 | ESP32 Pin | Function | Connects To |
 | :--- | :--- | :--- |
@@ -72,7 +72,7 @@ Daikin, Midea and Panasonic are experimental integrations (`yaml/experimental/`)
 
 ## 🛠️ Hardware Profile
 
-OpenHVAC uses a single unified hardware board profile: **`rev1_0`**.
+OpenHVAC uses a single build profile: **`esp32_4mb`**.
 Because the physical pinout of the custom OpenHVAC PCB was intentionally designed to use standard ESP32 development board pins (HVAC UART on `GPIO16`/`GPIO17`, LED on `GPIO2`), you don't need any special DIY profile. The default build targets work directly with off-the-shelf ESP32 DevKits.
 
 ---
@@ -158,7 +158,7 @@ Once your device is connected to Wi-Fi, you can adopt it into your Home Assistan
 
 ## 🔧 Customizing Pins
 
-If your DIY ESP32 board uses different pins for UART, you can override them in `yaml/board/rev1_0.yaml`:
+If your DIY ESP32 board uses different pins for UART, you can override them in `yaml/board/esp32_4mb.yaml`:
 
 ```yaml
 substitutions:

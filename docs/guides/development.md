@@ -14,7 +14,7 @@ openhvac-firmware/
 ├── yaml/
 │   ├── board/
 │   │   ├── partitions.csv      # 4MB flash partition table (for official hardware)
-│   │   └── rev1_0.yaml         # Unified hardware board profile
+│   │   └── esp32_4mb.yaml      # Build profile (one image, every PCB revision)
 │   ├── services/
 │   │   ├── common.yaml         # WiFi, Captive Portal, Native HA API, OTA, telemetry
 │   │   └── core.yaml           # OpenHVAC Core supervisor, power monitor & bus watchdogs

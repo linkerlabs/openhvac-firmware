@@ -19,18 +19,18 @@ class TestBoardProfiles(unittest.TestCase):
     """Test suite for hardware board profile validation and schema integrity."""
 
     def test_default_board_resolution(self):
-        """Ensure rev1_0 resolves as the canonical default board."""
+        """Ensure esp32_4mb resolves as the canonical default board."""
         default_board = resolve_default_board()
-        self.assertEqual(default_board, "rev1_0")
+        self.assertEqual(default_board, "esp32_4mb")
 
     def test_available_boards_discovery(self):
-        """Ensure BOARD_DIR contains rev1_0."""
+        """Ensure BOARD_DIR contains esp32_4mb."""
         boards = get_available_boards()
-        self.assertIn("rev1_0", boards)
+        self.assertIn("esp32_4mb", boards)
 
-    def test_rev1_0_profile_schema(self):
-        """Validate rev1_0 single source of truth schema and silicon identity."""
-        nvs_data, raw_subs, clean_yaml = load_board_profile("rev1_0")
+    def test_esp32_4mb_profile_schema(self):
+        """Validate the esp32_4mb single source of truth schema and silicon identity."""
+        nvs_data, raw_subs, clean_yaml = load_board_profile("esp32_4mb")
 
         # NVS Silicon Identity
         self.assertEqual(nvs_data["board_name"], "openhvac")
@@ -53,10 +53,10 @@ class TestBoardProfiles(unittest.TestCase):
 
     def test_partition_offset_resolution(self):
         """Validate dynamic partition offset resolution for factory_data and ota_0."""
-        cal_offset = get_partition_offset("rev1_0", "factory_data")
+        cal_offset = get_partition_offset("esp32_4mb", "factory_data")
         self.assertEqual(cal_offset, "0x3FF000")
 
-        ota0_offset = get_partition_offset("rev1_0", "ota_0")
+        ota0_offset = get_partition_offset("esp32_4mb", "ota_0")
         self.assertEqual(ota0_offset, "0x10000")
 
     def test_nonexistent_board_fail_fast(self):
@@ -66,7 +66,7 @@ class TestBoardProfiles(unittest.TestCase):
 
     def test_packed_revision_identifier(self):
         """Verify packed 16-bit revision identifier formula (major << 8 | minor)."""
-        board_identity, _, _ = load_board_profile("rev1_0")
+        board_identity, _, _ = load_board_profile("esp32_4mb")
         major = board_identity["board_rev_major"]
         minor = board_identity["board_rev_minor"]
         packed_id = (major << 8) | minor

@@ -1,5 +1,8 @@
 # WP-ID-1: Device identity, `device_boot` and event contract v2
 
+> **Note (2026-12-12):** the `factory_data_generator.py` named below was removed from production. Unsigned DIY blocks now come from
+> `toolchain/factory_data.py` (`build.py --factory-data`); signed blocks come from the factory jig.
+
 Status: **specified 2026-11-28; 1a done 2026-11-29; 1b (event contract v2) implemented 2026-11-29 (see section 12.7); 1c (identity) implemented 2026-11-29 (uncommitted, see section 12.8).** Firmware work-package for a coding agent. Follows `MODULE_TEMPLATE.md`
 (sections 1 to 6; section 7 and 8 are the package-specific parts). Companion handoff for Home Assistant:
 `ha-linkerlabs/docs/identity_and_events_handoff.md`. Inputs: `docs/notes/ha_integration_event_requests.md`,

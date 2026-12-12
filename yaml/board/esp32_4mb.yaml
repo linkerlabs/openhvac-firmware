@@ -1,6 +1,8 @@
 # ==============================================================================
-# OpenHVAC Hardware Board Profile: Rev 1.0
-# Target MCU: ESP32-WROOM-32UE (4MB Flash, External U.FL Antenna)
+# OpenHVAC build profile: ESP32, 4 MB flash (ESP32-WROOM-32UE, external U.FL antenna)
+# Says how the image is built. One image runs on every PCB revision: the wiring of each revision is in
+# modules/hardware/board_variants.h, and a unit's own revision comes from its eFuse or factory_data.
+# board_rev below is the baseline revision the build declares.
 # ==============================================================================
 
 substitutions:

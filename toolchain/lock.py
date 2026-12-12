@@ -58,7 +58,7 @@ def is_process_running(pid: int) -> bool:
 class BuildLock:
     """Exclusive file lock preventing concurrent builds across processes."""
 
-    def __init__(self, action: str, brand: str = "all", board: str = "rev1_0"):
+    def __init__(self, action: str, brand: str = "all", board: str = "esp32_4mb"):
         self.action = action
         self.brand = brand
         self.board = board

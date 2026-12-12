@@ -20,7 +20,7 @@ class TestComposer(unittest.TestCase):
     def test_composed_structure_for_all_brands(self):
         """Ensure composer generates clean, decoupled configurations for every brand."""
         for brand in get_available_brands():
-            composed_path = compose_target(brand, "rev1_0", "1.0.0", "20261108-1200")
+            composed_path = compose_target(brand, "esp32_4mb", "1.0.0", "20261108-1200")
             self.assertTrue(composed_path.exists())
 
             content = composed_path.read_text(encoding="utf-8")

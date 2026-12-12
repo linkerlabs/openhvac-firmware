@@ -677,7 +677,7 @@ Pure functions, evaluated on demand for telemetry:
 | **Console** | `fputs` / `snprintf` into bounded buffers | Scorecards use `BootQualifier::log_scorecard` |
 | **Interrupt context** | Unsafe | |
 
-Required build flags (`yaml/board/rev1_0.yaml`, `__init__.py`): `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`,
+Required build flags (`yaml/board/esp32_4mb.yaml`, `__init__.py`): `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`,
 `CONFIG_APP_ROLLBACK_ENABLE`, and `USE_OTA_ROLLBACK` so ESPHome leaves new images unvalidated for OpenHVAC to commit.
 ESPHome's own safe mode is replaced by this supervisor.
 

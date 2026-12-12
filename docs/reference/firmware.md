@@ -107,7 +107,7 @@ Home Assistant can apply a model-specific **recipe** on top of the brand's compi
 
 ## 4. Hardware Interfaces & Physical Layer Mechanics
 
-The default commercial reference hardware (`rev1_0`) isolates the ESP32 from high-voltage transients on the HVAC control board:
+The default commercial reference hardware (Rev 1.0) isolates the ESP32 from high-voltage transients on the HVAC control board:
 
 ```
 +------------------+         +----------------------+         +--------------------+

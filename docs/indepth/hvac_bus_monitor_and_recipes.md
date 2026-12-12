@@ -200,7 +200,7 @@ Third-party climate drivers re-initialize the UART during their own recovery, wh
 inversion. The linker-level `UartSandbox` re-applies the active inversion mask after such calls and also redirects
 mis-targeted UART0 requests to the HVAC UART. Full behavior: [`uart_sandbox.md`](uart_sandbox.md).
 
-> **Documentation drift:** `AGENTS.md` §2 and a comment in `yaml/board/rev1_0.yaml` call the HVAC UART "UART2". The code
+> **Documentation drift:** `AGENTS.md` §2 and a comment in `yaml/board/esp32_4mb.yaml` call the HVAC UART "UART2". The code
 > (`UartSandbox::DESIGNATED_HVAC_UART`, `UART_NUM_1`) is authoritative on `GPIO16/17`.
 
 ---

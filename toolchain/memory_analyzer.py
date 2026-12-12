@@ -38,7 +38,7 @@ def parse_partition_size(val_str: str) -> int:
     return int(val_str)
 
 
-def load_partitions(board: str = "rev1_0") -> List[Dict[str, Any]]:
+def load_partitions(board: str = "esp32_4mb") -> List[Dict[str, Any]]:
     """Parses yaml/board/partitions.csv into structured partition definitions."""
     p_file = BOARD_DIR / "partitions.csv"
     if not p_file.exists():
@@ -75,7 +75,7 @@ def locate_esp_idf_size_file(brand: str) -> Optional[Path]:
     return cand if cand.exists() else None
 
 
-def analyze_memory(brand: str, board: str = "rev1_0", ota_bin_path: Optional[Path] = None) -> Dict[str, Any]:
+def analyze_memory(brand: str, board: str = "esp32_4mb", ota_bin_path: Optional[Path] = None) -> Dict[str, Any]:
     """
     Combines partition layout, OTA binary size, and esp_idf_size.json into a comprehensive
     memory and flash analysis structure.

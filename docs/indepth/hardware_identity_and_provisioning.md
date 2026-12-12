@@ -135,8 +135,10 @@ opto isolation). Bit 2 is reserved; the revision defines the ADC pin.
 | Nominal calibration | 3300 mV | 12000 mV |
 | Operating window | 3.0 V to 3.6 V | 4.2 V to 24.0 V |
 
-`yaml/board/<board>.yaml` names the build target and the frozen pins, and feeds factory-data generation. It must use a
-revision that exists in the table (`tests/test_board_variant_consistency.py`).
+`yaml/board/esp32_4mb.yaml` says how the image is built and names the frozen pins; its `board_rev` must exist in the
+table (`tests/test_board_variant_consistency.py`). Factory data does not come from it: the named variants are in
+`data/hardware_variants.json`, used by `build.py --factory-data` (DIY, unsigned) and attached to each release for the jig,
+which writes and signs the block for every unit.
 
 ---
 

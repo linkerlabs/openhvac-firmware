@@ -1,5 +1,8 @@
 # Device Authenticity (MAC-bound factory signature)
 
+> **Note (2026-12-12):** the `factory_data_generator.py` named below was removed from production. Unsigned DIY blocks now come from
+> `toolchain/factory_data.py` (`build.py --factory-data`); signed blocks come from the factory jig.
+
 Status: **specified 2026-11-27; firmware side (section 4) implemented 2026-11-29 as WP-ID-1c.** Canonical definition shared by three repos:
 - Jig (signs): `openhvac-factory-jig/doc/17_DEVICE_AUTHENTICITY_V2_JIG_HANDOFF.md`
 - Firmware (streams, never verifies): this document, §4

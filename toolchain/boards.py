@@ -156,11 +156,11 @@ def get_available_boards() -> list[str]:
 
 
 def resolve_default_board() -> str:
-    """Auto-discovers default board target from yaml/board/*.yaml (prefers rev1_0 if present)."""
+    """Auto-discovers default board target from yaml/board/*.yaml (prefers esp32_4mb if present)."""
     available = get_available_boards()
-    if "rev1_0" in available:
-        return "rev1_0"
-    return available[0] if available else "rev1_0"
+    if "esp32_4mb" in available:
+        return "esp32_4mb"
+    return available[0] if available else "esp32_4mb"
 
 
 def load_board_profile(board: str) -> tuple[dict[str, Any], dict[str, str], str]:

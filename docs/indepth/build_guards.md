@@ -94,7 +94,7 @@ Every failure is a `BuildGuardError` with this layout (shown for a moved NVS par
 ```python
 from toolchain.build_guards import BuildGuardError, run_yaml_guards, run_output_guards
 
-run_yaml_guards("mitsubishi", "rev1_0")   # after compose_target() wrote the config
+run_yaml_guards("mitsubishi", "esp32_4mb")   # after compose_target() wrote the config
 run_output_guards("mitsubishi")           # after a compile, before staging into dist/
 ```
 

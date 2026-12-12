@@ -157,12 +157,12 @@ class TestIndependentBrandVersioning(unittest.TestCase):
     def test_independent_versions_in_composed_config(self):
         """Verify composer embeds the exact brand version into ESPHome substitutions."""
         # Compose Daikin with 1.0.0
-        daikin_path = compose_target("daikin", "rev1_0", "1.0.0", "20261109-1200")
+        daikin_path = compose_target("daikin", "esp32_4mb", "1.0.0", "20261109-1200")
         daikin_yaml = daikin_path.read_text(encoding="utf-8")
         self.assertIn('firmware_version: "1.0.0"', daikin_yaml)
 
         # Compose Mitsubishi with 1.2.0 (independent version)
-        mitsu_path = compose_target("mitsubishi", "rev1_0", "1.2.0", "20261109-1200")
+        mitsu_path = compose_target("mitsubishi", "esp32_4mb", "1.2.0", "20261109-1200")
         mitsu_yaml = mitsu_path.read_text(encoding="utf-8")
         self.assertIn('firmware_version: "1.2.0"', mitsu_yaml)
 

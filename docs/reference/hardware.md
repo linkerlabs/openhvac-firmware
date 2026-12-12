@@ -4,7 +4,7 @@ This document details the physical hardware design, pin assignments, electrical 
 
 ---
 
-## Hardware Revision 1.0 (`rev1_0`)
+## Hardware Revision 1.0
 
 The standard production hardware profile is based on the **ESP32-WROOM-32UE** module.
 
