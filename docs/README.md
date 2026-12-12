@@ -146,7 +146,7 @@ The **working notes** in [`notes`](notes) and the root `checkpoint*.md` files re
 | Thresholds (30 s probation, 250 mV sag, 5 s silence, ...) | The §2/§3 tables of the relevant spec; OTA constants in `openhvac_config.h` |
 | How to run and write tests | [`indepth/unit_testing_guide.md`](indepth/unit_testing_guide.md) |
 | What is known to be wrong or unfinished | [`indepth/architecture_audit_status.md`](indepth/architecture_audit_status.md) §2 |
-| The rules every contributor and agent must follow | [`../AGENTS.md`](../AGENTS.md) |
+| Rules for contributors | [`guides/development.md`](guides/development.md) |
 
 ---
 

@@ -20,6 +20,7 @@ from toolchain.colors import Colors
 from toolchain.config import (
     BOARD_DIR,
     DIST_DIR,
+    DIY_DIR,
     get_app_name,
     get_brand_binary_dir,
 )
@@ -97,14 +98,8 @@ def analyze_memory(brand: str, board: str = "rev1_0", ota_bin_path: Optional[Pat
             bin_dir / "firmware.ota.bin",
             bin_dir / f"{get_app_name(brand)}.bin",
         ]
-        dist_brand_dir = DIST_DIR / brand
-        if dist_brand_dir.exists():
-            ota_dist_bins = sorted(
-                dist_brand_dir.glob("*.ota.bin"),
-                key=lambda p: p.stat().st_mtime,
-                reverse=True,
-            )
-            candidates.extend(ota_dist_bins)
+        staged_bins = [p for root in (DIY_DIR, DIST_DIR) for p in (root / brand).glob("*.ota.bin")]
+        candidates.extend(sorted(staged_bins, key=lambda p: p.stat().st_mtime, reverse=True))
 
         for cand in candidates:
             if cand.exists():

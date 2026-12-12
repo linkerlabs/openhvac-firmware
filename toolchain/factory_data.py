@@ -14,12 +14,14 @@ import re
 import struct
 from pathlib import Path
 
+from .config import DIY_DIR
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_PATH = REPO_ROOT / "contract" / "factory_data.json"
 VARIANTS_PATH = REPO_ROOT / "data" / "hardware_variants.json"
 BOARD_VARIANTS_PATH = REPO_ROOT / "components/openhvac_core/modules/hardware/board_variants.h"
-# Deliberately not under dist/: release tooling uploads every .bin found there, and DIY blocks are never released.
-OUTPUT_DIR = REPO_ROOT / "diy"
+# Next to the DIY firmware builds, never under dist/: DIY blocks are not released.
+OUTPUT_DIR = DIY_DIR
 
 SECTOR_SIZE = 4096
 SIGNATURE_LEN = 64

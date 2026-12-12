@@ -24,13 +24,13 @@ class StagedArtifacts(NamedTuple):
     ota_bin: Path
 
 
-def stage_brand_artifacts(brand: str, board: str, version: str) -> StagedArtifacts:
+def stage_brand_artifacts(brand: str, board: str, version: str, output_dir: Path | None = None) -> StagedArtifacts:
     """
-    Finds compiled binaries for a brand/board and stages them into dist/<brand>/
+    Finds compiled binaries for a brand/board and stages them into <output_dir>/<brand>/
     with fully qualified, self-describing names.
-    Shared by both build.py (DIY developer CLI) and production pipelines.
+    Shared by both build.py (DIY developer CLI, diy/) and production pipelines (the default, dist/).
     """
-    brand_dist = DIST_DIR / brand
+    brand_dist = (output_dir or DIST_DIR) / brand
     brand_dist.mkdir(parents=True, exist_ok=True)
 
     binary_dir = get_brand_binary_dir(brand)

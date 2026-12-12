@@ -1,7 +1,7 @@
 # Toolchain reference: `build.py`, `toolchain/`, `yaml/`
 
 > **In one minute.** `build.py` is a standard-library-only CLI over the `toolchain/` package. It composes an ESPHome YAML for a
-> brand and a board, runs ESPHome (native or in Docker), stages the artifacts into `dist/`, runs guards, and runs the tests.
+> brand and a board, runs ESPHome (native or in Docker), stages the artifacts into `diy/` (releases: `dist/`), runs guards, and runs the tests.
 > Production imports this package (`TOOLCHAIN_API = 1`), never the other way round.
 
 ## Commands
@@ -10,7 +10,7 @@
 | :--- | :--- |
 | `python build.py --list` | brands and board profiles found |
 | `python build.py --brand <brand> -a config` | compose and validate the YAML only |
-| `python build.py --brand <brand>` | compile and stage `factory.bin` and `ota.bin` into `dist/<brand>/` |
+| `python build.py --brand <brand>` | compile and stage `factory.bin` and `ota.bin` into `diy/<brand>/` |
 | `python build.py --brand <brand> -a run` | compile and flash over serial (the OpenHVAC board has no USB: [flashing](flashing.md)) |
 | `python build.py --factory-data <variant>` | write the unsigned identity sector of a self-built board into `diy/` |
 | `python build.py --test` | Python toolchain tests plus the host C++ suite in Docker |
@@ -30,7 +30,8 @@
 | `yaml/fault/` | the test-only fault climate target ([`../indepth/fault_library_and_injection.md`](../indepth/fault_library_and_injection.md)) |
 | `contract/` | `ha_contract.json` (events, slices, services) and `factory_data.json` (generated from `factory_data.h` by `toolchain/factory_contract.py`) |
 | `data/` | `compatibility.json` and the recipe catalogue |
-| `dist/` | staged build outputs (never restored from releases) |
+| `diy/` | output of `build.py`: self-built images and identity sectors |
+| `dist/` | release outputs of the production tooling (never restored from releases) |
 
 ## The toolchain package
 

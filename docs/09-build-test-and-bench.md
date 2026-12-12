@@ -17,7 +17,7 @@
 | Read the console | [`reference/console_reference.md`](reference/console_reference.md); memory numbers in [`reference/resource_budget.md`](reference/resource_budget.md) |
 | Find the cause of a symptom | [`guides/troubleshooting.md`](guides/troubleshooting.md) |
 
-Rules for contributors and agents are in [`../AGENTS.md`](../AGENTS.md).
+Rules for contributors are in the [development guide](guides/development.md).
 
 ---
 

@@ -40,12 +40,13 @@ from toolchain.colors import (
     log_warn,
 )
 from toolchain.composer import compose_target
+from toolchain.native_esphome import find_native_esphome
 from toolchain.factory_data import FactoryDataError, load_variants, write_sector
 from toolchain.recipes import RecipeError
 from toolchain.config import (
     BUILD_DIR,
     DEFAULT_ESPHOME_TAG,
-    DIST_DIR,
+    DIY_DIR,
     REPO_ROOT,
     format_duration,
     get_app_name,
@@ -80,39 +81,39 @@ def run_esphome_command(
 ) -> int:
     """
     Executes requested ESPHome action.
-    Prioritizes native host ESPHome CLI if installed, unless force_docker=True or not found.
+    Uses the host ESPHome CLI if it runs and matches the pinned version, else Docker.
     """
-    esphome_cli = shutil.which("esphome")
+    esphome_cli, env, why_not = (None, {}, "") if force_docker else find_native_esphome(tag)
     rel_config = config_file.relative_to(REPO_ROOT).as_posix()
 
-    if not force_docker and esphome_cli:
+    if esphome_cli:
         log_info(f"Using native host ESPHome ({esphome_cli})...")
         cmd = [esphome_cli, action, rel_config]
-        return subprocess.run(cmd, cwd=REPO_ROOT).returncode
+        return subprocess.run(cmd, cwd=REPO_ROOT, env=env).returncode
 
     if force_docker:
         log_info(f"Force Docker mode enabled. Running inside official ESPHome Docker container ({tag})...")
     else:
-        log_info("Host ESPHome CLI not detected. Running inside official ESPHome Docker container...")
+        log_info(f"Using the official ESPHome Docker container ({tag}): {why_not}.")
     check_docker_environment(tag)
     return run_esphome_in_docker(config_file=config_file, action=action, tag=tag)
 
 
 def clean_build_artifacts() -> None:
-    """Removes temporary .build and dist directories."""
+    """Removes temporary .build and diy directories. dist/ holds releases and is not ours to remove."""
     cleaned = False
     if BUILD_DIR.exists():
         log_info(f"Cleaning {BUILD_DIR}...")
         shutil.rmtree(BUILD_DIR, ignore_errors=True)
         log_success("Build directory (.build/) cleaned.")
         cleaned = True
-    if DIST_DIR.exists():
-        log_info(f"Cleaning {DIST_DIR}...")
-        shutil.rmtree(DIST_DIR, ignore_errors=True)
-        log_success("Distribution directory (dist/) cleaned.")
+    if DIY_DIR.exists():
+        log_info(f"Cleaning {DIY_DIR}...")
+        shutil.rmtree(DIY_DIR, ignore_errors=True)
+        log_success("Output directory (diy/) cleaned.")
         cleaned = True
     if not cleaned:
-        log_info("Build and distribution directories are already clean.")
+        log_info("Build and output directories are already clean.")
 
 
 def generate_factory_data(variant: str, rev: str | None, flags: list[str]) -> int:
@@ -135,7 +136,8 @@ def generate_factory_data(variant: str, rev: str | None, flags: list[str]) -> in
         log_error(str(exc))
         return 1
 
-    rel = path.relative_to(REPO_ROOT).as_posix()
+    # diy/ is in the main tree when this runs from a linked worktree
+    rel = path.relative_to(REPO_ROOT).as_posix() if path.is_relative_to(REPO_ROOT) else path.as_posix()
     offset = get_partition_offset(resolve_default_board(), "factory_data")
     log_success(f"Wrote {rel} (PCB Rev {rev}, unsigned; flags: {', '.join(flags) or 'none'})")
     print("\nFlash it once, next to the firmware. OTA updates keep it.")
@@ -454,8 +456,8 @@ Examples:
                         map_file = generate_memory_map_file(mem_analysis, bin_dir / "memory_map.txt")
                         log_info(f"Memory map checker report generated: {map_file.relative_to(REPO_ROOT)}")
 
-                    # Stage compiled binaries into canonical dist/<brand>/ using unified toolchain logic
-                    staged = stage_brand_artifacts(target, board, ver)
+                    # Stage compiled binaries into diy/<brand>/ using the shared toolchain logic
+                    staged = stage_brand_artifacts(target, board, ver, output_dir=DIY_DIR)
                     generate_memory_map_file(mem_analysis, staged.brand_dist / "memory_map.txt")
 
                     # Flashing instructions for developer / end-user

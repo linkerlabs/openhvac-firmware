@@ -1,6 +1,9 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 env:
@@ -41,3 +44,18 @@ jobs:
           python-version: "3.11"
       - run: docker pull ${{ env.ESPHOME_IMAGE }}
       - run: python build.py --brand ${{ matrix.brand }} -a config --docker
+
+  compile:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Production brands: the source must build into an image, not only compose
+        brand: [hisense, mitsubishi]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: docker pull ${{ env.ESPHOME_IMAGE }}
+      - run: python build.py --brand ${{ matrix.brand }} --docker

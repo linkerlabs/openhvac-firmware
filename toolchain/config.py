@@ -112,6 +112,8 @@ SERVICES_DIR = YAML_ROOT / "services"
 # Artifacts (dist/, archives/) land in the owner's main tree even when built from a
 # linked git worktree; the ESPHome working tree (.build/configs) stays per worktree.
 DIST_DIR, ARCHIVES_DIR, DIST_REDIRECTED = resolve_dist_roots(REPO_ROOT)
+# build.py stages here. dist/ belongs to the release tooling: it releases, and the factory jig flashes, what is in it.
+DIY_DIR = MAIN_WORKTREE_ROOT / "diy"
 BUILD_DIR = REPO_ROOT / ".build"
 CONFIGS_DIR = BUILD_DIR / "configs"
 ESPHOME_BUILD_ROOT = CONFIGS_DIR / ".esphome" / "build"
@@ -220,6 +222,7 @@ __all__ = [
     "BRANDS_DIR",
     "EXPERIMENTAL_DIR",
     "DIST_DIR",
+    "DIY_DIR",
     "ARCHIVES_DIR",
     "DIST_REDIRECTED",
     "DIST_DIR_ENV_VAR",

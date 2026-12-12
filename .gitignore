@@ -33,7 +33,7 @@ components/openhvac_core/build_info.h
 # Local Agent instructions
 agents.md
 AGENTS.md
-# Unsigned factory_data of self-built boards (build.py --factory-data)
+# Output of build.py: self-built images and their unsigned factory_data
 /diy/
 
 

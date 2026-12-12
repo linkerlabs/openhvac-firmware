@@ -15,7 +15,7 @@
 [![Fail-safe](https://img.shields.io/badge/fail--safe-bench%20proven-success)](checkpoint_safe.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-[Documentation](docs/README.md) &nbsp;&bull;&nbsp; [Build &amp; flash](#build-flash--test) &nbsp;&bull;&nbsp; [Safe by design](#built-to-be-worry-free) &nbsp;&bull;&nbsp; [Contributing](AGENTS.md)
+[Documentation](docs/README.md) &nbsp;&bull;&nbsp; [Build &amp; flash](#build-flash--test) &nbsp;&bull;&nbsp; [Safe by design](#built-to-be-worry-free) &nbsp;&bull;&nbsp; [Contributing](docs/guides/development.md)
 
 
 <p align="center">

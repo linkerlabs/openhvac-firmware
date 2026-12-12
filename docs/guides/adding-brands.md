@@ -54,7 +54,7 @@ Compile test firmware for the hardware board:
 ```bash
 python build.py --brand fujitsu
 ```
-The output binaries will be placed in `dist/fujitsu/openhvac-fujitsu-rev1_0-1.0.0-<timestamp>.factory.bin`.
+The output binaries will be placed in `diy/fujitsu/openhvac-fujitsu-<version>.factory.bin`.
 
 ### Step 4: Promote to Production
 Once bench qualification and protocol sniffing tests pass, move the file to production:
