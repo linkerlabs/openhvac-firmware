@@ -74,7 +74,7 @@ Layout (little endian, 96 bytes, padded with `0xFF` to the 4 KB sector):
 Producing and flashing it:
 
 ```bash
-python build_production.py --factory-data rev1_0   # in openhvac-production
+python build.py --factory-data rev1.0   # DIY boards, unsigned; the jig writes the signed block
 esptool.py write_flash 0x3ff000 dist/openhvac-rev1_0.factory_data.bin
 ```
 

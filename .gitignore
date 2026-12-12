@@ -33,6 +33,8 @@ components/openhvac_core/build_info.h
 # Local Agent instructions
 agents.md
 AGENTS.md
+# Unsigned factory_data of self-built boards (build.py --factory-data)
+/diy/
 
 
 # Claude Code agent worktrees

@@ -22,6 +22,7 @@ from toolchain.binary_inspector import print_binary_info
 from toolchain.boards import (
     get_available_boards,
     get_board_metadata,
+    get_partition_offset,
     resolve_default_board,
 )
 from toolchain.brands import (
@@ -39,6 +40,7 @@ from toolchain.colors import (
     log_warn,
 )
 from toolchain.composer import compose_target
+from toolchain.factory_data import FactoryDataError, load_variants, write_sector
 from toolchain.recipes import RecipeError
 from toolchain.config import (
     BUILD_DIR,
@@ -113,6 +115,35 @@ def clean_build_artifacts() -> None:
         log_info("Build and distribution directories are already clean.")
 
 
+def generate_factory_data(variant: str, rev: str | None, flags: list[str]) -> int:
+    """Writes a DIY board's factory_data sector. There is no default variant: a wrong one misreads the hardware."""
+    variants = load_variants()
+    names = ", ".join(variants)
+    if bool(variant) == bool(rev) or (variant and flags):
+        log_error(f"Give either a variant name ({names}) or --rev with optional --flag, not both.")
+        return 1
+    if variant:
+        if variant not in variants:
+            log_error(f"Unknown variant '{variant}' (known: {names})")
+            return 1
+        label, rev, flags = variant, variants[variant]["pcb_rev"], variants[variant]["flags"]
+    else:
+        label = f"custom-rev{rev}"
+    try:
+        path = write_sector(label, rev, flags)
+    except FactoryDataError as exc:
+        log_error(str(exc))
+        return 1
+
+    rel = path.relative_to(REPO_ROOT).as_posix()
+    offset = get_partition_offset(resolve_default_board(), "factory_data")
+    log_success(f"Wrote {rel} (PCB Rev {rev}, unsigned; flags: {', '.join(flags) or 'none'})")
+    print("\nFlash it once, next to the firmware. OTA updates keep it.")
+    print(f"  esptool.py --chip esp32 write_flash {offset} {rel}")
+    print("Never write it to a LinkerLabs board: it replaces the factory signature.")
+    return 0
+
+
 def main() -> int:
     init_terminal_colors()
     default_board = resolve_default_board()
@@ -130,6 +161,7 @@ Examples:
   python build.py --brand mitsubishi --size # Inspect Flash, SRAM, and partition budget
   python build.py --size                    # Inspect memory layout for all built brands
   python build.py --list                    # List available brands and boards
+  python build.py --factory-data rev1.0     # DIY board: write its unsigned factory_data sector
   python build.py --clean                   # Clean temporary build files
   python build.py --ide                     # Configure VS Code / clangd for C++ development
   python build.py --ccache                  # Show compiler cache statistics
@@ -233,6 +265,23 @@ Examples:
         help="Look up an AC model or series in the compatibility database (e.g. MSZ-GL12).",
     )
 
+    parser.add_argument(
+        "--factory-data",
+        nargs="?",
+        const="",
+        metavar="VARIANT",
+        help="DIY boards: write the unsigned factory_data sector for a variant of data/hardware_variants.json "
+             "(or use --rev and --flag instead of a name).",
+    )
+    parser.add_argument("--rev", metavar="MAJOR.MINOR", help="With --factory-data and no variant name: the PCB revision.")
+    parser.add_argument(
+        "--flag",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="With --factory-data --rev: a populated part (see contract/factory_data.json), repeatable.",
+    )
+
     args = parser.parse_args()
 
     # Open-Source edition builds are strictly and automatically community builds
@@ -262,6 +311,9 @@ Examples:
 
         log_success("All Python toolchain and C++ Host SIL unit tests passed successfully!")
         return 0
+
+    if args.factory_data is not None:
+        return generate_factory_data(args.factory_data, args.rev, args.flag)
 
     if args.clean:
         clean_build_artifacts()

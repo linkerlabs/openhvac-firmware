@@ -85,6 +85,8 @@ Connect a USB-to-UART adapter (`TX0`, `RX0`, `GND` on LinkerLabs boards, or USB 
 esptool.py --chip esp32 --port COM3 write_flash 0x0 openhvac-mitsubishi-rev1_0-*.factory.bin
 ```
 
+A self-built board also needs its identity sector, once: see [Board identity](docs/guides/diy-guide.md#-board-identity-required-once).
+
 ### Option 2: Build & Test Locally
 
 `build.py` uses Python's standard library and runs against your local `esphome` installation or Docker automatically:

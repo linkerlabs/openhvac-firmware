@@ -77,6 +77,24 @@ Because the physical pinout of the custom OpenHVAC PCB was intentionally designe
 
 ---
 
+## 🪪 Board identity (required, once)
+
+The firmware has to know which hardware it runs on. It reads that from a 4 KB `factory_data` sector that the firmware image
+does **not** contain; without it the board halts at boot with `UNPROVISIONED SILICON DETECTED`.
+
+Generate it from a clone of this repository (Python only, nothing is compiled). A dev board is `rev1.0`:
+
+```bash
+python build.py --factory-data rev1.0
+esptool.py --chip esp32 --port COM3 write_flash 0x3FF000 diy/openhvac-diy-rev1.0.factory_data.bin
+```
+
+OTA updates and re-flashing a `.factory.bin` leave it in place; `erase_flash` removes it. The board reports its identity as
+`unsigned`, which is normal for a self-built unit. Do not write this file to a LinkerLabs board: it replaces the factory
+signature.
+
+---
+
 ## 💻 Building & Flashing
 
 ### Option A: Pre-Built Binaries (Easiest)

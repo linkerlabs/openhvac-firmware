@@ -1,0 +1,10 @@
+{
+  "rev1.0": {
+    "pcb_rev": "1.0",
+    "flags": ["external_antenna"]
+  },
+  "rev1.1": {
+    "pcb_rev": "1.1",
+    "flags": ["external_antenna"]
+  }
+}
