@@ -129,7 +129,7 @@ TEST_CASE(test_banner_boot_token_is_stable_for_jig) {
   const std::string expected_prefix =
       "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0 variant=0 batch=2026-W12 efuse_crc=0x0000 signed=1 reset=";
   CHECK(contains(out, expected_prefix));
-  CHECK(contains(out, " slot=ota_0 sha=00000000 flash_kb=4096\r\n\r\n"));
+  CHECK(contains(out, " slot=ota_0 sha=00000000 flash_kb=4096 hw=0x00\r\n\r\n"));
 }
 
 TEST_CASE(test_banner_tcp_kv_lines_and_crlf) {
@@ -180,6 +180,23 @@ TEST_CASE(test_banner_shows_the_crc_of_an_efuse_identity) {
   char expected[64];
   snprintf(expected, sizeof(expected), " Silicon Identity : eFuse (locked) [CRC: 0x%04X] | ", in.efuse.crc16);
   CHECK(contains(tcp_dump(f), expected));
+}
+
+TEST_CASE(test_banner_reports_the_flags_in_use_and_a_flags_conflict) {
+  BannerFixture f;
+  IdentityInputs in;
+  in.efuse_valid = true;
+  in.efuse = test_make_efuse(1, 0);
+  in.efuse.hw_flags = 0x0A;
+  in.efuse.crc16 = calculate_identity_crc16(in.efuse);
+  in.factory_valid = true;
+  in.factory = test_make_factory_block(1, 0, false);
+  f.identity.resolve(in);
+
+  const std::string out = tcp_dump(f);
+  CHECK(contains(out, " flash_kb=4096 hw=0x0A\r\n\r\n"));
+  CHECK(contains(out, "*** NOTICE: HARDWARE FLAGS CONFLICT between eFuse and factory_data.\r\n"
+                      "*** eFuse wins: running with flags 0x0A. Nothing is rewritten.\r\n"));
 }
 
 TEST_CASE(test_banner_uart_sink_prefixes_and_flushes) {

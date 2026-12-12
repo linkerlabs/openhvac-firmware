@@ -11,7 +11,7 @@ namespace esphome {
 namespace openhvac_core {
 
 bool is_efuse_identity_valid(const SiliconIdentity &id) {
-  return id.magic == OPENHVAC_EFUSE_MAGIC && id.schema_ver == 1 &&
+  return id.magic == OPENHVAC_EFUSE_MAGIC && id.schema_ver == 2 &&
          calculate_identity_crc16(id) == id.crc16;
 }
 
@@ -51,17 +51,18 @@ BoardDescriptor resolve_board_descriptor(const IdentityInputs &in) {
     d.source = IdentitySource::EFUSE_OTP;
     d.rev_major = in.efuse.pcb_major;
     d.rev_minor = in.efuse.pcb_minor;
-    d.hw_variant = in.efuse.hw_variant;
+    d.hw_flags = in.efuse.hw_flags;
     d.mfg_year = in.efuse.mfg_year;
     d.mfg_week = in.efuse.mfg_week;
     d.identity_crc = in.efuse.crc16;
     d.revision_conflict = factory_ok && (in.factory.body.pcb_major != in.efuse.pcb_major ||
                                          in.factory.body.pcb_minor != in.efuse.pcb_minor);
+    d.hw_flags_conflict = factory_ok && in.factory.body.hw_flags != in.efuse.hw_flags;
   } else if (factory_ok) {
     d.source = IdentitySource::FACTORY_DATA;
     d.rev_major = in.factory.body.pcb_major;
     d.rev_minor = in.factory.body.pcb_minor;
-    d.hw_variant = in.factory.body.hw_variant;
+    d.hw_flags = in.factory.body.hw_flags;
     d.mfg_year = in.factory.body.mfg_year;
     d.mfg_week = in.factory.body.mfg_week;
   } else {
@@ -71,8 +72,8 @@ BoardDescriptor resolve_board_descriptor(const IdentityInputs &in) {
   if (factory_ok) {
     d.factory_block = in.factory;
     d.has_factory_block = true;
+    d.hw_variant = in.factory.body.hw_variant;  // the eFuse identity has no variant
     d.key_id = in.factory.body.key_id;
-    d.hw_flags = in.factory.body.hw_flags;
     for (size_t i = 0; i < sizeof(d.signature); i++) {
       d.signature[i] = in.factory.signature[i];
       if (d.signature[i] != 0) d.has_signature = true;

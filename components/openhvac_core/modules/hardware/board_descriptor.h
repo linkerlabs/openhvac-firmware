@@ -15,7 +15,7 @@ namespace openhvac_core {
 // "was read" flag. Validation (eFuse magic + schema + CRC16, factory block magic/version/
 // range) happens inside the resolver, so a corrupt source simply counts as absent.
 //
-// Authority: valid eFuse wins; otherwise valid factory_data (the normal production
+// Authority: valid eFuse wins (revision, date and hardware flags); otherwise valid factory_data (the normal production
 // case); otherwise unprovisioned. Firmware never writes either source.
 // ==============================================================================
 
@@ -34,13 +34,14 @@ struct BoardDescriptor {
   uint8_t mfg_year{0};
   uint8_t mfg_week{0};
   uint16_t identity_crc{0};              // eFuse CRC16 when source is EFUSE_OTP, else 0
-  uint32_t hw_flags{0};                  // factory_data optional populated parts
+  uint32_t hw_flags{0};                  // optional populated parts: eFuse when valid, else factory_data
   uint8_t signature[FACTORY_SIG_LEN]{};  // factory_data signature bytes (all zero when absent)
   bool has_signature{false};             // any signature byte is non-zero (NOT verified on device)
   OpenHVACFactoryV1Block factory_block{};  // the 96 raw bytes as stored (header + body + signature); zero without one
   bool has_factory_block{false};         // a valid factory_data block was read, whichever source won the identity
   uint8_t key_id{0};                     // factory_block body.key_id (selects the public key at the verifier); 0 without a block
   bool revision_conflict{false};         // eFuse and factory_data are both valid but disagree on revision
+  bool hw_flags_conflict{false};         // eFuse and factory_data are both valid but disagree on hardware flags
   bool unknown_revision{false};          // revision is not in HARDWARE_VARIANTS (newest profile in use)
   const BoardProfile *profile{nullptr};  // never null when provisioned
 

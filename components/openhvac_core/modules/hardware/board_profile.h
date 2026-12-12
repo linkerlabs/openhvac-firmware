@@ -62,10 +62,10 @@ struct __attribute__((packed)) SiliconIdentity {
   uint32_t magic{0};       // 0x48564143 ("HVAC") [Bytes 0..3]
   uint8_t  pcb_major{1};   // 1 (Rev 1.x)         [Byte 4]
   uint8_t  pcb_minor{0};   // 0 (Rev 1.0)         [Byte 5]
-  uint8_t  hw_variant{0};  // 0 (Standard BOM)    [Byte 6]
+  uint8_t  hw_flags{0};    // OpenHVACHardwareFlags bits 0..7 [Byte 6]
   uint8_t  mfg_year{26};   // 26 (2026)           [Byte 7]
   uint8_t  mfg_week{1};    // 1..52               [Byte 8]
-  uint8_t  schema_ver{1};  // 1 (Schema Version)  [Byte 9]
+  uint8_t  schema_ver{2};  // 2 (Schema Version)  [Byte 9]
   uint16_t crc16{0};       // CRC-16-CCITT        [Bytes 10..11]
 };
 

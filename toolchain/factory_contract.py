@@ -20,6 +20,7 @@ CONTRACT_REL = Path("contract/factory_data.json")
 BLOCK_STRUCT = "OpenHVACFactoryV1Block"
 FLAGS_ENUM = "OpenHVACHardwareFlags"
 FLAG_PREFIX = "HW_FLAG_"
+EFUSE_FLAG_BITS = 8  # the eFuse identity holds the flags in one byte
 AP_STRUCT = "OpenHVACApPasswordBlock"
 SCALARS = {"uint8_t": "B", "uint16_t": "H", "uint32_t": "I"}
 BYTE_TYPES = ("uint8_t", "char")
@@ -77,7 +78,10 @@ def _hw_flags(text):
         m = re.fullmatch(rf"{FLAG_PREFIX}(\w+)\s*=\s*\(\s*1u\s*<<\s*(\d+)\s*\)", entry)
         if not m:
             raise ContractError(f"{FLAGS_ENUM}: cannot parse entry '{entry}'")
-        flags[m.group(1).lower()] = int(m.group(2))
+        bit = int(m.group(2))
+        if bit >= EFUSE_FLAG_BITS:
+            raise ContractError(f"{FLAGS_ENUM}: {entry} is above bit {EFUSE_FLAG_BITS - 1}, which the eFuse identity cannot hold")
+        flags[m.group(1).lower()] = bit
     return flags
 
 

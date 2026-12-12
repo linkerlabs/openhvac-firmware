@@ -84,6 +84,7 @@ TEST_CASE(test_static_slice_budget_with_signature_prefix_and_conflict) {
   slice.auth_sig = sig.c_str();
   slice.identity_source = 1;
   slice.rev_conflict = true;
+  slice.hw_flags_conflict = true;
   slice.mfg_batch = "2026-W42";
   slice.v_post_rf_mv = 3260;
   slice.reset_reason = "Power On";
@@ -94,13 +95,16 @@ TEST_CASE(test_static_slice_budget_with_signature_prefix_and_conflict) {
   CHECK_FALSE(w.is_overflowed());
   CHECK(w.estimated_bytes() <= 640u);
   CHECK_EQ(root.get("rev_conflict"), "true");
+  CHECK_EQ(root.get("hw_flags_conflict"), "true");
 
-  // rev_conflict is conditional: absent when not set
+  // Both conflict keys are conditional: absent when not set
   root.clear();
   slice.rev_conflict = false;
+  slice.hw_flags_conflict = false;
   auto w2 = make_bounded_writer<640>(root, "static");
   slice.serialize(w2);
   CHECK_FALSE(root.has("rev_conflict"));
+  CHECK_FALSE(root.has("hw_flags_conflict"));
 }
 
 TEST_CASE(test_ota_slice_commit_copy_integrity) {

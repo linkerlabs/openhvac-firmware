@@ -35,6 +35,7 @@ struct StaticTelemetrySlice {
   const char *auth_sig{""};
   uint8_t identity_source{0};  // 1 = eFuse, 2 = factory_data, 3 = unprovisioned
   bool rev_conflict{false};    // eFuse and factory_data revisions disagree (eFuse wins)
+  bool hw_flags_conflict{false};  // same, for the hardware flags
   const char *mfg_batch{""};
   float adc_divider{2.0f};
   uint16_t v_cold_mv{3300};
@@ -66,6 +67,9 @@ struct StaticTelemetrySlice {
     w.put("identity_source", this->identity_source);
     if (this->rev_conflict) {
       w.put("rev_conflict", true);
+    }
+    if (this->hw_flags_conflict) {
+      w.put("hw_flags_conflict", true);
     }
     w.put("mfg_batch", this->mfg_batch);
     w.put("adc_divider", this->adc_divider);

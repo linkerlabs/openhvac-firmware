@@ -267,7 +267,7 @@ limit; `SLOTS` alone uses 320, see its row); an over-long line is truncated but 
 
 | Token | Keys (in order) | When |
 | :--- | :--- | :--- |
-| `[OPENHVAC:BOOT]` | `mac rev variant batch efuse_crc signed reset slot sha flash_kb` | start of the banner, every boot (existing) |
+| `[OPENHVAC:BOOT]` | `mac rev variant batch efuse_crc signed reset slot sha flash_kb hw` | start of the banner, every boot (existing) |
 | `[OPENHVAC:CHANGE]` | `kind slot from_brand from_version from_commit from_sha up_ms` | every boot, after the banner; `kind=none` when nothing changed; `from_*` are `-` unless `kind` has a previous image. Same facts as the `kind` / `from_*` keys of the `device_boot` event of this boot |
 | `[OPENHVAC:PREV]` | `ended cause stage last_up_ms rst caller up_ms` | every boot, right after `CHANGE` (restart diagnostics, see `system_lifecycle_and_ota.md` 3.4.1). How the PREVIOUS boot ended: `ended` = `power` (cold power-on) | `no_record` (software reset but no usable record, for example the first boot after an OTA from an image without this feature) | `requested` (the firmware announced the restart) | `unnamed_restart` (`esp_restart()` ran, nobody announced it) | `unexplained` (software reset, no `esp_restart()`, no announcement) | `crash` (panic, watchdog, CPU lock-up or brownout) | `other`. `cause` = `slot_swap`, `factory_reset`, `probation_rollback`, `safe_reboot`, `reboot`, `esp_restart_unnamed`, `none`; `stage` = how far the previous boot got (`boot_rom`, `setup_begin`, `rtc_ready`, `slots_inspected`, `banner_started`, `banner_done`, `tokens_done`, `first_loop`, `wifi_online`, `api_connected`, `stable_30s`); `last_up_ms` = its last recorded uptime (at most 1 s old); `rst` = the ROM reset code of THIS boot's core 0 in hex (`0xc` = SW_CPU); `caller` = first PC of an unnamed `esp_restart()` (`0x400d1234`, resolve with addr2line against the previous image's ELF), else `-`. `cause`, `stage` and `last_up_ms` are `-` when no record survived. A bench should flag `ended=unexplained` and `ended=unnamed_restart` (and `crash` outside the failure suite). No `device_boot` key and no contract change. |
 | `[OPENHVAC:DEVICE_BOOT]` | `boot_id kind delivered stamped up_ms` | the `device_boot` event was DELIVERED to a subscribed Home Assistant client (once per API connect, so a reconnect repeats it with the same `boot_id`); `stamped=1` on the one delivery that wrote the firmware-history NVS stamp (the first of a boot whose stamp was not current), `0` otherwise. Absent while HA has not received `device_boot` (that absence is the "undelivered" signal) |
@@ -290,7 +290,7 @@ abnormally (`unnamed_restart`, `unexplained`, `crash`) three more lines follow: 
 Examples (one OTA that is sealed, then a rollback boot):
 
 ```
-[OPENHVAC:BOOT] mac=88:F1:55:93:63:A8 rev=1.0 variant=0 batch=2026-W48 efuse_crc=0x0000 signed=1 reset=SOFTWARE REBOOT slot=ota_1 sha=9a1c0e42 flash_kb=4096
+[OPENHVAC:BOOT] mac=88:F1:55:93:63:A8 rev=1.0 variant=0 batch=2026-W48 efuse_crc=0x0000 signed=1 reset=SOFTWARE REBOOT slot=ota_1 sha=9a1c0e42 flash_kb=4096 hw=0x00
 [OPENHVAC:CHANGE] kind=brand_switch slot=ota_1 from_brand=mitsubishi from_version=0.1.0-alpha.6 from_commit=36135aa-dirty from_sha=f358547db6a10904 up_ms=1214
 [OPENHVAC:TRIAL] slot=ota_1 version=0.1.0-alpha.1 probation_s=30 boot_count=2 up_ms=1216
 [OPENHVAC:COMMIT] slot=ota_1 reason=probation_passed wifi_gate=connected uptime_s=30 up_ms=30012

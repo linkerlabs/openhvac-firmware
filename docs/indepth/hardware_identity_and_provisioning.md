@@ -65,7 +65,8 @@ classDiagram
         source: EFUSE_OTP / FACTORY_DATA / UNPROVISIONED
         rev_major, rev_minor, hw_variant
         mfg_year, mfg_week, hw_flags
-        has_signature, revision_conflict, unknown_revision
+        has_signature, unknown_revision
+        revision_conflict, hw_flags_conflict
         profile*
     }
     class HardwareIdentity {
@@ -92,7 +93,7 @@ classDiagram
 ### 2.2 Identity Resolution (runs once, in `resolve()`)
 
 `read_identity_inputs()` is the only ESP32-specific step: it reads eFuse `BLK3` and the `factory_data` partition.
-`resolve_board_descriptor()` is pure and does all validation (eFuse magic, schema 1 and CRC16; factory magic, version,
+`resolve_board_descriptor()` is pure and does all validation (eFuse magic, schema 2 and CRC16; factory magic, version,
 payload length, week and year ranges).
 
 ```mermaid
@@ -115,13 +116,14 @@ stateDiagram-v2
 
 | Inputs | `source` (`identity_source`) | Result |
 | :--- | :--- | :--- |
-| eFuse valid | `EFUSE_OTP` (1) | eFuse wins for revision, variant and manufacturing date |
+| eFuse valid | `EFUSE_OTP` (1) | eFuse wins for revision, hardware flags and manufacturing date |
 | eFuse valid and `factory_data` valid, revisions differ | `EFUSE_OTP` (1) | `revision_conflict = true` (banner notice and `rev_conflict` telemetry key; nothing is rewritten) |
+| eFuse valid and `factory_data` valid, hardware flags differ | `EFUSE_OTP` (1) | `hw_flags_conflict = true` (banner notice and telemetry key; the eFuse flags are used) |
 | Only `factory_data` valid | `FACTORY_DATA` (2) | Normal production case |
 | Neither valid | `UNPROVISIONED` (3) | `ProvisioningGuard::halt_if_unprovisioned` stops boot |
 | Revision not in the table | unchanged | Newest known profile, `unknown_revision = true`, `profile_mismatch` event once. Not a hardware fault: no LED fault, no `DEGRADED_OPERATION`, no `flash_status "degraded"` |
 
-`hw_flags` (from `factory_data`) marks only optional populated parts (inverting shifter, RS-485, external antenna,
+`hw_flags` (from a valid eFuse identity, else from `factory_data`) marks only optional populated parts (inverting shifter, RS-485, external antenna,
 opto isolation). Bit 2 is reserved; the revision defines the ADC pin.
 
 ### 2.3 Variant Table
@@ -146,7 +148,7 @@ which writes and signs the block for every unit.
 ### 3.1 Data Layouts
 
 **eFuse identity (`SiliconIdentity`, 12 bytes, `EFUSE_BLK3`)**: `magic 0x48564143`, `pcb_major`, `pcb_minor`,
-`hw_variant`, `mfg_year`, `mfg_week`, `schema_ver (1)`, `crc16` (CRC-16-CCITT over bytes 0-9).
+`hw_flags` (bits 0-7), `mfg_year`, `mfg_week`, `schema_ver (2)`, `crc16` (CRC-16-CCITT over bytes 0-9).
 
 **Factory block (`OpenHVACFactoryV1Block`, 96 bytes at `factory_data`, flash `0x3FF000`, layout unchanged)**
 

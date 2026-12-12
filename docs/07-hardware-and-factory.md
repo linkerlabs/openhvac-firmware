@@ -40,10 +40,26 @@ Rules:
 3. One production batch is one revision and one parts population: one variant name.
 4. A missing flag bit means "not fitted", because boards in the field cannot gain bits: firmware never writes the label.
 5. There is no default revision. A board without a label halts rather than guessing its wiring.
-6. The factory also burns the revision into eFuse, permanently; the firmware prefers it over the label's revision.
+6. The factory can also burn the identity into eFuse, permanently. A valid eFuse identity wins over the label for the
+   revision, date and hardware flags.
 
-The jig side (variant selection, boot check, eFuse from the variant) is designed and not yet built. RS485 is a flag the
-firmware stores and does not act on yet. History: [`checkpoints/`](checkpoints/README.md).
+RS485 is a flag the firmware stores and does not act on yet. History: [`checkpoints/`](checkpoints/README.md).
+
+## eFuse identity (layout version 2)
+
+12 bytes at BLK3 offset 0, little-endian. One flag list serves both sources: `OpenHVACHardwareFlags`, same bit numbers.
+
+| Bytes | Field |
+| :--- | :--- |
+| 0-3 | magic `0x48564143` |
+| 4, 5 | `pcb_major`, `pcb_minor` |
+| 6 | `hw_flags`, bits 0-7 (the build refuses a flag above bit 7) |
+| 7, 8 | year (two digits), ISO week: the same as in `factory_data` |
+| 9 | schema `2` (no other version is accepted) |
+| 10-11 | CRC-16-CCITT (init `0xFFFF`, poly `0x1021`) over bytes 0-9 |
+
+When eFuse and `factory_data` disagree on the revision or the flags, the eFuse wins and the difference is reported (banner
+notice; `rev_conflict` / `hw_flags_conflict` telemetry). A flagged part added or removed on a burned board cannot be corrected.
 
 ---
 

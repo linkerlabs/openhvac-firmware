@@ -78,6 +78,58 @@ TEST_CASE(descriptor_both_valid_but_revisions_differ_efuse_wins) {
   CHECK_EQ(d.profile->adc_pin, 36u);
 }
 
+TEST_CASE(descriptor_efuse_flags_win_and_a_difference_is_reported) {
+  IdentityInputs in;
+  in.efuse_valid = true;
+  in.efuse = test_make_efuse(1, 0);
+  in.efuse.hw_flags = HW_FLAG_EXTERNAL_ANTENNA | HW_FLAG_RS485_TRANSCEIVER;
+  in.efuse.crc16 = calculate_identity_crc16(in.efuse);
+  in.factory_valid = true;
+  in.factory = test_make_factory_block(1, 0, true);
+  in.factory.body.hw_flags = HW_FLAG_EXTERNAL_ANTENNA;
+  BoardDescriptor d = resolve_board_descriptor(in);
+
+  CHECK(d.source == IdentitySource::EFUSE_OTP);
+  CHECK_EQ(d.hw_flags, 0x0Au);
+  CHECK(d.hw_flags_conflict);
+  CHECK_FALSE(d.revision_conflict);
+
+  in.factory.body.hw_flags = 0x0A;
+  CHECK_FALSE(resolve_board_descriptor(in).hw_flags_conflict);
+
+  in.factory_valid = false;  // eFuse alone: its flags, nothing to disagree with
+  d = resolve_board_descriptor(in);
+  CHECK_EQ(d.hw_flags, 0x0Au);
+  CHECK_FALSE(d.hw_flags_conflict);
+}
+
+// The payloads of the jig's hand-off (2026-W50): the bytes the jig burns must be accepted here.
+TEST_CASE(efuse_layout_v2_test_vectors) {
+  const struct {
+    uint8_t minor, flags;
+    uint8_t bytes[12];
+  } vectors[] = {
+      {0, 0x08, {0x43, 0x41, 0x56, 0x48, 0x01, 0x00, 0x08, 0x1a, 0x32, 0x02, 0x8c, 0x94}},
+      {0, 0x0A, {0x43, 0x41, 0x56, 0x48, 0x01, 0x00, 0x0a, 0x1a, 0x32, 0x02, 0xe4, 0x79}},
+      {1, 0x08, {0x43, 0x41, 0x56, 0x48, 0x01, 0x01, 0x08, 0x1a, 0x32, 0x02, 0xdd, 0x3e}},
+      {0, 0x00, {0x43, 0x41, 0x56, 0x48, 0x01, 0x00, 0x00, 0x1a, 0x32, 0x02, 0x4f, 0x11}},
+  };
+  for (const auto &v : vectors) {
+    SiliconIdentity id{};
+    std::memcpy(&id, v.bytes, sizeof(id));
+    CHECK(is_efuse_identity_valid(id));
+    CHECK_EQ(id.pcb_minor, v.minor);
+    CHECK_EQ(id.hw_flags, v.flags);
+  }
+}
+
+TEST_CASE(descriptor_efuse_layout_v1_is_not_accepted) {
+  SiliconIdentity id = test_make_efuse(1, 0);
+  id.schema_ver = 1;
+  id.crc16 = calculate_identity_crc16(id);
+  CHECK_FALSE(is_efuse_identity_valid(id));
+}
+
 TEST_CASE(descriptor_efuse_bad_crc_falls_back_to_factory_data) {
   IdentityInputs in;
   in.efuse_valid = true;

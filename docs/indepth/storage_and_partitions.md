@@ -36,7 +36,7 @@ Rules that follow from the layout:
 
 | Store | Contents | Written by | Survives |
 | :--- | :--- | :--- | :--- |
-| **eFuse `BLK3`** (12 bytes) | `SiliconIdentity` (revision, variant, build week, CRC-16) | Factory, once, off-device | Everything (OTP) |
+| **eFuse `BLK3`** (12 bytes) | `SiliconIdentity` (revision, hardware flags, build week, CRC-16) | Factory, once, off-device | Everything (OTP) |
 | **`factory_data` partition** (96 B in 4 KB) | `OpenHVACFactoryV1Block` identity and flags | The factory jig (signed), or `toolchain/factory_data.py` for self-built boards (unsigned), flashed at `0x3FF000` | Updates, resets, NVS erase |
 | **NVS `hvac_cfg` / `recipe`** (32 B blob) | Active HVAC protocol recipe | `BusMonitor::apply_recipe` (through `HvacRecipeStore::write`) on an explicit reconfigure only | Updates and brand switches (a recipe of another brand is erased at the commit); erased by `reset_hvac_config` and by `factory_reset` |
 | **NVS `ohv_setup` / `done`** (u8, `0xA5`) | Advisory setup state: key present = `configured`, absent or any other value = `virgin` | `SetupStateManager::complete()` once, on `complete_setup`; never from `loop()` | Updates, rollbacks, brand switches, `reset_hvac_config`; erased only by `factory_reset` (and by an NVS erase at the factory). **Its own namespace on purpose**: `hvac_cfg` is `nvs_erase_all`-ed |

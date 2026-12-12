@@ -179,7 +179,7 @@ R"(========================================================
 
   char boot_token[buffers::BOOT_TOKEN_LEN];
   snprintf(boot_token, sizeof(boot_token),
-           "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=%u batch=%s efuse_crc=0x%04X signed=%u reset=%s slot=%s sha=%s flash_kb=%u\r\n\r\n",
+           "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=%u batch=%s efuse_crc=0x%04X signed=%u reset=%s slot=%s sha=%s flash_kb=%u hw=0x%02X\r\n\r\n",
            get_mac_address_pretty().c_str(),
            id.rev_major,
            id.rev_minor,
@@ -191,10 +191,11 @@ R"(========================================================
            lc.running_slot,
            system_info::get_short_sha().c_str(),
 #ifdef USE_ESP32
-           static_cast<unsigned int>(flash_size / 1024)
+           static_cast<unsigned int>(flash_size / 1024),
 #else
-           4096
+           4096,
 #endif
+           id.hw_flags
   );
   out.raw(boot_token);
 
@@ -226,6 +227,15 @@ R"(========================================================
              "*** NOTICE: REVISION CONFLICT between eFuse and factory_data.\n"
              "*** eFuse wins: running as Rev %s. Nothing is rewritten.\n",
              id.board_rev);
+    emit_notice(out, notice);
+  }
+
+  if (id.hw_flags_conflict) {
+    char notice[160];
+    snprintf(notice, sizeof(notice),
+             "*** NOTICE: HARDWARE FLAGS CONFLICT between eFuse and factory_data.\n"
+             "*** eFuse wins: running with flags 0x%02X. Nothing is rewritten.\n",
+             id.hw_flags);
     emit_notice(out, notice);
   }
 

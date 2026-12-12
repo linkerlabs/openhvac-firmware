@@ -30,10 +30,10 @@
       "keys": [
         "brand", "firmware_version", "commit", "branch", "hvac_integration", "hvac_lib_version", "recipe_caps",
         "contract_version", "board_name", "board_rev", "hw_sku", "identity_status", "auth_sig", "identity_source",
-        "rev_conflict", "mfg_batch", "adc_divider", "v_cold_mv", "v_post_rf_mv", "reset_reason", "boot_count",
+        "rev_conflict", "hw_flags_conflict", "mfg_batch", "adc_divider", "v_cold_mv", "v_post_rf_mv", "reset_reason", "boot_count",
         "build_time"
       ],
-      "conditional": ["hvac_lib_version", "auth_sig", "rev_conflict", "v_post_rf_mv"],
+      "conditional": ["hvac_lib_version", "auth_sig", "rev_conflict", "hw_flags_conflict", "v_post_rf_mv"],
       "values": {
         "identity_status": ["signed", "unsigned", "unknown_revision"],
         "reset_reason": [

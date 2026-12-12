@@ -18,7 +18,7 @@
 | Item | State |
 | :--- | :--- |
 | RS-485 as a board variant | the flag is stored, nothing acts on it |
-| Jig variant selection and eFuse from the variant | designed, not built (jig repository) |
+| eFuse identity burned by the jig | firmware reads layout 2; no board has been burned (jig repository) |
 | Stack-frame check and a release gate on the rollback bench | see [`indepth/build_guards.md`](indepth/build_guards.md) |
 
 ## Hand-offs to the Home Assistant side

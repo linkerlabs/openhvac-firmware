@@ -30,6 +30,7 @@ StaticTelemetrySlice StaticTelemetrySlice::capture(const PlatformSnapshot &snap,
   slice.auth_sig = snap.identity.auth_sig;
   slice.identity_source = snap.identity.source;
   slice.rev_conflict = snap.identity.rev_conflict;
+  slice.hw_flags_conflict = snap.identity.hw_flags_conflict;
   slice.mfg_batch = snap.identity.mfg_batch;
   slice.adc_divider = snap.power.divider;
   slice.v_cold_mv = snap.power.cold_mv;

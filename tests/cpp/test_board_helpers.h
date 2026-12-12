@@ -32,10 +32,10 @@ inline esphome::openhvac_core::SiliconIdentity test_make_efuse(
   id.magic = OPENHVAC_EFUSE_MAGIC;
   id.pcb_major = major;
   id.pcb_minor = minor;
-  id.hw_variant = 0;
+  id.hw_flags = 0;
   id.mfg_year = year;
   id.mfg_week = week;
-  id.schema_ver = 1;
+  id.schema_ver = 2;
   id.crc16 = calculate_identity_crc16(id);
   return id;
 }

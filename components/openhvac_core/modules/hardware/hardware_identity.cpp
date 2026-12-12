@@ -62,6 +62,8 @@ IdentitySnapshot HardwareIdentity::snapshot() const {
   s.has_signature = this->is_hardware_signed();
   s.unknown_revision = this->is_unknown_revision();
   s.rev_conflict = this->has_revision_conflict();
+  s.hw_flags = static_cast<uint8_t>(this->get_hw_flags());
+  s.hw_flags_conflict = this->has_hw_flags_conflict();
   s.provisioned = this->is_provisioned();
   return s;
 }

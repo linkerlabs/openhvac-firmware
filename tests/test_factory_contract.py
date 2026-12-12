@@ -38,6 +38,12 @@ class FactoryContractTest(unittest.TestCase):
         with self.assertRaises(ContractError):
             build_contract(broken)
 
+    def test_a_flag_the_efuse_identity_cannot_hold_is_an_error(self):
+        broken = HEADER.replace("(1u << 4), // Optocoupler", "(1u << 8), // Optocoupler")
+        self.assertNotEqual(broken, HEADER)
+        with self.assertRaises(ContractError):
+            build_contract(broken)
+
     def test_size_disagreement_is_an_error(self):
         broken = HEADER.replace("reserved[12]", "reserved[11]")
         self.assertNotEqual(broken, HEADER)

@@ -38,6 +38,7 @@ class HardwareIdentity {
 
   bool is_hardware_signed() const { return this->desc_.has_signature; }  // present, NOT verified here
   bool has_revision_conflict() const { return this->desc_.revision_conflict; }
+  bool has_hw_flags_conflict() const { return this->desc_.hw_flags_conflict; }
   bool is_unknown_revision() const { return this->desc_.unknown_revision; }
 
   // Derived strings (stable pointers into this object; valid for its lifetime)

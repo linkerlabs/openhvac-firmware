@@ -22,11 +22,13 @@ struct IdentitySnapshot {
   uint8_t rev_minor{0};
   uint8_t hw_variant{0};
   uint8_t hw_sku{0};
+  uint8_t hw_flags{0};        // Flags in use (OpenHVACHardwareFlags bits 0..7)
   uint8_t source{0};          // IdentitySource: 1 = eFuse, 2 = factory_data, 3 = unprovisioned
   uint8_t key_id{0};          // Public key selector of the factory block (0 = LinkerLabs Production Root Key v1)
   bool has_signature{false};  // Present, NOT verified on device
   bool unknown_revision{false};
   bool rev_conflict{false};
+  bool hw_flags_conflict{false};
   bool provisioned{false};
 };
 
