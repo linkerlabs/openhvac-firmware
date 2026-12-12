@@ -1,7 +1,7 @@
 # Checkpoint 2026-12-12: factory data, board variants, DIY path
 
-Status: **design agreed; DIY packer built, not committed.** The jig and production side is not started. Nothing was run on a
-board or on the jig. "How it works today" and "Gaps" describe the state before this work.
+Status: **DIY path and releases done and pushed; the jig side is not built.** Nothing was flashed to a board.
+"How it works today" and "Gaps" describe the state before this work.
 
 ## Decided by the owner
 
