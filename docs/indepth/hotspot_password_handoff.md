@@ -1,7 +1,7 @@
 # Per-device setup hotspot password (handoff from the jig side)
 
 Status (2026-12-02): **owner decided to do it before the January testers. Firmware part implemented (host tests); not tested on a
-board.** The jig part has not started.
+board.** The jig part is built (see `checkpoint.md`).
 
 ## Owner decisions (2026-12-02)
 

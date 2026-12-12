@@ -1,6 +1,6 @@
 # Device and hotspot naming (handoff from the Home Assistant side)
 
-Status (2026-12-11): **problem found and agreed in discussion with the owner; the firmware change is NOT decided or built.** This
+Status (2026-12-11): **built and board-checked 2026-12-11** (see the last section). What follows is the request as written. This
 file is for the firmware session that picks it up later. The Home Assistant integration (`ha-linkerlabs`) works around it meanwhile
 and does not need the firmware change to behave correctly.
 
