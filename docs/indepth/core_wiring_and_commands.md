@@ -23,8 +23,8 @@ forwards ESPHome's `setup()` and `loop()`; behaviour lives in the modules, so ea
 - The core adds no policy. If a decision needs a test, it belongs in a module with a `Ports` struct.
 - A module never calls another module; the core passes values and callbacks.
 - Everything in `loop()` runs on ESPHome's single `loopTask`: nothing may block, and the watchdog must never be fed on a library's behalf.
-- `LoopProfile` is ticked first in the loop and its peak passed to `SystemLifecycle::loop(..., max_loop_ms)`; the lifecycle keeps no profile of its own (split on 2026-12-11).
+- `LoopProfile` is ticked first in the loop and its peak passed to `SystemLifecycle::loop(..., max_loop_ms)`; the lifecycle keeps no profile of its own.
 
 ## 3. Services
 
-The service list with arguments and answers is in [`ha_interface_reference.md`](ha_interface_reference.md); the factory-reset plan in [`setup_state_wp_setup1.md`](setup_state_wp_setup1.md); the slot swap in [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md).
+The service list with arguments and answers is in [`ha_interface_reference.md`](ha_interface_reference.md); the factory-reset plan in [`setup_state.md`](setup_state.md); the slot swap in [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md).

@@ -1,7 +1,7 @@
 #pragma once
 
 // Shared field writers: ONE function per group of facts, used by every wire format that carries the group, so a telemetry
-// slice and an event can never drift apart (WP-ID-1, docs/indepth/identity_and_events_wp_id1.md section 5.3).
+// slice and an event can never drift apart (docs/indepth/ha_interface_reference.md).
 //
 // A writer is a template on its sink `W`, a compile-time concept (no virtuals, no heap). `W` provides
 //     void put(const char *key, const char *val);   // JSON backend aliases the pointer: `val` must outlive serialisation

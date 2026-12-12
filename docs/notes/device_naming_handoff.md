@@ -41,7 +41,7 @@ planned in the panel has to tell the user which network to join.
 2. The setup hotspot gets the unique part too, for example `"OpenHVAC 92C2D4 Setup"`, so it matches the label and QR the jig
    prints. Check the SSID length limit (32 bytes) and whether a runtime value (the MAC suffix) can be put into `wifi.ap.ssid`
    without an ESPHome patch; otherwise drop the custom `ssid:` and look at what ESPHome's own fallback name becomes.
-3. Check the jig label text and `docs/indepth/captive_portal.md` / `setup_state_wp_setup1.md`, which quote `<friendly_name> Setup`.
+3. Check the jig label text and `docs/indepth/captive_portal.md` / `setup_state.md`, which quote `<friendly_name> Setup`.
 
 ## Do not break (the integration depends on these)
 

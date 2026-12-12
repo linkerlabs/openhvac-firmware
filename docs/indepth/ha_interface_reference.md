@@ -5,7 +5,7 @@
 > Behavior behind each item is in the module specs linked per row. Source of truth: `yaml/services/common.yaml`,
 > `yaml/services/core.yaml`, `components/openhvac_core/__init__.py`, `modules/telemetry/telemetry_dispatcher.h`,
 > `modules/events/openhvac_events.h`, `modules/telemetry/field_groups.h`, `modules/telemetry/device_boot.h`.
-> Contract version **3** (`contract/ha_contract.json`, WP-SETUP-1 on top of WP-ID-1b).
+> Contract version **3** (`contract/ha_contract.json`).
 
 ---
 
@@ -18,7 +18,7 @@ All are ESPHome native API services (`homeassistant_services: true`), called as 
 | `request_telemetry` | `subpath: string` | Returns one bounded JSON slice via `api.respond` (§2) | [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) |
 | `apply_hvac_recipe` | `recipe: string, overrides: int, baud: int, parity: int, stop_bits: int, inv_rx: bool, inv_tx: bool` | `bus().apply_recipe(...)`: layered override on the compiled brand profile (`overrides` bit0 baud .. bit4 inv_tx; only inversion supported, otherwise rejected) | [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md) |
 | `reset_hvac_config` | none | Erase the NVS recipe and apply the compiled brand profile | same |
-| `complete_setup` | none | Writes the advisory setup flag (NVS `ohv_setup/done`) once; idempotent (no flash write when already `configured`). Answer: event `setup_state_changed` (`source=complete`). Home Assistant calls it after the onboarding and, when it switched the brand, after the new image was committed | [`setup_state_wp_setup1.md`](setup_state_wp_setup1.md) |
+| `complete_setup` | none | Writes the advisory setup flag (NVS `ohv_setup/done`) once; idempotent (no flash write when already `configured`). Answer: event `setup_state_changed` (`source=complete`). Home Assistant calls it after the onboarding and, when it switched the brand, after the new image was committed | [`setup_state.md`](setup_state.md) |
 | `factory_reset` | `confirm: string, scope: string` | `confirm` must be exactly `FACTORY_RESET`; `scope` exactly `setup` (erases the setup flag and the HVAC recipe, keeps Wi-Fi, no restart) or `full` (also erases the Wi-Fi credentials and the other ESPHome preferences, then restarts after 1 s; **refused while the image is on OTA probation**). Any other input is refused silently (log only). Keeps identity, the installed brand and the firmware history. Answer: `setup_state_changed` (`source=reset_setup` / `reset_full`) | same |
 | `resend_device_boot` | none | Re-sends `device_boot` (same `boot_id`, rebuilt from live state) to the connected client(s) through the normal checked delivery. For Home Assistant to call when it suspects it missed the event of a connect (ESPHome can fire it before the listener exists); idempotent, safe to repeat, never changes any state. Nothing is sent when no client is subscribed (it stays pending until one is) | [`events_and_status_led.md`](events_and_status_led.md) |
 | `rollback_boot_slot` | none | Guarded swap to the other OTA slot if it passes inspection; emits `ota_slot_swap_initiated`, then restarts. **Refused** (event `slot_swap_refused`, nothing changes) while the running image is on OTA probation (`trial_active`) or the other slot failed pre-flight (`inactive_slot_invalid`) | [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) |
@@ -41,7 +41,7 @@ Each slice is serialized into a fixed stack buffer (no heap). Unknown subpaths r
 | `power` | `power_status, supply_voltage, voltage_dip_mv, peak_noise_mv, power_fault, v_cold_mv, [v_post_rf_mv], adc_divider` | On demand |
 | `bus` | `bus_status, recipe, recipe_src, recipe_ovr, uart_cfg, baud, cable_disconnected, polarity_reversed, hvac_online, latency_ms, framing_errors, parity_errors, fifo_overflows, break_detects` | On demand |
 | `system` | `boot_count, brownouts, unstable_boots, reset_reason, profile_mismatch, verbose_debug, setup_state, [heap fields], [internal_temp_c], wifi_rssi, uptime_s, [nvs_used, nvs_free, nvs_total, nvs_ns]` | On demand. `setup_state` is `virgin` or `configured`. The four `nvs_*` keys (entries of 32 B in the default `nvs` partition, and the namespace count) are read when the slice is requested, all four or none |
-| `identity` | `board_name, board_rev, hw_sku_name, identity_status, identity_source_name, mac, id_source, key_id, [id_block]` | On connect (WP-ID-1c): the signed factory block for Home Assistant to verify. `id_block` is the 96-byte block as 192 lowercase hex chars (header 8 + body 24 + signature 64), absent without a factory block; `mac` is the eFuse base MAC the jig signs; `id_source` 1 eFuse, 2 factory_data. About 394 B serialised (budget 640 B) |
+| `identity` | `board_name, board_rev, hw_sku_name, identity_status, identity_source_name, mac, id_source, key_id, [id_block]` | On connect: the signed factory block for Home Assistant to verify. `id_block` is the 96-byte block as 192 lowercase hex chars (header 8 + body 24 + signature 64), absent without a factory block; `mac` is the eFuse base MAC the jig signs; `id_source` 1 eFuse, 2 factory_data. About 394 B serialised (budget 640 B) |
 | `history` | `prev_slot, prev_status, [prev_brand, prev_version, prev_commit, prev_sha, prev_built, prev_official], last_change, [changed_from_brand, changed_from_version, changed_from_commit, changed_from_sha], recipe_cleared` | On demand (diagnostics; the normal path is `device_boot`, which carries the same `prev_*` and the change) |
 
 The slices share their field writers with the events (`modules/telemetry/field_groups.h`: recipe state, capabilities, boot facts, bus verdict,
@@ -69,16 +69,14 @@ Fields in brackets are omitted when empty or unavailable. Writer budgets: `stati
 ## 3. Events
 
 Fired as `esphome.openhvac_event` with `mac` and `event` plus per-event fields; full catalogue, delivery policy and payloads
-in [`events_and_status_led.md`](events_and_status_led.md) §2.2. **Contract version 2** (WP-ID-1b): `device_boot`, `bus_status_changed`,
-`recipe_changed`, `verbose_debug_changed` and `trial_extended` are new; `firmware_changed`, `bus_connected`, `bus_disconnected` and
-`recipe_cleared` are removed (no aliases); `profile_mismatch.expected` is now `newest_known`.
+in [`events_and_status_led.md`](events_and_status_led.md) §2.2.
 
 | Event | Policy | Keys (conditional in brackets) |
 | :--- | :--- | :--- |
 | `device_boot` | per connect: re-armed on EVERY API connect edge, always first, retried until a subscribed client received it | see below |
 | `ota_rollback` | latched | `failed_slot, failed_ver, reverted_slot, reason, rollback_count` |
 | `safe_recovery_entered` | latched | `slot, unstable_boots, reset_reason, bus_suppressed, hvac_disabled` |
-| `safe_recovery_cleared` | **legacy, no longer sent (2026-12-11)**: Safe Recovery does not end by itself; HA learns of the end from the next `device_boot` | `slot, uptime_s` |
+| `safe_recovery_cleared` | **legacy, never sent**: Safe Recovery does not end by itself; HA learns of the end from the next `device_boot` | `slot, uptime_s` |
 | `ota_trial_started` | latched | `slot, version, probation_s, boot_count` |
 | `profile_mismatch` | latched | `newest_known` (newest board revision this firmware has a profile for), `detected` |
 | `ota_rejected` | live: immediate; re-sent after the reboot (latched) with `after_reboot=true` | `reason, found_brand, running_brand, after_reboot` |
@@ -156,8 +154,7 @@ HA waits for `flash_stability_sealed` or `ota_rollback`.
 changed at this boot. `bootable` is a headers-only verdict (OpenHVAC headers valid and otadata not `ABORTED` / `INVALID`), not a full
 image verification; the image is fully verified only when a swap is requested. The `history` telemetry key `recipe_cleared` (always present) says
 whether this boot's image commit erased a saved recipe of another brand; the event for it is `recipe_changed source=brand_switch`.
-Spec: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) §3.5; OTA probation, Wi-Fi gate, swap refusal and rollback reasons: §3.6 to §3.8;
-the whole package: [`identity_and_events_wp_id1.md`](identity_and_events_wp_id1.md).
+Spec: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md) §3.5; OTA probation, Wi-Fi gate, swap refusal and rollback reasons: §3.6 to §3.8.
 
 ---
 

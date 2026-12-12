@@ -41,7 +41,7 @@ flowchart TB
 | Events and the status LED | [`indepth/events_and_status_led.md`](indepth/events_and_status_led.md) |
 | Core wiring, services, boot reporting | [`indepth/core_wiring_and_commands.md`](indepth/core_wiring_and_commands.md) |
 | Security (OTA lock, diagnostic port, hotspot) | [`indepth/security_and_ota_lock.md`](indepth/security_and_ota_lock.md) |
-| Setup state and hotspot | [`indepth/setup_state_wp_setup1.md`](indepth/setup_state_wp_setup1.md), [`indepth/captive_portal.md`](indepth/captive_portal.md) |
+| Setup state and hotspot | [`indepth/setup_state.md`](indepth/setup_state.md), [`indepth/captive_portal.md`](indepth/captive_portal.md) |
 
 Network ports and what listens on each are in [`reference/firmware.md`](reference/firmware.md) §2; flash, NVS, eFuse and RTC in [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md).
 

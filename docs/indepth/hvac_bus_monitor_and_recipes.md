@@ -2,11 +2,10 @@
 
 > **In-depth guide to the physical HVAC bus**: `BusMonitor`, `HvacConfigManager` (`HvacProtocolConfig`,
 > `HvacRecipeRecord`) and `UartSandbox`.
-> Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md). Frame observability is documented in
+> Frame observability is documented in
 > [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md); protection of the UART from third-party drivers in
 > [`uart_sandbox.md`](uart_sandbox.md).
 >
-> *This file was previously `hvac_bus_and_telemetry.md`. The observability half moved to its own document.*
 
 ---
 

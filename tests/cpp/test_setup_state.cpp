@@ -1,5 +1,5 @@
 // WP-SETUP-1: setup state (advisory onboarding flag), factory reset scopes, NVS statistics writer.
-// docs/indepth/setup_state_wp_setup1.md. Fakes replace the NVS store and the two other-domain erases.
+// docs/indepth/setup_state.md. Fakes replace the NVS store and the two other-domain erases.
 
 #include "framework/test_framework.h"
 #include "key_recorder.h"

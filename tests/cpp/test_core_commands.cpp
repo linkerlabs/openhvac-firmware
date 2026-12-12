@@ -1,6 +1,6 @@
 // CoreCommands: the complete_setup and factory_reset service handlers, driven through injected ports (fakes for the NVS store, the
 // recipe and Wi-Fi erases, the OTA-trial probe and the restart), with a real EventDispatcher capturing the acknowledgement events.
-// The guards are tested as the pure check_factory_reset_request(). docs/indepth/setup_state_wp_setup1.md.
+// The guards are tested as the pure check_factory_reset_request(). docs/indepth/setup_state.md.
 
 #include "framework/test_framework.h"
 #include "modules/commands/core_commands.h"

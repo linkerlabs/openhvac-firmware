@@ -1,6 +1,6 @@
 # Module Specification: Captive Portal
 
-> The Wi-Fi onboarding page served from the device's fallback access point. Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md).
+> The Wi-Fi onboarding page served from the device's fallback access point.
 > This is a vendored copy of ESPHome's `captive_portal` component with a custom page; it does not depend on `openhvac_core`.
 
 ---
@@ -81,7 +81,7 @@ All routes exist only while the access point is up (the route function also refu
 
 ## 5. Known Gaps
 
-Fixed in the pre-release hardening pass (F-21):
+What the portal guarantees:
 
 - **Credentials no longer travel in the URL.** The form posts `application/x-www-form-urlencoded` to `/wifisave`;
   `GET /wifisave` never saves. Browser history, proxies and HTTP logs no longer see the passphrase.

@@ -92,7 +92,7 @@ integers. No hard-coded fallback table exists in the tools.
 
 Home Assistant services that change it (`yaml/services/common.yaml`): `apply_hvac_recipe`, `reset_hvac_config`, and `factory_reset` (both scopes).
 
-### 4.1 Setup flag and factory reset (WP-SETUP-1)
+### 4.1 Setup flag and factory reset ([`setup_state.md`](setup_state.md))
 
 `ohv_setup` / `done` (`u8`) equal to `0xA5` means `configured`; anything else, including an absent namespace, means `virgin`, so a fresh or
 erased NVS is virgin. It is advisory: it never gates the HVAC driver, the UART or Wi-Fi. `complete_setup` writes it once (a second call
@@ -122,8 +122,6 @@ is virgin (only the jig's `preserve_nvs` recovery option keeps it). Never `erase
 
 ## 6. Known Gaps & Cleanups
 
-- **NVS identity generator: retired (2026-12-12).** The firmware reads identity only from eFuse and the `factory_data` partition. The
-  old generator is kept, unused, in the private production repository.
 - **`reserved` partition (60 KB) is unused.** Either document an intended use or reclaim it for a larger NVS or slot.
 - **Recipe record versioning.** `recipe_ver` is checked, but there is no migration path if the struct grows; a new
   version would need an explicit upgrade function and a test.

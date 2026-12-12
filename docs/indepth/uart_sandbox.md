@@ -1,7 +1,7 @@
 # Module Specification: UART Sandbox (Peripheral Protection)
 
 > Linker-level guard that keeps third-party HVAC drivers away from the console UART and system GPIOs, and keeps the
-> active polarity recipe from being undone. Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md).
+> active polarity recipe from being undone.
 > Bus state and recipes: [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md).
 > Origin incident and upstream report: [`../reference/upstream_cn105_uart0_collision.md`](../reference/upstream_cn105_uart0_collision.md).
 

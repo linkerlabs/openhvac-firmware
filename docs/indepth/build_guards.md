@@ -1,7 +1,6 @@
 # Module Specification: Build Guards for the No-USB Update and Recovery Paths
 
 > `toolchain/build_guards.py`, called from `toolchain/composer.py` and `toolchain/artifacts.py`.
-> Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md) where it applies to a build tool.
 > Runtime counterpart: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md).
 
 ---
@@ -106,5 +105,5 @@ Pure checks for tests and tools: `check_recovery_ap_and_portal(texts)`, `check_o
 
 - The YAML guards look at the package files, not at ESPHome's fully merged config; a package that overrides `wifi:` in an
   unusual way (anchors, `!extend`) is not seen. `esphome config` output could be parsed instead.
-- The `-fstack-usage` post-build check (no frame over 512 B in `openhvac_core`) and a release gate that requires a passing
-  rollback bench report are planned (see `checkpoint.md`), not implemented here.
+- Planned, not implemented: a `-fstack-usage` post-build check (no frame over 512 B in `openhvac_core`) and a release gate
+  that requires a passing rollback bench report.

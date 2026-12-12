@@ -34,7 +34,7 @@ The build fails when the app does not fit its slot, when static DRAM or IRAM exc
 | Largest free block | 108 KB | at least 16 384 B |
 | `loopTask` stack headroom | about 4 KB (5.7 KB at the banner) | at least 1 024 B |
 | Main loop pass | 17 ms average, peak about 40 ms | below 250 ms |
-| Telemetry JSON per slice | at most 639 characters, so it stays off the heap | enforced by tests ([`../indepth/identity_and_events_wp_id1.md`](../indepth/identity_and_events_wp_id1.md)) |
+| Telemetry JSON per slice | at most 639 characters, so it stays off the heap | enforced by tests ([`../indepth/telemetry_and_diagnostics.md`](../indepth/telemetry_and_diagnostics.md)) |
 
 Constants are in `openhvac_config.h` and tabled in [`../indepth/system_lifecycle_and_ota.md`](../indepth/system_lifecycle_and_ota.md). The OTA handler runs inside ESPHome's stack, so anything added to it needs a stack check ([`../indepth/system_lifecycle_and_ota.md`](../indepth/system_lifecycle_and_ota.md) section on `OtaCompletedGuard`).
 

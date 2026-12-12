@@ -2,7 +2,7 @@
 
 > `BoardProfile` variant table, `resolve_board_descriptor`, `HardwareIdentity`, `FactoryData`, `ProvisioningGuard`,
 > `FactoryCalibration`, the binary descriptor and the hardware abstraction layer.
-> Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md). Flash layout and NVS: [`storage_and_partitions.md`](storage_and_partitions.md).
+> Flash layout and NVS: [`storage_and_partitions.md`](storage_and_partitions.md).
 > Power measurement that consumes the profile: [`power_monitoring.md`](power_monitoring.md).
 
 ---
@@ -39,8 +39,7 @@ Frozen across all revisions and therefore allowed to stay compile-time (`build_i
   - Judging rail health: `PowerMonitor`.
   - Writing eFuse or `factory_data`: host tooling and the factory jig. The device only reads.
   - Verifying the Ed25519 signature: the factory jig. The device never does.
-  - Reset-reason and reboot counters: `SystemLifecycle`. It receives the `RadioMode` from `OpenHVACCore`
-    and no longer calls into this domain.
+  - Reset-reason and reboot counters: `SystemLifecycle`. It receives the `RadioMode` from `OpenHVACCore`.
   - Flash layout: `yaml/board/partitions.csv`.
 
 ---
@@ -276,7 +275,7 @@ const char *get_mfg_batch() const;                // "20YY-Www"
 # `device_boot` carries the same identity keys on every API connect.
 ```
 
-`openhvac_core:` no longer takes `board_name`, `board_rev` or `board_version`; nothing about the board is compiled in.
+`openhvac_core:` takes no board name or revision; nothing about the board is compiled in.
 
 ---
 

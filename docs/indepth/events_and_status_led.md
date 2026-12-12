@@ -1,8 +1,8 @@
 # Module Specification: Events & Status LED
 
 > `EventDispatcher`, `ConnectionLatch`, `EgressDebouncer`, `KvPayload`, the typed event structs, and `StatusLedManager`.
-> Event contract version 2 (WP-ID-1b, [`identity_and_events_wp_id1.md`](identity_and_events_wp_id1.md)).
-> Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md). Sources of the events:
+> Event contract version 3 (`contract/ha_contract.json`).
+>  Sources of the events:
 > [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md), [`power_monitoring.md`](power_monitoring.md),
 > [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md).
 
@@ -117,7 +117,7 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | `trial_extended` | latched, once per trial, dropped by the seal | `slot`, `reason` (`wifi_waiting`), `wifi_gate`, `ceiling_s` (300) | `SystemLifecycle::poll_runtime` when `PROBATION_MS` passed without a commit |
 | `safe_recovery_entered` | latched | `slot`, `unstable_boots`, `reset_reason`, `bus_suppressed`, `hvac_disabled` | Boot verdicts |
 | `profile_mismatch` | latched | `newest_known`, `detected` | Boot verdicts |
-| `safe_recovery_cleared` | **legacy, not sent since 2026-12-11**; latched, never before a pending `safe_recovery_entered` | `slot`, `uptime_s` (uptime when recovery ended, not when delivered) | Recovery cleared callback |
+| `safe_recovery_cleared` | **legacy, never sent**; latched, never before a pending `safe_recovery_entered` | `slot`, `uptime_s` | Recovery cleared callback |
 | `ota_slot_swap_initiated` | immediate | `from_slot`, `target_slot`, `target_version` (the OpenHVAC version of the target image, e.g. `0.1.0-alpha.6`; `unknown` when its descriptor cannot be read; not the ESPHome version) | `rollback_boot_slot` service |
 | `slot_swap_refused` | immediate | `reason` (`trial_active` \| `inactive_slot_invalid` \| `image_verify_failed`) | `rollback_boot_slot` service (`OpenHVACCore::request_slot_swap`) when the swap is refused, or when it fails after `ota_slot_swap_initiated` was sent (`image_verify_failed`) |
 | `ota_rejected` | immediate, and latched after the reboot | `reason` (`no_descriptor`, `invalid_image`), `found_brand`, `running_brand` (informational; a different brand is never a rejection), `after_reboot` (`false` live, `true` for the re-send) | OTA-completed guard in `OtaSlotManager`; the re-send comes from `BootReporter::dispatch_boot_verdicts` |
@@ -125,7 +125,7 @@ All events are fired as `esphome.openhvac_event` with `mac` and `event` set, plu
 | `power_fault_triggered` / `power_fault_cleared` | debounced (2 s), checked | `dip_mv`, `supply_mv`, `[reason]` | `PowerMonitor::as_event()` every tick; `power_fault_cleared` only after a `power_fault_triggered` was sent in this boot |
 | `bus_status_changed` | debounced (1 s), checked | `status`, `previous` (last status that reached HA), `hvac_online`, `latency_ms`, `[reason]` | `BusMonitor` status callback only: one source, one event per verdict / AC link change; latency alone never emits |
 | `verbose_debug_changed` | immediate | `enabled` | `TelemetryStreamer::set_verbose_debug` (real changes only) |
-| `setup_state_changed` | immediate, checked delivery (an acknowledgement; `device_boot.setup_state` is the truth) | `state` (`virgin` / `configured`), `source` (`complete` / `reset_setup` / `reset_full`), `changed`, `persisted` | `OpenHVACCore::complete_setup` / `request_factory_reset` (WP-SETUP-1, [`setup_state_wp_setup1.md`](setup_state_wp_setup1.md)) |
+| `setup_state_changed` | immediate, checked delivery (an acknowledgement; `device_boot.setup_state` is the truth) | `state` (`virgin` / `configured`), `source` (`complete` / `reset_setup` / `reset_full`), `changed`, `persisted` | `OpenHVACCore::complete_setup` / `request_factory_reset` ([`setup_state.md`](setup_state.md)) |
 | `ota_failed` | immediate, fire-and-forget | `stage` (`auth` \| `prepare` \| `write` \| `verify` \| `finish` \| `unknown`), `reason` (short code, see `ota_failure.h`), `[progress_pct]` (last transfer percentage seen; absent when no data had arrived) | OTA state listener in `OtaSlotManager` on ESPHome `OTA_ERROR` (Home Assistant, CLI and web OTA). The connection usually dies with the transfer, so the live event may be lost; it is informational |
 
 **Removed in contract v2 (no aliases):** `firmware_changed` (now `device_boot.kind`), `bus_connected` / `bus_disconnected` (now `bus_status_changed`),
@@ -152,7 +152,7 @@ flowchart TD
     end
 ```
 
-- **`device_boot` first, flush order chronological** (WP-ID-1a / 1b). On every false-to-true change of the API client count (`loop()`
+- **`device_boot` first, flush order chronological**. On every false-to-true change of the API client count (`loop()`
   and every `dispatch_*` that finds a connection) `device_boot` is re-armed; `flush_pending()` sends it FIRST through the same
   checked path (`emit_event()` true = a client with an action subscription received it) and only when it was delivered flushes the
   latches, in the order the story happened: `ota_rollback`, `safe_recovery_entered`, `ota_trial_started`, `profile_mismatch`,
@@ -169,9 +169,8 @@ flowchart TD
   (a later occurrence is latched again). A rollback additionally clears the RTC alert
   (via the injected `set_rollback_ack_callback`, wired to `RtcStateStore::acknowledge_alert()` in
   `OpenHVACCore::wire_subsystems()`) when delivered. A pending latch lives in RAM only and is lost on a reboot.
-- **`safe_recovery_cleared` is no longer sent (2026-12-11): Safe Recovery does not end by itself any more (restart, power cycle or a new image end it). The text below is the history.** It was latched because Safe Recovery ends by itself (30 s of uptime with Wi-Fi), often while Home Assistant
-  is not connected. A pending `safe_recovery_entered` is not dropped: Home Assistant gets both, `entered` first. Tests: the
-  `test_event_dispatcher_recovery_cleared_*` cases.
+- **`safe_recovery_cleared` is legacy and never sent:** Safe Recovery does not end by itself (a restart, a power cycle or a new
+  image ends it). The type and its latch remain until Home Assistant drops them.
 - **`device_boot`** carries the change of this boot (`kind`, always present, `none` when nothing changed) and is sent on every connect with
   the same `boot_id` for the whole boot; Home Assistant dedupes the one-shot work on (`mac`, `boot_id`). It replaces `firmware_changed`.
 - **`recipe_changed`** `service` / `reset` are immediate (they follow a call the user is waiting for); `brand_switch` is latched like the other
@@ -186,7 +185,7 @@ flowchart TD
   `std::string` and printed garbage when Home Assistant connected; `test_latched_events_own_their_text_after_the_source_is_gone`
   guards every latched type.
 - **Debounced** events fire immediately on the first change, absorb chatter, and finally send the settled state. A
-  bounce back to the already-delivered state sends nothing. Delivery is checked here too (WP-ID-1a): `EgressDebouncer`
+  bounce back to the already-delivered state sends nothing. Delivery is checked here too: `EgressDebouncer`
   only records a state as emitted when `emit_event()` reported delivery. A state nobody received (no subscribed client
   yet) stays pending and is retried one cooldown later; a newer settled state replaces it, so the client that finally
   subscribes gets the CURRENT state, once. Without any route (no sink, no API client) the retry costs one boolean, the
@@ -272,7 +271,7 @@ are dropped silently when nobody is subscribed.
 hands the payload to `emit_event()`, which builds the API request from it (strings are views into the payload and into literals). `device_boot`
 is built the same way by the provider (`BootReporter::fill_device_boot`): one `PlatformSnapshot` (asserted < 512 B) and a `SystemVerdict` on
 the stack, then a sequence of `write_*` groups; the payload itself never lives on the stack. Entry 49 or a value over 39 characters sets
-`overflow()` and logs one warning per boot; the tests assert no current event overflows (device_boot: 39 entries maximum today, 47 with the WP-ID-1c identity keys).
+`overflow()` and logs one warning per boot; the tests assert no current event overflows (`device_boot` is the largest).
 
 ### 3.3 LED Ownership
 

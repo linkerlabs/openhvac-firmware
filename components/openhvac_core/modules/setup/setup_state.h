@@ -1,6 +1,6 @@
 #pragma once
 
-// Setup state (WP-SETUP-1, docs/indepth/setup_state_wp_setup1.md): one durable, ADVISORY bit that tells Home Assistant whether
+// Setup state (docs/indepth/setup_state.md): one durable, ADVISORY bit that tells Home Assistant whether
 // the onboarding of this unit already happened. It never gates the HVAC driver, the UART or Wi-Fi.
 //
 // Storage is the positive state: NVS namespace "ohv_setup", key "done" (u8) equal to SETUP_DONE_MAGIC means SET_UP; anything

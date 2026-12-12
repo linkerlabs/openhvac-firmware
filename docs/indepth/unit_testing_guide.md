@@ -1,7 +1,7 @@
 # Unit Testing Guide
 
 > How the firmware is tested without hardware, how to add a test, and the design rules that make code testable.
-> What is currently covered and what is not: [`test_coverage_matrix.md`](test_coverage_matrix.md).
+> Not covered by host tests: `ProvisioningGuard`, `TelemetryStreamer`, the lwIP socket layer, the Noise adapter and the Docker execution layer.
 
 ---
 

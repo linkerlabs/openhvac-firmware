@@ -9,7 +9,7 @@
 | Run the unit tests | `python build.py --test` (525 C++ cases and 169 Python tests on 2026-12-11) |
 | Build an image | `python build.py --brand <brand>` (DIY) or `python build_production.py -b <brand>` in `openhvac-production` |
 | Check the docs | `python scripts/check_docs.py` (links, paths, stale names, orphans) |
-| Learn the test method | [`indepth/unit_testing_guide.md`](indepth/unit_testing_guide.md), coverage in [`indepth/test_coverage_matrix.md`](indepth/test_coverage_matrix.md) |
+| Learn the test method | [`indepth/unit_testing_guide.md`](indepth/unit_testing_guide.md) |
 | Run the fail-safe on the bench | [`guides/bench/fault_bench_runbook.md`](guides/bench/fault_bench_runbook.md), tools in `guides/bench/tools/` |
 | Run the OTA bench | [`indepth/ota_bench_cases.md`](indepth/ota_bench_cases.md) |
 | Understand the guards in the build | [`indepth/build_guards.md`](indepth/build_guards.md) |

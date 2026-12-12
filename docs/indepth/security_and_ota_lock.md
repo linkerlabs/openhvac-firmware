@@ -35,9 +35,26 @@ Consequence: a keyed unit is updated by an encrypted push (Home Assistant, `ha-l
 
 - **When it starts:** ESPHome's `ap_timeout` (90 s) after the last time any router was connected; at once with no saved network; never with the radio disabled by holding BOOT for 500 ms at boot.
 - **Name:** `compose_setup_ap_ssid(base, hostname, ...)` inserts the six upper-case hex digits of the hostname before ` Setup` and truncates the base to fit 32 bytes, keeping the suffix. `apply_setup_ap_name()` runs in `OpenHVACCore::setup()` before Wi-Fi setup and logs `Setup hotspot name: ...`.
-- **Password:** written per board by the jig ([`hotspot_password_handoff.md`](hotspot_password_handoff.md)); applied by `apply_setup_ap_password()`.
+- **Password:** per board, from the factory block (below); applied by `apply_setup_ap_password()` before Wi-Fi setup.
 - **Roaming:** a second router on the same network keeps `last_connected_` fresh, so the hotspot never starts. This is normal.
-- **Open:** the suffix is upper case in the hotspot and lower case in the entity ID (kept by the owner, 2026-12-11). The actual broadcast of the new name has not been observed on air.
+- The suffix is upper case in the hotspot and lower case in the entity ID, kept as is.
+
+### 4.1 The password block
+
+The factory jig derives a WPA2 password from the chip MAC and a private secret and writes it behind the signed 96 bytes of
+`factory_data`, at offset 96. The firmware only reads it. Layout (36 bytes, little-endian): magic `OHAP`, `struct_version` 1,
+`password_len` 8 to 24, 24 bytes of NUL-padded printable ASCII, CRC32 (`zlib.crc32`) of the 32 bytes before it. The contract
+for the jig is `contract/factory_data.json`, key `ap_password`. Example block for the test password `TestPass2345`:
+
+```
+4f48415001000c005465737450617373323334350000000000000000000000001cc81cdf
+```
+
+- No block or an invalid one (DIY units): the hotspot is open.
+- The password never goes into telemetry, events, `id_block` or the diagnostic stream. ESPHome prints it on the UART console
+  when the hotspot starts.
+- OTA never writes `factory_data`, so adding a block needs a cable.
+- A leaked derivation secret exposes every unit's password: it is protected like the signing key.
 
 ## 5. Not covered here
 

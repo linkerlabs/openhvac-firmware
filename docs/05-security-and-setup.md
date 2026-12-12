@@ -13,7 +13,7 @@ Specification: [`indepth/security_and_ota_lock.md`](indepth/security_and_ota_loc
 | Native API | 6053 | Noise, with the key provisioned at runtime |
 | OTA | 3232 | Noise with the same key once provisioned; the plain upload path is locked ([chapter 4](04-updates-and-rollback.md)) |
 | Diagnostic stream | 8888 | plain on a unit without a key, Noise once it has one ([`indepth/diag_encryption_spec.md`](indepth/diag_encryption_spec.md)) |
-| Setup hotspot page | 80 | the hotspot itself uses a per-board WPA2 password written at the factory ([`indepth/hotspot_password_handoff.md`](indepth/hotspot_password_handoff.md)) |
+| Setup hotspot page | 80 | the hotspot itself uses a per-board WPA2 password written at the factory ([`indepth/security_and_ota_lock.md`](indepth/security_and_ota_lock.md) §4.1) |
 
 Key reset and the captive portal are in [`indepth/captive_portal.md`](indepth/captive_portal.md).
 

@@ -1,7 +1,7 @@
 # Module Specification: Power Monitoring
 
 > `PowerMonitor` and its three zero-allocation primitives: `DcSignalFilter`, `TransientValleyDetector`,
-> `AnalogNoiseAnalyzer`. Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md).
+> `AnalogNoiseAnalyzer`.
 > Board constants come from [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md).
 
 ---

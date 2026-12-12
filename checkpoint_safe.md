@@ -1,8 +1,7 @@
 # Checkpoint: fail-safe against a stuck HVAC library (opened 2026-12-11)
 
-Companion to `checkpoint.md` section 1 ("Fail-safe against a stuck HVAC library", 2026-12-03). That section keeps the history; this file is the working
-walkthrough. Status: **plan agreed with the owner on 2026-12-11, nothing built yet.** Sessions propose; ask before flashing a board, committing,
-or touching another repository (`openhvac-production` needs the owner's OK for the fault-profile entries).
+Status: **built, committed and board-tested (T1 to T7); library versions pinned.** The plan and results of 2026-12-11 are kept below as written,
+so later sections override earlier ones. What is still open is in [`checkpoint.md`](checkpoint.md).
 
 ## 1. Decisions (owner, 2026-12-11)
 1. **A plain restart re-arms the library** (recommended option A): a requested restart clears the unstable-boot counter. A power cycle and a new image

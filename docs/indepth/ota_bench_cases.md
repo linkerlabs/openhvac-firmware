@@ -1,17 +1,9 @@
-# OTA Bench Cases: expected behaviour per checkpoint test ID
+# OTA Bench Cases: expected behaviour per case
 
-Status: authoritative expectations, 2026-11-28; updated 2026-11-29 for event contract v2 (WP-ID-1b): `firmware_changed`, `bus_connected`,
-`bus_disconnected` and `recipe_cleared` no longer exist. The firmware change is `device_boot.kind` (sent on EVERY HA connect with a
-per-boot `boot_id`; the token `[OPENHVAC:CHANGE]` is its console twin, `[OPENHVAC:DEVICE_BOOT]` says it was delivered); the brand-switch recipe
-erase is `recipe_changed source=brand_switch`; `rollback_count` counts every rollback once (bootloader rollbacks included). Nothing here is code.
-
-This file says WHAT SHOULD HAPPEN for each board test in `checkpoint.md` section 7. Related documents:
-
-- The recorder (how the bench runs and records): `openhvac-factory-jig/doc/18_OTA_BENCH_RECORDER_HANDOFF.md`. It copies the case
-  sections below verbatim into each bundle's `HANDOFF.md`.
-- What the bench reads from Home Assistant: `ha-linkerlabs/docs/ota_bench_ha_integration_plan.md`.
-- Token format (keys, order, reasons): [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) section 3.5. The token
-  table is NOT repeated here. Events: `contract/ha_contract.json` and [`events_and_status_led.md`](events_and_status_led.md).
+What should happen on a board for each OTA case. The recorder that runs them is in the jig repository
+(`openhvac-factory-jig/doc/18_OTA_BENCH_RECORDER_HANDOFF.md`) and copies the case sections below verbatim into each bundle.
+Token format: [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) section 3.5. Events: `contract/ha_contract.json`
+and [`events_and_status_led.md`](events_and_status_led.md).
 
 The bench never judges the firmware. An analyst reads the bundle and gives PASS, FAIL or UNKNOWN per case ID, with evidence lines.
 
@@ -32,7 +24,7 @@ The bench never judges the firmware. An analyst reads the bundle and gives PASS,
 `ensure_baseline()` reads `[OPENHVAC:SLOTS]` (running brand and version, `other_status`, `other_brand`, `other_sha`; format in
 `telemetry_and_diagnostics.md` 3.5) to decide whether the board already runs A committed with a valid B in the other slot
 (`other_status=bootable`, `other_brand=hisense`), and otherwise pushes B then A. The other slot is inspected in `setup()`
-(WP-ID-1a), so the one `SLOTS` line of a boot, written at the end of `setup()`, is already settled (`other_status` is never `pending`);
+, so the one `SLOTS` line of a boot, written at the end of `setup()`, is already settled (`other_status` is never `pending`);
 a second line follows only when the inspection is overwritten (for example `invalid` after a failed swap verify). The banner's
 `Other Slot` line is not parsed. A trial is visible as `[OPENHVAC:TRIAL]` without a following `[OPENHVAC:COMMIT]`.
 
@@ -247,9 +239,8 @@ dist/mitsubishi/test_suite/manifest.json     per image: profile, file, sha256, f
 
 A fault image is a full image of the same tree with one fault compiled in, so against the baseline `[OPENHVAC:CHANGE]` reads `rebuild`
 (same version, different SHA). The baseline for R cases is the normal `.ota.bin` of the brand, there is no copy in the suite folder.
-Expectations were derived from the code of 2026-11-28 (strict bootloader rollback while an image is `PENDING_VERIFY`; managed rollback
-by the probation gates; Wi-Fi gate at the 300 s ceiling; the unstable counter counts crash-class resets only). The old profile table
-(`wifi_timeout` code 0xFE, 8 s for the watchdog, 45 s for Safe Recovery) was stale; the profile table now matches this section.
+Expectations follow the code (strict bootloader rollback while an image is `PENDING_VERIFY`; managed rollback
+by the probation gates; Wi-Fi gate at the 300 s ceiling; the unstable counter counts crash-class resets only).
 Common to R1 to R5 (the surviving image is A): `[OPENHVAC:CHANGE] kind=rollback`, then `[OPENHVAC:ROLLBACK]`, no `[OPENHVAC:TRIAL]` and no
 `[OPENHVAC:COMMIT]` (A was already committed), HA events `ota_rollback` and `device_boot kind=rollback` once each (they wait for HA; `device_boot` first),
 no `flash_stability_sealed`; `[OPENHVAC:SLOTS]` shows A running and the fault image in the other slot as `other_status=condemned` with
@@ -270,10 +261,9 @@ Expect:
 4. HA: `ota_rollback {reason: reset_during_trial}` once and `device_boot kind=rollback` once.
 5. End state: A running, committed, the other slot `condemned`; the board stays online.
 Not a failure: banner `Unstable: 1` on A right after the rollback (a panic reset counts; it clears after 30 s with Wi-Fi). `count=` in the
-ROLLBACK token is `<previous + 1>`: since WP-ID-1b every rollback is counted once, bootloader rollbacks included (before it only managed
-rollbacks counted). The fault image panics before Home Assistant could deliver its `device_boot`, so the history stamp still names A; the
+ROLLBACK token is `<previous + 1>`: every rollback is counted once, bootloader rollbacks included. The fault image panics before Home Assistant could deliver its `device_boot`, so the history stamp still names A; the
 rollback is nevertheless reported as `kind=rollback` (the RTC `trial_seen` flag is the evidence) and, if the board resets again before
-delivery, again with the same count. The old note about a rollback going unreported no longer applies.
+delivery, again with the same count.
 
 ### R2: twdt_freeze
 
@@ -331,7 +321,6 @@ Expect:
 3. A boots: `[OPENHVAC:ROLLBACK] ... reason=wifi_cannot_associate count=<previous + 1>`; HA `ota_rollback {reason: wifi_cannot_associate}` once.
 4. During the 300 s no `[OPENHVAC:COMMIT]` and no `flash_stability_sealed`.
 Not a failure: a push of A during the wait is a valid shortcut (the fault image is sealed first with `[OPENHVAC:COMMIT] reason=ota_started`); then the case is not R5.
-Before this package the profile only hid the connection; with fast_connect no scan runs when the first attempt works, so the Wi-Fi gate would have had no scan, answered `no_evidence` and the image waited on trial for ever.
 
 ### R6: safe_recovery_loop
 
@@ -347,34 +336,20 @@ Expect:
    `[FAULT INJECTION] Safe Recovery Mode active: fault injection disarmed`; the diagnostic TCP server and the bus monitor are off (no TCP banner), Wi-Fi and OTA stay up.
 4. HA: `safe_recovery_entered` once.
 5. Rescue: the bench pushes A directly while in Safe Recovery (the fault is disarmed there). A runs a normal trial: TRIAL, `[OPENHVAC:COMMIT]` at about 30 s, then
-   `ensure_baseline()`. If no rescue is pushed, the unit stays in Safe Recovery (it no longer clears itself; since 2026-12-11 only a requested restart, a power cycle or a new image ends it).
+   `ensure_baseline()`. If no rescue is pushed, the unit stays in Safe Recovery (it does not clear itself; only a requested restart, a power cycle or a new image ends it).
 6. End state before the rescue: the fault image running and committed in its slot, A in the other slot `bootable`. No `[OPENHVAC:ROLLBACK]` anywhere.
 Not a failure: `Unstable: 1` and `Unstable: 2` in the banners of boots 2 and 3; a TCP client sees the connection drop at each panic.
 
 ## Accepted / benign
 
-The analyst treats these as normal. Source: `checkpoint.md` unless noted.
+The analyst treats these as normal.
 
 | Item | Note |
 | :--- | :--- |
-| ESPHome `took a long time` at the trial commit | 50 to 120 ms in `openhvac_core` (84-97, 78, 82 seen); otadata sector erase plus scorecard print; limit 250 ms. Anything above 120 ms or at another time is an anomaly. |
-| One `Auth Expired` Wi-Fi retry per boot | Carried over from the earlier bench notes; not in `checkpoint.md`. |
-| `Hardware SKU: -` | Until WP-ID-1. |
-| ESPHome build warnings | `flash_chip` generic, `minimum_chip_revision`, `sram1_as_iram`; compressor frequency sensor `report_when_idle`. Carried over from the earlier bench notes; not in `checkpoint.md`. |
-| Latched events a few seconds after boot | Events wait until HA subscribes; compare against the token for the true time. |
-| Identical images read `none` | Owner decision: revert or OTA between identical images reports `device_boot kind=none`. |
-| `[OPENHVAC:PREV]` after every boot | `ended=requested` (`cause=slot_swap`, `safe_reboot`, `probation_rollback`, ...) and `ended=power` are normal; `ended=crash` is expected after the failure suite (R1 to R4); `ended=no_record` only on the first boot after an OTA from an image without this token. A bench should FLAG `ended=unexplained` and `ended=unnamed_restart` (a reset nobody announced; `stage`, `last_up_ms` and `caller` say where). The jig recorder implements the check later. |
-
-## Known open findings (do not re-report as new)
-
-From `checkpoint.md`, "Event audit findings still open":
-
-1. ~~Flush order puts `flash_stability_sealed` before `ota_trial_started`.~~ Fixed in WP-ID-1a (chronological order; expect
-   `ota_trial_started` before `flash_stability_sealed` whenever both were pending).
-2. ~~`bus_connected` is sent twice per boot.~~ Fixed in WP-ID-1a, and the event is `bus_status_changed` since WP-ID-1b: one event per bus verdict transition (the first one of a boot is `previous=boot_grace`).
-3. ~~The debouncer marks a state emitted even when it was not delivered.~~ Fixed in WP-ID-1a (undelivered states are retried).
-4. HA has no handler for `ota_rejected`, `power_fault_triggered`, `power_fault_cleared` and the new `ota_failed`.
-5. ~~Reason values are not enumerated in `contract/ha_contract.json`.~~ Fixed in WP-ID-1a (`values` lists plus a drift test).
-
-Also known: a power cut before an `ota_rollback` is delivered loses that event (the rollback stays visible as `device_boot
-kind=rollback`, which is re-sent at every boot until it was delivered; the history stamp is written only after delivery). The `history` telemetry no longer reads `pending` after boot (the other slot is inspected in `setup()`).
+| ESPHome `took a long time` at the trial commit | 50 to 120 ms in `openhvac_core` (otadata sector erase plus scorecard print); limit 250 ms. Above 120 ms, or at another time, is an anomaly. |
+| One `Auth Expired` Wi-Fi retry per boot | Known. |
+| ESPHome build warnings | `flash_chip` generic, `minimum_chip_revision`, `sram1_as_iram`; compressor frequency sensor `report_when_idle`. |
+| Latched events a few seconds after boot | Events wait until Home Assistant subscribes; compare against the token for the true time. |
+| Identical images read `none` | A revert or OTA between identical images reports `device_boot kind=none`. |
+| `[OPENHVAC:PREV]` after every boot | `ended=requested` and `ended=power` are normal; `ended=crash` is expected after the failure suite (R1 to R4); `ended=no_record` only on the first boot after an OTA from an image without this token. Flag `ended=unexplained` and `ended=unnamed_restart`. |
+| A power cut before `ota_rollback` is delivered | That event is lost; the rollback stays visible as `device_boot kind=rollback`, re-sent at every boot until delivered. |

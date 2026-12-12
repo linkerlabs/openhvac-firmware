@@ -2,7 +2,7 @@
 
 > **In-depth guide to the observability pipeline**: `TelemetryStreamer`, `DiagServer`, `DiagOrchestrator`,
 > `FlightLogBuffer`, `DiagnosticTagFilter`, `BootBanner` and `TelemetryDispatcher`.
-> Follows [`MODULE_TEMPLATE.md`](MODULE_TEMPLATE.md). The physical bus that feeds it is documented in
+>  The physical bus that feeds it is documented in
 > [`hvac_bus_monitor_and_recipes.md`](hvac_bus_monitor_and_recipes.md).
 
 ---
@@ -34,7 +34,7 @@ diagnostic client cannot affect Home Assistant.
 - **Strictly owns**
   - The diagnostic TCP socket, its session and its 10 s inactivity watchdog (`DiagServer`).
   - The *ordering contract* of a diagnostic session: banner → boot log → held frames → live (`DiagOrchestrator`).
-  - The 8 KB frozen boot capture (`FlightLogBuffer`). Bus frames are stored whole, up to 256 bytes, in the compact form of `frame_hex.h` (appended in small chunks; before 2026-11-30 a 256-byte line buffer cut an 82-byte Hisense frame to about 77 bytes).
+  - The 8 KB frozen boot capture (`FlightLogBuffer`). Bus frames are stored whole, up to 256 bytes, in the compact form of `frame_hex.h` (appended in small chunks).
   - Log-tag admission rules (`DiagnosticTagFilter`).
   - JSON slice shapes (`TelemetryDispatcher`).
 - **Strictly delegated / out of bounds**
@@ -268,7 +268,7 @@ limit; `SLOTS` alone uses 320, see its row); an over-long line is truncated but 
 | Token | Keys (in order) | When |
 | :--- | :--- | :--- |
 | `[OPENHVAC:BOOT]` | `mac rev variant batch efuse_crc signed reset slot sha flash_kb` | start of the banner, every boot (existing) |
-| `[OPENHVAC:CHANGE]` | `kind slot from_brand from_version from_commit from_sha up_ms` | every boot, after the banner; `kind=none` when nothing changed; `from_*` are `-` unless `kind` has a previous image. Same facts as the `kind` / `from_*` keys of the `device_boot` event of this boot (WP-ID-1b) |
+| `[OPENHVAC:CHANGE]` | `kind slot from_brand from_version from_commit from_sha up_ms` | every boot, after the banner; `kind=none` when nothing changed; `from_*` are `-` unless `kind` has a previous image. Same facts as the `kind` / `from_*` keys of the `device_boot` event of this boot |
 | `[OPENHVAC:PREV]` | `ended cause stage last_up_ms rst caller up_ms` | every boot, right after `CHANGE` (restart diagnostics, see `system_lifecycle_and_ota.md` 3.4.1). How the PREVIOUS boot ended: `ended` = `power` (cold power-on) | `no_record` (software reset but no usable record, for example the first boot after an OTA from an image without this feature) | `requested` (the firmware announced the restart) | `unnamed_restart` (`esp_restart()` ran, nobody announced it) | `unexplained` (software reset, no `esp_restart()`, no announcement) | `crash` (panic, watchdog, CPU lock-up or brownout) | `other`. `cause` = `slot_swap`, `factory_reset`, `probation_rollback`, `safe_reboot`, `reboot`, `esp_restart_unnamed`, `none`; `stage` = how far the previous boot got (`boot_rom`, `setup_begin`, `rtc_ready`, `slots_inspected`, `banner_started`, `banner_done`, `tokens_done`, `first_loop`, `wifi_online`, `api_connected`, `stable_30s`); `last_up_ms` = its last recorded uptime (at most 1 s old); `rst` = the ROM reset code of THIS boot's core 0 in hex (`0xc` = SW_CPU); `caller` = first PC of an unnamed `esp_restart()` (`0x400d1234`, resolve with addr2line against the previous image's ELF), else `-`. `cause`, `stage` and `last_up_ms` are `-` when no record survived. A bench should flag `ended=unexplained` and `ended=unnamed_restart` (and `crash` outside the failure suite). No `device_boot` key and no contract change. |
 | `[OPENHVAC:DEVICE_BOOT]` | `boot_id kind delivered stamped up_ms` | the `device_boot` event was DELIVERED to a subscribed Home Assistant client (once per API connect, so a reconnect repeats it with the same `boot_id`); `stamped=1` on the one delivery that wrote the firmware-history NVS stamp (the first of a boot whose stamp was not current), `0` otherwise. Absent while HA has not received `device_boot` (that absence is the "undelivered" signal) |
 | `[OPENHVAC:TRIAL]` | `slot version probation_s boot_count up_ms` | the running image is on OTA probation (new image or swapped-to image) |
@@ -276,8 +276,8 @@ limit; `SLOTS` alone uses 320, see its row); an over-long line is truncated but 
 | `[OPENHVAC:ROLLBACK]` | `failed_slot failed_ver reverted_slot reason count up_ms` | this boot is the result of a rollback (`reason` as in `ota_rollback`, for example `reset_during_trial`). `failed_ver` is the OpenHVAC version of the failed image (headers-only read of its slot, the same value as the SWAP token `target_version`), never the ESPHome version; `unknown` when the slot has no OpenHVAC descriptor |
 | `[OPENHVAC:SWAP]` | `state from target target_version reason up_ms` | `state=initiated` (swap starts), `refused` (`reason` `trial_active` or `inactive_slot_invalid`; `from`, `target` and `target_version` are filled like `initiated`: the running slot, the other slot and the OpenHVAC version of the image that sits there, `unknown` without a descriptor), `failed` (after initiated; `reason` `image_verify_failed` or the pre-flight reason) |
 | `[OPENHVAC:OTA]` | `state=started on_trial up_ms` / `state=rejected reason found_brand running_brand after_reboot up_ms` / `state=failed stage reason progress_pct up_ms` | an update began (the running image is sealed first when `on_trial=1`); an update was refused (live, and once more after the reboot with `after_reboot=1`); a transfer failed (ESPHome `OTA_ERROR`; `stage` is `auth`, `prepare`, `write`, `verify`, `finish` or `unknown`, `reason` a short code from `ota_failure.h`, `progress_pct` the last percentage seen or `-`) |
-| `[OPENHVAC:RECOVERY]` | `state=entered slot unstable_boots reset_reason up_ms` | Safe Recovery entered at boot (`state=cleared` is no longer printed since 2026-12-11: Safe Recovery does not end by itself) |
-| `[OPENHVAC:SLOTS]` | `running running_brand running_version running_sha other other_status other_brand other_version other_commit other_sha up_ms` | the running image and what the OTHER OTA slot holds. One settled line at the end of `setup()` (about 1 to 2 s after boot, before the probation gates; the other slot is inspected in `setup()` since WP-ID-1a, so `other_status` is never `pending` on the device); a bench uses `running_brand` to switch its HVAC mock before the gates need replies. Another line only when the kept inspection is overwritten (`other_status=invalid` after a failed swap verify). `running_*` come from the build (`running_sha` = 16 hex chars, the `from_sha` form). `other_status` is the `OtherSlotStatus` name: `pending`, `bootable` (headers valid, not a full verification), `empty`, `invalid`, `condemned` (failed a trial earlier). `other_brand/version/commit/sha` come from the OpenHVAC descriptor of the other slot and are `-` when none was read. This line is longer than the others (about 270 bytes, buffer 320 = `SLOTS_BUF_LEN`; assembled by hand, never through printf). Replaces parsing the banner's `Other Slot` line. |
+| `[OPENHVAC:RECOVERY]` | `state=entered slot unstable_boots reset_reason up_ms` | Safe Recovery entered at boot (there is no `cleared` line: Safe Recovery does not end by itself) |
+| `[OPENHVAC:SLOTS]` | `running running_brand running_version running_sha other other_status other_brand other_version other_commit other_sha up_ms` | the running image and what the OTHER OTA slot holds. One settled line at the end of `setup()` (about 1 to 2 s after boot, before the probation gates; the other slot is inspected in `setup()`, so `other_status` is never `pending` on the device); a bench uses `running_brand` to switch its HVAC mock before the gates need replies. Another line only when the kept inspection is overwritten (`other_status=invalid` after a failed swap verify). `running_*` come from the build (`running_sha` = 16 hex chars, the `from_sha` form). `other_status` is the `OtherSlotStatus` name: `pending`, `bootable` (headers valid, not a full verification), `empty`, `invalid`, `condemned` (failed a trial earlier). `other_brand/version/commit/sha` come from the OpenHVAC descriptor of the other slot and are `-` when none was read. This line is longer than the others (about 270 bytes, buffer 320 = `SLOTS_BUF_LEN`; assembled by hand, never through printf). Replaces parsing the banner's `Other Slot` line. |
 | `[OPENHVAC:WIFI_ONLINE]`, `[OPENHVAC:HVAC_ONLINE]`, `[OPENHVAC:DEBUG]` | unchanged (existing) | Wi-Fi up, bus link up, verbose toggle |
 
 Banner lines of the restart diagnostics (`BootBanner`, from the immutable snapshot `restart_diag::previous()`): `Reset Reason` keeps its text and
@@ -300,7 +300,7 @@ Examples (one OTA that is sealed, then a rollback boot):
 [OPENHVAC:ROLLBACK] failed_slot=ota_1 failed_ver=0.1.0-alpha.1 reverted_slot=ota_0 reason=reset_during_trial count=1 up_ms=1192
 ```
 
-**Token to Home Assistant event (contract v2, WP-ID-1b).** A bench that correlates the console with the HA event stream maps them like this
+**Token to Home Assistant event (contract v2).** A bench that correlates the console with the HA event stream maps them like this
 (the console line is written when the fact happens; the event arrives when a subscribed client received it, `device_boot` first):
 
 | Token | Home Assistant event / key | Notes |
@@ -355,8 +355,7 @@ line landing in the middle of a logger line. The path is now:
 - **4 KB queue.** `logger: tx_buffer_size: 4096` (`yaml/services/common.yaml`) sizes that ring (`uart_driver_install`
   TX buffer). The full health box is about 1.4 KB because box-drawing characters are 3 bytes each, and the trial
   scorecard about 0.9 KB: both fit together, so the writer does not block. A writer that finds the ring full waits for
-  the UART (about 87 us per byte at 115200 baud). History: 512 bytes (default), then 2 KB (F-28), 4 KB since 2026-12-02
-  (F-30; costs 2,048 B of static DRAM). Price: a crash or power cut can lose more queued text (a full ring is about
+  the UART (about 87 us per byte at 115200 baud). The ring is 4 KB (2,048 B more static DRAM than 2 KB, which stalled the loop at the trial commit). Price: a crash or power cut can lose more queued text (a full ring is about
   355 ms of output).
 - **Flush before reboot.** `console_uart::flush(timeouts::CONSOLE_FLUSH_BEFORE_RESTART_MS)` (400 ms maximum,
   `uart_wait_tx_done`, returns as soon as the console is empty) runs before every OpenHVAC reboot path: the
@@ -364,12 +363,12 @@ line landing in the middle of a logger line. The path is now:
   (`esp_ota_mark_app_invalid_rollback_and_reboot()`), the `factory_reset` restart, and
   `OpenHVACCore::on_safe_shutdown()` / `on_shutdown()`, which ESPHome runs for the restart button, API reboot and OTA
   `App.safe_reboot()`. Panics and watchdog resets do not flush.
-- **Health box pacing (F-30).** The health box is not shortened. `HealthPacer` (`modules/utils/health_pacer.h`, pure)
+- **Health box pacing.** The health box is not shortened. `HealthPacer` (`modules/utils/health_pacer.h`, pure)
   delays the box by `CONSOLE_DRAIN_HOLDOFF_MS` (1 s, about 11 KB of drain at 115200 baud) whenever
   `BootQualifier::log_scorecard()` has just printed (`consume_scorecard_printed()`), then the 10 s cadence continues from
   the moment the box printed. This only covers scorecard-first. When the box prints just before the commit scorecard,
   the pacer does nothing and the 4 KB ring holds both (with 2 KB this order gave a long loop pass at the trial commit).
-- **Cosmetics (WP-OTA-2).** Scorecard Gate 5 reads `PASS (connected)`; the scan evidence (APs seen, own SSID, last
+- **Cosmetics.** Scorecard Gate 5 reads `PASS (connected)`; the scan evidence (APs seen, own SSID, last
   reason) is printed only when there is no link. The health box Wi-Fi line excludes the `-127` not-connected samples from
   Min / Max / Avg and reads `n/a (not connected in this window)` when a window has no connected sample. The boot banner
   prints `pending` for the values measured after its first print (Initial RSSI and association time, Post-RF and Dip, HVAC
@@ -382,9 +381,7 @@ line landing in the middle of a logger line. The path is now:
   that follow within 15 ms of loop time (cap 256 bytes) into one frame before the flight log and the sniffer; a direction
   change, a longer gap or a full buffer ends the frame, and `TelemetryStreamer::loop()` ticks it. Cost: up to 16 ms of
   extra latency on a sniffer line, 280 bytes of RAM.
-- **Probe (removed).** The temporary `openhvac.perf` timing probe (`ConsoleTimingProbe`) was validated on the board (3-6 ms per
-  console-heavy call) and removed in WP-OTA-2c.
-- **Diag stream text (WP-OTA-2c).** The uart `debug:` flush size is the substitution `hvac_debug_bytes` (256, in
+- **Diag stream text.** The uart `debug:` flush size is the substitution `hvac_debug_bytes` (256, in
   `yaml/services/common.yaml`, referenced by every brand): 32 split an 82-byte Hisense reply into pieces the coalescer could not
   rejoin. Log lines clipped for the diag TCP client end on a UTF-8 character boundary (`utils/utf8_safe.h`); the live path
   copies the message with `memcpy` after a short `snprintf` prefix, so the ~270-byte health box border arrives whole.
