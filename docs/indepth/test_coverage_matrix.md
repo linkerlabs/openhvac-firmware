@@ -64,7 +64,7 @@ Suggested next tests, by value: (identity resolution is now covered by `test_boa
 | Independent brand versioning | `test_independent_brand_versioning` (12) | Scoped tags, `brand_version`, bumps, archives, fleet-wide major |
 | Git sync | `test_git_sync` (9) | Guard rail, rollback reconciliation of versions |
 | Domain-scoped helpers | `test_domain_scoping` (7) | SemVer, binary splicer, GitHub client |
-| Factory data generator | `test_factory_data_generator` (2) | 96-byte block, divider parsing |
+| Factory data packer (DIY) | `test_factory_data` (5) | golden block, every variant, unknown input, sector size |
 | NVS generator (legacy) | `test_nvs_generator` (2) | CRC-16 vector, entries encoding |
 | Rogue / rollback suite | `test_production_rogue_suite` (5) | Fault profiles with end token / reason, staging name `openhvac-<brand>-<version>-fault_<profile>.ota.bin`, `test_suite/manifest.json` (merge, legacy cleanup), evaluator |
 | HA sync | `test_sync_ha` (2) | Integration directory discovery, artifact sync (mocked) |

@@ -177,6 +177,6 @@ python build.py --brand mitsubishi -a config
 # Compile and output factory/ota binaries into dist/mitsubishi/
 python build.py --brand mitsubishi
 
-# Compile and flash directly to connected hardware via USB
+# Compile and flash a dev board over USB. The OpenHVAC board has no USB (docs/guides/flashing.md)
 python build.py --brand mitsubishi -a run
 ```

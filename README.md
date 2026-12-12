@@ -79,7 +79,7 @@ For the flash map, boot flow, and C++ supervisor internals, read [Firmware Archi
 
 Pre-compiled `.factory.bin` images are published on [GitHub Releases](https://github.com/LinkerLabs/openhvac-firmware/releases) (and indexed in `channels.json` for Home Assistant updates).
 
-Connect a USB-to-UART adapter (`TX0`, `RX0`, `GND` on LinkerLabs boards, or USB on a DIY dev board) and flash with `esptool`:
+**The OpenHVAC board has no USB port.** It is updated over the air. Flashing it by cable means **soldering wires to the test pads on the back of the board** and using a USB-to-UART adapter: follow [Flashing](docs/guides/flashing.md). A self-built dev board is flashed over its own USB socket:
 
 ```bash
 esptool.py --chip esp32 --port COM3 write_flash 0x0 openhvac-mitsubishi-rev1_0-*.factory.bin
@@ -101,7 +101,7 @@ python build.py --brand mitsubishi -a config
 # Compile firmware for a brand
 python build.py --brand mitsubishi
 
-# Compile and flash over USB/serial
+# Compile and flash (dev board over USB; an OpenHVAC board needs soldered UART wires)
 python build.py --brand mitsubishi -a run
 
 # Run the firmware unit test suite

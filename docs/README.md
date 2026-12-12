@@ -23,11 +23,12 @@
 | Folder | Holds | Rule |
 | :--- | :--- | :--- |
 | `docs/` (this level) | The book: chapters `01` to `10` and this map | the current truth, one story |
-| [`guides/`](guides/) | How to do things: [development](guides/development.md), [toolchain](guides/toolchain.md), [adding a brand](guides/adding-brands.md), [DIY unit](guides/diy-guide.md), [troubleshooting](guides/troubleshooting.md), and [`bench/`](guides/bench/) (runbook and the jig tools) | task-oriented, steps you follow |
+| [`guides/`](guides/) | How to do things: [development](guides/development.md), [toolchain](guides/toolchain.md), [adding a brand](guides/adding-brands.md), [flashing](guides/flashing.md), [DIY unit](guides/diy-guide.md), [troubleshooting](guides/troubleshooting.md), and [`bench/`](guides/bench/) (runbook and the jig tools) | task-oriented, steps you follow |
 | [`reference/`](reference/) | Facts to look up: [firmware overview and ports](reference/firmware.md), [hardware](reference/hardware.md), [console output](reference/console_reference.md), [resource budget](reference/resource_budget.md), [compatibility](reference/compatibility-matrix.md), [versioning](reference/versioning-philosophy.md), upstream issue drafts | dated numbers, re-measure rather than edit |
 | [`indepth/`](indepth/) | One specification per domain, same template | behaviour claims name the code they come from |
 | [`notes/`](notes/) | Hand-offs, plans, spikes, the checkpoint history | how a decision was reached, never the current truth |
 | [`checkpoints/`](checkpoints/README.md) | Dated snapshots of design discussions and work stages | open items and proposals, never the current truth |
+| `images/` | Pictures used by the guides | |
 | `mockups/`, `index.html`, `small_logo.svg`, `compatibility.json` | Landing page and assets that the tools read (`update_svg`, `sync_compatibility`) | do not move without changing the tool |
 
 Outside `docs/`: `checkpoint.md` (open items and status) and `checkpoint_safe.md` (the fail-safe walkthrough) at the repository root.

@@ -51,7 +51,9 @@ board or on the jig. "How it works today" and "Gaps" describe the state before t
 | :--- | :--- |
 | `data/hardware_variants.json` (`rev1.0`, `rev1.1`), `toolchain/factory_data.py`, `build.py --factory-data`, tests | done |
 | Halt message, DIY guide, README, storage spec | done; the message is not yet compiled into an image or seen on a board |
-| Factory side (production and jig) | open, tracked in the private repositories |
+| Production: releases carry no factory data and attach the variants file | done |
+| Jig: variant selection, boot check, eFuse from the variant | designed, not built |
+| Docs: "One image, one label" (chapter 7), flashing guide, no-USB wording | done; photo of the test pads still missing |
 | Rename `yaml/board/rev1_0.yaml` to a board-neutral name (`esp32_4mb`) | proposed, separate step |
 | RS485 support in firmware, then an `rs485` variant | deferred |
 

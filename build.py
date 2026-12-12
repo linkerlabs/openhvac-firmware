@@ -157,7 +157,7 @@ Examples:
   python build.py --brand mitsubishi        # Build Mitsubishi for Rev 1.0 hardware
   python build.py --brand daikin            # Build Daikin (experimental) for Rev 1.0 hardware
   python build.py --brand mitsubishi -a config     # Validate YAML syntax only
-  python build.py --brand mitsubishi -a run        # Compile and flash to connected ESP32 over USB
+  python build.py --brand mitsubishi -a run        # Compile and flash over serial (dev board USB)
   python build.py --brand mitsubishi --size # Inspect Flash, SRAM, and partition budget
   python build.py --size                    # Inspect memory layout for all built brands
   python build.py --list                    # List available brands and boards
@@ -470,7 +470,8 @@ Examples:
                     print(f"{Colors.BOLD}{Colors.CYAN}--- Firmware Flashing Guide ---{Colors.RESET}")
                     print(f"  • Factory Binary : {Colors.GREEN}{rel_factory}{Colors.RESET}")
                     print(f"  • OTA Binary     : {Colors.CYAN}{rel_ota}{Colors.RESET}")
-                    print(f"  • Flash via USB  : {Colors.YELLOW}esptool.py --chip esp32 write_flash 0x0 {rel_factory}{Colors.RESET}")
+                    print(f"  • Flash over UART: {Colors.YELLOW}esptool.py --chip esp32 write_flash 0x0 {rel_factory}{Colors.RESET}")
+                    print("    (OpenHVAC board: no USB port, solder to the test pads: docs/guides/flashing.md)")
                     print()
                 except DescriptorGuardError as e:
                     log_error(f"Descriptor guard failed for '{target}': {e}")

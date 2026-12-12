@@ -72,7 +72,7 @@ python build.py --brand all
 
 ### Uploading & Flashing
 ```bash
-# Compile and upload immediately to a connected device
+# Compile and upload: a dev board over USB. The OpenHVAC board has no USB (docs/guides/flashing.md)
 python build.py --brand mitsubishi -a run
 ```
 

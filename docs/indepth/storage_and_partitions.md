@@ -37,7 +37,7 @@ Rules that follow from the layout:
 | Store | Contents | Written by | Survives |
 | :--- | :--- | :--- | :--- |
 | **eFuse `BLK3`** (12 bytes) | `SiliconIdentity` (revision, variant, build week, CRC-16) | Factory, once, off-device | Everything (OTP) |
-| **`factory_data` partition** (96 B in 4 KB) | `OpenHVACFactoryV1Block` identity and flags | `openhvac-production: openhvac_production/factory_data_generator.py`, flashed at `0x3FF000` | Updates, resets, NVS erase |
+| **`factory_data` partition** (96 B in 4 KB) | `OpenHVACFactoryV1Block` identity and flags | The factory jig (signed), or `toolchain/factory_data.py` for self-built boards (unsigned), flashed at `0x3FF000` | Updates, resets, NVS erase |
 | **NVS `hvac_cfg` / `recipe`** (32 B blob) | Active HVAC protocol recipe | `BusMonitor::apply_recipe` (through `HvacRecipeStore::write`) on an explicit reconfigure only | Updates and brand switches (a recipe of another brand is erased at the commit); erased by `reset_hvac_config` and by `factory_reset` |
 | **NVS `ohv_setup` / `done`** (u8, `0xA5`) | Advisory setup state: key present = `configured`, absent or any other value = `virgin` | `SetupStateManager::complete()` once, on `complete_setup`; never from `loop()` | Updates, rollbacks, brand switches, `reset_hvac_config`; erased only by `factory_reset` (and by an NVS erase at the factory). **Its own namespace on purpose**: `hvac_cfg` is `nvs_erase_all`-ed |
 | **NVS `fw_history` / `last_sha`** (u64) | Stamp of the last firmware change delivered to Home Assistant | `FirmwareHistory` after `device_boot` was delivered | Updates, resets, `factory_reset` |
@@ -121,13 +121,9 @@ is virgin (only the jig's `preserve_nvs` recovery option keeps it). Never `erase
 
 ## 6. Known Gaps & Cleanups
 
-- **Legacy `--nvs` generator.** `openhvac-production: openhvac_production/nvs_generator.py` still builds a hardware-identity NVS binary, but the firmware
-  reads identity only from eFuse and the `factory_data` partition (the NVS namespaces the firmware itself opens are `hvac_cfg`, `fw_history`
-  and `ohv_setup`; ESPHome adds `esphome`).
-  Confirm whether the jig still uses it; if not, remove it and its docs.
+- **NVS identity generator: retired (2026-12-12).** The firmware reads identity only from eFuse and the `factory_data` partition. The
+  old generator is kept, unused, in the private production repository.
 - **`reserved` partition (60 KB) is unused.** Either document an intended use or reclaim it for a larger NVS or slot.
-- **Generator docstring is stale.** `factory_data_generator.py` still mentions analog calibration and an Ed25519
-  signature; the block carries neither calibration constants nor a verified signature.
 - **Recipe record versioning.** `recipe_ver` is checked, but there is no migration path if the struct grows; a new
   version would need an explicit upgrade function and a test.
 - **RTC counters reset on power loss**, so fleet-level reliability statistics must be gathered from Home Assistant

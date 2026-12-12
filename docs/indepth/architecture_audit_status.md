@@ -104,7 +104,7 @@ Taken on a live Mitsubishi unit on 2026-11-22, then re-checked for size on 2026-
 Before connecting a build to a real HVAC unit:
 
 1. [ ] **Supply and level shifting:** confirm the CN105 supply feeds the buck regulator cleanly; the HVAC pull-ups are on the PCB (do not add software pull-ups).
-2. [ ] **Provisioning:** the board has an eFuse identity or a flashed `factory_data` sector (`--factory-data rev1_0`, `0x3FF000`). An unprovisioned board halts by design.
+2. [ ] **Provisioning:** the board has an eFuse identity or a flashed `factory_data` sector (self-built: `build.py --factory-data rev1.0`, `0x3FF000`). An unprovisioned board halts by design.
 3. [ ] **Build and flash:** `python build.py --brand mitsubishi`, then flash the `.factory.bin` at `0x0`.
 4. [ ] **Watch the stream:** `python build.py --sniff <device_ip>` (or `nc <ip> 8888`). Expect the boot banner, the replayed boot log, then live frames; check the health block (`Loop`, `Rail`, `Heap`).
 5. [ ] **Observe sync:** status LED shows the healthy micro-strobe (40 ms every 3 s) with a 20 ms wink per received frame; the `bus` telemetry slice reports `synced`.

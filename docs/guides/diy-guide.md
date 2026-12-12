@@ -52,7 +52,7 @@ To build a DIY OpenHVAC controller, you will need:
 | **`3V3`**    | 3.3V Reference | Level Shifter **LV** (Low-Voltage reference pin) |
 | **`GND`**    | Ground | Common Ground (HVAC GND, Level Shifter GND, ESP32 GND) |
 | **`VIN`**    | 5V Power Input | Buck regulator output (or USB 5V during bench testing) |
-| **`GPIO33`** | Buck ADC Monitor | Optional: Connect to 3.3V rail via 2x 100kΩ divider (or leave unconnected) |
+| **`GPIO33`** | Buck ADC Monitor | **Required:** connect to the 3.3V rail via a 2x 100kΩ divider; left open, the board reports a power fault |
 
 ---
 
@@ -76,6 +76,9 @@ OpenHVAC uses a single unified hardware board profile: **`rev1_0`**.
 Because the physical pinout of the custom OpenHVAC PCB was intentionally designed to use standard ESP32 development board pins (HVAC UART on `GPIO16`/`GPIO17`, LED on `GPIO2`), you don't need any special DIY profile. The default build targets work directly with off-the-shelf ESP32 DevKits.
 
 ---
+
+> **This guide is for a self-built unit on an ESP32 dev board, which you flash over its USB socket. The OpenHVAC board has no
+> USB port:** see [Flashing](flashing.md).
 
 ## 🪪 Board identity (required, once)
 

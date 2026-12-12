@@ -64,8 +64,8 @@ Power telemetry is driven by the resolved hardware profile (`components/openhvac
 * **Home Assistant:** the `Power Supply Voltage` sensor, and the `power` / `live` telemetry slices (`power_status`: `nominal`, `rf_sag_warning`, `brownout_risk`), plus `power_fault_triggered` / `power_fault_cleared` events.
 
 ### 3. Factory & Diagnostic Interface
-The board exposes `TX0` (`GPIO1`) and `RX0` (`GPIO3`) on a standardized test header:
-* Allows initial factory provisioning without opening the enclosure.
+**There is no USB port.** `TX0` (`GPIO1`), `RX0` (`GPIO3`), `3V3`, `GND`, `EN` and `GPIO0` are test pads on the back of the board:
+* The factory jig contacts them with pogo pins. Anyone else has to solder wires to them ([Flashing](../guides/flashing.md)).
 * Outputs the bootloader banner, memory diagnostics, and live protocol packets at 115,200 baud.
 
 ---

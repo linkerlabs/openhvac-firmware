@@ -206,7 +206,7 @@ sequenceDiagram
 
 | Gate | Condition | Action |
 | :--- | :--- | :--- |
-| `halt_if_unprovisioned` | `!is_provisioned` | Print flashing instructions (`--factory-data rev1_0`, write to `0x3ff000`), blink the LED, loop forever. Never reaches Wi-Fi or the HVAC bus |
+| `halt_if_unprovisioned` | `!is_provisioned` | Print flashing instructions (`build.py --factory-data`, write to `0x3ff000`), blink the LED, loop forever. Never reaches Wi-Fi or the HVAC bus |
 | `evaluate_boot_window` | after `SystemLifecycle::setup()` | 3 or more unstable reboots: `RECOVERY_OVERRIDE` (Wi-Fi forced on). Otherwise `GPIO0` held low 300 ms within 500 ms: `NO_RADIO_CAL` and Wi-Fi disabled |
 
 ### 3.3 Self-Calibration
