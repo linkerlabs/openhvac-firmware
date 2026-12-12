@@ -107,7 +107,7 @@ If you don't want to compile anything:
 2. Plug your ESP32 into your computer via USB.
 3. Flash using `esptool`:
    ```bash
-   esptool.py --chip esp32 --port COM3 write_flash 0x0 openhvac-mitsubishi-rev1_0-1.0.0.factory.bin
+   esptool.py --chip esp32 --port COM3 write_flash 0x0 openhvac-mitsubishi-<version>.factory.bin
    ```
    *(Replace `COM3` with `/dev/ttyUSB0` on Linux or `/dev/cu.usbserial-*` on macOS).*
 
@@ -119,7 +119,7 @@ If you want to compile locally or customize settings:
 
 ```bash
 # 1. Install ESPHome (optional, Docker fallback will run automatically if omitted)
-pip install esphome
+pip install esphome==2026.10.2
 
 # 2. List all available brands and hardware boards
 python build.py --list

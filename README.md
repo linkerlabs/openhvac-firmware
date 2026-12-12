@@ -15,7 +15,7 @@
 [![Fail-safe](https://img.shields.io/badge/fail--safe-bench%20proven-success)](checkpoint_safe.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-[Documentation](docs/README.md) &nbsp;&bull;&nbsp; [Build &amp; flash](#build-flash--test) &nbsp;&bull;&nbsp; [Safe by design](#built-to-be-worry-free) &nbsp;&bull;&nbsp; [Contributing](docs/guides/development.md)
+[Documentation](docs/README.md) &nbsp;&bull;&nbsp; [Build &amp; flash](#build-flash--test) &nbsp;&bull;&nbsp; [The core idea](#the-core-idea-the-unit-stays-reachable) &nbsp;&bull;&nbsp; [Contributing](docs/guides/development.md)
 
 
 <p align="center">
@@ -59,56 +59,69 @@ See the [Compatibility Matrix](docs/reference/compatibility-matrix.md) for teste
 
 ---
 
-## Built to Be Worry-Free
+## The Core Idea: the Unit Stays Reachable
 
-A lot of thought went into making sure an update never leaves you on a ladder with a bricked adapter:
+The adapter sits inside an air conditioner on a wall and has no USB port. So one rule shapes the firmware: **whatever fails, the unit must still be on the network, ready to take a fixed image.**
 
-* **One binary across board revisions**: Whether you run an early `Rev 1.0` board or a newer revision, you flash the same firmware. The device detects its hardware at boot and binds pins and calibration automatically.
-* **Automatic crash recovery**: Every OTA update boots into a trial window on a dual-slot partition layout. If a build fails to stabilize, the bootloader reverts to the previous working slot on its own.
-* **A crashing driver cannot strand a unit**: after three crash-class reboots in a row the HVAC library is switched off, while Wi-Fi and OTA stay up, so a fixed image can be pushed. Proven on the bench board with a purpose-built fault library ([chapter 3](docs/03-boot-lifecycle-and-safe-recovery.md)).
-* **Your settings survive updates**: Upgrades, downgrades, and brand switches never erase your Wi-Fi credentials or Home Assistant pairing keys.
-* **Protected calibration**: Board identity and factory analog trims live in an isolated, read-only flash partition that OTA updates cannot touch.
+The protocol work is not ours. Third-party ESPHome libraries talk to the air conditioner and provide the `climate` entity. Around them sits our component, `openhvac_core`, which decides whether a library may run at all:
 
-For the flash map, boot flow, and C++ supervisor internals, read [Firmware Architecture](docs/reference/firmware.md) and the [Documentation Index](docs/README.md).
+```text
+Home Assistant
+      |  Wi-Fi: API and OTA        stay up when the library is switched off
+ESPHome + openhvac_core            identity, power, lifecycle, diagnostics
+      |  runs it, or holds it back
+HVAC library (cn105, ac_hi, ...)   third party, one per brand
+      |  serial
+Indoor unit
+```
+
+| If this happens | The firmware does this |
+| :--- | :--- |
+| A new image does not prove itself | Every update boots on trial on a dual-slot layout and is rolled back to the previous one ([chapter 4](docs/04-updates-and-rollback.md)) |
+| The HVAC library keeps crashing | After three crash-class boots in a row it is switched off; Wi-Fi and OTA stay up ([chapter 3](docs/03-boot-lifecycle-and-safe-recovery.md)) |
+| You upgrade, downgrade or change brand over the air | Wi-Fi credentials and the Home Assistant key are kept |
+| Something goes wrong | The board reports it to Home Assistant as an event ([chapter 6](docs/06-home-assistant-contract.md)) |
+
+One image serves every board revision: the board reads which hardware it is from a small read-only sector that updates never touch. Everything runs locally, with no cloud. More in [chapter 2, Architecture](docs/02-architecture.md).
 
 ---
 
 ## Build, Flash & Test
 
-### Option 1: Flash a Pre-Built Binary
+This section is for **your own unit on an ESP32 dev board**, flashed over the dev board's USB socket. Have a LinkerLabs OpenHVAC board instead? It has no USB port and is updated over the air: see [Flashing](docs/guides/flashing.md).
 
-Pre-compiled `.factory.bin` images are published on [GitHub Releases](https://github.com/LinkerLabs/openhvac-firmware/releases) (and indexed in `channels.json` for Home Assistant updates).
+**1. Wire it.** Take the [parts list](docs/guides/diy-guide.md#-hardware-bill-of-materials-bom) and the [wiring schematic](docs/guides/diy-guide.md#-wiring-schematic). The level shifter and the sense divider are both required.
 
-**The OpenHVAC board has no USB port.** It is updated over the air. Flashing it by cable means **soldering wires to the test pads on the back of the board** and using a USB-to-UART adapter: follow [Flashing](docs/guides/flashing.md). A self-built dev board is flashed over its own USB socket:
-
-```bash
-esptool.py --chip esp32 --port COM3 write_flash 0x0 openhvac-mitsubishi-rev1_0-*.factory.bin
-```
-
-A self-built board also needs its identity sector, once: see [Board identity](docs/guides/diy-guide.md#-board-identity-required-once).
-
-### Option 2: Build & Test Locally
-
-`build.py` uses Python's standard library and runs against your local `esphome` installation or Docker automatically:
+**2. Get an image.** Download a `.factory.bin` from [GitHub Releases](https://github.com/LinkerLabs/openhvac-firmware/releases), or build it yourself. Building needs Python and either Docker or ESPHome 2026.10.2:
 
 ```bash
-# List available boards and brands
-python build.py --list
-
-# Validate YAML composition without compiling
-python build.py --brand mitsubishi -a config
-
-# Compile firmware for a brand
-python build.py --brand mitsubishi
-
-# Compile and flash (dev board over USB; an OpenHVAC board needs soldered UART wires)
-python build.py --brand mitsubishi -a run
-
-# Run the firmware unit test suite
-python build.py --test
+python build.py --list                  # brands and boards
+python build.py --brand mitsubishi      # output: diy/mitsubishi/
 ```
 
-See the [Developer Guide](docs/guides/development.md) for composition details, diagnostic sniffing (`--sniff`), and Docker notes. Building your own hardware on a generic ESP32 dev board? Follow the [Community & DIY Guide](docs/guides/diy-guide.md).
+**3. Flash it** (replace `COM3` with your port):
+
+```bash
+esptool.py --chip esp32 --port COM3 write_flash 0x0 diy/mitsubishi/openhvac-mitsubishi-<version>.factory.bin
+```
+
+**4. Write the board identity, once.** The image does not contain it, and the board halts at boot without it. This needs a clone of this repository, also if you downloaded the image:
+
+```bash
+python build.py --factory-data rev1.0
+esptool.py --chip esp32 --port COM3 write_flash 0x3FF000 diy/openhvac-diy-rev1.0.factory_data.bin
+```
+
+**5. Connect it** to Wi-Fi and Home Assistant: [first-time setup](docs/guides/diy-guide.md#-first-time-wi-fi--home-assistant-setup). Later updates go over the air.
+
+**Changing the firmware?** `python build.py --brand mitsubishi -a config` checks the configuration without compiling, and `python build.py --test` runs the tests.
+
+| You want to | Read |
+| :--- | :--- |
+| The whole DIY walkthrough | [Community & DIY Guide](docs/guides/diy-guide.md) |
+| Fix a board that misbehaves | [Troubleshooting](docs/guides/troubleshooting.md) |
+| Work on the code | [Developer Guide](docs/guides/development.md) and [the toolchain](docs/guides/toolchain.md) |
+| Add your air conditioner's brand | [Adding New HVAC Brands](docs/guides/adding-brands.md) |
 
 ---
 
