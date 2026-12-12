@@ -101,9 +101,8 @@ The **working notes** in [`notes`](notes) and the root `checkpoint*.md` files re
 | D3 | [`reference/versioning-philosophy.md`](reference/versioning-philosophy.md) | SemVer for firmware vs hardware, scoped brand tags |
 | D4 | `openhvac-production/README.md` | Factory, jig and release CLI |
 | D5 | `openhvac-production/docs/manufacturing.md` | Artifact structure, inspection, flashing |
-| D6 | `openhvac-production/docs/versioning_and_pipeline_architecture.md` | Release pipeline, channels, board revision handling |
-| D7 | `openhvac-production/docs/home_assistant_ota_triage.md` | How Home Assistant update entities choose a binary |
-| D8 | `openhvac-production/docs/rogue_firmware_and_ota_rollback_testing.md` | Bench matrix of fault profiles for rollback validation |
+| D6 | `openhvac-production/docs/releasing.md` | Cutting a release, release notes, recovering a stopped one |
+| D8 | `openhvac-production/docs/rogue_firmware_and_ota_rollback_testing.md` | Historical: how rollback was proven on the bench |
 | D9 | [`guides/diy-guide.md`](guides/diy-guide.md) | Building a unit on a dev board |
 
 ### Part E: Reference Material

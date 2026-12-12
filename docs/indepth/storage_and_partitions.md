@@ -115,8 +115,8 @@ is virgin (only the jig's `preserve_nvs` recovery option keeps it). Never `erase
 | `manifest.json` | n/a | Brand, version, embedded descriptor (offset, git commit, official flag, ELF SHA), memory analysis, partition list |
 | `memory_map.txt`, `SHA256SUMS.txt` | n/a | Size report and checksums |
 
-`openhvac-production/docs/manufacturing.md` describes the factory flow; versioning and channels are in
-`openhvac-production/docs/versioning_and_pipeline_architecture.md`.
+`openhvac-production/docs/manufacturing.md` describes the factory flow; releases are in
+`openhvac-production/docs/releasing.md`.
 
 ---
 
