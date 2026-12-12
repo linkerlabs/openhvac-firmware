@@ -285,7 +285,7 @@ Handoffs in `ha-linkerlabs/docs/`: `encryption_handoff.md` (API key access, Nois
 - Do not use `--release ... --brand all`: it creates one `v<version>` tag/release while `channels.json` links to `<brand>/v<version>` releases that are not created (reproduced with the catalog function into a temp file).
 - Combined release, from code reading: it would also upload a stale `dist/openhvac-rev1_0.factory_nvs.bin`, and its checksum paths do not match the flat asset names.
 - `--sync-ha` would still copy old experimental-brand images from `dist/` into HA (code reading).
-- Hisense is a release target, but the compatibility matrix (now in the `openhvac` repository) says it needs the RS485 board, firmware support pending: users get conflicting statements; to be resolved.
+- Hisense is a release target, but the compatibility matrix (now in the `openhvac` repository) says it needs the RS485 board, firmware support pending: users get conflicting statements. Resolved 2026-12-12 (owner): Hisense needs RS-485; README and DIY guide say so.
 
 ### Home Assistant
 - A unit running an experimental brand could be offered Hisense or Mitsubishi as default target (code reading; no units in the field).

@@ -66,7 +66,7 @@ Daikin, Midea and Panasonic are experimental integrations (`yaml/experimental/`)
 | **Daikin** | `S21` | JST-EH 5-pin (2.5mm pitch) | 2400 baud, 8E1 | 5V TTL |
 | **Midea / Carrier / MrCool**| `SmartPort` / `Display` | JST-XH 4-pin or USB-A header | 9600 baud, 8N1 | 5V TTL |
 | **Panasonic** | `CN-CNT` | JST-XHP 5-pin (2.5mm pitch) | 9600 baud, 8N1 | 5V TTL |
-| **Hisense** | Internal UART | JST-XH 4-pin | 9600 baud, 8N1 | 5V TTL |
+| **Hisense** | Internal port (`CN3`) | JST-XH 4-pin | 9600 baud, 8N1 | **RS-485**: add an auto-direction transceiver, do not wire the UART to it |
 
 ---
 

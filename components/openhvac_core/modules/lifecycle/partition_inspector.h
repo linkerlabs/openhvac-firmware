@@ -34,7 +34,7 @@ struct SlotInspectionResult {
 // Verdict of the OpenHVAC descriptor check on an image (pure, host-testable)
 enum class DescriptorVerdict : uint8_t {
   OK,             // OpenHVAC descriptor present; any HVAC brand is accepted (universal multi-brand dongle)
-  NO_DESCRIPTOR,  // not an OpenHVAC image (recover through USB / jig only)
+  NO_DESCRIPTOR,  // not an OpenHVAC image (recover by cable: jig or test pads)
 };
 
 // Reject codes carried by SlotInspectionResult::reject_code and the ota_rejected event

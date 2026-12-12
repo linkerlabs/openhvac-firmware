@@ -75,11 +75,12 @@ Producing and flashing it:
 
 ```bash
 python build.py --factory-data rev1.0   # DIY boards, unsigned; the jig writes the signed block
-esptool.py write_flash 0x3ff000 dist/openhvac-rev1_0.factory_data.bin
+# Dev board over its USB socket. The OpenHVAC board has no USB: the jig writes it, through wires soldered to the test pads
+esptool.py write_flash 0x3ff000 diy/openhvac-diy-rev1.0.factory_data.bin
 ```
 
-The revision comes from `yaml/board/<board>.yaml` (`board_rev: "MAJOR.MINOR"`), parsed and validated fail-fast by
-`toolchain/boards.py` into two one-byte integers. No hard-coded fallback table exists in the tools.
+The revision comes from `data/hardware_variants.json` (or `--rev`), `MAJOR.MINOR`, validated fail-fast into two one-byte
+integers. No hard-coded fallback table exists in the tools.
 
 ---
 

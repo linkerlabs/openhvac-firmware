@@ -180,7 +180,7 @@ SlotInspectionResult PartitionInspector::inspect_inactive_slot() {
       read_descriptor_from_bytes(raw_desc, sizeof(raw_desc), found_desc);
 
   // An image without an OpenHVAC descriptor is rejected: it cannot prove which HVAC protocol it speaks.
-  // Recovery for non-OpenHVAC images is USB / jig only.
+  // Recovery for non-OpenHVAC images is by cable only: jig, or wires on the test pads (no USB port).
   const DescriptorVerdict verdict =
       evaluate_descriptor_verdict(descriptor_found ? &found_desc : nullptr, &res.found_brand);
   if (descriptor_found) {

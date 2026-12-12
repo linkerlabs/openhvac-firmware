@@ -11,7 +11,7 @@
 | `python build.py --list` | brands and board profiles found |
 | `python build.py --brand <brand> -a config` | compose and validate the YAML only |
 | `python build.py --brand <brand>` | compile and stage `factory.bin` and `ota.bin` into `diy/<brand>/` |
-| `python build.py --brand <brand> -a run` | compile and flash over serial (the OpenHVAC board has no USB: [flashing](flashing.md)) |
+| `python build.py --brand <brand> -a run` | compile and flash over serial (a dev board's USB; the OpenHVAC board has none and needs wires soldered to the test pads: [flashing](flashing.md)) |
 | `python build.py --factory-data <variant>` | write the unsigned identity sector of a self-built board into `diy/` |
 | `python build.py --test` | Python toolchain tests plus the host C++ suite in Docker |
 | `python build.py --size`, `--inspect <bin>` | memory and flash utilisation; descriptor of a built image |

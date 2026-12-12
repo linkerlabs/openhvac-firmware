@@ -72,7 +72,7 @@ python build.py --brand all
 
 ### Uploading & Flashing
 ```bash
-# Compile and upload: a dev board over USB. The OpenHVAC board has no USB (docs/guides/flashing.md)
+# Compile and upload: a dev board over its USB socket. The OpenHVAC board has no USB: it needs wires soldered to the test pads (docs/guides/flashing.md)
 python build.py --brand mitsubishi -a run
 ```
 

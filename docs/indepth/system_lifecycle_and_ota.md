@@ -274,7 +274,7 @@ The steps stop at the first failure, recording `rejection_reason`:
    toolchain fails any build whose `.ota.bin` has no valid descriptor there (`toolchain/binary_inspector.py`
    `verify_fixed_offset_descriptor`, called from `stage_brand_artifacts`). The verdict is the pure function `evaluate_descriptor_verdict(descriptor_or_null, found_brand_out)`:
    - **No descriptor: rejected** (`is_safe_to_boot=false`, reason `No OpenHVAC descriptor`, code `no_descriptor`).
-     Recovery for non-OpenHVAC images is USB or the factory jig only.
+     Recovery for non-OpenHVAC images is by cable only: the factory jig, or wires soldered to the test pads (no USB port).
    - Descriptor present: accepted, whatever the HVAC brand. OpenHVAC is a universal multi-brand dongle, so a
      different-brand image (for example Mitsubishi firmware on a board that ran Hisense) is safe to boot and switching
      brand is a supported operation over every path. `is_official` is set and `found_brand` records the trimmed brand
@@ -755,7 +755,7 @@ commit), because the unstable counter is cleared after 5 minutes of stable runti
   See [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md).
 - **Naming.** The scorecard shows five gates (OTA transport, loop scheduler, DRAM, stack, Wi-Fi link); `evaluate_boot_qualification` has seven ordered checks (§3.1).
 - **Missing descriptor (F-08): fixed.** An image without an OpenHVAC descriptor is rejected, and the normal OTA paths
-  are guarded by the OTA-completed listener (§3.3). Images from before the descriptor existed must be flashed over USB
-  or the jig.
+  are guarded by the OTA-completed listener (§3.3). Images from before the descriptor existed must be flashed by cable: the jig,
+  or wires soldered to the test pads.
 - **Inspection cost on the main loop: fixed (WP-OTA-2).** The inspection is headers only, once per boot. The full
   verification runs only inside `esp_ota_set_boot_partition()` on a swap.

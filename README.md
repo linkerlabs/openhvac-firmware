@@ -45,12 +45,12 @@ If you just want to plug in a board and add it to Home Assistant, start at **[op
 
 OpenHVAC talks directly to your indoor unit's internal serial port—no IR blasters and no vendor cloud.
 
-Published releases cover **Mitsubishi Electric** and **Hisense**. Experimental brands are included in the tree and can be built from source with `python build.py --brand <brand>`.
+Published releases cover **Mitsubishi Electric** and **Hisense**. Hisense units speak **RS-485**, so they need an RS-485 transceiver (auto direction) between the board's UART and the unit; wiring the UART directly does not work and can damage it. Experimental brands are included in the tree and can be built from source with `python build.py --brand <brand>`.
 
 | Brand | Port | Capabilities | Status |
 | :--- | :--- | :--- | :--- |
 | **Mitsubishi Electric** | `CN105` | Climate, horizontal & vertical vanes, outdoor temp, compressor frequency | Released |
-| **Hisense** | `UART` | Climate control and operation modes | Released |
+| **Hisense** | `RS-485` (needs a transceiver) | Climate control and operation modes | Released |
 | **Daikin** | `S21` | Climate, target temp, fan speed, operation modes | Experimental |
 | **Midea** *(Carrier, Pioneer, MrCool, Senville)* | `SmartPort` / `UART` | Native ESPHome Midea protocol, climate & mode control | Experimental |
 | **Panasonic** | `CN-CNT` | Climate, swing modes, target temperature | Experimental |

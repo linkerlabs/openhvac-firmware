@@ -159,7 +159,7 @@ Examples:
   python build.py --brand mitsubishi        # Build Mitsubishi for Rev 1.0 hardware
   python build.py --brand daikin            # Build Daikin (experimental) for Rev 1.0 hardware
   python build.py --brand mitsubishi -a config     # Validate YAML syntax only
-  python build.py --brand mitsubishi -a run        # Compile and flash over serial (dev board USB)
+  python build.py --brand mitsubishi -a run        # Compile and flash a dev board over USB (the OpenHVAC board has none)
   python build.py --brand mitsubishi --size # Inspect Flash, SRAM, and partition budget
   python build.py --size                    # Inspect memory layout for all built brands
   python build.py --list                    # List available brands and boards

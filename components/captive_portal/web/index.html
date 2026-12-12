@@ -845,7 +845,7 @@
       if (input.files && input.files[0]) {
         const file = input.files[0];
         if (!file.name.endsWith(".ota.bin")) {
-          alert("Invalid file: " + file.name + "\n\nPlease select an official OpenHVAC OTA binary (*.ota.bin).\n\nFactory binaries (*.factory.bin) contain bootloader and partition tables intended only for USB flashing via esptool.");
+          alert("Invalid file: " + file.name + "\n\nPlease select an official OpenHVAC OTA binary (*.ota.bin).\n\nFactory binaries (*.factory.bin) contain bootloader and partition tables that are flashed by cable only. The OpenHVAC board has no USB port: that means soldering wires to its test pads.");
           input.value = "";
           if (label) label.textContent = "Choose .ota.bin file";
           if (sub) sub.textContent = "Drag file here or click to browse";
