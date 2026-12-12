@@ -141,7 +141,7 @@ def generate_factory_data(variant: str, rev: str | None, flags: list[str]) -> in
     offset = get_partition_offset(resolve_default_board(), "factory_data")
     log_success(f"Wrote {rel} (PCB Rev {rev}, unsigned; flags: {', '.join(flags) or 'none'})")
     print("\nFlash it once, next to the firmware. OTA updates keep it.")
-    print(f"  esptool.py --chip esp32 write_flash {offset} {rel}")
+    print(f"  python -m esptool --chip esp32 write_flash {offset} {rel}")
     print("Never write it to a LinkerLabs board: it replaces the factory signature.")
     return 0
 
@@ -461,7 +461,8 @@ Examples:
                     print(f"{Colors.BOLD}{Colors.CYAN}--- Firmware Flashing Guide ---{Colors.RESET}")
                     print(f"  • Factory Binary : {Colors.GREEN}{rel_factory}{Colors.RESET}")
                     print(f"  • OTA Binary     : {Colors.CYAN}{rel_ota}{Colors.RESET}")
-                    print(f"  • Flash over UART: {Colors.YELLOW}esptool.py --chip esp32 write_flash 0x0 {rel_factory}{Colors.RESET}")
+                    print(f"  • Flash over UART: {Colors.YELLOW}python -m esptool --chip esp32 write_flash 0x0 {rel_factory}{Colors.RESET}")
+                    print("  • A new dev board also needs its identity, once: python build.py --factory-data rev1.0")
                     print("    (OpenHVAC board: no USB port, solder to the test pads: docs/guides/flashing.md)")
                     print()
                 except DescriptorGuardError as e:

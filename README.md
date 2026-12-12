@@ -10,7 +10,7 @@
 [![ESPHome](https://img.shields.io/badge/ESPHome-2026.10-blue?logo=esphome&logoColor=white)](https://esphome.io)
 [![ESP32](https://img.shields.io/badge/ESP32-ESP--IDF%205.5-E7352C?logo=espressif&logoColor=white)](docs/reference/hardware.md)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.10%2B-18bcf2?logo=home-assistant&logoColor=white)](https://github.com/LinkerLabs/ha-linkerlabs)
-[![Tests](https://img.shields.io/badge/tests-525%20C%2B%2B%20%7C%20169%20Python-brightgreen)](docs/indepth/unit_testing_guide.md)
+[![Tests](https://img.shields.io/badge/tests-526%20C%2B%2B%20%7C%20180%20Python-brightgreen)](docs/indepth/unit_testing_guide.md)
 [![Docs](https://img.shields.io/badge/docs-10%20chapters-informational)](docs/README.md)
 [![Fail-safe](https://img.shields.io/badge/fail--safe-bench%20proven-success)](checkpoint_safe.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -102,14 +102,15 @@ python build.py --brand mitsubishi      # output: diy/mitsubishi/
 **3. Flash it** (replace `COM3` with your port):
 
 ```bash
-esptool.py --chip esp32 --port COM3 write_flash 0x0 diy/mitsubishi/openhvac-mitsubishi-<version>.factory.bin
+pip install esptool
+python -m esptool --chip esp32 --port COM3 write_flash 0x0 diy/mitsubishi/openhvac-mitsubishi-<version>.factory.bin
 ```
 
 **4. Write the board identity, once.** The image does not contain it, and the board halts at boot without it. This needs a clone of this repository, also if you downloaded the image:
 
 ```bash
 python build.py --factory-data rev1.0
-esptool.py --chip esp32 --port COM3 write_flash 0x3FF000 diy/openhvac-diy-rev1.0.factory_data.bin
+python -m esptool --chip esp32 --port COM3 write_flash 0x3FF000 diy/openhvac-diy-rev1.0.factory_data.bin
 ```
 
 **5. Connect it** to Wi-Fi and Home Assistant: [first-time setup](docs/guides/diy-guide.md#-first-time-wi-fi--home-assistant-setup). Later updates go over the air.

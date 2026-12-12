@@ -63,9 +63,9 @@ Daikin, Midea and Panasonic are experimental integrations (`yaml/experimental/`)
 | Brand | Port Name | Connector Type | Baud Rate | Logic Level |
 | :--- | :--- | :--- | :--- | :--- |
 | **Mitsubishi Electric** | `CN105` | JST-PA 5-pin (2.0mm pitch) | 2400 baud, 8E1 | 5V TTL |
-| **Daikin** | `S21` | JST-EH 5-pin (2.5mm pitch) | 2400 baud, 8E1 | 5V TTL |
+| **Daikin** | `S21` | JST-EH 5-pin (2.5mm pitch) | 2400 baud, 8E2 | 5V TTL |
 | **Midea / Carrier / MrCool**| `SmartPort` / `Display` | JST-XH 4-pin or USB-A header | 9600 baud, 8N1 | 5V TTL |
-| **Panasonic** | `CN-CNT` | JST-XHP 5-pin (2.5mm pitch) | 9600 baud, 8N1 | 5V TTL |
+| **Panasonic** | `CN-CNT` | JST-XHP 5-pin (2.5mm pitch) | 9600 baud, 8E1 | 5V TTL |
 | **Hisense** | Internal port (`CN3`) | JST-XH 4-pin | 9600 baud, 8N1 | **RS-485**: add an auto-direction transceiver, do not wire the UART to it |
 
 ---
@@ -80,25 +80,13 @@ Because the physical pinout of the custom OpenHVAC PCB was intentionally designe
 > **This guide is for a self-built unit on an ESP32 dev board, which you flash over its USB socket. The OpenHVAC board has no
 > USB port:** see [Flashing](flashing.md).
 
-## 🪪 Board identity (required, once)
+## 💻 Building & Flashing
 
-The firmware has to know which hardware it runs on. It reads that from a 4 KB `factory_data` sector that the firmware image
-does **not** contain; without it the board halts at boot with `UNPROVISIONED SILICON DETECTED`.
-
-Generate it from a clone of this repository (Python only, nothing is compiled). A dev board is `rev1.0`:
+You need `esptool` to write the board over USB:
 
 ```bash
-python build.py --factory-data rev1.0
-esptool.py --chip esp32 --port COM3 write_flash 0x3FF000 diy/openhvac-diy-rev1.0.factory_data.bin
+pip install esptool
 ```
-
-OTA updates and re-flashing a `.factory.bin` leave it in place; `erase_flash` removes it. The board reports its identity as
-`unsigned`, which is normal for a self-built unit. Do not write this file to a LinkerLabs board: it replaces the factory
-signature.
-
----
-
-## 💻 Building & Flashing
 
 ### Option A: Pre-Built Binaries (Easiest)
 
@@ -107,7 +95,7 @@ If you don't want to compile anything:
 2. Plug your ESP32 into your computer via USB.
 3. Flash using `esptool`:
    ```bash
-   esptool.py --chip esp32 --port COM3 write_flash 0x0 openhvac-mitsubishi-<version>.factory.bin
+   python -m esptool --chip esp32 --port COM3 write_flash 0x0 openhvac-mitsubishi-<version>.factory.bin
    ```
    *(Replace `COM3` with `/dev/ttyUSB0` on Linux or `/dev/cu.usbserial-*` on macOS).*
 
@@ -127,19 +115,42 @@ python build.py --list
 # 3. Validate syntax without compiling
 python build.py --brand mitsubishi -a config
 
-# 4. Compile and flash directly to your connected ESP32
-python build.py --brand mitsubishi -a run
+# 4. Compile; the images land in diy/mitsubishi/
+python build.py --brand mitsubishi
+
+# 5. Flash the factory image
+python -m esptool --chip esp32 --port COM3 write_flash 0x0 diy/mitsubishi/openhvac-mitsubishi-<version>.factory.bin
 ```
+
+`build.py -a run` also flashes, but only with a host ESPHome: the Docker fallback cannot reach a serial port.
 
 ---
 
-### Option C: ESPHome Dashboard Adoption (Wireless Updates)
+### Later updates (over the air)
 
-Once your device is connected to Wi-Fi, you can adopt it into your Home Assistant **ESPHome Dashboard** to push future updates wirelessly over the air (OTA) with zero USB cables:
+Once the board is on your network, no USB cable is needed. Home Assistant creates the board's encryption key when you add
+it, and from then on uploads must carry that key: update from Home Assistant, or see
+[chapter 4](../04-updates-and-rollback.md).
 
-1. In Home Assistant, open the **ESPHome** sidebar menu.
-2. OpenHVAC will automatically show up as an **Adoptable Device** on your local network.
-3. Click **Adopt**, and Home Assistant will manage future builds and updates automatically!
+---
+
+## 🪪 Board identity (required, once)
+
+Do this after flashing the firmware.
+
+The firmware has to know which hardware it runs on. It reads that from a 4 KB `factory_data` sector that the firmware image
+does **not** contain; without it the board halts at boot with `UNPROVISIONED SILICON DETECTED`.
+
+Generate it from a clone of this repository (Python only, nothing is compiled). A dev board is `rev1.0`:
+
+```bash
+python build.py --factory-data rev1.0
+python -m esptool --chip esp32 --port COM3 write_flash 0x3FF000 diy/openhvac-diy-rev1.0.factory_data.bin
+```
+
+OTA updates and re-flashing a `.factory.bin` leave it in place; `erase_flash` removes it. The board reports its identity as
+`unsigned`, which is normal for a self-built unit. Do not write this file to a LinkerLabs board: it replaces the factory
+signature.
 
 ---
 

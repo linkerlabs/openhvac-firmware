@@ -14,6 +14,7 @@ They are not the current truth; the chapters and specifications in [`docs/`](../
 
 | Checkpoint | State |
 | :--- | :--- |
+| [2026-12-12 DIY path end to end](2026-12-12_diy_end_to_end.md) | open: hotspot onboarding and OTA not tested |
 | [2026-12-12 ESPHome coupling and fragility](2026-12-12_esphome_coupling.md) | open: checklist applies on each ESPHome upgrade |
 | [2026-12-12 factory data, board variants, DIY path](2026-12-12_factory_data_and_diy.md) | open |
 

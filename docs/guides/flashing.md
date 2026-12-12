@@ -37,7 +37,7 @@ You need a soldering iron, thin wire and a USB-to-UART adapter with **3.3 V logi
 3. Hold `GPIO0` to `GND`, touch `EN` to `GND` and release it, then release `GPIO0`.
 4. Write the firmware only:
    ```bash
-   esptool.py --chip esp32 --port <adapter port> write_flash 0x0 openhvac-<brand>-<version>.factory.bin
+   python -m esptool --chip esp32 --port <adapter port> write_flash 0x0 openhvac-<brand>-<version>.factory.bin
    ```
 5. Reset (`EN`) and watch the console at 115200 baud.
 

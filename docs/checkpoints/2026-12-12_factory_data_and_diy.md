@@ -1,6 +1,6 @@
 # Checkpoint 2026-12-12: factory data, board variants, DIY path
 
-Status: **DIY path and releases done and pushed; the jig side is not built.** Nothing was flashed to a board.
+Status: **DIY path and releases done and pushed; the jig side is not built.** The DIY path was run on a board later the same day: [DIY end to end](2026-12-12_diy_end_to_end.md).
 "How it works today" and "Gaps" describe the state before this work.
 
 ## Decided by the owner
