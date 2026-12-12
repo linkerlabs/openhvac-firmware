@@ -29,7 +29,7 @@
 | `yaml/services/` | `common.yaml` and `core.yaml`, shared by every target |
 | `yaml/fault/` | the test-only fault climate target ([`../indepth/fault_library_and_injection.md`](../indepth/fault_library_and_injection.md)) |
 | `contract/` | `ha_contract.json` (events, slices, services) and `factory_data.json` (generated from `factory_data.h` by `toolchain/factory_contract.py`) |
-| `data/` | `compatibility.json` and the recipe catalogue |
+| `data/` | the recipe catalogue and `hardware_variants.json` |
 | `diy/` | output of `build.py`: self-built images and identity sectors |
 | `dist/` | release outputs of the production tooling (never restored from releases) |
 

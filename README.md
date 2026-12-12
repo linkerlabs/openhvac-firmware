@@ -55,7 +55,7 @@ Published releases cover **Mitsubishi Electric** and **Hisense**. Experimental b
 | **Midea** *(Carrier, Pioneer, MrCool, Senville)* | `SmartPort` / `UART` | Native ESPHome Midea protocol, climate & mode control | Experimental |
 | **Panasonic** | `CN-CNT` | Climate, swing modes, target temperature | Experimental |
 
-See the [Compatibility Matrix](docs/reference/compatibility-matrix.md) for tested units and wiring notes, or [Adding New HVAC Brands](docs/guides/adding-brands.md) to contribute a driver.
+Check your unit in the [compatibility checker](https://linkerlabs.github.io/openhvac/) or the [full matrix](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md), or see [Adding New HVAC Brands](docs/guides/adding-brands.md) to contribute a driver.
 
 ---
 

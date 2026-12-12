@@ -24,12 +24,12 @@
 | :--- | :--- | :--- |
 | `docs/` (this level) | The book: chapters `01` to `10` and this map | the current truth, one story |
 | [`guides/`](guides/) | How to do things: [development](guides/development.md), [toolchain](guides/toolchain.md), [adding a brand](guides/adding-brands.md), [flashing](guides/flashing.md), [DIY unit](guides/diy-guide.md), [troubleshooting](guides/troubleshooting.md), and [`bench/`](guides/bench/) (runbook and the jig tools) | task-oriented, steps you follow |
-| [`reference/`](reference/) | Facts to look up: [firmware overview and ports](reference/firmware.md), [hardware](reference/hardware.md), [console output](reference/console_reference.md), [resource budget](reference/resource_budget.md), [compatibility](reference/compatibility-matrix.md), [versioning](reference/versioning-philosophy.md), upstream issue drafts | dated numbers, re-measure rather than edit |
+| [`reference/`](reference/) | Facts to look up: [firmware overview and ports](reference/firmware.md), [hardware](reference/hardware.md), [console output](reference/console_reference.md), [resource budget](reference/resource_budget.md), [versioning](reference/versioning-philosophy.md), upstream issue drafts | dated numbers, re-measure rather than edit |
 | [`indepth/`](indepth/) | One specification per domain, same template | behaviour claims name the code they come from |
 | [`notes/`](notes/) | Hand-offs, plans, spikes, the checkpoint history | how a decision was reached, never the current truth |
 | [`checkpoints/`](checkpoints/README.md) | Dated snapshots of design discussions and work stages | open items and proposals, never the current truth |
 | `images/` | Pictures used by the guides | |
-| `mockups/`, `index.html`, `small_logo.svg`, `compatibility.json` | Landing page and assets that the tools read (`update_svg`, `sync_compatibility`) | do not move without changing the tool |
+| `mockups/`, `small_logo.svg` | Portal preview and logo that `update_svg` uses | do not move without changing the tool |
 
 Outside `docs/`: `checkpoint.md` (open items and status) and `checkpoint_safe.md` (the fail-safe walkthrough) at the repository root.
 
@@ -42,7 +42,7 @@ The **working notes** in [`notes`](notes) and the root `checkpoint*.md` files re
 | :--- | :--- |
 | **New to the project** | [`reference/firmware.md`](reference/firmware.md) → [`indepth/architecture_overview.md`](indepth/architecture_overview.md) → [`reference/hardware.md`](reference/hardware.md) → [`guides/development.md`](guides/development.md) |
 | **Changing C++ firmware** | [`indepth/architecture_overview.md`](indepth/architecture_overview.md) → the module spec for your domain (chapter table below) → [`indepth/unit_testing_guide.md`](indepth/unit_testing_guide.md) → [`indepth/architecture_audit_status.md`](indepth/architecture_audit_status.md) |
-| **Adding an HVAC brand** | [`guides/adding-brands.md`](guides/adding-brands.md) → [`indepth/uart_sandbox.md`](indepth/uart_sandbox.md) → [`indepth/hvac_bus_monitor_and_recipes.md`](indepth/hvac_bus_monitor_and_recipes.md) → [`reference/compatibility-matrix.md`](reference/compatibility-matrix.md) |
+| **Adding an HVAC brand** | [`guides/adding-brands.md`](guides/adding-brands.md) → [`indepth/uart_sandbox.md`](indepth/uart_sandbox.md) → [`indepth/hvac_bus_monitor_and_recipes.md`](indepth/hvac_bus_monitor_and_recipes.md) → [compatibility matrix](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md) |
 | **Integrating Home Assistant** | [`indepth/ha_interface_reference.md`](indepth/ha_interface_reference.md) → [`indepth/events_and_status_led.md`](indepth/events_and_status_led.md) → [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) |
 | **Debugging a device** | [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) (TCP 8888 stream) → [`indepth/system_lifecycle_and_ota.md`](indepth/system_lifecycle_and_ota.md) (boots, rollbacks) → [`indepth/power_monitoring.md`](indepth/power_monitoring.md) |
 | **Manufacturing / releasing** | `README.md` → `openhvac-production/docs/manufacturing.md` (private repository) → [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md) → [`reference/versioning-philosophy.md`](reference/versioning-philosophy.md) |
@@ -97,7 +97,7 @@ The **working notes** in [`notes`](notes) and the root `checkpoint*.md` files re
 | # | Document | What it answers |
 | :---: | :--- | :--- |
 | D1 | [`guides/adding-brands.md`](guides/adding-brands.md) | Creating a brand YAML |
-| D2 | [`reference/compatibility-matrix.md`](reference/compatibility-matrix.md), `compatibility.json` | Supported units and wiring tiers |
+| D2 | [compatibility matrix](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md) (`openhvac` repository) | Supported units, boards and wiring tiers |
 | D3 | [`reference/versioning-philosophy.md`](reference/versioning-philosophy.md) | SemVer for firmware vs hardware, scoped brand tags |
 | D4 | `openhvac-production/README.md` | Factory, jig and release CLI |
 | D5 | `openhvac-production/docs/manufacturing.md` | Artifact structure, inspection, flashing |
@@ -112,7 +112,6 @@ The **working notes** in [`notes`](notes) and the root `checkpoint*.md` files re
 | :--- | :--- |
 | [`reference/upstream_cn105_uart0_collision.md`](reference/upstream_cn105_uart0_collision.md) | Upstream issue/PR draft for the CN105 driver; background for the UART sandbox |
 | [`mockups/captive_portal_preview.html`](mockups/captive_portal_preview.html) | Visual preview of the portal page |
-| [`index.html`](index.html) | Static project landing page |
 
 ---
 

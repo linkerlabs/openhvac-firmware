@@ -168,7 +168,6 @@ Examples:
   python build.py --ide                     # Configure VS Code / clangd for C++ development
   python build.py --ccache                  # Show compiler cache statistics
   python build.py --sniff 192.168.1.50      # Stream live diagnostics and HVAC bus frames from a device
-  python build.py --compat MSZ-GL12         # Check whether your AC model is supported
         """,
     )
 
@@ -262,12 +261,6 @@ Examples:
         help="With --sniff: ignore any key (a device without one).",
     )
     parser.add_argument(
-        "--compat",
-        metavar="MODEL",
-        help="Look up an AC model or series in the compatibility database (e.g. MSZ-GL12).",
-    )
-
-    parser.add_argument(
         "--factory-data",
         nargs="?",
         const="",
@@ -345,10 +338,6 @@ Examples:
         from toolchain.sniffer import run_bus_sniffer
         return run_bus_sniffer(target=args.sniff, keep_alive=not args.no_keepalive,
                                key_env=args.key_env, plain=args.plain)
-
-    if args.compat:
-        from toolchain.compatibility import search_compatibility
-        return search_compatibility(args.compat)
 
     if args.inspect:
         target_path = Path(args.inspect)
