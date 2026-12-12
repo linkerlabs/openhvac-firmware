@@ -23,7 +23,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/username/esphome-fujitsu-ac
-      ref: ${hvac_lib_version}
+      ref: <commit hash>  # v1.0.0   (a tag can move; `git ls-remote <url> v1.0.0` gives the hash)
     components: [ fujitsu_ac ]
 
 uart:

@@ -279,6 +279,22 @@ def check_defines(defines_h_text: str) -> None:
         )
 
 
+def check_hal_rollback(hal_text: str) -> None:
+    """ESPHome's HAL must still skip 'mark this image valid' at boot when USE_OTA_ROLLBACK is defined."""
+    code = re.sub(r"//[^\n]*", "", hal_text)
+    calls = len(re.findall(r"esp_ota_mark_app_valid_cancel_rollback\s*\(", code))
+    held_back = len(re.findall(
+        r"#ifndef\s+USE_OTA_ROLLBACK\s+esp_ota_mark_app_valid_cancel_rollback\s*\(\s*\)\s*;\s*#endif", code))
+    if not held_back or calls != held_back:
+        raise _fail(
+            "ota-rollback-hal",
+            "ESPHome's esp32/hal.cpp no longer holds back marking the image valid behind USE_OTA_ROLLBACK.",
+            "a broken image could be committed at boot instead of rolled back, and the defines guard would not notice.",
+            "read how this ESPHome version handles rollback, adapt openhvac_core, then update this guard and prove on a "
+            "bench board that a bad image rolls back.",
+        )
+
+
 # ------------------------------------------------------------------------------
 # Runners
 # ------------------------------------------------------------------------------
@@ -309,7 +325,7 @@ def run_yaml_guards(brand: str, board: str) -> None:
 
 
 def run_output_guards(brand: str) -> None:
-    """Check what ESPHome generated for `brand`: sdkconfig, defines.h and the partition table."""
+    """Check what ESPHome generated for `brand`: sdkconfig, defines.h, the HAL and the partition table."""
     build_dir = get_brand_build_dir(brand)
     sdkconfigs = sorted(p for p in build_dir.glob("sdkconfig.*") if not p.name.endswith(".esphomeinternal"))
     if not sdkconfigs:
@@ -321,6 +337,7 @@ def run_output_guards(brand: str) -> None:
         )
     check_sdkconfig(_read(sdkconfigs[0], "generated sdkconfig"))
     check_defines(_read(build_dir / "src" / "esphome" / "core" / "defines.h", "generated defines.h"))
+    check_hal_rollback(_read(build_dir / "src" / "esphome" / "components" / "esp32" / "hal.cpp", "ESPHome esp32/hal.cpp"))
     check_nvs_partition(
         _read(build_dir / "partitions.csv", "built partition table"),
         _read(BASELINE_PARTITIONS, "baseline partition table"),

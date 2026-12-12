@@ -49,7 +49,9 @@ def get_brand_driver_info(brand: str) -> dict[str, str]:
         with open(path, "r", encoding="utf-8") as f:
             content = f.read()
         url_m = re.search(r"url:\s*([^\s\n]+)", content)
-        ref_m = re.search(r"ref:\s*['\"]?([^'\"\n]+)['\"]?", content)
+        # Pinned as "ref: <commit>  # <tag>": show the tag
+        ref_m = (re.search(r"ref:\s*[0-9a-f]{40}\s*#\s*(\S+)", content)
+                 or re.search(r"ref:\s*['\"]?([^'\"\n]+)['\"]?", content))
         if url_m:
             info["source"] = url_m.group(1).replace("https://github.com/", "")
         if ref_m:

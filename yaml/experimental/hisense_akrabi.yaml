@@ -25,7 +25,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/akrabi/hisense_ac_esphome
-      ref: ${hvac_lib_version}
+      ref: 7fbd7ab1eac467aad20513f87ed3164ecea9be83  # v2.1.1
     components: [ hisense_ac ]
 
 uart:

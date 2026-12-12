@@ -20,7 +20,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/DomiStyle/esphome-panasonic-ac
-      ref: ${hvac_lib_version}
+      ref: e290120f31441ce20c5ee72a287f68c355ca1b99  # 2.5.1
     components: [ panasonic_ac ]
 
 uart:

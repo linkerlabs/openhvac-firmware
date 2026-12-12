@@ -20,7 +20,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/asund/esphome-daikin-s21
-      ref: ${hvac_lib_version}
+      ref: 33610704fc51d9c57959653d06dae9d3bc0299ad  # 2026.8.0
     components: [ daikin_s21 ]
 
 uart:

@@ -28,7 +28,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/Druidblack/AC-Hisense
-      ref: "1.6"
+      ref: 8142e74fa41f6464d3254bd6f673b955ea173747  # 1.6
     components: [ ac_hi ]
 
 uart:

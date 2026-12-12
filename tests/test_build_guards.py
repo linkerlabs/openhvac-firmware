@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from toolchain.build_guards import (
     BuildGuardError,
     check_defines,
+    check_hal_rollback,
     check_lan_attack_surface,
     check_nvs_partition,
     check_ota_platform,
@@ -232,6 +233,18 @@ class TestDefines(unittest.TestCase):
 
     def test_commented_downgrade_define_is_not_a_define(self):
         self.assertIsNone(check_defines(GOOD_DEFINES + "// #define USE_OTA_DOWNGRADE_PROTECTION\n"))
+
+
+class TestHalRollback(unittest.TestCase):
+    HELD_BACK = "#ifndef USE_OTA_ROLLBACK\n  esp_ota_mark_app_valid_cancel_rollback();\n#endif\n"
+
+    def test_held_back_call_passes(self):
+        self.assertIsNone(check_hal_rollback("// esp_ota_mark_app_valid_cancel_rollback()\n" + self.HELD_BACK))
+
+    def test_call_outside_the_condition_fails(self):
+        for text in ("esp_ota_mark_app_valid_cancel_rollback();\n",
+                     self.HELD_BACK + "esp_ota_mark_app_valid_cancel_rollback();\n", ""):
+            self.assertIn("ota-rollback-hal", failure_text(check_hal_rollback, text))
 
 
 class TestHotspotPasswordStaysOffDiagnostics(unittest.TestCase):

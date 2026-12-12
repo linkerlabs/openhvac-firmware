@@ -42,7 +42,7 @@ flowchart LR
     C[compose_target] -->|run_yaml_guards| Y[(board, common.yaml, core.yaml, brand YAML)]
     S[stage_brand_artifacts] -->|run_output_guards| O[(sdkconfig, defines.h, partitions.csv of the build)]
     Y --> G1[wifi-recovery-ap / -portal / ota-native / -port]
-    O --> G2[sdkconfig / ota-downgrade-protection / ota-rollback-define / partition-nvs-*]
+    O --> G2[sdkconfig / ota-downgrade-protection / ota-rollback-define / ota-rollback-hal / partition-nvs-*]
     G1 --> E[BuildGuardError: WHAT, WHY, FIX]
     G2 --> E
 ```
@@ -68,6 +68,7 @@ small top-level-key scanner is used, comments are ignored). The output guards ru
 | `sdkconfig` | output | The generated sdkconfig has `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`, `CONFIG_APP_ROLLBACK_ENABLE=y` and `CONFIG_ESP_TASK_WDT_PANIC=y` | Without bootloader rollback a crashing image bricks the device; without the watchdog panic a hung firmware never resets, so the probation never ends and never rolls back | Keep the two rollback options in the board's `sdkconfig_options`; do not override the watchdog panic |
 | `ota-downgrade-protection` | output | `USE_OTA_DOWNGRADE_PROTECTION` is not defined in the generated `defines.h` | OpenHVAC accepts every OpenHVAC image on every board (revert, brand switch); the protection would silently refuse older images | Remove `enable_ota_downgrade_protection` from the `esp32: advanced:` block |
 | `ota-rollback-define` | output | `USE_OTA_ROLLBACK` is defined | Without it ESPHome's HAL marks every new image valid at boot, which disables the OpenHVAC probation | `components/openhvac_core/__init__.py` must keep `cg.add_define("USE_OTA_ROLLBACK")` |
+| `ota-rollback-hal` | output | ESPHome's `esp32/hal.cpp` marks the image valid only without `USE_OTA_ROLLBACK` | The define guard cannot see a changed HAL; a broken image would be committed at boot | Adapt `openhvac_core` to the new ESPHome, then prove a rollback on a bench board |
 | `missing-input` | both | The files above exist | A guard that cannot read its input proves nothing | Run the full compile first |
 
 Every failure is a `BuildGuardError` with this layout (shown for a moved NVS partition):

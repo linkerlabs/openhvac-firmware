@@ -88,6 +88,17 @@ class TestBrandConfigs(unittest.TestCase):
                     f"Brand '{brand}' has empty substitution '{sub}'",
                 )
 
+    def test_hvac_libraries_are_pinned_to_the_commit_of_their_version(self):
+        """A tag can be moved, a commit cannot; the tag comment must match the version the firmware reports."""
+        for brand in get_available_brands() + get_available_experimental_brands():
+            content = resolve_brand_file(brand)[0].read_text(encoding="utf-8")
+            if "type: git" not in content:
+                continue
+            with self.subTest(brand=brand):
+                version = re.search(r'hvac_lib_version:\s*"([^"]+)"', content).group(1)
+                self.assertEqual(re.findall(r"^\s*ref:\s*[0-9a-f]{40}\s+#\s+(\S+)\s*$", content, re.M), [version])
+                self.assertEqual(len(re.findall(r"^\s*ref:", content, re.M)), 1)
+
     def test_no_framework_overrides_in_brands(self):
         """
         Critical guardrail: Brand configurations must NOT override the board's
