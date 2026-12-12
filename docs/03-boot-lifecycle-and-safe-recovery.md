@@ -30,6 +30,7 @@ Details, with the state diagram and the counter rules, in [`indepth/system_lifec
 | :--- | :--- |
 | Disabled | the HVAC library (its `setup()`, `loop()` and timers), the bus monitor, the diagnostic server |
 | Still working | Wi-Fi, setup hotspot, OTA (a fixed image can be pushed), events to Home Assistant |
+| Thermostat card | the climate entity shows "unknown", also after a command: nothing is being applied |
 | Reported as | `safe_recovery_entered` with `hvac_disabled: true`; console `[OPENHVAC:RECOVERY]` |
 | Accepted gap | an intermittent hang that never reaches three in a row is not caught (owner decision, 2026-12-11) |
 

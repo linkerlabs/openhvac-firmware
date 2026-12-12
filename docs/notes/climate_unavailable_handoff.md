@@ -1,6 +1,9 @@
 # Climate entity stays usable in Safe Recovery (handoff from the Home Assistant side)
 
-Status (2026-12-11): **requested, not decided or built.** For the firmware session that picks it up. The Home Assistant integration
+Status (2026-12-11): **built 2026-12-12, not checked on a board.** The climate entity reads "unknown" (not "unavailable":
+ESPHome has no per-entity availability for climate): `openhvac_core` clears `has_state` after every publish in Safe Recovery.
+To check on a board: the card is empty after entering Safe Recovery and stays empty after a command. The library's other
+entities (vane selects, sensors) are unchanged. For the firmware session that picks it up. The Home Assistant integration
 (`ha-linkerlabs`) already shows the state (see "What the Home Assistant side does"); this closes the part only the firmware can.
 
 ## The problem

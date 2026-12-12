@@ -3,6 +3,10 @@
 #include <string>
 #include "esphome/core/component.h"
 #include "esphome/core/hal.h"
+#include "esphome/core/defines.h"
+#ifdef USE_CLIMATE
+#include "esphome/components/climate/climate.h"
+#endif
 
 #include "modules/hardware/board_profile.h"
 #include "modules/power/power_monitor.h"
@@ -55,6 +59,9 @@ class OpenHVACCore : public Component {
   // The HVAC library's component (the climate), set from the YAML climate_id. In Safe Recovery setup() marks it failed, so ESPHome
   // skips its setup, loop, poller and timers; it stays disabled until a new image, a requested restart or a power cycle.
   void set_hvac_component(Component *component) { this->hvac_component_ = component; }
+#ifdef USE_CLIMATE
+  void set_hvac_climate(climate::Climate *climate) { this->hvac_climate_ = climate; }
+#endif
   TelemetryStreamer &telemetry() { return this->telemetry_; }
   const TelemetryStreamer &telemetry() const { return this->telemetry_; }
   OtaSlotManager &ota() { return this->ota_manager_; }
@@ -120,6 +127,9 @@ class OpenHVACCore : public Component {
   NoiseDiagSecurity diag_security_;  // modules/security/diag_noise_security.h
   TelemetryStreamer telemetry_;
   Component *hvac_component_{nullptr};
+#ifdef USE_CLIMATE
+  climate::Climate *hvac_climate_{nullptr};
+#endif
   OtaSlotManager ota_manager_;
   HardwareIdentity identity_{};
   SystemLifecycle lifecycle_{};

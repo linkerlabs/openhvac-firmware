@@ -70,6 +70,14 @@ void OpenHVACCore::setup() {
   // reach its control(); the fault tests check that this is harmless.
   if (this->lifecycle_.is_safe_recovery() && this->hvac_component_ != nullptr) {
     this->hvac_component_->mark_failed();
+#ifdef USE_CLIMATE
+    // Home Assistant must show "unknown", not a temperature nobody is applying. A command still reaches control(), and the
+    // library publishes what was asked; state callbacks run before the API reads the entity, so clearing the flag there
+    // keeps the card empty. Gone at the next boot that leaves Safe Recovery.
+    if (this->hvac_climate_ != nullptr) {
+      this->hvac_climate_->add_on_state_callback([](climate::Climate &climate) { climate.set_has_state(false); });
+    }
+#endif
     ESP_LOGW(TAG, "Safe Recovery: the HVAC library is disabled (marked failed); restart, power cycle or a new image re-arms it");
   }
   apply_setup_ap_name();  // before Wi-Fi setup too: the hotspot name gets the board's MAC suffix
