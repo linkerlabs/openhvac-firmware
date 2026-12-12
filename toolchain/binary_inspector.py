@@ -74,6 +74,19 @@ def verify_fixed_offset_descriptor(filepath: Path) -> None:
         raise DescriptorGuardError(f"{filepath.name}: no valid OpenHVAC descriptor at 0x{OPENHVAC_DESC_OFFSET_APP:X}: {reason}")
 
 
+def verify_descriptor_identity(filepath: Path, brand: str, version: str) -> None:
+    """Raises DescriptorGuardError unless the image reports the brand and version it was built for."""
+    with open(filepath, "rb") as f:
+        f.seek(OPENHVAC_DESC_OFFSET_APP + 8)  # after magic, struct version, family and flags
+        fields = f.read(32)
+    found = tuple(fields[i:i + 16].split(b"\0")[0].decode("ascii", "replace") for i in (0, 16))
+    if found != (brand, version):
+        raise DescriptorGuardError(
+            f"{filepath.name}: the image reports brand '{found[0]}' version '{found[1]}', built as '{brand}' '{version}'. "
+            "A source file probably reads a build macro without including esphome/core/defines.h."
+        )
+
+
 def inspect_binary(filepath: Path) -> dict | None:
     """
     Parses both the low-level esp_app_desc_t structure and the high-level

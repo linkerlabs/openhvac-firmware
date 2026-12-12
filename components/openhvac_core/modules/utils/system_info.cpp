@@ -1,3 +1,4 @@
+#include "esphome/core/defines.h"
 #include "system_info.h"
 #include "openhvac_math.h"
 #include "build_epoch.h"

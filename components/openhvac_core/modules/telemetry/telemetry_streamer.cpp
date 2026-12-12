@@ -1,3 +1,4 @@
+#include "esphome/core/defines.h"
 #include "telemetry_streamer.h"
 #include "diag_server.h"
 #include "boot_banner.h"

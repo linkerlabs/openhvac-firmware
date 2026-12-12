@@ -1,3 +1,4 @@
+#include "esphome/core/defines.h"
 #include "event_dispatcher.h"
 #include "../utils/system_info.h"
 #include "esphome/core/hal.h"

@@ -1,3 +1,4 @@
+#include "esphome/core/defines.h"
 #include "captive_portal.h"
 #ifdef USE_CAPTIVE_PORTAL
 #include "esphome/core/log.h"

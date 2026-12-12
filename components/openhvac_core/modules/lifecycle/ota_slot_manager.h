@@ -1,5 +1,6 @@
 #pragma once
 
+#include "esphome/core/defines.h"
 #include <string>
 #include <cstdint>
 #include <cstddef>

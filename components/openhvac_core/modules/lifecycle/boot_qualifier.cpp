@@ -1,3 +1,4 @@
+#include "esphome/core/defines.h"
 #include "boot_qualifier.h"
 #include "../utils/console_uart.h"
 #include <cstdio>

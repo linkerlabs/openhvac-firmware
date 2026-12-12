@@ -1,3 +1,4 @@
+#include "esphome/core/defines.h"
 #include "openhvac_core.h"
 #include "modules/diagnostics/fault_injector.h"
 #include "openhvac_config.h"

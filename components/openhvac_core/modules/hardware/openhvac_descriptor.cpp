@@ -1,3 +1,4 @@
+#include "esphome/core/defines.h"
 #include "openhvac_descriptor.h"
 
 #include "../../openhvac_build_info.h"

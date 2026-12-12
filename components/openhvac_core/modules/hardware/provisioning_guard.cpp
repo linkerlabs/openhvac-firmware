@@ -1,5 +1,9 @@
+#include "esphome/core/defines.h"
 #include "provisioning_guard.h"
 #include <cstdio>
+#ifdef USE_ESP32
+#include "esphome/core/application.h"
+#endif
 #include "openhvac_hal.h"
 #include "../lifecycle/system_lifecycle.h"
 #include "factory_calibration.h"
@@ -65,7 +69,7 @@ void ProvisioningGuard::halt_if_unprovisioned(bool is_provisioned, int status_le
 "   Flash the factory_data partition before booting:\n"
 "   Self-built board (see docs/guides/diy-guide.md):\n"
 "     python build.py --factory-data rev1.0\n"
-"     esptool.py write_flash 0x3ff000 diy/openhvac-diy-rev1.0.factory_data.bin\n"
+"     python -m esptool --chip esp32 --port <port> write_flash 0x3ff000 diy/openhvac-diy-rev1.0.factory_data.bin\n"
 "======================================================================\n\n", stdout);
   fflush(stdout);
 
@@ -78,6 +82,7 @@ void ProvisioningGuard::halt_if_unprovisioned(bool is_provisioned, int status_le
       openhvac_delay_ms(100);
       openhvac_gpio_write(halt_led, false);
       openhvac_delay_ms(100);
+      App.feed_wdt();
     }
     fputs("[HALT] System waiting for Factory Data provisioning at partition 0x3ff000...\n", stdout);
     fflush(stdout);

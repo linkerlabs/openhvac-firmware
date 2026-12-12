@@ -1,3 +1,4 @@
+#include "esphome/core/defines.h"
 #include "fault_injector.h"
 #include <cstdio>
 #include <cstdlib>
