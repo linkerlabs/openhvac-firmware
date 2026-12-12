@@ -39,3 +39,6 @@ AGENTS.md
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# Release note drafts: the text is kept in channels.json and the GitHub release
+/data/release_notes/

@@ -1,6 +1,7 @@
 # Handoff: user-facing release notes in `channels.json`
 
-Written 2026-12-12 from the `ha-linkerlabs` side. **Status:** **built 2026-12-12**: production reads `data/release_notes/<brand>/<version>.md`; no release made with it yet.
+Written 2026-12-12 from the `ha-linkerlabs` side. **Since 2026-12-12 the note files are ignored by git:** `channels.json` and the GitHub release keep the text.
+**Status:** **built 2026-12-12**: production reads `data/release_notes/<brand>/<version>.md`; no release made with it yet.
 The code to change is in `openhvac-production`; the note files would live here.
 
 ## Why
