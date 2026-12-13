@@ -1,4 +1,4 @@
-r"""Serial-flash ONE factory image through the jig's shared pipeline (FLASH_ONLY), Wi-Fi NVS preserved in RAM,
+r"""Serial-flash ONE factory image through the jig's shared pipeline (RECOVERY_REFLASH), Wi-Fi NVS preserved in RAM,
 and/or power the board and capture its console.
 
 Same flash route as `ota_bench.py recover` (bench/recovery.py) but for any factory.bin, not only dist/<brand>'s official one.
@@ -27,7 +27,7 @@ async def flash(client, image: Path, protocol: str) -> bool:
     ctx, banner = build_headless_context(
         client, protocol=protocol, chip="esp32", fw_path=str(image), baudrate=921600,
         offset="0x0", preserve_nvs=True, on_log=lambda line: None)
-    ok = await asyncio.wait_for(PipelineEngine.run(PIPELINE_CATALOG["FLASH_ONLY"], ctx), 600)
+    ok = await asyncio.wait_for(PipelineEngine.run(PIPELINE_CATALOG["RECOVERY_REFLASH"], ctx), 600)
     wifi = ctx.shared_data.get("nvs_wifi_bytes") or b""
     print(f"FLASH ok={ok} detail={getattr(banner, 'text', '')!r} wifi_nvs_bytes={len(wifi)}", flush=True)
     return bool(ok)
