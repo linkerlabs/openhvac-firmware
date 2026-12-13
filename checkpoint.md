@@ -1,4 +1,4 @@
-# Checkpoint: OpenHVAC firmware (2026-12-12)
+# Checkpoint: OpenHVAC firmware (2026-12-13)
 
 The one list of where things stand and what is left. Current behaviour is described in [`docs/`](docs/README.md); how it was
 decided and proven is in git history (`git log -p -- checkpoint.md`), [`docs/notes/checkpoint_history.md`](docs/notes/checkpoint_history.md)
@@ -28,16 +28,18 @@ and [`checkpoint_safe.md`](checkpoint_safe.md).
 
 ## Before the testers
 
-In order. Official release and end-to-end fault testing are the owner's next step.
+In order. **`0.1.0-rc.2` is frozen at commit `141a89f` (2026-12-13)**; later commits change docs and bench tools only. The
+`rc.2` tags are local: before the real release delete them or publish as `rc.3`, or the pipeline treats `rc.2` as taken.
 
 1. **LICENSE file.** The README says MIT and there is no file. Settle what ESPHome's GPLv3 C++ runtime means for published images.
 2. **Releases on GitHub.** On 2026-12-12 GitHub has no release and no tag for this repository, while `channels.json` on `main`
    links `0.1.0-rc.1` downloads (404). Publish a release or empty the catalog. The local `rc.1` tags will be listed by the next
    release's sync, which asks before deleting them.
-3. **Freeze a release candidate** (suggested by 20 December) and soak it untouched for two weeks or more: free and minimum heap,
+3. **Soak the frozen `rc.2`** (not started; the Hisense unit needs updating to it) untouched for two weeks or more: free and minimum heap,
    longest loop, reset reason at start and end; router off, power cuts, Home Assistant restarts now and then.
 4. **One real release through the pipeline**, then update a board from Home Assistant with what it published.
-5. **End-to-end fault testing** on that image, including a rescue upload from Safe Recovery.
+5. **End-to-end fault testing:** done on the local `rc.2` build (above). Run it once more on the published files in early
+   January, with the hotspot upload in Safe Recovery.
 6. **Onboarding as a stranger:** phone, setup hotspot, Wi-Fi, add in Home Assistant.
 7. **First tester (Mitsubishi):** say it has not run on a real unit; check connector and supply; record the indoor unit model,
    each control and its read-back, changes from the original remote, heap and reset reason after a few days; confirm the remote
