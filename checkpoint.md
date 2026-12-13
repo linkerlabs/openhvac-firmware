@@ -11,7 +11,20 @@ and [`checkpoint_safe.md`](checkpoint_safe.md).
   library versions pinned by commit, DIY path.
 - **Real-world use (owner):** runs on the owner's own Hisense unit and on soaking units in the house; flashing, OTA, Wi-Fi and
   security are exercised all the time. Not on a real Mitsubishi unit (accepted; the jig emulates one).
+- **Tested by hand (owner, reported 2026-12-13):** setup end to end (hotspot, Wi-Fi, add in Home Assistant), repeatedly;
+  wrong Wi-Fi password: the hotspot stayed on; Wi-Fi off and on again: the unit came back online.
+- **Soak so far (owner, reported 2026-12-13):** the Hisense unit on a real air conditioner for two weeks, updated only over
+  the air, UART working throughout. These were earlier images, not `0.1.0-rc.2`.
 - **No unit is in anyone else's hands.** Testers from January 2027, around the 15th.
+
+## Fault tests on `0.1.0-rc.2` (commit `141a89f`, bench board, 2026-12-13)
+
+- OTA bench, full run with R1-R6: 20 cases, valid; 19 pass, A2 fails (low: one 22-byte frame shown as 7+15 bytes at the trial commit).
+  Records: jig `records/ota_bench/2026-12-13T12-58-13Z_all_rc2/AUDIT.md`.
+- Hang tests: early, late and timer hang reach Safe Recovery with the library stopped. Power cycle and restart from HA re-arm it, and
+  recovery returns. Encrypted rescue upload from Safe Recovery accepted and committed.
+- Periodic hang (every 10 min): resets each time, never reaches recovery, as documented.
+- Not run: the hotspot upload in recovery (needs a phone). Board restored with `recover`: Mitsubishi `rc.2`, online and keyed.
 
 ## Before the testers
 
@@ -36,17 +49,24 @@ Strike what the owner has since done.
 
 - Upload through the setup hotspot on a keyed unit; a plain upload on an unkeyed unit; Safe Recovery on a keyed unit refusing plain.
 - Key reset from the hotspot page; a second and third hotspot session without a reboot; the old network coming back.
-- Fail-safe: the periodic-hang case (T8); a long soak of the image with the fix.
+- Fail-safe: a long soak of the image with the fix.
 - Setup state and reset scopes: only `factory_reset` scope `full` is recorded as run by the owner.
 - DIY: an OTA onto a DIY image, a generic ESP32 dev board with a real air conditioner.
 
 ## Open, known and accepted
+
+Seen once, log only: in the bench's scheduler-hang case on 2026-12-13, Home Assistant had not reconnected about 28 s after
+Wi-Fi came up on the baseline boot, and no event from that boot arrived before the next push. A second time means an
+investigation.
 
 | Item | State |
 | :--- | :--- |
 | Unannounced reset in the middle of an OTA (F1), self-reset after a slot swap (A4b) | each seen once, parked until a second time |
 | A hang rarer than every 5 minutes never reaches Safe Recovery | accepted; windowed count is a later option |
 | A future PCB revision borrows the last pin map (F-04) | fix before a new revision exists |
+| 49.7-day `millis()` wrap: `diag_server.cpp` compares `millis() > watchdog_deadline_ms_`, so a diagnostics session open within about 10 s of the wrap drops early or does not time out | read 2026-12-13 (`openhvac_core`, `captive_portal` only); fix in the next build: `(int32_t)(millis() - deadline) > 0` |
+| Same wrap: reported uptime and previous-boot last uptime restart at 0; a unit that never heard the AC can show the start-up grace state again | display only, accepted |
+| Safe Recovery thermostat should read "unknown" (`ab2a9c9`); on the bench HA shows `off`, not "unknown", and a command's mode or target appears on the card | confirmed twice on 2026-12-13; display only, nothing is sent to the AC |
 | Images are not signed by us and the device does not verify signatures | before selling, with an EU review (RED / CRA) |
 | Diagnostics port is readable on an unkeyed unit; the setup hotspot of a DIY unit is open | by design |
 | Home Assistant: `hvac_disabled`, climate unavailable in Safe Recovery, device naming | handoffs in `docs/notes/`; state not verified from here |
