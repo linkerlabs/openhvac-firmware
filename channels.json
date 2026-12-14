@@ -1,13 +1,35 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-14T07:52:56.339828+00:00",
+  "generated_at": "2026-12-14T08:07:18.482255+00:00",
   "brands": {
     "hisense": {
       "brand": "hisense",
       "brand_name": "Hisense Druidblack",
       "stable": null,
-      "prerelease": null,
-      "history": [],
+      "prerelease": {
+        "version": "0.1.0-rc.2",
+        "channel": "prerelease",
+        "tag": "hisense/v0.1.0-rc.2",
+        "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/hisense/v0.1.0-rc.2",
+        "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/hisense/v0.1.0-rc.2/openhvac-hisense-0.1.0-rc.2.ota.bin",
+        "sha256": "9218637f44e8cd6ad81f2d842520a5c5f3043c9c227e8d6a4210cc3a1e76e7d0",
+        "size_bytes": 1019120,
+        "published_at": "2026-12-14T08:07:18.200353+00:00",
+        "notes": "Initial Stable Version with External HVAC Lib + OpenHVAC Core"
+      },
+      "history": [
+        {
+          "version": "0.1.0-rc.2",
+          "channel": "prerelease",
+          "tag": "hisense/v0.1.0-rc.2",
+          "release_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/tag/hisense/v0.1.0-rc.2",
+          "ota_url": "https://github.com/LinkerLabs/openhvac-firmware/releases/download/hisense/v0.1.0-rc.2/openhvac-hisense-0.1.0-rc.2.ota.bin",
+          "sha256": "9218637f44e8cd6ad81f2d842520a5c5f3043c9c227e8d6a4210cc3a1e76e7d0",
+          "size_bytes": 1019120,
+          "published_at": "2026-12-14T08:07:18.200353+00:00",
+          "notes": "Initial Stable Version with External HVAC Lib + OpenHVAC Core"
+        }
+      ],
       "uart": {
         "baud": 9600,
         "parity": "none",
