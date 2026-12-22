@@ -144,6 +144,11 @@ class TestBrandConfigs(unittest.TestCase):
             with self.subTest(brand=brand):
                 self.assertNotIn(author.lower(), name.lower())
 
+    def test_hisense_memory_switch_stays_hidden(self):
+        """The driver's Memory switch replaces any mode chosen while the unit is off, so Home Assistant must not offer it."""
+        content = resolve_brand_file("hisense")[0].read_text(encoding="utf-8")
+        self.assertRegex(content, r'\n    memory_switch:\n      name: "Memory"\n      internal: true\n')
+
     def test_brand_driver_info_resolver(self):
         """Verify driver info extraction returns non-empty origin metadata."""
         for brand in self.EXPECTED_PRODUCTION_BRANDS + self.PROMOTABLE_BRANDS:

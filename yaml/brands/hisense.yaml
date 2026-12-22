@@ -58,6 +58,11 @@ climate:
     uart_id: hvac_uart
     update_interval: 2s
     enable_presets: true
+    # Hidden, and off at every boot: when on, it replaces any mode chosen while the unit is off with the last
+    # one, so choosing heat can start cooling.
+    memory_switch:
+      name: "Memory"
+      internal: true
     visual:
       min_temperature: 16 °C
       max_temperature: 30 °C
