@@ -4,7 +4,7 @@
   "brands": {
     "hisense": {
       "brand": "hisense",
-      "brand_name": "Hisense Druidblack",
+      "brand_name": "Hisense",
       "stable": null,
       "prerelease": {
         "version": "0.1.0-rc.2",

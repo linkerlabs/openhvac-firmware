@@ -17,7 +17,7 @@ substitutions:
   hvac_baud_rate: "9600"
   hvac_parity: "NONE"
   hvac_stop_bits: "1"
-  hvac_brand_name: "Hisense Druidblack"
+  hvac_brand_name: "Hisense"
   hvac_integration: "Druidblack/AC-Hisense"
   hvac_lib_version: "1.6"
   brand_version: "0.1.0-rc.2"

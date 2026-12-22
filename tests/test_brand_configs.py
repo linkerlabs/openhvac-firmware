@@ -135,6 +135,15 @@ class TestBrandConfigs(unittest.TestCase):
             self.assertNotRegex(text, r"bytes:\s*\d+", f"Brand '{brand}' hardcodes UART debug bytes")
             self.assertIn("bytes: ${hvac_debug_bytes}", text)
 
+    def test_brand_name_names_the_ac_not_the_driver_author(self):
+        """Users see hvac_brand_name; the library is credited by hvac_integration ("author/repository")."""
+        for brand in get_available_brands() + get_available_experimental_brands():
+            content = resolve_brand_file(brand)[0].read_text(encoding="utf-8")
+            name = re.search(r'hvac_brand_name:\s*"([^"]+)"', content).group(1)
+            author = re.search(r'hvac_integration:\s*"([^"/]+)', content).group(1)
+            with self.subTest(brand=brand):
+                self.assertNotIn(author.lower(), name.lower())
+
     def test_brand_driver_info_resolver(self):
         """Verify driver info extraction returns non-empty origin metadata."""
         for brand in self.EXPECTED_PRODUCTION_BRANDS + self.PROMOTABLE_BRANDS:

@@ -17,11 +17,13 @@ class DescriptorGuardError(RuntimeError):
 try:
     from .brands import (
         get_available_brands,
+        get_available_experimental_brands,
         get_brand_display_metadata,
     )
 except ImportError:
     from toolchain.brands import (
         get_available_brands,
+        get_available_experimental_brands,
         get_brand_display_metadata,
     )
 
@@ -200,8 +202,11 @@ def inspect_binary(filepath: Path) -> dict | None:
                 brand_name = b_name
                 break
     else:
+        # No descriptor: guess from strings. A name two integrations share ("Hisense") says nothing about which one it is.
+        names = [get_brand_display_metadata(b)["brand_name"]
+                 for b in get_available_brands() + get_available_experimental_brands()]
         for b_key, b_name in get_brand_profiles():
-            if b_name.encode() in data or f"openhvac-{b_key}".encode() in data:
+            if (names.count(b_name) == 1 and b_name.encode() in data) or f"openhvac-{b_key}".encode() in data:
                 brand_key = b_key
                 brand_name = b_name
                 break
