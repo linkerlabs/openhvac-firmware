@@ -41,10 +41,10 @@ Consequence: a keyed unit is updated by an encrypted push (Home Assistant, `ha-l
 
 ### 4.1 The password block
 
-The factory jig derives a WPA2 password from the chip MAC and a private secret and writes it behind the signed 96 bytes of
+The factory derives a WPA2 password from the chip MAC and a private secret and writes it behind the signed 96 bytes of
 `factory_data`, at offset 96. The firmware only reads it. Layout (36 bytes, little-endian): magic `OHAP`, `struct_version` 1,
 `password_len` 8 to 24, 24 bytes of NUL-padded printable ASCII, CRC32 (`zlib.crc32`) of the 32 bytes before it. The contract
-for the jig is `contract/factory_data.json`, key `ap_password`. Example block for the test password `TestPass2345`:
+for factory tooling is `contract/factory_data.json`, key `ap_password`. Example block for the test password `TestPass2345`:
 
 ```
 4f48415001000c005465737450617373323334350000000000000000000000001cc81cdf

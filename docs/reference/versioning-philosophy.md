@@ -29,7 +29,7 @@ A pre-release version has **lower precedence** than the associated normal versio
                        [MILESTONE: 0.1.0]
 ------------------------------------------------------------------->
   0.1.0-alpha.1   ->   0.1.0-alpha.2   ->   0.1.0-rc.1   ->   0.1.0 (Stable)
- (QA Jig Testing)     (Jig Bug Fix)        (Field Trial)     (Fleet Production)
+ (QA Bench Test)      (Bench Bug Fix)      (Field Trial)     (Fleet Production)
 ```
 
 ### B. The OTA Fleet Hazard of Violating Precedence
@@ -67,13 +67,13 @@ When evolving a firmware target, the developer operates across three distinct ve
 
 ### Dimension 1: Iteration Bump (`alpha.1` $\rightarrow$ `alpha.2`)
 - **Scope:** The feature set and intended target remain unchanged (`0.1.0`).
-- **Use Case:** A bug was discovered during factory jig testing or hardware bench validation. A fix was applied, and the jig must re-test the exact same feature scope.
+- **Use Case:** A bug was discovered during factory testing or hardware bench validation. A fix was applied, and the bench must re-test the exact same feature scope.
 - **CLI Bump Type:** the current stage (`alpha`, `beta`, `rc`), or `prerelease` for whichever stage is current
 
 ### Dimension 2: Stage Promotion (`alpha` $\rightarrow$ `beta` $\rightarrow$ `rc` $\rightarrow$ `finalize`)
 - **Scope:** Moving through QA maturity gates.
 - **Stages:**
-  1. `alpha`: Internal laboratory, test bench, hardware test jig validation.
+  1. `alpha`: Internal laboratory, test bench, hardware test fixture validation.
   2. `beta`: Field testing in real HVAC indoor units with beta testers.
   3. `rc` (Release Candidate): Staging environment; exact release candidate binary. Zero new features allowed, only critical regressions.
   4. `finalize` / `stable`: Pre-release suffix is stripped. The binary is promoted to official production release.
@@ -100,7 +100,7 @@ Under SemVer 2.0.0 §4:
 > *"Major version zero (`0.y.z`) is for initial development. Anything MAY change at any time. The public API SHOULD NOT be considered stable."*
 
 For OpenHVAC firmware:
-- `0.1.0`: The genesis production baseline (initial hardware jig support and first brand driver).
+- `0.1.0`: The genesis production baseline (initial hardware test support and first brand driver).
 - `0.1.x` (Patch Bumps): Incremental driver stabilization, timing tweaks, bug fixes for existing supported brands.
 - `0.x.0` (Minor Bumps): Introducing new HVAC brand integration profiles (e.g. adding Daikin or Carrier), architectural refactoring, or hardware board revisions.
 - `1.0.0`: The commercial general availability release with frozen UART protocol APIs and long-term OTA stability.

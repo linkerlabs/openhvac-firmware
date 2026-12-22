@@ -37,7 +37,7 @@ Rules that follow from the layout:
 | Store | Contents | Written by | Survives |
 | :--- | :--- | :--- | :--- |
 | **eFuse `BLK3`** (12 bytes) | `SiliconIdentity` (revision, hardware flags, build week, CRC-16) | Factory, once, off-device | Everything (OTP) |
-| **`factory_data` partition** (96 B in 4 KB) | `OpenHVACFactoryV1Block` identity and flags | The factory jig (signed), or `toolchain/factory_data.py` for self-built boards (unsigned), flashed at `0x3FF000` | Updates, resets, NVS erase |
+| **`factory_data` partition** (96 B in 4 KB) | `OpenHVACFactoryV1Block` identity and flags | LinkerLabs at the factory (signed), or `toolchain/factory_data.py` for self-built boards (unsigned), flashed at `0x3FF000` | Updates, resets, NVS erase |
 | **NVS `hvac_cfg` / `recipe`** (32 B blob) | Active HVAC protocol recipe | `BusMonitor::apply_recipe` (through `HvacRecipeStore::write`) on an explicit reconfigure only | Updates and brand switches (a recipe of another brand is erased at the commit); erased by `reset_hvac_config` and by `factory_reset` |
 | **NVS `ohv_setup` / `done`** (u8, `0xA5`) | Advisory setup state: key present = `configured`, absent or any other value = `virgin` | `SetupStateManager::complete()` once, on `complete_setup`; never from `loop()` | Updates, rollbacks, brand switches, `reset_hvac_config`; erased only by `factory_reset` (and by an NVS erase at the factory). **Its own namespace on purpose**: `hvac_cfg` is `nvs_erase_all`-ed |
 | **NVS `fw_history` / `last_sha`** (u64) | Stamp of the last firmware change delivered to Home Assistant | `FirmwareHistory` after `device_boot` was delivered | Updates, resets, `factory_reset` |
@@ -69,14 +69,13 @@ Layout (little endian, 96 bytes, padded with `0xFF` to the 4 KB sector):
 | 14 | 2 | `sku = "OH"` |
 | 16 | 4 | `hw_flags` (inverting shifter, RS-485, GPIO36 VIN sense, external antenna, opto isolation) |
 | 20 | 12 | reserved |
-| 32 | 64 | `signature` (written by the jig: Ed25519 over `"OHVC-DEV-ID-MAC" \|\| block[0:32] \|\| MAC`; 64 zero bytes when unsigned; never verified on the device) |
+| 32 | 64 | `signature` (written at the factory: Ed25519 over `"OHVC-DEV-ID-MAC" \|\| block[0:32] \|\| MAC`; 64 zero bytes when unsigned; never verified on the device) |
 
 Producing and flashing it:
 
 ```bash
-python build.py --factory-data rev1.0   # DIY boards, unsigned; the jig writes the signed block
-# Dev board over its USB socket. The OpenHVAC board has no USB: the jig writes it, through wires soldered to the test pads
-esptool.py write_flash 0x3ff000 diy/openhvac-diy-rev1.0.factory_data.bin
+python build.py --factory-data rev1.0   # DIY boards, unsigned; the signed block is written at the factory
+# Writing it to a self-built board: docs/guides/diy-guide.md, "Board identity"
 ```
 
 The revision comes from `data/hardware_variants.json` (or `--rev`), `MAJOR.MINOR`, validated fail-fast into two one-byte
@@ -101,7 +100,7 @@ touches no flash). `factory_reset` has two scopes: `setup` erases the flag and t
 power cut in the middle leaves a virgin unit that is still reachable. ESPHome's own `global_preferences->reset()` is NOT used: it calls
 `nvs_flash_erase()`, which would also wipe `fw_history` and `hvac_cfg` (and break the rule that the supervisor never calls it). A unit whose
 Wi-Fi is hard-coded in its YAML keeps it. A factory flash needs no extra erase: the merged `factory.bin` covers the NVS region as `0xFF`, so `write_flash 0x0` overwrites it and the unit
-is virgin (only the jig's `preserve_nvs` recovery option keeps it). Never `erase_flash`: it would wipe `factory_data`. Usage is visible in the `system` slice (`nvs_used`, `nvs_free`, `nvs_total`, `nvs_ns`, entries of 32 B).
+is virgin (only the factory recovery option `preserve_nvs` keeps it). Never `erase_flash`: it would wipe `factory_data`. Usage is visible in the `system` slice (`nvs_used`, `nvs_free`, `nvs_total`, `nvs_ns`, entries of 32 B).
 
 ---
 
@@ -115,8 +114,7 @@ is virgin (only the jig's `preserve_nvs` recovery option keeps it). Never `erase
 | `manifest.json` | n/a | Brand, version, embedded descriptor (offset, git commit, official flag, ELF SHA), memory analysis, partition list |
 | `memory_map.txt`, `SHA256SUMS.txt` | n/a | Size report and checksums |
 
-`openhvac-production/docs/manufacturing.md` describes the factory flow; releases are in
-`openhvac-production/docs/releasing.md`.
+The factory and release flows are internal to LinkerLabs.
 
 ---
 

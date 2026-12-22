@@ -13,7 +13,7 @@
 | 4 | [Updates and rollback](04-updates-and-rollback.md) | How is a new image installed, proven and reverted? |
 | 5 | [Security and the setup hotspot](05-security-and-setup.md) | Keys, encrypted channels, identity, and how a unit is rescued without a router |
 | 6 | [The Home Assistant contract](06-home-assistant-contract.md) | What does the board tell Home Assistant, and how is it named? |
-| 7 | [Hardware and factory](07-hardware-and-factory.md) | Pins, power, identity, and where the private factory docs are |
+| 7 | [Hardware and factory](07-hardware-and-factory.md) | Pins, power, identity |
 | 8 | [Brands, recipes and libraries](08-brands-and-recipes.md) | How a brand is added and how libraries are wrapped |
 | 9 | [Build, test and bench](09-build-test-and-bench.md) | How to build, test and prove behaviour on a real board |
 | 10 | [Quality and open items](10-quality-and-open-items.md) | What is wrong, decided but not built, or waiting on others |
@@ -23,12 +23,10 @@
 | Folder | Holds | Rule |
 | :--- | :--- | :--- |
 | `docs/` (this level) | The book: chapters `01` to `10` and this map | the current truth, one story |
-| [`guides/`](guides/) | How to do things: [development](guides/development.md), [toolchain](guides/toolchain.md), [adding a brand](guides/adding-brands.md), [flashing](guides/flashing.md), [DIY unit](guides/diy-guide.md), [troubleshooting](guides/troubleshooting.md), and [`bench/`](guides/bench/) (runbook and the jig tools) | task-oriented, steps you follow |
+| [`guides/`](guides/) | How to do things: [development](guides/development.md), [toolchain](guides/toolchain.md), [adding a brand](guides/adding-brands.md), [flashing](guides/flashing.md), [DIY unit](guides/diy-guide.md), [troubleshooting](guides/troubleshooting.md) | task-oriented, steps you follow |
 | [`reference/`](reference/) | Facts to look up: [firmware overview and ports](reference/firmware.md), [hardware](reference/hardware.md), [console output](reference/console_reference.md), [resource budget](reference/resource_budget.md), [versioning](reference/versioning-philosophy.md), upstream issue drafts | dated numbers, re-measure rather than edit |
 | [`indepth/`](indepth/) | One specification per domain | the reference the chapters link to; describes the code as it is |
-| [`notes/`](notes/) | Hand-offs, plans, spikes, the checkpoint history | how a decision was reached, never the current truth |
 | [`checkpoints/`](checkpoints/README.md) | Dated snapshots of design discussions and work stages | open items and proposals, never the current truth |
-| `images/` | Pictures used by the guides | |
 | `mockups/`, `small_logo.svg` | Portal preview and logo that `update_svg` uses | do not move without changing the tool |
 
 Outside `docs/`: [`../checkpoint.md`](../checkpoint.md) (where the project stands and what is left) and
@@ -43,7 +41,7 @@ Outside `docs/`: [`../checkpoint.md`](../checkpoint.md) (where the project stand
 | **Adding an HVAC brand** | [`guides/adding-brands.md`](guides/adding-brands.md) → [`indepth/uart_sandbox.md`](indepth/uart_sandbox.md) → [`indepth/hvac_bus_monitor_and_recipes.md`](indepth/hvac_bus_monitor_and_recipes.md) → [compatibility matrix](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md) |
 | **Integrating Home Assistant** | [`indepth/ha_interface_reference.md`](indepth/ha_interface_reference.md) → [`indepth/events_and_status_led.md`](indepth/events_and_status_led.md) → [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) |
 | **Debugging a device** | [`indepth/telemetry_and_diagnostics.md`](indepth/telemetry_and_diagnostics.md) (TCP 8888 stream) → [`indepth/system_lifecycle_and_ota.md`](indepth/system_lifecycle_and_ota.md) (boots, rollbacks) → [`indepth/power_monitoring.md`](indepth/power_monitoring.md) |
-| **Manufacturing / releasing** | `README.md` → `openhvac-production/docs/manufacturing.md` (private repository) → [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md) → [`reference/versioning-philosophy.md`](reference/versioning-philosophy.md) |
+| **Flash layout and versions** | [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md) → [`reference/versioning-philosophy.md`](reference/versioning-philosophy.md) |
 | **Building a DIY unit** | [`guides/diy-guide.md`](guides/diy-guide.md) → [`reference/hardware.md`](reference/hardware.md) |
 | **Auditing quality** | [`indepth/architecture_audit_status.md`](indepth/architecture_audit_status.md) → [`indepth/unit_testing_guide.md`](indepth/unit_testing_guide.md) |
 
@@ -69,7 +67,7 @@ Outside `docs/`: [`../checkpoint.md`](../checkpoint.md) (where the project stand
 | [`indepth/architecture_overview.md`](indepth/architecture_overview.md) | Mediator design, boot and loop order, domain map, invariants |
 | [`indepth/ha_interface_reference.md`](indepth/ha_interface_reference.md) | Services, telemetry fields, events, entities, YAML options |
 | [`indepth/storage_and_partitions.md`](indepth/storage_and_partitions.md) | Flash map, eFuse, NVS, RTC, factory block, what survives what |
-| [`indepth/device_authenticity_v2.md`](indepth/device_authenticity_v2.md) | MAC-bound factory signature, shared with the jig and Home Assistant |
+| [`indepth/device_authenticity_v2.md`](indepth/device_authenticity_v2.md) | MAC-bound factory signature, shared with factory tooling and Home Assistant |
 | [`indepth/diag_encryption_spec.md`](indepth/diag_encryption_spec.md) | Encryption of the diagnostic stream on TCP 8888 |
 | [`indepth/ota_bench_cases.md`](indepth/ota_bench_cases.md) | OTA bench cases and what each must produce |
 | [`indepth/unit_testing_guide.md`](indepth/unit_testing_guide.md) | How testing works and how to add a test |
@@ -83,15 +81,10 @@ Outside `docs/`: [`../checkpoint.md`](../checkpoint.md) (where the project stand
 | [`guides/development.md`](guides/development.md), [`guides/toolchain.md`](guides/toolchain.md) | Repository layout, `build.py`, contributor rules |
 | [`guides/adding-brands.md`](guides/adding-brands.md), [compatibility matrix](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md) | A new brand; which units and wiring are supported |
 | [`guides/diy-guide.md`](guides/diy-guide.md), [`guides/flashing.md`](guides/flashing.md), [`guides/troubleshooting.md`](guides/troubleshooting.md) | Build, flash and debug a unit |
-| [`guides/bench/fault_bench_runbook.md`](guides/bench/fault_bench_runbook.md) | Prove the fail-safe on the bench board |
 | [`reference/console_reference.md`](reference/console_reference.md), [`reference/resource_budget.md`](reference/resource_budget.md), [`reference/versioning-philosophy.md`](reference/versioning-philosophy.md) | Console output, memory numbers, version rules |
+| [`reference/known_limitations.md`](reference/known_limitations.md) | What the firmware does not do or does only partly, with cause and workaround |
 | [`reference/upstream_cn105_uart0_collision.md`](reference/upstream_cn105_uart0_collision.md) | Background of the UART sandbox |
 | [`mockups/captive_portal_preview.html`](mockups/captive_portal_preview.html) | Preview of the portal page |
-| `openhvac-production/docs/releasing.md`, `openhvac-production/docs/manufacturing.md` | Release and factory flow (private repository) |
-| [`notes`](notes) | Hand-offs, plans and spikes ([climate unavailable](notes/climate_unavailable_handoff.md), [device naming](notes/device_naming_handoff.md), [diag encryption](notes/diag_encryption_handoff.md), [HA event requests](notes/ha_integration_event_requests.md), [encryption spike](notes/encryption_spike_spec.md), [bench WP-ID-1b](notes/handoff_bench_wp_id1b.md)): how a decision was reached, not the current truth |
-| [`notes/handoff_no_port_labels.md`](notes/handoff_no_port_labels.md) | Ports belong to the compatibility matrix, not the catalog: what HA and the jig still have to change |
-| [`notes/handoff_release_notes.md`](notes/handoff_release_notes.md) | The release notes users see: one file per brand and version in `data/release_notes/` |
-| [`notes/handoff_hw_flags_conflict.md`](notes/handoff_hw_flags_conflict.md) | The `hw_flags_conflict` telemetry key: what Home Assistant still has to change |
 
 ## Find it fast
 
@@ -108,12 +101,13 @@ Outside `docs/`: [`../checkpoint.md`](../checkpoint.md) (where the project stand
 | Thresholds (30 s probation, 250 mV sag, 5 s silence, ...) | The §2/§3 tables of the relevant spec; OTA constants in `openhvac_config.h` |
 | How to run and write tests | [`indepth/unit_testing_guide.md`](indepth/unit_testing_guide.md) |
 | What is known to be wrong or unfinished | [chapter 10](10-quality-and-open-items.md), [`indepth/architecture_audit_status.md`](indepth/architecture_audit_status.md) |
+| What the firmware cannot do (limits of the hardware, ESPHome, ESP-IDF) | [`reference/known_limitations.md`](reference/known_limitations.md) |
 | Rules for contributors | [`guides/development.md`](guides/development.md) |
 
 ## Keeping the docs honest
 
 1. A change that moves behaviour updates its spec in the same commit. Claims name the function, constant or file they come from.
-2. No plans in the spec set. A plan lives in `notes/` or `checkpoints/`; when it is built, the spec describes the result.
+2. No plans in the spec set. A plan lives in `checkpoints/`; when it is built, the spec describes the result.
 3. An open problem is one line in the findings register or in chapter 10, and is removed when fixed.
 4. History belongs to git, not to the specs.
 5. Run `python scripts/check_docs.py` (links, paths, stale names, orphans).

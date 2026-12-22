@@ -1,7 +1,6 @@
 # OTA Bench Cases: expected behaviour per case
 
-What should happen on a board for each OTA case. The recorder that runs them is in the jig repository
-(`openhvac-factory-jig/doc/18_OTA_BENCH_RECORDER_HANDOFF.md`) and copies the case sections below verbatim into each bundle.
+What should happen on a board for each OTA case. The test bench recorder that runs them is internal to LinkerLabs and copies the case sections below verbatim into each bundle.
 Token format: [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) section 3.5. Events: `contract/ha_contract.json`
 and [`events_and_status_led.md`](events_and_status_led.md).
 
@@ -35,7 +34,7 @@ a second line follows only when the inspection is overwritten (for example `inva
 - A case section runs from its heading to the next `###` or `##` heading.
 - Inside a section, in this order: `Scenario:`, `Preconditions:`, `Expect:` (numbered list, each item checkable and naming its
   evidence), and `Not a failure:` where relevant.
-- Scenario names are the jig scenario functions; `-` means manual or deferred.
+- Scenario names are the bench scenario functions; `-` means manual or deferred.
 - R cases additionally carry `End token:` and `Max duration:` right after `Preconditions:` (what the bench waits for, and for how
   long after the fault image starts its first boot). They match `end_token` / `max_duration_s` in `ROGUE_FAULT_PROFILES`
   (`toolchain/config.py`) and in the suite manifest.
@@ -174,7 +173,7 @@ Expect:
 2. HA event `recipe_changed` with `source=brand_switch` (`recipe` empty, `recipe_src=compiled`, `persisted=true`), once, at the commit (about 30 s).
 3. `[OPENHVAC:COMMIT]` at about 30 s; snapshot `history.recipe_cleared` true afterwards; the saved recipe is gone (the next boot of B still
    reads `bus.recipe_src` = `compiled`).
-Not a failure: the recipe is inverted TX on a line the jig mock does not invert, so A's own HVAC link is down while it is active.
+Not a failure: the recipe is inverted TX on a line the bench mock does not invert, so A's own HVAC link is down while it is active.
 
 ### C9: Same-brand OTA with a saved recipe
 

@@ -15,7 +15,7 @@ image, a socket whose send window is full). So behavior is split into:
 - a **thin imperative shell** that calls ESP-IDF and does I/O (`esp_ota_*`, sockets, GPIO).
 
 Tests drive the core on the development machine in well under a second. Hardware is reserved for what only hardware
-can show (timing, RF, real flash), using the bench procedures in the `openhvac-production` repository (`docs/`).
+can show (timing, RF, real flash), using LinkerLabs' bench procedures ([How we test](https://github.com/LinkerLabs/openhvac/blob/main/docs/testing.md)).
 
 ### Rules of thumb
 
@@ -119,7 +119,7 @@ shows, re-run the C++ step directly to see the assertion text.
 | Stateful modules with injected I/O | `DiagOrchestrator`, `EventDispatcher`, `BusMonitor` FSM | host C++ tests with mocks |
 | Toolchain and release logic | composer, versioning, manifests, factory data bytes | Python unit tests |
 | Compile and link correctness | ESP-IDF build, `--wrap` symbols, `static_assert`s, macro collisions | `python build.py --brand mitsubishi` (Docker build) |
-| Physical behavior | RF dip, UART levels, real OTA rollback timing | bench: `openhvac-production/docs/rogue_firmware_and_ota_rollback_testing.md` |
+| Physical behavior | RF dip, UART levels, real OTA rollback timing | bench: [How we test](https://github.com/LinkerLabs/openhvac/blob/main/docs/testing.md) |
 
 The ESP build matters even for host-tested code: it caught a macro collision (`HEX`) that no host test could, so run it
 before reporting a change as done.

@@ -1,7 +1,7 @@
 # Checkpoint: OpenHVAC firmware (2026-12-13)
 
 The one list of where things stand and what is left. Current behaviour is described in [`docs/`](docs/README.md); how it was
-decided and proven is in git history (`git log -p -- checkpoint.md`), [`docs/notes/checkpoint_history.md`](docs/notes/checkpoint_history.md)
+decided and proven is in git history (`git log -p -- checkpoint.md`), `openhvac-production/docs/firmware-notes/checkpoint_history.md`
 and [`checkpoint_safe.md`](checkpoint_safe.md).
 
 ## Where it stands
@@ -71,7 +71,7 @@ investigation.
 | Safe Recovery thermostat should read "unknown" (`ab2a9c9`); on the bench HA shows `off`, not "unknown", and a command's mode or target appears on the card | confirmed twice on 2026-12-13; display only, nothing is sent to the AC |
 | Images are not signed by us and the device does not verify signatures | before selling, with an EU review (RED / CRA) |
 | Diagnostics port is readable on an unkeyed unit; the setup hotspot of a DIY unit is open | by design |
-| Home Assistant: `hvac_disabled`, climate unavailable in Safe Recovery, device naming | handoffs in `docs/notes/`; state not verified from here |
+| Home Assistant: `hvac_disabled`, climate unavailable in Safe Recovery, device naming | handoffs in `openhvac-production/docs/firmware-notes/`; state not verified from here |
 
 ## Later
 

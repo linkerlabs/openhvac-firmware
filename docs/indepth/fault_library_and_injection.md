@@ -1,7 +1,7 @@
 # Module Specification: Fault library and fault injection (test-only)
 
 > `components/openhvac_fault_climate/`, `yaml/fault/hvac_fault.yaml`, `modules/diagnostics/fault_injector.*`.
-> Tests: `test_fault_schedule`. Bench method: [`../guides/bench/fault_bench_runbook.md`](../guides/bench/fault_bench_runbook.md); results: [`../../checkpoint_safe.md`](../../checkpoint_safe.md).
+> Tests: `test_fault_schedule`. Bench method: [How we test](https://github.com/LinkerLabs/openhvac/blob/main/docs/testing.md); results: [`../../checkpoint_safe.md`](../../checkpoint_safe.md).
 > **Neither is part of a released image.**
 
 ## 1. Two separate tools
@@ -11,7 +11,7 @@
 | **Fault climate** (`openhvac_fault_climate`) | "What does the platform do when the HVAC library hangs?" It replaces the real library with a slim climate that hangs on a schedule | a build from `yaml/fault/hvac_fault.yaml` (production: `HVAC_FAULT_PROFILES`) |
 | **Fault injector** (`FaultInjector`) | "What does the OTA path do with a broken image?" Boot panic, task-watchdog freeze, DRAM starvation, scheduler peg, Wi-Fi blackout, repeated crash after commit | compile flag `OPENHVAC_FAULT_INJECTION`; compiled away otherwise |
 
-The injector's six profiles are used by the rogue-image matrix of the OTA bench ([`ota_bench_cases.md`](ota_bench_cases.md), `openhvac-production/docs/rogue_firmware_and_ota_rollback_testing.md`).
+The injector's six profiles are used by the rogue-image matrix of the OTA bench ([`ota_bench_cases.md`](ota_bench_cases.md)).
 
 ## 2. The fault climate
 
@@ -30,5 +30,5 @@ The climate takes the device name (`name: None`) like the real brands, so entity
 ## 3. Rules
 
 1. Never release a fault image; the production profile list keeps them out of the channels.
-2. Run them through the jig (serial flash for the early ones), never on a unit that controls a real air conditioner.
+2. Run them on the test bench (serial flash for the early ones), never on a unit that controls a real air conditioner.
 3. Keep the library slim: it exists to use no flash quota and reproduce one behaviour each.

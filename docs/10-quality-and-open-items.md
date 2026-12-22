@@ -17,13 +17,14 @@
 
 | Item | State |
 | :--- | :--- |
-| RS-485 as a board variant | the flag is stored, nothing acts on it |
-| eFuse identity burned by the jig | firmware reads layout 2; no board has been burned (jig repository) |
+| RS-485 board (Rev 1.1, SP3485, direction on `IO15`) | designed, not built; the firmware does not drive the pin, the flag is stored only |
+| UART Rev 1.1 board | designed, not built; the firmware profile does not match the design yet ([hardware](reference/hardware.md)) |
+| eFuse identity burned at the factory | firmware reads layout 2; no board has been burned |
 | Stack-frame check and a release gate on the rollback bench | see [`indepth/build_guards.md`](indepth/build_guards.md) |
 
 ## Hand-offs to the Home Assistant side
 
-`hvac_disabled` on `safe_recovery_entered`, the unavailable climate in Safe Recovery ([`notes/climate_unavailable_handoff.md`](notes/climate_unavailable_handoff.md)) and the device naming ([`notes/device_naming_handoff.md`](notes/device_naming_handoff.md)).
+`hvac_disabled` on `safe_recovery_entered` and the unavailable climate in Safe Recovery (the board already reports both; what Home Assistant shows is not verified from here), and the brand-free device naming.
 
 ## Not yet verified on hardware
 
@@ -32,9 +33,9 @@ The new `OpenHVAC <MAC6> Setup` name actually broadcasting; the periodic-hang ca
 Never recorded as run on a board: setup state and `factory_reset` scope `setup`, the reset refusals, and the transient heap of
 `device_boot`. The full list before the testers is in [`../checkpoint.md`](../checkpoint.md).
 
-## Working material
+## Known limitations
 
-The `docs/notes/` folder holds hand-offs, plans and spikes: they record how a decision was reached and are not the current truth.
+What the firmware cannot do, with cause and workaround (for example a unit staying on a far access point): [`reference/known_limitations.md`](reference/known_limitations.md).
 
 ---
 

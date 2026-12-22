@@ -6,7 +6,7 @@ This document details the physical hardware design, pin assignments, electrical 
 
 ## Hardware Revision 1.0
 
-The standard production hardware profile is based on the **ESP32-WROOM-32UE** module.
+UART Rev 1.0 is built and is the only revision supported today. It is based on the **ESP32-WROOM-32UE** module. Schematic: [Rev 1.0](https://github.com/LinkerLabs/openhvac/blob/main/hardware/uart/rev1.0/OpenHVAC.pdf).
 
 ```text
                +--------------------------------------+
@@ -21,8 +21,8 @@ The standard production hardware profile is based on the **ESP32-WROOM-32UE** mo
 [HVAC Comm Bus]           [Power & Monitoring]         [Diag & Service]
 - GPIO16 (RX2)            - GPIO33 (Buck Rail ADC)     - GPIO1 (TX0)
 - GPIO17 (TX2)            - Step-down 3.3V Buck        - GPIO3 (RX0)
-- Bidirectional Level       Regulator (2x 100k         - 115200 Baud Console
-  Shifting (3.3V <-> 5V)    divider + 0.1µF cap)       - Factory Jig Header
+- Non-inverting level       Regulator (2x 100k         - 115200 Baud Console
+  shifting (3.3V <-> 5V)    divider + 0.1µF cap)       - Programming pads
                                                        - GPIO2 (Status LED)
 ```
 
@@ -40,12 +40,12 @@ The standard production hardware profile is based on the **ESP32-WROOM-32UE** mo
 
 | Signal Name | ESP32 Pin | Function | Electrical Characteristics & Notes |
 | :--- | :--- | :--- | :--- |
-| **HVAC_RX** | `GPIO16` (U2RXD) | HVAC Serial Receive | Connected to HVAC TX line via bidirectional level shifter. Normal-biased. |
-| **HVAC_TX** | `GPIO17` (U2TXD) | HVAC Serial Transmit | Connected to HVAC RX line via bidirectional level shifter. Normal-biased. |
-| **BUCK_ADC**| `GPIO33` (ADC1_CH5) | 3.3V Rail Voltage Monitor | Sensed through a 2× 100kΩ divider with a 0.1µF ceramic filter capacitor (`multiplier: 2.0`). |
+| **HVAC_RX** | `GPIO16` (U2RXD) | HVAC Serial Receive | Connected to the HVAC TX line through a series resistor and a BAV99 clamp. Not inverted. |
+| **HVAC_TX** | `GPIO17` (U2TXD) | HVAC Serial Transmit | Connected to the HVAC RX line through two 2N7002 stages with a 3.3 V pull-up (not driven to 5 V). Not inverted. |
+| **BUCK_ADC**| `GPIO33` (ADC1_CH5) | 3.3V Rail Voltage Monitor | Sensed through a 2× 100kΩ divider with a 0.1µF ceramic filter capacitor (`multiplier: 2.0`). The schematic still shows R17 = 150 kΩ: fit 100 kΩ, the code is correct. |
 | **STATUS_LED**| `GPIO2` | Activity Indicator | Onboard LED. Active HIGH. Note: Strapping pin; kept floating/unloaded during power-on boot. |
 | **DIAG_TX** | `GPIO1` (TX0) | Debug Console Transmit | 115200 baud serial log output and factory flash programming. |
-| **DIAG_RX** | `GPIO3` (RX0) | Debug Console Receive | Programming interface and factory jig handshake. |
+| **DIAG_RX** | `GPIO3` (RX0) | Debug Console Receive | Programming interface and factory tooling. |
 
 ---
 
@@ -53,20 +53,38 @@ The standard production hardware profile is based on the **ESP32-WROOM-32UE** mo
 
 ### 1. HVAC Level Shifter Interface
 Different HVAC manufacturers use varying logic levels on their expansion headers (e.g., 5V TTL on Mitsubishi CN105, Daikin S21, and Panasonic CN-CNT).
-* OpenHVAC hardware integrates dedicated hardware level shifting to safely isolate the 3.3V ESP32 I/O lines from 5V bus spikes and floating voltages.
+* Rev 1.0 has separate discrete RX and TX circuits, both non-inverting. TX is two 2N7002 stages with a 3.3 V pull-up (the line is not driven to 5 V). RX is a series resistor with a BAV99 clamp.
 * The lines are normal-biased with pull-up resistors to prevent spurious serial frames during MCU reset.
+* For a DIY dev board, a bidirectional BSS138 module is a fine choice ([DIY guide](../guides/diy-guide.md)).
 
 ### 2. Analog Power Monitoring
 Power telemetry is driven by the resolved hardware profile (`components/openhvac_core/modules/hardware/board_variants.h`), not by YAML pins:
 * **Rev 1.0 (output rail sense):** the 3.3 V buck output is sensed on `GPIO33` through a 2x 100 kOhm divider (`divider_ratio = 2.0`) with a 0.1 uF filter capacitor. Acceptance window 3.0 V to 3.6 V.
-* **Rev 1.1+ (input bus sense):** the raw HVAC input line is sensed on `GPIO36` through a 100 kOhm / 6.8 kOhm divider (`divider_ratio = 15.70588`). Acceptance window 4.2 V to 24.0 V, which keeps the buck converter above its dropout floor on both 5 V Daikin and 12 V Mitsubishi systems.
+* **Rev 1.1 profile (input bus sense, see [the note below](#other-revisions-designed-not-built)):** the raw HVAC input line is sensed on `GPIO36` through a 100 kOhm / 6.8 kOhm divider (`divider_ratio = 15.70588`). Acceptance window 4.2 V to 24.0 V, which keeps the buck converter above its dropout floor on both 5 V Daikin and 12 V Mitsubishi systems.
 * **Reading:** the ADC value is read in millivolts with the ESP32 factory calibration curve applied by the HAL, multiplied by the profile's divider ratio, smoothed, and classified. See [`../indepth/power_monitoring.md`](../indepth/power_monitoring.md).
 * **Home Assistant:** the `Power Supply Voltage` sensor, and the `power` / `live` telemetry slices (`power_status`: `nominal`, `rf_sag_warning`, `brownout_risk`), plus `power_fault_triggered` / `power_fault_cleared` events.
 
 ### 3. Factory & Diagnostic Interface
-**There is no USB port.** `TX0` (`GPIO1`), `RX0` (`GPIO3`), `3V3`, `GND`, `EN` and `GPIO0` are test pads on the back of the board:
-* The factory jig contacts them with pogo pins. Anyone else has to solder wires to them ([Flashing](../guides/flashing.md)).
-* Outputs the bootloader banner, memory diagnostics, and live protocol packets at 115,200 baud.
+**There is no USB port.** `TX0` (`GPIO1`), `RX0` (`GPIO3`), `3V3`, `GND`, `EN` and `GPIO0` are programming pads:
+
+| Revision | Pads |
+| :--- | :--- |
+| Rev 1.0 | a row of six: `IO0`, `3V3`, `GND`, `RX0`, `TX0`, `EN` |
+| Rev 1.1 (not built) | a 2x3 block; `GPIO0` is marked `BOOT` |
+
+* At the factory they are contacted with pogo pins. By hand you solder wires to them: [test pads and cable flashing](https://github.com/LinkerLabs/openhvac/blob/main/docs/flashing.md#test-pads).
+* The console outputs the bootloader banner, memory diagnostics, and live protocol packets at 115,200 baud.
+
+---
+
+## Other revisions (designed, not built)
+
+| Board | State |
+| :--- | :--- |
+| UART Rev 1.1 | Designed, not built. The design uses `IO32` for input sense, `IO34` for rail sense, `IO13` for the LED, and both serial lines are inverted |
+| RS485 Rev 1.1 | Designed, not built. SP3485 transceiver with the direction pin on `IO15`; the firmware does not drive it |
+
+The firmware table has a Rev 1.1 profile (sense on `GPIO36`, LED on `GPIO2`), but it **does not match the UART Rev 1.1 design yet**.
 
 ---
 

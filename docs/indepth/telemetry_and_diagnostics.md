@@ -254,8 +254,8 @@ if the gate is open, to the diagnostic client.
 ### 3.5 Lifecycle Tokens (`[OPENHVAC:*]` machine lines)
 
 Besides the prose log, the firmware writes one-line, machine-readable markers in the style of `[OPENHVAC:BOOT]`,
-`[OPENHVAC:WIFI_ONLINE]` and `[OPENHVAC:HVAC_ONLINE]`. They are the stable interface for tools (the OTA bench recorder
-in the jig repo, `openhvac-production: openhvac_production/*`, a human with `grep`): prose may be reworded, these lines may not. Formatter:
+`[OPENHVAC:WIFI_ONLINE]` and `[OPENHVAC:HVAC_ONLINE]`. They are the stable interface for tools (the test bench recorder,
+release tooling, a human with `grep`): prose may be reworded, these lines may not. Formatter:
 `modules/telemetry/lifecycle_tokens.h` (header-only, pure, host-tested in `tests/cpp/test_lifecycle_tokens.cpp`); emitted by
 `OpenHVACCore::emit_token()` to the UART0 console and, when a client is connected, to the live TCP diagnostic stream (the TCP
 boot capture seals at about 8 KB, before the 30 s commit, so the commit token is the only way to see it over TCP).
@@ -372,7 +372,7 @@ line landing in the middle of a logger line. The path is now:
   reason) is printed only when there is no link. The health box Wi-Fi line excludes the `-127` not-connected samples from
   Min / Max / Avg and reads `n/a (not connected in this window)` when a window has no connected sample. The boot banner
   prints `pending` for the values measured after its first print (Initial RSSI and association time, Post-RF and Dip, HVAC
-  response time); the same banner printed later (diag connect) shows the real numbers, and the jig tokens are unchanged.
+  response time); the same banner printed later (diag connect) shows the real numbers, and the bench tokens are unchanged.
   The `Other Slot` line ends with `(headers only)` (see `system_lifecycle_and_ota.md` 3.3).
 - **Sniffer frames stay whole.** The HVAC bytes reach the core through ESPHome's uart `debug:` hook (`after: timeout 50ms`),
   which flushes its buffer when 50 ms of main-loop time pass without a new byte. When the loop stalls between two pieces

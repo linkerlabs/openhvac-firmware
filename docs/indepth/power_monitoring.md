@@ -215,7 +215,7 @@ level) and the verdict thresholds in `openhvac_config.h` (`thresholds::RF_SAG_WA
   [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md) §6.
 - **Sag latch has no decay or reset service.** One early Wi-Fi dip keeps `rf_sag_warning` set until reboot. A
   timed or explicit reset would make it a live indicator.
-- **Rev 1.1 behavior is untested on hardware.** The table entry (VIN sense on `GPIO36`, 4.2 V to 24 V window) is covered
-  by host tests only.
+- **The Rev 1.1 board is not built.** The table entry (VIN sense on `GPIO36`, 4.2 V to 24 V window) is covered by host tests
+  only and does not match the design yet ([hardware](../reference/hardware.md#other-revisions-designed-not-built)).
 - **Float math on the loop path.** Acceptable at current cadence; if the loop tick is ever sped up, move the filter to
   fixed-point.

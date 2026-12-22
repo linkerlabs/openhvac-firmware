@@ -87,7 +87,7 @@ flowchart TD
 
 ### 3.1 The Incident That Created It
 
-During bring-up on the RP2040 production jig, the target intermittently boot-looped:
+During bring-up on the production test fixture, the target intermittently boot-looped:
 
 1. The CN105 driver missed its handshake and called `force_low_level_uart_reinit()`.
 2. The upstream `climate.py` derives the UART port from the **YAML list index** of the `uart:` block. With a single
@@ -98,15 +98,14 @@ During bring-up on the RP2040 production jig, the target intermittently boot-loo
    1024 B budget and is the reason slices are now split and each is bounded (see
    [`telemetry_and_diagnostics.md`](telemetry_and_diagnostics.md) §3.3).
 
-### 3.2 Pull-Up Edge Case on the Jig
+### 3.2 Pull-Up Edge Case on the Test Fixture
 
-Separately, the jig's mock RX line (`RP2040 GPIO9`) rested at 0 V instead of the UART idle level (mark, high). A
+Separately, the fixture's mock RX line rested at 0 V instead of the UART idle level (mark, high). A
 permanently low line reads as an endless start bit and yields framing errors on most bytes.
 
 - **Do not add software pull-ups to `yaml/board/esp32_4mb.yaml`.** The Rev 1.0 PCB already has hardware pull-ups on
   `GPIO16` and `GPIO17` at the level shifter.
-- The fix belongs on the fixture: enable the RP2040 internal pull-up on the jig RX pin
-  (`gpio_pull_up(JIG_PIN_MOCK_UART_RX)` in the jig's `bsp_mock_uart.c`, in the `openhvac-factory-jig` repository).
+- The fix belongs on the fixture: enable the internal pull-up on the fixture's RX pin.
 
 ### 3.3 Inversion Preservation
 

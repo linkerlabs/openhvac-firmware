@@ -215,7 +215,7 @@ First match wins:
 
 | Priority | Condition | Mode | Pattern (per period) |
 | :---: | :--- | :--- | :--- |
-| override | factory jig / diagnostics set it | any | as set |
+| override | factory tooling / diagnostics set it | any | as set |
 | 0 | Wi-Fi not connected | `OFF` | Pin released to ESPHome `status_led` |
 | 1 | hardware fault (power fault or profile mismatch) | `HARDWARE_FAULT` | 100 ms on, 900 ms off (1 s) |
 | 2 | bus fault | `BUS_FAULT` | triple 50 ms blip (1 s) |
@@ -316,7 +316,7 @@ void EventDispatcher::set_power_fault_cooldown(uint32_t ms);   // default timeou
 void EventDispatcher::set_bus_status_cooldown(uint32_t ms);    // default timeouts::BUS_STATUS_DEBOUNCE_MS = 1000
 
 // Status LED
-void StatusLedManager::set_mode_override(StatusLedMode mode);  // factory jig
+void StatusLedManager::set_mode_override(StatusLedMode mode);  // factory tooling
 void StatusLedManager::clear_mode_override();
 ```
 
@@ -340,7 +340,7 @@ trigger:
 - **Debounce asymmetry.** Each recurring topic keeps a single `emitted_state_`; if power and bus both flap, they are
   independent (intended), but there is no global rate limit on total events per second.
 - **LED silent without Wi-Fi.** A bench technician without Wi-Fi sees no hardware-fault pattern. If that matters for
-  the factory flow, use `set_mode_override` from the jig path (already supported) or add a boot-time exemption.
+  the factory flow, use `set_mode_override` from the factory path (already supported) or add a boot-time exemption.
 - **Boot alerts depend on an action-subscribed client.** Latched events are held until a client with a service-call
   subscription exists (see 3.1). A client that never subscribes (for example a bare ESPHome dashboard log connection) does not
   consume them. Latches are RAM only: a reboot before delivery loses all of them except the `ota_rollback` RTC alert, and every

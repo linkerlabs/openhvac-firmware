@@ -1,11 +1,11 @@
 # Device Authenticity (MAC-bound factory signature)
 
-> Canonical definition shared by three repositories: the jig signs, the firmware streams and never verifies, Home Assistant
+> Canonical definition shared across repositories: factory tooling signs, the firmware streams and never verifies, Home Assistant
 > verifies. An unsigned or unverified board keeps working.
 
 ## 1. Goal
 
-Prove that a board came from the LinkerLabs shop. The jig signs the device identity together with the device's MAC with the
+Prove that a board came from the LinkerLabs shop. The factory signs the device identity together with the device's MAC with the
 shop's private key, so a `factory_data` sector copied to another ESP32 does not verify. It is an authenticity label, not a
 lock: someone who modifies the open-source firmware to report a false MAC can still clone a block.
 
@@ -13,14 +13,14 @@ lock: someone who modifies the open-source firmware to report a false MAC can st
 - On-flash block **unchanged**: 96 bytes = header (8) + body (24) + signature (64) at the start of the `factory_data`
   partition (0x3FF000). `magic = 0x43415648`, **`struct_version = 1` (unchanged)**, `payload_len = 32`.
 - **Signed message (53 bytes):** `b"OHVC-DEV-ID-MAC" (15 ASCII bytes, no NUL) || block[0:32] || mac[6]`
-  - The prefix is a **fixed constant**, byte-identical in the jig and in HA. It is never per device or configurable; it
+  - The prefix is a **fixed constant**, byte-identical in the factory tooling and in HA. It is never per device or configurable; it
     only marks what the signature is for (domain separation), so it can never be confused with another signature.
   - `block[0:32]` = header + body exactly as stored (little-endian fields).
   - `mac` = the chip's factory base MAC from eFuse (`esp_efuse_mac_get_default`), 6 bytes in printed order
     (`88:F1:55:93:73:90` → `88 F1 55 93 73 90`).
 - **Algorithm:** Ed25519 (RFC 8032), signature = 64 bytes.
 - **Key selection:** `body.key_id` selects the public key. `key_id 0` = LinkerLabs Production Root Key v1. Public keys are
-  published (hex) in the HA integration and the jig; the private key never leaves the jig's KeyStore.
+  published (hex) in the HA integration and the factory tooling; the private key never leaves the factory key store.
 
 ## 3. What the firmware does
 
@@ -29,4 +29,4 @@ lock: someone who modifies the open-source firmware to report a false MAC can st
 - `identity_status: signed` means only that a signature field is present, never that it was verified.
 - Contains no Ed25519 and no signing path. `build.py --factory-data` writes 64 zero bytes as the signature.
 
-A board signed without the MAC goes back on the jig for full-chip provisioning; there is no over-the-air identity writing.
+A board signed without the MAC goes back to the factory for full-chip provisioning; there is no over-the-air identity writing.

@@ -142,7 +142,7 @@ restart, a power cycle or a new image ends it. Details: [`system_lifecycle_and_o
 | Web server and captive portal | TCP 80 | Fallback AP configuration and web OTA |
 | Diagnostic stream | TCP 8888 | Live bus sniffer and flight log, 10 s inactivity watchdog |
 | HVAC UART | `GPIO17` TX, `GPIO16` RX on `UART_NUM_1` | Indoor unit bus (see [`uart_sandbox.md`](uart_sandbox.md)) |
-| Console / flasher | `GPIO1` TX, `GPIO3` RX on `UART_NUM_0`, 115200 | Boot banner, factory jig |
+| Console / flasher | `GPIO1` TX, `GPIO3` RX on `UART_NUM_0`, 115200 | Boot banner, factory tooling |
 | Rail monitor | `GPIO33` (ADC1) | 3.3 V buck rail through a 2x divider |
 | Status LED | `GPIO2` (strapping pin) | Local indicator |
 
@@ -182,4 +182,4 @@ These hold today and are enforced by code, tests or `AGENTS.md`. A change that b
 - **`yaml/`**: `board/` (hardware profile and partitions), `services/` (`core.yaml`, `common.yaml`: the shared API
   services and sensors), `brands/` and `experimental/` (one file per HVAC protocol integration, production and
   experimental); composed per build by `toolchain/composer.py`.
-- **`toolchain/`**: build and test tooling for the public repository. Release and factory tooling is in the private `openhvac-production` repository (see the chapter list in [`../README.md`](../README.md)).
+- **`toolchain/`**: build and test tooling for the public repository. Release and factory tooling is internal to LinkerLabs (see the chapter list in [`../README.md`](../README.md)).

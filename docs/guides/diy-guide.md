@@ -4,6 +4,10 @@ Build your own smart, 100% local HVAC controller using off-the-shelf components.
 
 This guide provides everything you need to assemble, wire, compile, and flash **OpenHVAC** on generic ESP32 development hardware.
 
+**Prefab or DIY?** A prefab LinkerLabs board comes wired, flashed and with its identity, so you do not need this guide (assembled adapters are not on sale yet, shop link coming soon). For DIY: 1. wire it, 2. get an image, 3. flash it, then write the board identity.
+
+To wire it, follow our [Rev 1.0 schematic](https://github.com/LinkerLabs/openhvac/blob/main/hardware/uart/rev1.0/OpenHVAC.pdf) closely (fit **100 kOhm** for R17: the drawing still shows 150 kOhm), or use a dev board with a proven non-inverting level shifter, as below. Do not copy Rev 1.1: it is designed but not built.
+
 ---
 
 ## 🔌 Hardware Bill of Materials (BOM)
@@ -13,22 +17,23 @@ To build a DIY OpenHVAC controller, you will need:
 | Component | Recommended Specs | Purpose / Notes |
 | :--- | :--- | :--- |
 | **ESP32 Development Board** | ESP32-WROOM-32 / NodeMCU-32S (4MB Flash) | Microcontroller core running ESPHome. |
-| **Logic Level Shifter** | 4-channel bidirectional (BSS138-based) | **Mandatory.** Bridges ESP32 3.3V GPIOs to HVAC 5V UART bus safely. |
+| **Logic Level Shifter** | 4-channel BSS138 module (non-inverting) | **Mandatory** on a UART unit. Bridges ESP32 3.3V GPIOs to the HVAC 5V UART safely. |
 | **Step-Down Buck Converter** | Mini DC-DC Buck (MP1584EN or similar) | Steps down the HVAC bus voltage (5V or 12V depending on brand) to 5V/3.3V. |
-| **HVAC Wiring Harness** | JST connector matching your AC brand port | Plugs into your indoor AC control board (see connector table below). |
+| **HVAC Wiring Harness** | JST connector matching your AC brand port | Plugs into your indoor AC control board ([ports table](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md#ports-at-a-glance)). |
 | **Wires & Breadboard / Protoboard**| Standard 2.54mm pitch jumper wires | For prototyping or permanent soldering. |
 
 > [!CAUTION]
 > **Never connect 5V HVAC serial lines directly to ESP32 pins.**  
-> Most HVAC communication ports (Mitsubishi CN105, Daikin S21, Panasonic CN-CNT) operate at **5V TTL logic**. Directly connecting them to an ESP32 will damage the microcontroller's 3.3V input buffer over time. Always use a bidirectional level shifter.
+> UART ports (Mitsubishi CN105, Daikin S21, Panasonic CN-CNT, Midea) operate at **5V TTL logic**. Directly connecting them to an ESP32 will damage the microcontroller's 3.3V input buffer over time. Always use a level shifter.
+> **Hisense is RS485:** add an external auto-direction RS485 transceiver in place of the level shifter; never wire the UART to it.
 
 ---
 
 ## ⚡ Wiring Schematic
 
 ```text
-  HVAC Indoor Unit Port                     Bidirectional                      ESP32 Development
-      (5V Domain)                           Level Shifter                         Board (3.3V)
+  HVAC Indoor Unit Port                     BSS138 Level                       ESP32 Development
+      (5V Domain)                             Shifter                             Board (3.3V)
  ┌───────────────────┐                  ┌───────────────────┐                 ┌───────────────────┐
  │ 5V / 12V Power    ├─────[Buck]───────┤ HV Power (5V)     │                 │ VIN (5V Input)    │
  │                   │                  │                   │                 │                   │
@@ -56,19 +61,9 @@ To build a DIY OpenHVAC controller, you will need:
 
 ---
 
-## 🏷️ Brand Connector Quick Reference
+## 🏷️ Ports and brands
 
-Daikin, Midea and Panasonic are experimental integrations (`yaml/experimental/`): there are no pre-built releases, so build them from source.
-
-| Brand | Port Name | Connector Type | Baud Rate | Logic Level |
-| :--- | :--- | :--- | :--- | :--- |
-| **Mitsubishi Electric** | `CN105` | JST-PA 5-pin (2.0mm pitch) | 2400 baud, 8E1 | 5V TTL |
-| **Daikin** | `S21` | JST-EH 5-pin (2.5mm pitch) | 2400 baud, 8E2 | 5V TTL |
-| **Midea / Carrier / MrCool**| `SmartPort` / `Display` | JST-XH 4-pin or USB-A header | 9600 baud, 8N1 | 5V TTL |
-| **Panasonic** | `CN-CNT` | JST-XHP 5-pin (2.5mm pitch) | 9600 baud, 8E1 | 5V TTL |
-| **Hisense** | Internal port (`CN3`) | JST-XH 4-pin | 9600 baud, 8N1 | **RS-485**: add an auto-direction transceiver, do not wire the UART to it |
-
----
+Connector, baud rate and electrical type per brand are in one place: the [ports table](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md#ports-at-a-glance). Daikin, Midea and Panasonic are experimental (`yaml/experimental/`). Hisense is RS485: do not wire the UART to it.
 
 ## 🛠️ Hardware Profile
 
@@ -77,33 +72,13 @@ Because the physical pinout of the custom OpenHVAC PCB was intentionally designe
 
 ---
 
-> **This guide is for a self-built unit on an ESP32 dev board, which you flash over its USB socket. The OpenHVAC board has no
-> USB port:** see [Flashing](flashing.md).
-
 ## 💻 Building & Flashing
 
-You need `esptool` to write the board over USB:
+### Get an image
 
-```bash
-pip install esptool
-```
+**Option A: a LinkerLabs image.** [GitHub Releases](https://github.com/LinkerLabs/openhvac-firmware/releases) has today only the Hisense test image (`hisense/v0.1.0-rc.2`, pre-release), which needs an external auto-direction RS485 transceiver. There is no Mitsubishi, Daikin, Midea or Panasonic image yet.
 
-### Option A: Pre-Built Binaries (Easiest)
-
-If you don't want to compile anything:
-1. Download the pre-built `.factory.bin` for your brand from [GitHub Releases](https://github.com/LinkerLabs/openhvac-firmware/releases) (e.g. `openhvac-mitsubishi-*.factory.bin`).
-2. Plug your ESP32 into your computer via USB.
-3. Flash using `esptool`:
-   ```bash
-   python -m esptool --chip esp32 --port COM3 write_flash 0x0 openhvac-mitsubishi-<version>.factory.bin
-   ```
-   *(Replace `COM3` with `/dev/ttyUSB0` on Linux or `/dev/cu.usbserial-*` on macOS).*
-
----
-
-### Option B: Local Build via `build.py`
-
-If you want to compile locally or customize settings:
+**Option B: build it yourself with `build.py`.**
 
 ```bash
 # 1. Install ESPHome (optional, Docker fallback will run automatically if omitted)
@@ -113,16 +88,30 @@ pip install esphome==2026.10.2
 python build.py --list
 
 # 3. Validate syntax without compiling
-python build.py --brand mitsubishi -a config
+python build.py --brand <brand> -a config
 
-# 4. Compile; the images land in diy/mitsubishi/
-python build.py --brand mitsubishi
-
-# 5. Flash the factory image
-python -m esptool --chip esp32 --port COM3 write_flash 0x0 diy/mitsubishi/openhvac-mitsubishi-<version>.factory.bin
+# 4. Compile; the images land in diy/<brand>/
+python build.py --brand <brand>
 ```
 
-`build.py -a run` also flashes, but only with a host ESPHome: the Docker fallback cannot reach a serial port.
+### Flash it
+
+A dev board is flashed over its own USB socket. An OpenHVAC PCB you assembled yourself has **no USB port**: flash it through the [test pads](https://github.com/LinkerLabs/openhvac/blob/main/docs/flashing.md#by-cable).
+
+`<PORT>` is your serial port: `COM3` (Windows), `/dev/ttyUSB0` (Linux) or `/dev/cu.usbserial-*` (macOS).
+
+```bash
+pip install esptool
+
+# downloaded image
+python -m esptool --chip esp32 --port <PORT> write_flash 0x0 openhvac-<brand>-<version>.factory.bin
+# image you built
+python -m esptool --chip esp32 --port <PORT> write_flash 0x0 diy/<brand>/openhvac-<brand>-<version>.factory.bin
+```
+
+`build.py --brand <brand> -a run` also flashes a dev board, but only with a host ESPHome: the Docker fallback cannot reach a serial port.
+
+**Never run `erase_flash`:** it removes the board identity sector.
 
 ---
 
@@ -145,7 +134,7 @@ Generate it from a clone of this repository (Python only, nothing is compiled). 
 
 ```bash
 python build.py --factory-data rev1.0
-python -m esptool --chip esp32 --port COM3 write_flash 0x3FF000 diy/openhvac-diy-rev1.0.factory_data.bin
+python -m esptool --chip esp32 --port <PORT> write_flash 0x3FF000 diy/openhvac-diy-rev1.0.factory_data.bin
 ```
 
 OTA updates and re-flashing a `.factory.bin` leave it in place; `erase_flash` removes it. The board reports its identity as

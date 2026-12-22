@@ -208,7 +208,7 @@ mis-targeted UART0 requests to the HVAC UART. Full behavior: [`uart_sandbox.md`]
 
 | Constraint | Budget / Value | Rationale & Enforcement |
 | :--- | :--- | :--- |
-| **Pins (rev 1.0)** | RX `GPIO16`, TX `GPIO17` on `UART_NUM_1`, via level shifter, normal bias | UART0 (`GPIO1/3`) is reserved for console and jig and is guarded by `UartSandbox` |
+| **Pins (rev 1.0)** | RX `GPIO16`, TX `GPIO17` on `UART_NUM_1`, via level shifter, normal bias | UART0 (`GPIO1/3`) is reserved for console and factory tooling and is guarded by `UartSandbox` |
 | **Execution context** | Main loop, cooperative | Polling flags and a few comparisons; no blocking |
 | **Heap** | None in steady state | Counters and stats are fixed-size structs; `std::string recipe` is bounded to 19 chars |
 | **NVS writes** | One 32-byte blob, only on `apply_recipe` | Never written from `loop()`; protects flash wear |

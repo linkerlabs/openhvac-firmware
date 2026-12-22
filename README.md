@@ -35,27 +35,24 @@ OpenHVAC is split into three focused repositories so nothing gets buried:
 | **[openhvac](https://github.com/LinkerLabs/openhvac)** | Project overview, KiCad hardware, 3D-printable case CADs, and quick setup |
 | **[ha-linkerlabs](https://github.com/LinkerLabs/ha-linkerlabs)** | Home Assistant Companion app (auto-discovery, fleet panel, LAN firmware updates) |
 | **openhvac-firmware** *(this repo)* | ESP32 firmware, brand protocol drivers, `build.py` CLI, and engineering docs |
-| *openhvac-production, openhvac-factory-jig* | Private: release pipeline, factory data, the RP2040 jig and the bench |
 
 If you just want to plug in a board and add it to Home Assistant, start at **[openhvac](https://github.com/LinkerLabs/openhvac)** or **[ha-linkerlabs](https://github.com/LinkerLabs/ha-linkerlabs)**. This repository is for building, flashing, testing, and extending the firmware itself.
 
 ---
 
-## Supported Brands & Protocols
+## UART today, RS485 planned
 
-OpenHVAC talks directly to your indoor unit's internal serial port—no IR blasters and no vendor cloud.
+OpenHVAC talks directly to your indoor unit's internal serial port: no IR blasters and no vendor cloud. Port names such as `CN105` or `S21` are connector names; electrically a port is either **UART** (5 V TTL) or **RS485**. OpenHVAC boards today are UART. An RS485 board is planned.
 
-Published releases cover **Mitsubishi Electric** and **Hisense**. Hisense units speak **RS-485**, so they need an RS-485 transceiver (auto direction) between the board's UART and the unit; wiring the UART directly does not work and can damage it. Experimental brands are included in the tree and can be built from source with `python build.py --brand <brand>`.
+| Brand | Electrical | Firmware status |
+| :--- | :--- | :--- |
+| **Mitsubishi Electric** | UART | Main brand; no release published yet, build from source |
+| **Daikin** | UART | Experimental, build from source |
+| **Midea** *(Carrier, Pioneer, MrCool, Senville)* | UART | Experimental, build from source |
+| **Panasonic** | UART | Experimental, build from source |
+| **Hisense** | RS485 | Early test image (pre-release) for DIY with an external auto-direction RS485 transceiver. Wiring the UART directly does not work and can damage it |
 
-| Brand | Port | Capabilities | Status |
-| :--- | :--- | :--- | :--- |
-| **Mitsubishi Electric** | `CN105` | Climate, horizontal & vertical vanes, outdoor temp, compressor frequency | Released |
-| **Hisense** | `RS-485` (needs a transceiver) | Climate control and operation modes | Released |
-| **Daikin** | `S21` | Climate, target temp, fan speed, operation modes | Experimental |
-| **Midea** *(Carrier, Pioneer, MrCool, Senville)* | `SmartPort` / `UART` | Native ESPHome Midea protocol, climate & mode control | Experimental |
-| **Panasonic** | `CN-CNT` | Climate, swing modes, target temperature | Experimental |
-
-Check your unit in the [compatibility checker](https://linkerlabs.github.io/openhvac/) or the [full matrix](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md), or see [Adding New HVAC Brands](docs/guides/adding-brands.md) to contribute a driver.
+Connectors and wiring per brand: the [ports table](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md#ports-at-a-glance). Check your unit in the [compatibility checker](https://linkerlabs.github.io/openhvac/), or see [Adding New HVAC Brands](docs/guides/adding-brands.md) to contribute a driver.
 
 ---
 
@@ -88,32 +85,29 @@ One image serves every board revision: the board reads which hardware it is from
 
 ## Build, Flash & Test
 
-This section is for **your own unit on an ESP32 dev board**, flashed over the dev board's USB socket. Have a LinkerLabs OpenHVAC board instead? It has no USB port and is updated over the air: see [Flashing](docs/guides/flashing.md).
+First question: **prefab or DIY?**
 
-**1. Wire it.** Take the [parts list](docs/guides/diy-guide.md#-hardware-bill-of-materials-bom) and the [wiring schematic](docs/guides/diy-guide.md#-wiring-schematic). The level shifter and the sense divider are both required.
+### Prefab (a LinkerLabs board)
 
-**2. Get an image.** Download a `.factory.bin` from [GitHub Releases](https://github.com/LinkerLabs/openhvac-firmware/releases), or build it yourself. Building needs Python and either Docker or ESPHome 2026.10.2:
+It comes wired, flashed and with its identity. Plug it in, join it to Wi-Fi and take updates over the air. Assembled adapters are not on sale yet (shop link coming soon). The board has **no USB port**; recovery by cable goes through the [test pads](https://github.com/LinkerLabs/openhvac/blob/main/docs/flashing.md#test-pads).
+
+### DIY
+
+**1. Wire it.** Follow our [Rev 1.0 schematic](https://github.com/LinkerLabs/openhvac/blob/main/hardware/uart/rev1.0/OpenHVAC.pdf) closely (fit **100 kOhm** for R17: the drawing still shows 150 kOhm), or use an ESP32 dev board with a proven non-inverting level shifter such as a BSS138 module: [parts list](docs/guides/diy-guide.md#-hardware-bill-of-materials-bom) and [wiring](docs/guides/diy-guide.md#-wiring-schematic). Do not copy Rev 1.1: it is not built yet.
+
+**2. Get an image.** Either a LinkerLabs image from [GitHub Releases](https://github.com/LinkerLabs/openhvac-firmware/releases) (today only the Hisense test image, which needs an external RS485 transceiver), or build it yourself. Building needs Python and either Docker or ESPHome 2026.10.2:
 
 ```bash
 python build.py --list                  # brands and boards
 python build.py --brand mitsubishi      # output: diy/mitsubishi/
 ```
 
-**3. Flash it** (replace `COM3` with your port):
+**3. Flash it.**
 
-```bash
-pip install esptool
-python -m esptool --chip esp32 --port COM3 write_flash 0x0 diy/mitsubishi/openhvac-mitsubishi-<version>.factory.bin
-```
+- **Dev board:** over its own USB socket. Commands: [DIY guide](docs/guides/diy-guide.md#-building--flashing).
+- **OpenHVAC PCB you assembled:** it has no USB, so the first flash goes through the [test pads](https://github.com/LinkerLabs/openhvac/blob/main/docs/flashing.md#by-cable).
 
-**4. Write the board identity, once.** The image does not contain it, and the board halts at boot without it. This needs a clone of this repository, also if you downloaded the image:
-
-```bash
-python build.py --factory-data rev1.0
-python -m esptool --chip esp32 --port COM3 write_flash 0x3FF000 diy/openhvac-diy-rev1.0.factory_data.bin
-```
-
-**5. Connect it** to Wi-Fi and Home Assistant: [first-time setup](docs/guides/diy-guide.md#-first-time-wi-fi--home-assistant-setup). Later updates go over the air.
+Then write the [board identity sector](docs/guides/diy-guide.md#-board-identity-required-once). It is required once: the image does not contain it, and the board halts at boot without it. Last, [connect it](docs/guides/diy-guide.md#-first-time-wi-fi--home-assistant-setup) to Wi-Fi and Home Assistant.
 
 **Changing the firmware?** `python build.py --brand mitsubishi -a config` checks the configuration without compiling, and `python build.py --test` runs the tests.
 
@@ -138,7 +132,7 @@ The documentation is a book: read [`docs/`](docs/README.md) front to back, or ju
 | 4 | [Updates and rollback](docs/04-updates-and-rollback.md) | Dual slots, probation, history, recipes |
 | 5 | [Security and the setup hotspot](docs/05-security-and-setup.md) | Keys, encrypted channels, identity, the rescue hotspot |
 | 6 | [The Home Assistant contract](docs/06-home-assistant-contract.md) | Events, telemetry, naming |
-| 7 | [Hardware and factory](docs/07-hardware-and-factory.md) | Pins, power, identity, the private factory docs |
+| 7 | [Hardware and factory](docs/07-hardware-and-factory.md) | Pins, power, identity, how a unit is labelled |
 | 8 | [Brands, recipes and libraries](docs/08-brands-and-recipes.md) | Adding a brand, wrapping a library |
 | 9 | [Build, test and bench](docs/09-build-test-and-bench.md) | `build.py`, the test suites, the bench |
 | 10 | [Quality and open items](docs/10-quality-and-open-items.md) | Known gaps and what is decided but not built |
@@ -151,6 +145,6 @@ The [Documentation Index](docs/README.md) adds reading paths by role, the module
 
 * **Issues & Discussions**: Open an issue or start a discussion in this repository.
 * **ESPHome Community**: Chat with makers on the [ESPHome Discord](https://discord.gg/khAMKbt).
-* **Hardware & Commercial**: Reach out to [LinkerLabs](https://github.com/LinkerLabs) for pre-assembled adapters, harnesses, or bulk inquiries.
+* **Hardware & Commercial**: assembled adapters are not on sale yet (shop link coming soon). For harnesses or bulk inquiries reach out to [LinkerLabs](https://github.com/LinkerLabs).
 
 OpenHVAC is released under the **MIT License**.

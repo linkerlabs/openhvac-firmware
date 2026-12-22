@@ -37,8 +37,8 @@ Frozen across all revisions and therefore allowed to stay compile-time (`build_i
   - The boot-pin factory window (`ProvisioningGuard::evaluate_boot_window`).
 - **Strictly delegated / out of bounds**
   - Judging rail health: `PowerMonitor`.
-  - Writing eFuse or `factory_data`: host tooling and the factory jig. The device only reads.
-  - Verifying the Ed25519 signature: the factory jig. The device never does.
+  - Writing eFuse or `factory_data`: host tooling and the factory. The device only reads.
+  - Verifying the Ed25519 signature: factory tooling. The device never does.
   - Reset-reason and reboot counters: `SystemLifecycle`. It receives the `RadioMode` from `OpenHVACCore`.
   - Flash layout: `yaml/board/partitions.csv`.
 
@@ -128,6 +128,8 @@ opto isolation). Bit 2 is reserved; the revision defines the ADC pin.
 
 ### 2.3 Variant Table
 
+Rev 1.1 is a profile only: the board is not built and the profile does not match its design ([hardware](../reference/hardware.md#other-revisions-designed-not-built)).
+
 | Field | Rev 1.0 (`OH-ESP32-R10`) | Rev 1.1 (`OH-ESP32-R11`) |
 | :--- | :--- | :--- |
 | Power sense target | Internal 3.3 V buck rail | HVAC bus input line |
@@ -138,7 +140,7 @@ opto isolation). Bit 2 is reserved; the revision defines the ADC pin.
 
 `yaml/board/esp32_4mb.yaml` says how the image is built and names the frozen pins; its `board_rev` must exist in the
 table (`tests/test_board_variant_consistency.py`). Factory data does not come from it: the named variants are in
-`data/hardware_variants.json`, used by `build.py --factory-data` (DIY, unsigned) and attached to each release for the jig,
+`data/hardware_variants.json`, used by `build.py --factory-data` (DIY, unsigned) and attached to each release for the factory,
 which writes and signs the block for every unit.
 
 ---
@@ -162,11 +164,11 @@ which writes and signs the block for every unit.
 
 | Bytes | Field |
 | :--- | :--- |
-| 96-103 | `magic 0x5041484F` ("OHAP"), `struct_version 1`, `password_len` (8-24; the jig writes 12) |
+| 96-103 | `magic 0x5041484F` ("OHAP"), `struct_version 1`, `password_len` (8-24; the factory writes 12) |
 | 104-127 | `password[24]`: printable ASCII, NUL padded |
 | 128-131 | `crc32` of bytes 96-127 (as Python `zlib.crc32`) |
 
-The jig derives the password and writes the block; the firmware only reads it, during `openhvac_core` setup and before Wi-Fi,
+The factory derives the password and writes the block; the firmware only reads it, during `openhvac_core` setup and before Wi-Fi,
 and sets it on the setup hotspot (WPA2). Without a block, or with one that fails any check, the hotspot stays open, so a unit can
 always be recovered. The password is never part of `id_block`, telemetry, events or the diagnostics stream. ESPHome itself prints
 it under the `wifi` log tag when the hotspot starts (console, and API log subscribers); no brand's diagnostic tag list may select
@@ -176,10 +178,10 @@ it under the `wifi` log tag when the hotspot starts (console, and API log subscr
 `factory_data.h`: partition name, magic, struct version, the block as a Python `struct` format string with the member names,
 the hardware flag bits and, under `ap_password`, the hotspot password block. After changing the header run `python toolchain/factory_contract.py --write` and commit both
 files; `tests/test_factory_contract.py` (`python build.py --test`, CI) fails while they differ. Image builds neither read nor
-write it. The factory jig's tests read it from the sibling checkout and are run by hand there. Partition offset and size are
+write it. Factory tooling tests read it too and are run by hand. Partition offset and size are
 not repeated in it: they come from `yaml/board/partitions.csv`. The signature scheme is not in it either.
 
-> **The device does not verify the signature, and never will.** The factory jig signs, Home Assistant verifies. The jig signs
+> **The device does not verify the signature, and never will.** The factory signs, Home Assistant verifies. It signs
 > the 53-byte message `b"OHVC-DEV-ID-MAC" || block[0:32] || MAC` (Ed25519, `key_id` selects the public key; MAC = eFuse base MAC),
 > see `device_authenticity_v2.md`. The device only reports whether signature bytes are present: `identity_status "signed"` when
 > any of the 64 bytes is non-zero, `"unsigned"` otherwise (the tools write 64 zero bytes when unsigned, never a digest). Unknown

@@ -111,9 +111,9 @@ The default commercial reference hardware (Rev 1.0) isolates the ESP32 from high
 
 ```
 +------------------+         +----------------------+         +--------------------+
-|  HVAC Unit Port  |         | Bidirectional Shifter|         |    ESP32 SoC       |
+|  HVAC Unit Port  |         | Level shifting       |         |    ESP32 SoC       |
 |  (CN105 / S21)   | <=====> | 5V <------------ 3.3V | <=====> | RX2 (GPIO16)       |
-|  5V / 12V Rail   |         | Normal Biased        |         | TX2 (GPIO17)       |
+|  5V / 12V Rail   |         | Non-inverting        |         | TX2 (GPIO17)       |
 +------------------+         +----------------------+         +--------------------+
          |                                                               |
          +-----> Buck Converter (5V -> 3.3V) ----> Rail Monitor <--------+ (GPIO33 / ADC1)
@@ -121,11 +121,11 @@ The default commercial reference hardware (Rev 1.0) isolates the ESP32 from high
 
 | Signal | ESP32 Pin | Function | Notes |
 | :--- | :--- | :--- | :--- |
-| **HVAC UART RX** | `GPIO16` | Serial input from AC | Bi-directional level-shifted (5V $\rightarrow$ 3.3V). |
-| **HVAC UART TX** | `GPIO17` | Serial output to AC | Bi-directional level-shifted (3.3V $\rightarrow$ 5V). |
+| **HVAC UART RX** | `GPIO16` | Serial input from AC | Level-shifted (5V $\rightarrow$ 3.3V), not inverted. |
+| **HVAC UART TX** | `GPIO17` | Serial output to AC | Two 2N7002 stages with a 3.3 V pull-up (not driven to 5 V), not inverted. |
 | **Status LED** | `GPIO2` | Visual indicator | Strapping pin. Rapid blink on AP boot; solid when connected. |
 | **Rail Monitor** | `GPIO33` | 3.3V Buck ADC | ADC1_CH5 via $2 \times 100\,\text{k}\Omega$ voltage divider (`multiply: 2.0`). |
-| **Diag Console** | `GPIO1` / `GPIO3` | UART0 flashing & logs | Direct factory jig & development logging interface (115200 baud). |
+| **Diag Console** | `GPIO1` / `GPIO3` | UART0 flashing & logs | Factory tooling and development logging (115200 baud). |
 
 ---
 
@@ -153,17 +153,17 @@ See [`../indepth/storage_and_partitions.md`](../indepth/storage_and_partitions.m
 ## 6. Developer & Diagnostic Workflows
 
 ### Live Diagnostic Sniffing (TCP Port 8888)
-Connect to the device's diagnostic server using the production CLI or raw socket:
+Connect to the device's diagnostic server using `build.py` or a raw socket:
 ```bash
 # Unit without an API key
-python build.py --sniff 192.168.1.150
+python build.py --sniff <device-ip>
 
 # Keyed unit: needs `python -m pip install aioesphomeapi`, and the API key in the environment variable
 # OPENHVAC_NOISE_PSK (or name another with --key-env NAME); --plain ignores a set key
-python build.py --sniff 192.168.1.150
+python build.py --sniff <device-ip>
 
 # Or via netcat / telnet (units without a key only)
-nc 192.168.1.150 8888
+nc <device-ip> 8888
 ```
 This prints the real-time boot banner, rail voltages, RSSI, and raw serial hex packets exchanged with the HVAC indoor unit.
 
@@ -177,6 +177,6 @@ python build.py --brand mitsubishi -a config
 # Compile and output factory/ota binaries into diy/mitsubishi/
 python build.py --brand mitsubishi
 
-# Compile and flash a dev board over its USB socket. The OpenHVAC board has no USB: it needs wires soldered to the test pads (docs/guides/flashing.md)
+# Compile and flash a dev board over its USB socket. The OpenHVAC board has no USB: see docs/guides/flashing.md
 python build.py --brand mitsubishi -a run
 ```

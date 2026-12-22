@@ -21,7 +21,7 @@ The dongle has no USB port. Four things keep it reachable and updatable: native 
 with its captive portal, the NVS partition that holds the Wi-Fi credentials, and the bootloader's app rollback with a
 watchdog that actually resets a hung firmware. Each of them can be broken by an innocent-looking change (a YAML edit, a new
 sdkconfig option, a resized partition) without any test noticing, and the failure only shows on a device that can then be
-fixed only with the factory jig. The guards turn each assumption into a build failure whose message says **WHAT** broke,
+fixed only by cable. The guards turn each assumption into a build failure whose message says **WHAT** broke,
 **WHY** it matters for a device without USB, and **HOW** to fix it.
 
 ### 1.2 Boundary Guardrails
@@ -75,7 +75,7 @@ Every failure is a `BuildGuardError` with this layout (shown for a moved NVS par
 ```text
 [build guard: partition-nvs-built]
   WHAT: the built partition table has NVS at 0xA000/0x5000, the baseline has 0x9000/0x5000.
-  WHY:  NVS holds the Wi-Fi credentials; an OTA to a build that moved it makes every device forget its network and, with no USB, need the factory jig.
+  WHY:  NVS holds the Wi-Fi credentials; an OTA to a build that moved it makes every device forget its network and, with no USB, need cable recovery.
   FIX:  make the board's 'partitions:' point at yaml/board/partitions.csv and do not edit the nvs row.
 ```
 

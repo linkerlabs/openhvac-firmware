@@ -24,11 +24,9 @@ library may run at all (chapter 3).
 | `openhvac` | public | Entry point: project overview, hardware sources, cases | its README |
 | `openhvac-firmware` | public | This book: firmware, `build.py`, specs, contract | [`README.md`](README.md) |
 | `ha-linkerlabs` | public | The Home Assistant companion: discovery, fleet panel, LAN updates | its `docs/README.md` |
-| `openhvac-production` | private | Release pipeline, factory data, OTA bench driver | its `docs/` |
-| `openhvac-factory-jig` | private | RP2040 jig: flashing, signing, the bench | its `doc/` |
 
-Dependency runs one way: production imports this repository's `toolchain/`, never the reverse. This repository builds, tests and
-flashes on its own.
+This repository builds, tests and flashes on its own. LinkerLabs' release and factory tooling is internal and uses
+`toolchain/`, never the reverse.
 
 ## The rules the firmware is held to
 

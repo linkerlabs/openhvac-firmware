@@ -7,7 +7,7 @@ OpenHVAC is architected to make adding new HVAC brands straightforward. Each bra
 ## The Complete End-to-End Workflow
 
 ### Step 1: Initial Lab / Experimental Staging
-When developing and qualifying a new HVAC driver on the bench (e.g. Fujitsu, Toshiba, LG), create the profile under `yaml/experimental/<brand>.yaml`. This ensures the new brand is discoverable by developers without being compiled into production batch releases (Daikin, Midea, Panasonic and the RS-485 Hisense variant currently live there):
+When developing and qualifying a new HVAC driver on the bench (e.g. Fujitsu, Toshiba, LG), create the profile under `yaml/experimental/<brand>.yaml`. This ensures the new brand is discoverable by developers without being compiled into production batch releases (Daikin, Midea, Panasonic and a second Hisense library currently live there):
 
 ```yaml
 # yaml/experimental/fujitsu.yaml
@@ -66,28 +66,5 @@ python build.py --list
 # Outputs: - fujitsu  [v1.0.0] [v1.0.0] username/esphome-fujitsu-ac
 ```
 
-### Step 5: Cut the Initial Independent Release (`fujitsu/v1.0.0`)
-Cut the initial release for this brand without touching or recompiling other brands:
-```bash
-# 1. Simulate release with dry run:
-python build.py --brand fujitsu --release 1.0.0 --dry-run
-
-# 2. Execute release:
-python build.py --brand fujitsu --release 1.0.0
-```
-
-What happens automatically:
-1. **Target Isolation**: Only `fujitsu` is compiled and verified.
-2. **Git Tagging**: Creates annotated tag `fujitsu/v1.0.0`.
-3. **Non-Destructive Manifest Insertion**: `fujitsu` is added to `channels.json`:
-   ```json
-   {
-     "brands": {
-       "mitsubishi": { "firmware_version": "1.3.0", ... },
-       "hisense":    { "firmware_version": "1.1.0", ... },
-       "fujitsu":    { "firmware_version": "1.0.0", ... }
-     }
-   }
-   ```
-4. **Home Assistant Triage**: As soon as a Fujitsu unit boots, Home Assistant reads `brand: "fujitsu"`, compares with `manifest["brands"]["fujitsu"]`, and manages OTA updates seamlessly.
-
+### Step 5: Release
+LinkerLabs publishes releases after review. Open a pull request with the brand file and your bench results.

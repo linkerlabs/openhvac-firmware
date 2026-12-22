@@ -72,7 +72,7 @@ python build.py --brand all
 
 ### Uploading & Flashing
 ```bash
-# Compile and upload: a dev board over its USB socket. The OpenHVAC board has no USB: it needs wires soldered to the test pads (docs/guides/flashing.md)
+# Compile and upload: a dev board over its USB socket. The OpenHVAC board has no USB: see docs/guides/flashing.md
 python build.py --brand mitsubishi -a run
 ```
 
@@ -83,12 +83,12 @@ python build.py --clean
 ```
 
 ### Output location and linked git worktrees
-`build.py` writes to `diy/<brand>/` (and `diy/` for the identity sector). `dist/` and `archives/` belong to the release tooling: what is in `dist/` gets released and flashed by the factory jig, so a self-built image never goes there. When the toolchain runs inside a **linked git worktree** (for example a coding agent under `.claude/worktrees/<name>/`), `diy/`, `DIST_DIR` and `ARCHIVES_DIR` resolve to the **main** worktree's directories, so builds are never lost with the worktree. The main worktree is found with the standard library only (`<root>/.git` file -> `gitdir` -> `commondir`; see `resolve_main_worktree_root` in `toolchain/config.py`); with no git metadata (zip download, submodule, normal checkout) the tree's own folders are used. `OPENHVAC_DIST_DIR=<path>` overrides `dist/` and `archives/`. The build lock (`build.lock`) and tracking card (`last_action.json`) live in the main tree's `.build/`, because every tree shares the Docker volume `openhvac_cache`, so builds from different worktrees serialize. Sources, `.build/configs` and the root `channels.json` stay per worktree.
+`build.py` writes to `diy/<brand>/` (and `diy/` for the identity sector). `dist/` and `archives/` belong to the release tooling: what is in `dist/` gets released and flashed at the factory, so a self-built image never goes there. When the toolchain runs inside a **linked git worktree** (for example a coding agent under `.claude/worktrees/<name>/`), `diy/`, `DIST_DIR` and `ARCHIVES_DIR` resolve to the **main** worktree's directories, so builds are never lost with the worktree. The main worktree is found with the standard library only (`<root>/.git` file -> `gitdir` -> `commondir`; see `resolve_main_worktree_root` in `toolchain/config.py`); with no git metadata (zip download, submodule, normal checkout) the tree's own folders are used. `OPENHVAC_DIST_DIR=<path>` overrides `dist/` and `archives/`. The build lock (`build.lock`) and tracking card (`last_action.json`) live in the main tree's `.build/`, because every tree shares the Docker volume `openhvac_cache`, so builds from different worktrees serialize. Sources, `.build/configs` and the root `channels.json` stay per worktree.
 
 A host ESPHome is used only if it runs and its version equals the pinned one (`DEFAULT_ESPHOME_TAG`); otherwise `build.py` says why and uses Docker.
 
 ---
 
-## 🏭 Production & Industrial Manufacturing
+## 🏭 Releases and factory
 
-For LinkerLabs factory test jigs, NVS silicon calibration generation, binary inspection, and automated fleet releases, see the dedicated toolchain in the separate, private `openhvac-production` repository (it uses this repository through `TOOLCHAIN_API` in `toolchain/__init__.py`).
+Release images, signing and factory flashing are done by LinkerLabs with internal tooling, which uses this repository through `TOOLCHAIN_API` in `toolchain/__init__.py`.

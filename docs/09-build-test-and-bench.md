@@ -1,16 +1,16 @@
 # 9. Build, test and bench
 
 > **In one minute.** `python build.py --test` runs the Python toolchain tests and the host C++ suite (software-in-the-loop, in
-> Docker). Release-grade images are built from the production repository. Behaviour that only a real board shows (crashes,
-> rollback timing) is proved on the bench board through the factory jig.
+> Docker). Release images are built by LinkerLabs. Behaviour that only a real board shows (crashes,
+> rollback timing) is proved on a real board on the test bench: see [How we test](https://github.com/LinkerLabs/openhvac/blob/main/docs/testing.md).
 
 | I want to... | Do |
 | :--- | :--- |
 | Run the unit tests | `python build.py --test` (525 C++ cases and 169 Python tests on 2026-12-11) |
-| Build an image | `python build.py --brand <brand>` (DIY) or `python build_production.py -b <brand>` in `openhvac-production` |
+| Build an image | `python build.py --brand <brand>` |
 | Check the docs | `python scripts/check_docs.py` (links, paths, stale names, orphans) |
 | Learn the test method | [`indepth/unit_testing_guide.md`](indepth/unit_testing_guide.md) |
-| Run the fail-safe on the bench | [`guides/bench/fault_bench_runbook.md`](guides/bench/fault_bench_runbook.md), tools in `guides/bench/tools/` |
+| See how behaviour is proved on hardware | [How we test](https://github.com/LinkerLabs/openhvac/blob/main/docs/testing.md); fail-safe results in [`../checkpoint_safe.md`](../checkpoint_safe.md) |
 | Run the OTA bench | [`indepth/ota_bench_cases.md`](indepth/ota_bench_cases.md) |
 | Understand the guards in the build | [`indepth/build_guards.md`](indepth/build_guards.md) |
 | Compose and flash locally | [`guides/development.md`](guides/development.md); command and module reference in [`guides/toolchain.md`](guides/toolchain.md) |

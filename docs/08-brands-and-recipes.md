@@ -1,7 +1,7 @@
 # 8. Brands, recipes and third-party libraries
 
-> **In one minute.** A brand is a YAML file that selects an HVAC library and its UART profile. Released brands are Mitsubishi
-> (`cn105`) and Hisense (`ac_hi`); Daikin, Midea and Panasonic are experimental. The core wraps every library the same way:
+> **In one minute.** A brand is a YAML file that selects an HVAC library and its UART profile. Production brands are Mitsubishi
+> (`cn105`, no release published yet) and Hisense (`ac_hi`, RS485, a pre-release test image); Daikin, Midea and Panasonic are experimental. The core wraps every library the same way:
 > sandboxed UART, disable-on-crash, and a slim fault library for testing the wrapper.
 
 - **Add a brand:** [`guides/adding-brands.md`](guides/adding-brands.md). **Tested units and wiring:** the [compatibility matrix](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md) in the `openhvac` repository.

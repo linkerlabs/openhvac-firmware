@@ -29,7 +29,7 @@ Board identity is a signed factory block ([`indepth/hardware_identity_and_provis
 
 ## Design history
 
-The reasoning behind the encryption work is in [`notes/encryption_spike_spec.md`](notes/encryption_spike_spec.md) and [`notes/diag_encryption_handoff.md`](notes/diag_encryption_handoff.md) (working notes, not current truth).
+Encryption reuses the API key Home Assistant provisions, so there is no second secret: the OTA port and the diagnostic stream switch to Noise once a unit has that key, and stay plain before adoption.
 
 ---
 

@@ -12,7 +12,7 @@
 
 ## Naming
 
-The device name is brand-free (`openhvac-<mac6>`); the climate takes the device name (`name: None`), so the entity is `climate.<area>_openhvac_<mac6>`. Brand is carried in the data, not in names ([`notes/device_naming_handoff.md`](notes/device_naming_handoff.md)).
+The device name is brand-free (`openhvac-<mac6>`); the climate takes the device name (`name: None`), so the entity is `climate.<area>_openhvac_<mac6>`. Brand is carried in the data, not in names, so switching brand over the air does not rename the device.
 
 ## What changes the contract
 

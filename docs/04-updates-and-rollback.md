@@ -22,7 +22,7 @@ flowchart LR
 
 ## Testing it
 
-The OTA bench cases and expected events are in [`indepth/ota_bench_cases.md`](indepth/ota_bench_cases.md); the bench driver itself lives in the private `openhvac-production` repository.
+The OTA bench cases and expected events are in [`indepth/ota_bench_cases.md`](indepth/ota_bench_cases.md); the method is in [How we test](https://github.com/LinkerLabs/openhvac/blob/main/docs/testing.md).
 
 ---
 
