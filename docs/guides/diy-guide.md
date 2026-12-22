@@ -6,7 +6,7 @@ Build your own OpenHVAC adapter from off-the-shelf parts. Everything stays on yo
 
 **Prefab or DIY?** A prefab LinkerLabs board comes wired, flashed and with its identity, so you do not need this guide (assembled adapters are not on sale yet, shop link coming soon). For DIY: 1. build and wire it, 2. get an image, 3. flash it, 4. write the board identity, 5. plug it into the unit and connect it.
 
-To wire it, follow our [Rev 1.0 schematic](https://github.com/LinkerLabs/openhvac/blob/main/hardware/uart/rev1.0/OpenHVAC.pdf) closely (fit **100 kOhm** for R17: the drawing still shows 150 kOhm), or use a dev board with a proven non-inverting level shifter, as below. Do not copy Rev 1.1: it is designed but not built.
+To wire it, follow our [Rev 1.0 schematic](https://github.com/LinkerLabs/openhvac/blob/main/hardware/uart/rev1.0/OpenHVAC.pdf) closely, or use a dev board with a proven non-inverting level shifter, as below. Do not copy Rev 1.1: it is designed but not built.
 
 > [!WARNING]
 > **Switch the air conditioner off at the breaker before you open it or plug anything in.** Flash the board on your desk first, and never have USB and the air conditioner's power connected at the same time.

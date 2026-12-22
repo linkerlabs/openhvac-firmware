@@ -42,7 +42,7 @@ UART Rev 1.0 is built and is the only revision supported today. It is based on t
 | :--- | :--- | :--- | :--- |
 | **HVAC_RX** | `GPIO16` (U2RXD) | HVAC Serial Receive | Connected to the HVAC TX line through a series resistor and a BAV99 clamp. Not inverted. |
 | **HVAC_TX** | `GPIO17` (U2TXD) | HVAC Serial Transmit | Connected to the HVAC RX line through two 2N7002 stages with a 3.3 V pull-up (not driven to 5 V). Not inverted. |
-| **BUCK_ADC**| `GPIO33` (ADC1_CH5) | 3.3V Rail Voltage Monitor | Sensed through a 2× 100kΩ divider with a 0.1µF ceramic filter capacitor (`multiplier: 2.0`). The schematic still shows R17 = 150 kΩ: fit 100 kΩ, the code is correct. |
+| **BUCK_ADC**| `GPIO33` (ADC1_CH5) | 3.3V Rail Voltage Monitor | Sensed through a 2× 100kΩ divider with a 0.1µF ceramic filter capacitor (`multiplier: 2.0`). R17 is 100 kΩ as in the schematic; the Rev 1.0 PCB file still labels it 150 kΩ. |
 | **STATUS_LED**| `GPIO2` | Activity Indicator | Onboard LED. Active HIGH. Note: Strapping pin; kept floating/unloaded during power-on boot. |
 | **DIAG_TX** | `GPIO1` (TX0) | Debug Console Transmit | 115200 baud serial log output and factory flash programming. |
 | **DIAG_RX** | `GPIO3` (RX0) | Debug Console Receive | Programming interface and factory tooling. |

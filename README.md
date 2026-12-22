@@ -13,7 +13,7 @@
 [![Tests](https://img.shields.io/badge/tests-526%20C%2B%2B%20%7C%20180%20Python-brightgreen)](docs/indepth/unit_testing_guide.md)
 [![Docs](https://img.shields.io/badge/docs-10%20chapters-informational)](docs/README.md)
 [![Fail-safe](https://img.shields.io/badge/fail--safe-bench%20proven-success)](docs/reference/fail_safe_results.md)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [Documentation](docs/README.md) &nbsp;&bull;&nbsp; [Build &amp; flash](#build-flash--test) &nbsp;&bull;&nbsp; [The core idea](#the-core-idea-the-unit-stays-reachable) &nbsp;&bull;&nbsp; [Contributing](docs/guides/development.md)
 
@@ -93,7 +93,7 @@ It comes wired, flashed and with its identity. Plug it in, join it to Wi-Fi and 
 
 ### DIY
 
-**1. Wire it.** Follow our [Rev 1.0 schematic](https://github.com/LinkerLabs/openhvac/blob/main/hardware/uart/rev1.0/OpenHVAC.pdf) closely (fit **100 kOhm** for R17: the drawing still shows 150 kOhm), or use an ESP32 dev board with a proven non-inverting level shifter such as a BSS138 module: [parts list](docs/guides/diy-guide.md#-hardware-bill-of-materials-bom) and [wiring](docs/guides/diy-guide.md#-wiring-schematic). Do not copy Rev 1.1: it is not built yet.
+**1. Wire it.** Follow our [Rev 1.0 schematic](https://github.com/LinkerLabs/openhvac/blob/main/hardware/uart/rev1.0/OpenHVAC.pdf) closely, or use an ESP32 dev board with a proven non-inverting level shifter such as a BSS138 module: [parts list](docs/guides/diy-guide.md#-hardware-bill-of-materials-bom) and [wiring](docs/guides/diy-guide.md#-wiring-schematic). Do not copy Rev 1.1: it is not built yet.
 
 **2. Get an image.** Either a LinkerLabs image from [GitHub Releases](https://github.com/LinkerLabs/openhvac-firmware/releases) (today only the Hisense test image, which needs an external RS485 transceiver), or build it yourself. Building needs Python and either Docker or ESPHome 2026.10.2:
 
@@ -147,4 +147,10 @@ The [Documentation Index](docs/README.md) adds reading paths by role, the module
 * **ESPHome Community**: Chat with makers on the [ESPHome Discord](https://discord.gg/khAMKbt).
 * **Hardware & Commercial**: assembled adapters are not on sale yet (shop link coming soon). For harnesses or bulk inquiries reach out to [LinkerLabs](https://github.com/LinkerLabs).
 
-OpenHVAC is released under the **MIT License**.
+**License.** LinkerLabs' own code is under the [MIT License](LICENSE). Not everything here is ours:
+
+* `components/captive_portal/` is a modified copy of ESPHome's component and stays under the
+  [ESPHome license](components/captive_portal/LICENSE): GPLv3 for the C++ code, MIT for the Python code.
+* The air conditioner drivers are downloaded at build time from their own projects and keep their own licenses.
+* A built image contains ESPHome's GPLv3 runtime, so GPLv3 applies to the image as a whole. Its source is this repository at the
+  release tag, with the ESPHome and driver versions pinned there.
