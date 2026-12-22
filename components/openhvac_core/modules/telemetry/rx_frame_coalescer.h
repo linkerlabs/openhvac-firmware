@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
+#include "../utils/timer_math.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -42,7 +43,7 @@ class RxFrameCoalescer {
     const char *dir = direction != nullptr ? direction : "??";
     if (this->len_ > 0) {
       const bool same_direction = strncmp(this->direction_, dir, sizeof(this->direction_) - 1) == 0;
-      const bool close = (now_ms - this->last_ms_) <= IDLE_GAP_MS;
+      const bool close = elapsed_ms(now_ms, this->last_ms_) <= IDLE_GAP_MS;
       if (same_direction && close && this->len_ + len <= MAX_BYTES) {
         memcpy(this->data_ + this->len_, data, len);
         this->len_ += len;
@@ -66,7 +67,7 @@ class RxFrameCoalescer {
 
   // Cooperative tick: ends the pending frame once the line has been quiet for IDLE_GAP_MS.
   void tick(uint32_t now_ms) {
-    if (this->len_ > 0 && (now_ms - this->last_ms_) > IDLE_GAP_MS) {
+    if (this->len_ > 0 && elapsed_ms(now_ms, this->last_ms_) > IDLE_GAP_MS) {
       this->flush();
     }
   }

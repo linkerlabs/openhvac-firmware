@@ -1,6 +1,7 @@
 #include "diag_handshake_pool.h"
 #include <cstring>
 #include <utility>
+#include "../utils/timer_math.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -17,7 +18,7 @@ void DiagHandshakePool::admit(int fd, uint32_t ip, uint32_t now) {
   if (target == nullptr) {
     target = &this->slots_[0];
     for (Slot &slot : this->slots_) {
-      if (now - slot.started_ms > now - target->started_ms) target = &slot;
+      if (elapsed_ms(now, slot.started_ms) > elapsed_ms(now, target->started_ms)) target = &slot;
     }
   }
   this->release_(*target);
@@ -36,7 +37,7 @@ bool DiagHandshakePool::tick(uint32_t now, DiagAuthenticated *out) {
     if (slot.fd >= 0 && slot.phase == Phase::CONFIRM && this->advance_confirm_(slot, out)) {
       return true;
     }
-    if (slot.fd >= 0 && now - slot.started_ms >= TIMEOUT_MS) {
+    if (slot.fd >= 0 && has_elapsed(now, slot.started_ms, TIMEOUT_MS)) {
       if (slot.phase == Phase::HELLO) {
         this->reject_(slot, diag_wire::REASON_ENCRYPTION_REQUIRED);
       } else {

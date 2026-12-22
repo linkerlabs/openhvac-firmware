@@ -1,4 +1,5 @@
 #include "restart_diagnostics.h"
+#include "../utils/timer_math.h"
 #include "system_rtc_store.h"
 
 #include <cstring>
@@ -191,7 +192,7 @@ bool tick_uptime(Record &r, uint32_t now_ms) {
   if (!record_valid(r)) {
     return false;
   }
-  if (now_ms >= r.last_up_ms && now_ms - r.last_up_ms < LAST_UP_WRITE_INTERVAL_MS) {
+  if (!has_elapsed(now_ms, r.last_up_ms, LAST_UP_WRITE_INTERVAL_MS)) {
     return false;
   }
   r.last_up_ms = now_ms;
@@ -227,7 +228,7 @@ void note_requested(Cause c) { note_cause(rec(), c, millis()); }
 void tick(uint32_t now_ms) {
   Record &r = rec();
   advance_stage(r, Stage::FIRST_LOOP, now_ms);
-  if (now_ms >= STABLE_AFTER_MS) {
+  if (now_ms >= STABLE_AFTER_MS) {  // stages only advance, so the millis() wrap cannot undo this one
     advance_stage(r, Stage::STABLE_30S, now_ms);
   }
   tick_uptime(r, now_ms);

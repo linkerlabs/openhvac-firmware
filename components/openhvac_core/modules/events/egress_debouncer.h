@@ -4,6 +4,7 @@
 #include <functional>
 #include <type_traits>
 #include "../../openhvac_config.h"
+#include "../utils/timer_math.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -111,8 +112,7 @@ class EgressDebouncer {
 
  private:
   bool cooldown_elapsed(uint32_t now) const {
-    const uint32_t elapsed = (now >= this->last_emit_ms_) ? (now - this->last_emit_ms_) : this->cooldown_ms_;
-    return elapsed >= this->cooldown_ms_;
+    return has_elapsed(now, this->last_emit_ms_, this->cooldown_ms_);
   }
 
   template <typename EmitFn>

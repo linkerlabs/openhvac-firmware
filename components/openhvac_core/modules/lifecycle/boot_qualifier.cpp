@@ -1,5 +1,6 @@
 #include "esphome/core/defines.h"
 #include "boot_qualifier.h"
+#include "../utils/timer_math.h"
 #include "../utils/console_uart.h"
 #include <cstdio>
 #include <cstring>
@@ -176,7 +177,7 @@ ScorecardAction ScorecardThrottle::next(QualificationFailureReason failure, Wifi
     this->last_status_ms_ = uptime_ms;
     return ScorecardAction::FULL;
   }
-  if (uptime_ms - this->last_status_ms_ >= ota_constants::PROBATION_STATUS_INTERVAL_MS) {
+  if (has_elapsed(uptime_ms, this->last_status_ms_, ota_constants::PROBATION_STATUS_INTERVAL_MS)) {
     this->last_status_ms_ = uptime_ms;
     return ScorecardAction::STATUS_LINE;
   }

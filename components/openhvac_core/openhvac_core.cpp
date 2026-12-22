@@ -23,6 +23,8 @@
 #include "modules/hardware/openhvac_descriptor.h"
 #include "modules/hvac/hvac_config.h"
 #include "modules/utils/console_uart.h"
+#include "modules/utils/timer_math.h"
+#include "modules/utils/uptime.h"
 
 #include <cstdio>
 #include <cstring>
@@ -101,7 +103,7 @@ void OpenHVACCore::setup() {
         char line[lifecycle_tokens::TOKEN_BUF_LEN];
         this->emit_token(line, lifecycle_tokens::format_ota_started(line, sizeof(line),
                                                                      OtaSlotManager::is_running_image_on_trial(), millis()));
-        this->lifecycle_.seal_trial_for_ota(millis() - this->lifecycle_.get_boot_time());
+        this->lifecycle_.seal_trial_for_ota(elapsed_ms(millis(), this->lifecycle_.get_boot_time()));
       },
       // OTA_ERROR: the transfer failed. Fire-and-forget event (the connection is usually gone) plus the console token.
       [this](const OtaFailedEvent &evt) {
@@ -147,7 +149,7 @@ void OpenHVACCore::loop() {
   this->power_monitor_.loop(now);
   bool is_safe = this->is_hardware_safe();
   bool is_wifi = this->is_wifi_connected();
-  this->loop_profile_.tick(now, now - this->lifecycle_.get_boot_time());
+  this->loop_profile_.tick(now, elapsed_ms(now, this->lifecycle_.get_boot_time()));
   this->lifecycle_.loop(now, is_safe, is_wifi, this->loop_profile_.max_duration_ms);
 
   // 2. Wi-Fi Association & Post-RF Rail Voltage Sampling (One-shot)
@@ -405,7 +407,7 @@ void OpenHVACCore::tick_health_telemetry(uint32_t now) {
   health.lifetime_max_loop = this->loop_profile_.max_duration_ms;
   health.voltage_dip_mv = snap.power.max_dip_mv;
   health.core_temp_c = snap.health.core_temp_c;
-  health.uptime_sec = now / 1000;
+  health.uptime_sec = uptime_seconds();
   health.framing_errors = snap.bus.framing_errors;
   health.parity_errors = snap.bus.parity_errors;
   health.fifo_overflows = snap.bus.fifo_overflows;
@@ -444,7 +446,7 @@ void OpenHVACCore::handle_wifi_association(uint32_t now) {
   }
 
   this->wifi_rf_sampled_ = true;
-  uint16_t assoc_ms = static_cast<uint16_t>(now - this->lifecycle_.get_boot_time());
+  uint16_t assoc_ms = static_cast<uint16_t>(elapsed_ms(now, this->lifecycle_.get_boot_time()));
   int8_t rssi = static_cast<int8_t>(wifi::global_wifi_component->wifi_rssi());
   this->lifecycle_.record_wifi_connected(assoc_ms, rssi);
 

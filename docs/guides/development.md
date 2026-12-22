@@ -45,6 +45,12 @@ No target YAML files need to be maintained manually. When you run `python build.
 
 ---
 
+## ⏱ Timers
+
+`millis()` is 32-bit and wraps every 49.7 days. Compare times through the helpers in `components/openhvac_core/modules/utils/timer_math.h` (`has_elapsed`, `elapsed_ms`, `deadline_reached`), never as `millis() > deadline` or `now - last >= x`; `tests/test_timer_wrap.py` checks it. A state that must not come back after the wrap (a boot grace, for example) needs a latch. Uptime that is reported or stored comes from `uptime_seconds()` (`modules/utils/uptime.h`, 64-bit clock).
+
+---
+
 ## 💻 CLI Command Reference (`build.py`)
 
 Always use the project runner `build.py` to drive tasks:

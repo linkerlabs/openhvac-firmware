@@ -1,5 +1,6 @@
 #include "fault_climate.h"
 
+#include "../openhvac_core/modules/utils/timer_math.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
@@ -42,7 +43,7 @@ void FaultClimate::setup() {
 void FaultClimate::loop() {
   this->n_loop_++;
   const uint32_t now = millis();
-  if (now - this->last_report_ms_ >= REPORT_EVERY_MS) {
+  if (openhvac_core::has_elapsed(now, this->last_report_ms_, REPORT_EVERY_MS)) {
     this->last_report_ms_ = now;
     this->report_("alive");
   }

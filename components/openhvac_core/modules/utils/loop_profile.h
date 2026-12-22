@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include "metric_recorder.h"
+#include "timer_math.h"
 #include "../../openhvac_config.h"
 
 namespace esphome {
@@ -19,7 +20,7 @@ struct LoopProfile {
 
   void tick(uint32_t now) {
     if (this->last_iteration_ms > 0) {
-      this->last_duration_ms = now - this->last_iteration_ms;
+      this->last_duration_ms = elapsed_ms(now, this->last_iteration_ms);
       if (this->last_duration_ms > this->max_duration_ms) {
         this->max_duration_ms = this->last_duration_ms;
       }

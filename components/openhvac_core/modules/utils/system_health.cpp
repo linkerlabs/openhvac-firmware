@@ -1,4 +1,6 @@
 #include "system_health.h"
+#include "timer_math.h"
+#include "uptime.h"
 #include "system_info.h"
 #include "esphome/core/hal.h"
 
@@ -24,7 +26,7 @@ void SystemHealthSampler::record_sample(uint32_t free_heap, uint32_t max_block, 
 
 void SystemHealthSampler::loop(uint32_t now) {
 #ifdef USE_ESP32
-  if (now - this->last_sample_ms_ < SAMPLE_INTERVAL_MS) {
+  if (!has_elapsed(now, this->last_sample_ms_, SAMPLE_INTERVAL_MS)) {
     return;
   }
   this->last_sample_ms_ = now;
@@ -53,7 +55,7 @@ SystemHealthSnapshot SystemHealthSampler::snapshot() const {
 #endif
   s.core_temp_c = system_info::get_internal_temp_c();
   s.wifi_rssi = system_info::get_wifi_rssi();
-  s.uptime_s = static_cast<uint32_t>(millis() / 1000);
+  s.uptime_s = uptime_seconds();
   return s;
 }
 

@@ -189,6 +189,9 @@ class BusMonitor {
   BusState state_{BusState::BOOT_GRACE};
   bool protocol_mismatch_{false};
   uint32_t fault_start_ms_{0};
+  // Latches against the millis() wrap (49.7 days): the boot grace never comes back, silence ends only with activity.
+  bool boot_grace_over_{false};
+  bool bus_silent_{false};
   BusState pending_fault_state_{BusState::BOOT_GRACE};
   bool tx_in_flight_{false};
   uint32_t last_tx_ms_{0};

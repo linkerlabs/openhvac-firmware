@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "timer_math.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -24,12 +25,12 @@ class HealthPacer {
     this->last_burst_ms_ = now_ms;
   }
 
-  // True when a health box may print now. Wrap-safe (unsigned subtraction).
+  // True when a health box may print now.
   bool due(uint32_t now_ms) const {
-    if (now_ms - this->last_fire_ms_ < this->interval_ms_) {
+    if (!has_elapsed(now_ms, this->last_fire_ms_, this->interval_ms_)) {
       return false;
     }
-    if (this->burst_seen_ && now_ms - this->last_burst_ms_ < CONSOLE_DRAIN_HOLDOFF_MS) {
+    if (this->burst_seen_ && !has_elapsed(now_ms, this->last_burst_ms_, CONSOLE_DRAIN_HOLDOFF_MS)) {
       return false;
     }
     return true;

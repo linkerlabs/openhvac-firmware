@@ -1,6 +1,7 @@
 #include "diag_server.h"
 #include <cstdio>
 #include <cstring>
+#include "../utils/timer_math.h"
 #include "../utils/utf8_safe.h"
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
@@ -76,7 +77,7 @@ void DiagServer::loop() {
     }
 
     // Check 10-second watchdog
-    if (millis() > this->watchdog_deadline_ms_) {
+    if (deadline_reached(millis(), this->watchdog_deadline_ms_ + 1)) {  // + 1: only after the deadline
       this->send("\r\n[OpenHVAC: Diagnostic session timeout (10s inactivity) - Auto Disconnected]\r\n");
       this->close_client("10s Inactivity Watchdog Expired");
     }
@@ -89,7 +90,7 @@ void DiagServer::handle_event_(const DiagLinkEvent &event) {
     ESP_LOGI(TAG, "Closing diagnostic client: %s", event.closed);
   }
   // A LAN client can fail as often as it likes: one line per 10 s at most.
-  if (event.refused != nullptr && (!this->refusal_logged_ || millis() - this->last_refusal_log_ms_ >= 10000)) {
+  if (event.refused != nullptr && (!this->refusal_logged_ || has_elapsed(millis(), this->last_refusal_log_ms_, 10000))) {
     this->refusal_logged_ = true;
     this->last_refusal_log_ms_ = millis();
     const uint8_t *ip = reinterpret_cast<const uint8_t *>(&event.refused_ip);

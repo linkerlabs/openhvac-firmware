@@ -1,4 +1,5 @@
 #include "power_monitor.h"
+#include "../utils/timer_math.h"
 #include "../hardware/openhvac_hal.h"
 #include "esphome/core/hal.h"
 
@@ -16,7 +17,7 @@ void PowerMonitor::reset() {
 }
 
 void PowerMonitor::loop(uint32_t now) {
-  if (this->last_sample_ms_ != 0 && (now - this->last_sample_ms_) < power_constants::SAMPLE_INTERVAL_MS) {
+  if (this->last_sample_ms_ != 0 && !has_elapsed(now, this->last_sample_ms_, power_constants::SAMPLE_INTERVAL_MS)) {
     return;
   }
   this->last_sample_ms_ = now;

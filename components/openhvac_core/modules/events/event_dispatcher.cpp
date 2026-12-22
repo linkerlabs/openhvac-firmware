@@ -1,5 +1,6 @@
 #include "esphome/core/defines.h"
 #include "event_dispatcher.h"
+#include "../utils/timer_math.h"
 #include "../utils/system_info.h"
 #include "esphome/core/hal.h"
 #include <cstdio>
@@ -29,7 +30,7 @@ void EventDispatcher::loop(uint32_t now) {
   // A latched alert stays pending until emit_event() confirms a client received it. The API client
   // connects before it subscribes to HA actions, so keep retrying (throttled) while a client is up.
   if (this->has_pending_boot_alerts() && this->is_api_connected() &&
-      (!this->flush_attempted_ || now - this->last_flush_attempt_ms_ >= FLUSH_RETRY_MS)) {
+      (!this->flush_attempted_ || has_elapsed(now, this->last_flush_attempt_ms_, FLUSH_RETRY_MS))) {
     this->flush_attempted_ = true;
     this->last_flush_attempt_ms_ = now;
     this->flush_pending();

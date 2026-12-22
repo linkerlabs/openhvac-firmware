@@ -1,6 +1,7 @@
 #include "status_led_manager.h"
 #include "openhvac_hal.h"
 #include "../../openhvac_config.h"
+#include "../utils/timer_math.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -103,7 +104,7 @@ void StatusLedManager::tick(uint32_t now_ms) {
   bool is_on = evaluate_pattern(this->active_mode_, now_ms);
 
   // Option B: If in healthy steady state, an HVAC RX packet triggers a crisp micro-wink
-  if (this->active_mode_ == StatusLedMode::HEALTHY && (now_ms - this->last_wink_ms_ < led_timings::RX_WINK_DURATION_MS)) {
+  if (this->active_mode_ == StatusLedMode::HEALTHY && !has_elapsed(now_ms, this->last_wink_ms_, led_timings::RX_WINK_DURATION_MS)) {
     is_on = true;
   }
 

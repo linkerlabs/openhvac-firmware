@@ -1,5 +1,6 @@
 #include "esphome/core/defines.h"
 #include "fault_injector.h"
+#include "../utils/timer_math.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -89,7 +90,7 @@ void FaultInjector::on_loop_tick(uint32_t now_ms, bool is_safe_recovery) {
     }
 #endif
   }
-  if (now_ms - setup_time_ms_ < trigger_delay_ms_) return;
+  if (!has_elapsed(now_ms, setup_time_ms_, trigger_delay_ms_)) return;
 
   switch (active_fault_) {
     case FaultType::TWDT_FREEZE:

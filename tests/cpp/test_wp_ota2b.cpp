@@ -1,6 +1,7 @@
 // WP-OTA-2b: board-test findings. The diag TCP banner must arrive whole even when the socket takes only partial
 // writes or reports EAGAIN, and "Prev Uptime" must be the previous boot's uptime, latched once per boot.
 #include "framework/test_framework.h"
+#include "esphome/core/hal.h"
 #include "test_helpers.h"
 #include "modules/lifecycle/system_lifecycle.h"
 #include "modules/telemetry/diag_tx.h"
@@ -208,6 +209,7 @@ TEST_CASE(test_prev_uptime_is_latched_at_boot_and_stays_constant) {
   SystemLifecycle boot1;
   boot1.init(token);
   CHECK_EQ(SystemLifecycle::get_prev_uptime_sec(), 0u);
+  openhvac_test::set_millis(61000);
   boot1.poll_runtime(61000);
 
   // Warm reboot of the same image: Prev Uptime is boot 1's last uptime ...
@@ -215,6 +217,7 @@ TEST_CASE(test_prev_uptime_is_latched_at_boot_and_stays_constant) {
   boot2.init(token);
   CHECK_EQ(SystemLifecycle::get_prev_uptime_sec(), 61u);
   // ... and does not follow this boot's live uptime (the board showed 100 = the current uptime)
+  openhvac_test::set_millis(100000);
   boot2.poll_runtime(100000);
   CHECK_EQ(SystemLifecycle::get_prev_uptime_sec(), 61u);
   CHECK_EQ(boot2.snapshot().prev_uptime_s, 61u);
@@ -225,12 +228,15 @@ TEST_CASE(test_prev_uptime_survives_an_image_change) {
 
   SystemLifecycle old_image;
   old_image.init(0xAAAA0001);
+  openhvac_test::set_millis(75000);
   old_image.poll_runtime(75000);
 
   // OTA reboot into a different image: the fresh-image branch clears the live field, the latch already holds 75
   SystemLifecycle new_image;
   new_image.init(0xBBBB0002);
   CHECK_EQ(SystemLifecycle::get_prev_uptime_sec(), 75u);
+  openhvac_test::set_millis(3000);
   new_image.poll_runtime(3000);
   CHECK_EQ(SystemLifecycle::get_prev_uptime_sec(), 75u);
+  openhvac_test::reset_millis();
 }

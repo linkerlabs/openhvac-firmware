@@ -2,10 +2,13 @@
 #include "ota_slot_manager.h"
 #include "system_rtc_store.h"
 #include "../utils/console_uart.h"
+#include "../utils/timer_math.h"
+#include "../utils/uptime.h"
 #include "../../openhvac_config.h"
 #include "../hardware/openhvac_hal.h"
 #include "../diagnostics/fault_injector.h"
 #include "esphome/core/hal.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -102,6 +105,7 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
   this->state_ = LifecycleState::BOOT_INIT;
   this->probation_checkpoint_logged_ = false;
   this->last_probation_eval_ms_ = 0;
+  this->ceiling_reached_ = false;
   this->seal_reason_ = "";
   this->wifi_verdict_ = WifiGateVerdict::NO_EVIDENCE;
   this->wifi_evidence_ = WifiGateEvidence{};
@@ -184,7 +188,7 @@ void SystemLifecycle::init(uint32_t current_token, bool image_is_new) {
 
 void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe, bool is_wifi_connected, uint32_t max_loop_ms) {
   // 1. 30-Second Stability Rollback Qualification (only for active OTA trials)
-  poll_runtime(now - this->boot_time_, is_hardware_safe, is_wifi_connected, max_loop_ms);
+  poll_runtime(elapsed_ms(now, this->boot_time_), is_hardware_safe, is_wifi_connected, max_loop_ms);
 
   // 2. Update formal Lifecycle State via pure FSM evaluator
   this->state_ = evaluate_lifecycle_state(this->state_, this->ota_state_, is_hardware_safe);
@@ -201,17 +205,22 @@ OtaRollbackEvent SystemLifecycle::get_rollback_event(const char *running_slot) c
 }
 
 void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bool is_wifi_connected, uint32_t max_loop_ms) {
-  RtcStateStore::record_live_uptime(uptime_ms / 1000);
+  RtcStateStore::record_live_uptime(uptime_seconds());  // not uptime_ms: that one wraps
   this->wifi_connected_last_ = is_wifi_connected;
 
+  // Uptime restarts at 0 when millis() wraps (49.7 days). A trial still open then must not drop below the thresholds again.
+  this->ceiling_reached_ |= uptime_ms >= ota_constants::EXTENDED_PROBATION_MAX_MS;
+  const uint32_t qualify_ms =
+      this->ceiling_reached_ ? std::max(uptime_ms, ota_constants::EXTENDED_PROBATION_MAX_MS) : uptime_ms;
+
   auto gather_metrics = [&]() {
-    return BootQualifier::gather_metrics(uptime_ms, max_loop_ms, is_wifi_connected,
+    return BootQualifier::gather_metrics(qualify_ms, max_loop_ms, is_wifi_connected,
                                          this->wifi_boot_.assoc_ms);
   };
 
   // Mid-trial checkpoint log at 15s (only during active trial probation)
   if (this->ota_state_.is_trial && !this->ota_state_.is_stable) {
-    if (!this->probation_checkpoint_logged_ && uptime_ms >= (ota_constants::PROBATION_MS / 2)) {
+    if (!this->probation_checkpoint_logged_ && qualify_ms >= (ota_constants::PROBATION_MS / 2)) {
       this->probation_checkpoint_logged_ = true;
       BootQualificationMetrics cp = gather_metrics();
       BootQualifier::log_checkpoint(cp, OtaSlotManager::get_running_partition_name());
@@ -223,10 +232,10 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
   // absent router, condemn when the own SSID is visible but unreachable, keep waiting when nothing was seen). A condemned
   // image rolls back inside process_trial_qualification(); "no evidence" stays on trial and a reset rolls it back.
   if (this->ota_state_.is_trial && !this->ota_state_.is_stable) {
-    if (uptime_ms >= ota_constants::PROBATION_MS) {
+    if (qualify_ms >= ota_constants::PROBATION_MS) {
       // Throttle probation evaluation to once every 5 seconds (5000ms)
       if (this->last_probation_eval_ms_ == 0 ||
-          (uptime_ms - this->last_probation_eval_ms_ >= ota_constants::PROBATION_RETRY_INTERVAL_MS)) {
+          has_elapsed(uptime_ms, this->last_probation_eval_ms_, ota_constants::PROBATION_RETRY_INTERVAL_MS)) {
         this->last_probation_eval_ms_ = uptime_ms;
 
         BootQualificationMetrics m = gather_metrics();
@@ -272,7 +281,7 @@ void SystemLifecycle::poll_runtime(uint32_t uptime_ms, bool is_hardware_safe, bo
   // (OpenHVACCore::setup) and the state ends only by a new image, a requested restart (restart_diag::note_requested) or a power cycle,
   // so nothing clears itself and no safe_recovery_cleared is sent.
   bool wifi_proven = is_wifi_connected || (this->wifi_boot_.assoc_ms > 0);
-  if (this->state_ != LifecycleState::SAFE_RECOVERY && uptime_ms >= ota_constants::UNSTABLE_CLEAR_MS && wifi_proven &&
+  if (this->state_ != LifecycleState::SAFE_RECOVERY && qualify_ms >= ota_constants::UNSTABLE_CLEAR_MS && wifi_proven &&
       RtcStateStore::unstable_reboot_count() > 0) {
     RtcStateStore::clear_unstable_reboots();
     fputs("[SYSTEM] Stable runtime threshold reached (5 min). Reboot failsafe counter reset.\n", stdout);
@@ -410,11 +419,11 @@ WifiGateVerdict SystemLifecycle::live_wifi_verdict() const {
 }
 
 uint16_t SystemLifecycle::get_trial_remaining_s(uint32_t now_ms) const {
-  if (!this->ota_state_.is_trial || this->ota_state_.is_stable) {
+  if (!this->ota_state_.is_trial || this->ota_state_.is_stable || this->ceiling_reached_) {
     return 0;
   }
   uint32_t current = (now_ms > 0) ? now_ms : millis();
-  uint32_t elapsed = (current >= this->boot_time_) ? (current - this->boot_time_) : 0;
+  uint32_t elapsed = elapsed_ms(current, this->boot_time_);
   if (elapsed >= ota_constants::PROBATION_MS) {
     return 0;
   }

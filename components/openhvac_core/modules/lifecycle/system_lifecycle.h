@@ -184,6 +184,7 @@ class SystemLifecycle {
   uint32_t rollback_count_{0};
   bool probation_checkpoint_logged_{false};
   uint32_t last_probation_eval_ms_{0};
+  bool ceiling_reached_{false};  // uptime passed EXTENDED_PROBATION_MAX_MS once
   const char *seal_reason_{""};
   WifiGateVerdict wifi_verdict_{WifiGateVerdict::NO_EVIDENCE};
   WifiGateEvidence wifi_evidence_{};
