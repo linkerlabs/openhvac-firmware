@@ -37,7 +37,7 @@ The entries below come from a search of upstream issues on 2026-12-22, checked a
 | :--- | :--- |
 | **Symptom** | A plain "turn on" (voice, automation, `climate.turn_on`) starts Mitsubishi, Daikin and Panasonic units in heat/cool (auto) and Hisense in **heat**, whatever mode was used last, also in summer. |
 | **Cause** | Home Assistant has no "last mode" for ESPHome climates: it sends the first of heat/cool, heat, cool that the unit offers. |
-| **What the firmware does** | Nothing. The Hisense driver can remember the last mode ("Memory"), but our build does not expose that switch. |
+| **What the firmware does** | Nothing. The Hisense driver adds a **Memory** switch, off after every restart. Leave it off: it replaces *any* mode chosen while the unit is off with the last one, so choosing heat can start cooling. |
 | **Workaround** | Set the mode instead of turning on: `climate.set_hvac_mode` with `cool` or `heat`. |
 | **Status** | Open upstream: [home-assistant/core#192205](https://github.com/home-assistant/core/issues/192205), [esphome-daikin-s21#210](https://github.com/asund/esphome-daikin-s21/issues/210). |
 
