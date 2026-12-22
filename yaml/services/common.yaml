@@ -146,7 +146,9 @@ wifi:
   ap:
     ssid: "${friendly_name} Setup"
   power_save_mode: NONE
-  fast_connect: true
+  # No fast_connect: it reuses the last BSSID and takes the first AP that answers, so with two APs on one SSID a unit
+  # can stay on the far one (-90 dBm). Without it every connect scans and picks the strongest AP. Post-connect roaming
+  # (default on) then moves a unit to an AP that is 10 dB better. See docs/indepth/system_lifecycle_and_ota.md.
 
 captive_portal:
   compression: gzip

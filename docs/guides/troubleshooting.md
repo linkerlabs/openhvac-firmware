@@ -11,9 +11,9 @@
 | Unit locked out: key lost, no router change possible | the key is only in Home Assistant's backup | restore the HA backup, or reach the unit through the hotspot (key reset in [`../indepth/captive_portal.md`](../indepth/captive_portal.md)) |
 | New image reverted by itself | it failed a probation gate or reset before the seal | `[OPENHVAC:ROLLBACK]` and the `ota_rollback` event; gates in [`../indepth/system_lifecycle_and_ota.md`](../indepth/system_lifecycle_and_ota.md) |
 | Image stays on probation for 5 minutes | no Wi-Fi proof: the Wi-Fi gate extends the trial to 300 s | `trial_extended` event; check the router and credentials |
+| Wi-Fi signal very weak (about -90 dBm) while a closer access point of the same SSID exists | the unit joined the far AP and ESP32 does not roam freely; older images used `fast_connect`, which keeps the last AP | current images scan at every connect and roam to an AP that is 10 dB better (3 checks, 5 minutes apart); restart the unit to force a scan; details in [`../indepth/system_lifecycle_and_ota.md`](../indepth/system_lifecycle_and_ota.md) (section 3.6, "Access point choice and roaming") |
 | Diagnostic port 8888 shows garbage | the unit has a key; the stream is Noise | use `build.py --sniff` with `--key-env` ([`../indepth/diag_encryption_spec.md`](../indepth/diag_encryption_spec.md)) |
 | Unit not found at its old IP (bench) | DHCP gave it a new address (the bench board moved from `.175` to `.206`) | read `WIFI_ONLINE ip=` in the console; use the mDNS name |
-| Jig tools fail with `PermissionError` on COM ports | the jig GUI holds the ports | close `jig_host.ui.app` first ([`bench/fault_bench_runbook.md`](bench/fault_bench_runbook.md)) |
 | Build fails in a guard | a change removed OTA, the hotspot, the NVS partition or a watchdog setting | the message says what, why and how ([`../indepth/build_guards.md`](../indepth/build_guards.md)) |
 | `check_docs.py` reports a path or orphan | a doc names a file that moved, or is not linked from `docs/README.md` | fix the link; paths into other repositories carry the repository name |
 

@@ -32,7 +32,6 @@ wifi:
   reboot_timeout: 0s
   ap:
     ssid: "${friendly_name} Setup"
-  fast_connect: true
 
 captive_portal:
   compression: gzip

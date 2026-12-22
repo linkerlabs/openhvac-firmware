@@ -273,7 +273,7 @@ The steps stop at the first failure, recording `rejection_reason`:
    toolchain fails any build whose `.ota.bin` has no valid descriptor there (`toolchain/binary_inspector.py`
    `verify_fixed_offset_descriptor`, called from `stage_brand_artifacts`). The verdict is the pure function `evaluate_descriptor_verdict(descriptor_or_null, found_brand_out)`:
    - **No descriptor: rejected** (`is_safe_to_boot=false`, reason `No OpenHVAC descriptor`, code `no_descriptor`).
-     Recovery for non-OpenHVAC images is by cable only: the factory jig, or wires soldered to the test pads (no USB port).
+     Recovery for non-OpenHVAC images is by cable only: factory tooling, or wires soldered to the test pads (no USB port).
    - Descriptor present: accepted, whatever the HVAC brand. OpenHVAC is a universal multi-brand dongle, so a
      different-brand image (for example Mitsubishi firmware on a board that ran Hisense) is safe to boot and switching
      brand is a supported operation over every path. `is_official` is set and `found_brand` records the trimmed brand
@@ -510,8 +510,8 @@ flowchart TD
 **Where the evidence comes from (checked in the 2026.10.2 sources).** The gate never starts a scan: ESPHome's
 `WIFI_EVENT_SCAN_DONE` handler (`wifi_component_esp_idf.cpp`) unconditionally consumes the driver's AP list and resets its own
 scan state, and a scan while it is connecting fails, so a foreign `esp_wifi_scan_start()` would corrupt its retry state
-machine. With `fast_connect: true` ESPHome scans after the fast attempts fail (and once after the captive portal starts), and
-the gate reads those results through the public `WiFiScanResultsListener` (`WifiGateObserver`, registered at setup; the
+machine. Since 2026-12-21 the image does not set `fast_connect` (see "Access point choice and roaming" below), so ESPHome scans
+at every connect (and once after the captive portal starts), and the gate reads those results through the public `WiFiScanResultsListener` (`WifiGateObserver`, registered at setup; the
 Python side requests the listener slot and full, unfiltered results with `wifi.request_wifi_scan_results()` and
 `request_wifi_scan_results_listener()`). Disconnect reasons come from a second read-only handler on the IDF event
 `WIFI_EVENT_STA_DISCONNECTED` (it stores one byte; ESPHome's own handler is unaffected). The own SSID is
@@ -527,6 +527,28 @@ verdict differs from the last printed one, and at the final commit or condemn (`
 **Telemetry (`ota` subpath).** `trial_active`, `seal_reason`, and while (and after) the boot was a trial `wifi_gate`, `wifi_aps`,
 `wifi_own_ssid`, `wifi_last_reason`. The verdict and evidence are also on the console scorecard (Gate 5) and in the
 `flash_stability_sealed` event (`reason`, `wifi_gate`).
+
+**Access point choice and roaming (decided 2026-12-21).** Symptom from the field: a unit with two access points on one SSID sat
+at -90 dBm on the far one and returned to -50 dBm only after the router was restarted. Cause: `fast_connect: true` (set since
+2026-11-08, no recorded reason) skips the scan, tries the last saved BSSID and channel first (`storage: flash` is the ESP32
+default, so it survives power loss) and otherwise takes the first AP that answers. The image no longer sets it, so every connect
+scans and tries the strongest AP of the SSID first. Cost: the connect takes a few seconds longer, also after an OTA reboot
+(not measured yet).
+
+ESPHome's `post_connect_roaming` stays at its default (`true`; confirmed in the generated 2026.10.2 config). After a connect to a
+non-hidden network it looks for a same-SSID AP that is at least 10 dB stronger, checks up to 3 times at 5 minute intervals and
+then stops; a disconnect that was not a roam resets the counter. The API connection drops briefly while it switches. Two limits
+follow: it does not catch a signal that degrades after the first 15 minutes, and it does nothing on a hidden SSID. If units
+still stay on a far AP later, the planned step is an `interval:` that calls the `wifi.roam` action (`force_roam_check()`, present
+in 2026.10.2) once an hour while the RSSI is below about -80 dBm; it keeps the 10 dB rule, so it cannot flap, and it uses
+ESPHome's own scan path, which the gate paragraph above says must not be bypassed. `enable_btm` / `enable_rrm` are off: they need
+router support and switch the basic roaming off.
+
+Open points, not verified on a board: (1) whether a roaming scan reaches `WifiGateObserver` or disturbs the 300 s Wi-Fi gate
+(`WiFiComponent::request_roaming_suppression()` exists behind `USE_WIFI_RUNTIME_ROAMING_SUPPRESSION` if it has to be paused during
+a trial); (2) the connect time without `fast_connect`; (3) the factory test tooling treats the log line `Starting fast_connect` as an end
+marker of its boot capture, which no longer appears, so the capture now ends at
+`setup() finished` or `WIFI_ONLINE`.
 
 ### 3.7 OTA Started During the Trial, and Slot-Swap Refusal
 
@@ -750,11 +772,11 @@ commit), because the unstable counter is cleared after 5 minutes of stable runti
 - **A never-provisioned device on trial.** With no Wi-Fi credentials and the setup hotspot up the gate
   returns `setup_ap_ok` and the image commits. If the hotspot is not up (it is stopped by ESPHome after a timeout) the verdict
   stays `no_evidence` and the trial waits; a reset rolls it back.
-- **Identity verdict does not verify the signature.** `signed` means "signature bytes present"; the factory jig verifies.
+- **Identity verdict does not verify the signature.** `signed` means "signature bytes present"; factory tooling verifies.
   See [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md).
 - **Naming.** The scorecard shows five gates (OTA transport, loop scheduler, DRAM, stack, Wi-Fi link); `evaluate_boot_qualification` has seven ordered checks (§3.1).
 - **Missing descriptor.** An image without an OpenHVAC descriptor is rejected, and the normal OTA paths
-  are guarded by the OTA-completed listener (§3.3). Images from before the descriptor existed must be flashed by cable: the jig,
+  are guarded by the OTA-completed listener (§3.3). Images from before the descriptor existed must be flashed by cable: factory tooling,
   or wires soldered to the test pads.
 - **Inspection cost on the main loop: fixed.** The inspection is headers only, once per boot. The full
   verification runs only inside `esp_ota_set_boot_partition()` on a swap.
