@@ -1,18 +1,21 @@
 # OpenHVAC Community & DIY Guide
 
-Build your own smart, 100% local HVAC controller using off-the-shelf components.
+Build your own OpenHVAC adapter from off-the-shelf parts. Everything stays on your own network.
 
-This guide provides everything you need to assemble, wire, compile, and flash **OpenHVAC** on generic ESP32 development hardware.
+**First check your air conditioner** in the [compatibility checker](https://linkerlabs.github.io/openhvac/): it tells you the port and how far the firmware is.
 
-**Prefab or DIY?** A prefab LinkerLabs board comes wired, flashed and with its identity, so you do not need this guide (assembled adapters are not on sale yet, shop link coming soon). For DIY: 1. wire it, 2. get an image, 3. flash it, then write the board identity.
+**Prefab or DIY?** A prefab LinkerLabs board comes wired, flashed and with its identity, so you do not need this guide (assembled adapters are not on sale yet, shop link coming soon). For DIY: 1. build and wire it, 2. get an image, 3. flash it, 4. write the board identity, 5. plug it into the unit and connect it.
 
 To wire it, follow our [Rev 1.0 schematic](https://github.com/LinkerLabs/openhvac/blob/main/hardware/uart/rev1.0/OpenHVAC.pdf) closely (fit **100 kOhm** for R17: the drawing still shows 150 kOhm), or use a dev board with a proven non-inverting level shifter, as below. Do not copy Rev 1.1: it is designed but not built.
+
+> [!WARNING]
+> **Switch the air conditioner off at the breaker before you open it or plug anything in.** Flash the board on your desk first, and never have USB and the air conditioner's power connected at the same time.
 
 ---
 
 ## 🔌 Hardware Bill of Materials (BOM)
 
-To build a DIY OpenHVAC controller, you will need:
+For a dev board build you need:
 
 | Component | Recommended Specs | Purpose / Notes |
 | :--- | :--- | :--- |
@@ -63,7 +66,7 @@ To build a DIY OpenHVAC controller, you will need:
 
 ## 🏷️ Ports and brands
 
-Connector, baud rate and electrical type per brand are in one place: the [ports table](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md#ports-at-a-glance). Daikin, Midea and Panasonic are experimental (`yaml/experimental/`). Hisense is RS485: do not wire the UART to it.
+Connector, baud rate and electrical type per brand are in one place: the [ports table](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md#ports-at-a-glance). Daikin, Midea and Panasonic are experimental (`yaml/experimental/`). Hisense is RS485: do not wire the UART to it. The pin order differs per port: connect signal to signal, using the [wiring page](https://linkerlabs.github.io/openhvac/#wiring), and measure the voltages first. An OpenHVAC PCB has its connector in [CN105 order](https://github.com/LinkerLabs/openhvac/blob/main/hardware/uart/README.md#connector).
 
 ## 🛠️ Hardware Profile
 
@@ -145,14 +148,11 @@ signature.
 
 ## 🚀 First-Time Wi-Fi & Home Assistant Setup
 
-1. **Power Up**: Connect your OpenHVAC module to power. The onboard LED will pulse.
-2. **Join Setup AP**: On your phone or computer, connect to the Wi-Fi access point:  
-   **`OpenHVAC <MAC6> Setup`** (the last six hex digits of the board's MAC, upper case, e.g. `OpenHVAC 9363A8 Setup`).
-3. **Configure Wi-Fi**: The captive portal will open automatically. Select your home 2.4 GHz Wi-Fi network, enter your password, and click **Save**.
-4. **Discover in Home Assistant**:
-   * Open **Home Assistant** $\rightarrow$ **Settings** $\rightarrow$ **Devices & Services**.
-   * OpenHVAC will appear automatically under **Discovered**!
-   * Click **Configure**, assign it to a room (e.g. *Living Room*), and your climate dashboard is live.
+1. With the breaker off, plug the adapter into the unit, then switch the power on again. The onboard LED pulses.
+2. Follow the [quick start](https://github.com/LinkerLabs/ha-linkerlabs/blob/main/docs/quick_start.md): install LinkerLabs Companion, join the adapter to your Wi-Fi through its **`OpenHVAC <MAC6> Setup`** hotspot (open on a self-built board) and add it from the sidebar.
+3. In the setup wizard choose **Later** if your brand is not listed: it offers only brands with a published release, and your thermostat works without it.
+
+Without LinkerLabs Companion the adapter also works as a plain ESPHome device: Home Assistant discovers it under **Settings > Devices & services**.
 
 ---
 
@@ -171,6 +171,8 @@ substitutions:
 ---
 
 ## ❓ Troubleshooting
+
+Wiring and power problems of a self-built board. For everything else see [Troubleshooting](troubleshooting.md).
 
 | Issue | Likely Cause | Solution |
 | :--- | :--- | :--- |

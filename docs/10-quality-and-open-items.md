@@ -1,8 +1,7 @@
 # 10. Quality and open items
 
 > **In one minute.** What is known to be wrong, what was decided but not built, and what the next hand-offs are. The detailed
-> findings register is [`indepth/architecture_audit_status.md`](indepth/architecture_audit_status.md); the working log is
-> [`../checkpoint.md`](../checkpoint.md).
+> findings register is [`indepth/architecture_audit_status.md`](indepth/architecture_audit_status.md).
 
 ## Decided, not built
 
@@ -28,10 +27,11 @@
 
 ## Not yet verified on hardware
 
-The new `OpenHVAC <MAC6> Setup` name actually broadcasting; the periodic-hang case (T8) and a long soak beyond the 11-minute check; the cleanup refactors after 2026-12-11 were checked by a boot and an OTA trial on the bench board only.
+A long run of the current image, an upload through the setup hotspot in Safe Recovery, and a key reset from the hotspot page. What the
+fail-safe tests did show is in [`reference/fail_safe_results.md`](reference/fail_safe_results.md).
 
 Never recorded as run on a board: setup state and `factory_reset` scope `setup`, the reset refusals, and the transient heap of
-`device_boot`. The full list before the testers is in [`../checkpoint.md`](../checkpoint.md).
+`device_boot`. No Mitsubishi image has run on a real Mitsubishi unit, and no DIY unit on a real air conditioner.
 
 ## Known limitations
 

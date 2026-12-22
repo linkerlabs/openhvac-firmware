@@ -37,8 +37,7 @@ Details, with the state diagram and the counter rules, in [`indepth/system_lifec
 ## Evidence
 
 The fail-safe was proven on the test bench with a slim purpose-built fault library: early, late and
-timer hangs, OTA rescue, requested-restart re-arm and power cycle all pass; see [`../checkpoint_safe.md`](../checkpoint_safe.md) for
-the walkthrough and results, and [How we test](https://github.com/LinkerLabs/openhvac/blob/main/docs/testing.md) for the method.
+timer hangs, OTA rescue, requested-restart re-arm and power cycle all pass; see [the results](reference/fail_safe_results.md), and [How we test](https://github.com/LinkerLabs/openhvac/blob/main/docs/testing.md) for the method.
 
 ## Open items
 

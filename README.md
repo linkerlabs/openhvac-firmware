@@ -12,7 +12,7 @@
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.10%2B-18bcf2?logo=home-assistant&logoColor=white)](https://github.com/LinkerLabs/ha-linkerlabs)
 [![Tests](https://img.shields.io/badge/tests-526%20C%2B%2B%20%7C%20180%20Python-brightgreen)](docs/indepth/unit_testing_guide.md)
 [![Docs](https://img.shields.io/badge/docs-10%20chapters-informational)](docs/README.md)
-[![Fail-safe](https://img.shields.io/badge/fail--safe-bench%20proven-success)](checkpoint_safe.md)
+[![Fail-safe](https://img.shields.io/badge/fail--safe-bench%20proven-success)](docs/reference/fail_safe_results.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 [Documentation](docs/README.md) &nbsp;&bull;&nbsp; [Build &amp; flash](#build-flash--test) &nbsp;&bull;&nbsp; [The core idea](#the-core-idea-the-unit-stays-reachable) &nbsp;&bull;&nbsp; [Contributing](docs/guides/development.md)

@@ -10,7 +10,7 @@
 | Build an image | `python build.py --brand <brand>` |
 | Check the docs | `python scripts/check_docs.py` (links, paths, stale names, orphans) |
 | Learn the test method | [`indepth/unit_testing_guide.md`](indepth/unit_testing_guide.md) |
-| See how behaviour is proved on hardware | [How we test](https://github.com/LinkerLabs/openhvac/blob/main/docs/testing.md); fail-safe results in [`../checkpoint_safe.md`](../checkpoint_safe.md) |
+| See how behaviour is proved on hardware | [How we test](https://github.com/LinkerLabs/openhvac/blob/main/docs/testing.md); fail-safe results in [`reference/fail_safe_results.md`](reference/fail_safe_results.md) |
 | Run the OTA bench | [`indepth/ota_bench_cases.md`](indepth/ota_bench_cases.md) |
 | Understand the guards in the build | [`indepth/build_guards.md`](indepth/build_guards.md) |
 | Compose and flash locally | [`guides/development.md`](guides/development.md); command and module reference in [`guides/toolchain.md`](guides/toolchain.md) |

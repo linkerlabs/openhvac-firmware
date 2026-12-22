@@ -44,7 +44,7 @@ Rules:
 6. The factory can also burn the identity into eFuse, permanently. A valid eFuse identity wins over the label for the
    revision, date and hardware flags.
 
-RS485 is a flag the firmware stores and does not act on yet (planned board). History: [`checkpoints/`](checkpoints/README.md).
+RS485 is a flag the firmware stores and does not act on yet (planned board).
 
 ## eFuse identity (layout version 2)
 

@@ -231,7 +231,7 @@ OTA), so it is accepted only when the RTC alert is pending **or** the firmware h
 | Still working | Wi-Fi, the setup hotspot, the native OTA port (a fixed image can be pushed), events to Home Assistant |
 | Leaves by | a requested restart (`SystemLifecycle::rearm_hvac_library()`), a power cycle (RTC is lost), or a new image (OTA or serial flash). Never by itself |
 | Reported as | `safe_recovery_entered` (with `hvac_disabled: true`), console `[OPENHVAC:RECOVERY]`. `safe_recovery_cleared` is legacy: the type and its latch remain for older units and Home Assistant, nothing emits it |
-| Proven on a board | early, late and timer hangs, restart, OTA rescue, power cycle ([`checkpoint_safe.md`](../../checkpoint_safe.md)) |
+| Proven on a board | early, late and timer hangs, restart, OTA rescue, power cycle ([results](../reference/fail_safe_results.md)) |
 
 **D. Crash loop on a committed image**: 3 or more unstable reboots with no trial. Only crash-class resets count
 (`is_unstable_reset(reason)`: `ESP_RST_PANIC`, `INT_WDT`, `TASK_WDT`, `WDT`, `CPU_LOCKUP`, and `UNKNOWN` so a crash that left no

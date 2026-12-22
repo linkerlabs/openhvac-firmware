@@ -26,11 +26,7 @@
 | [`guides/`](guides/) | How to do things: [development](guides/development.md), [toolchain](guides/toolchain.md), [adding a brand](guides/adding-brands.md), [flashing](guides/flashing.md), [DIY unit](guides/diy-guide.md), [troubleshooting](guides/troubleshooting.md) | task-oriented, steps you follow |
 | [`reference/`](reference/) | Facts to look up: [firmware overview and ports](reference/firmware.md), [hardware](reference/hardware.md), [console output](reference/console_reference.md), [resource budget](reference/resource_budget.md), [versioning](reference/versioning-philosophy.md), upstream issue drafts | dated numbers, re-measure rather than edit |
 | [`indepth/`](indepth/) | One specification per domain | the reference the chapters link to; describes the code as it is |
-| [`checkpoints/`](checkpoints/README.md) | Dated snapshots of design discussions and work stages | open items and proposals, never the current truth |
 | `mockups/`, `small_logo.svg` | Portal preview and logo that `update_svg` uses | do not move without changing the tool |
-
-Outside `docs/`: [`../checkpoint.md`](../checkpoint.md) (where the project stands and what is left) and
-[`../checkpoint_safe.md`](../checkpoint_safe.md) (the fail-safe walkthrough and board results).
 
 ## Reading paths
 
@@ -82,6 +78,7 @@ Outside `docs/`: [`../checkpoint.md`](../checkpoint.md) (where the project stand
 | [`guides/adding-brands.md`](guides/adding-brands.md), [compatibility matrix](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md) | A new brand; which units and wiring are supported |
 | [`guides/diy-guide.md`](guides/diy-guide.md), [`guides/flashing.md`](guides/flashing.md), [`guides/troubleshooting.md`](guides/troubleshooting.md) | Build, flash and debug a unit |
 | [`reference/console_reference.md`](reference/console_reference.md), [`reference/resource_budget.md`](reference/resource_budget.md), [`reference/versioning-philosophy.md`](reference/versioning-philosophy.md) | Console output, memory numbers, version rules |
+| [`reference/fail_safe_results.md`](reference/fail_safe_results.md) | What the fail-safe tests on a real board showed, and what is not proven |
 | [`reference/known_limitations.md`](reference/known_limitations.md) | What the firmware does not do or does only partly, with cause and workaround |
 | [`reference/upstream_cn105_uart0_collision.md`](reference/upstream_cn105_uart0_collision.md) | Background of the UART sandbox |
 | [`mockups/captive_portal_preview.html`](mockups/captive_portal_preview.html) | Preview of the portal page |
@@ -107,7 +104,7 @@ Outside `docs/`: [`../checkpoint.md`](../checkpoint.md) (where the project stand
 ## Keeping the docs honest
 
 1. A change that moves behaviour updates its spec in the same commit. Claims name the function, constant or file they come from.
-2. No plans in the spec set. A plan lives in `checkpoints/`; when it is built, the spec describes the result.
+2. No plans in the spec set. When a plan is built, the spec describes the result.
 3. An open problem is one line in the findings register or in chapter 10, and is removed when fixed.
 4. History belongs to git, not to the specs.
 5. Run `python scripts/check_docs.py` (links, paths, stale names, orphans).
