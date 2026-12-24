@@ -242,7 +242,7 @@ def inspect_binary(filepath: Path) -> dict | None:
             build_timestamp = f"{desc_date} {desc_time}".strip() or "unknown"
 
     # 4. Search for board hardware revision (Rainbow Table SKUs from board_variants.h)
-    skus = re.findall(rb"OH-ESP32-R[0-9]+", data)
+    skus = re.findall(rb"OH-ESP32-R[0-9]+(?:-[A-Z0-9]+)?", data)
     if skus:
         unique_skus = sorted(list(set(s.decode("utf-8") for s in skus)))
         board_rev = f"Universal ({', '.join(unique_skus)})"

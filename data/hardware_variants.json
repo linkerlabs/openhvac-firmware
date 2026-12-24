@@ -6,5 +6,9 @@
   "rev1.1": {
     "pcb_rev": "1.1",
     "flags": ["external_antenna"]
+  },
+  "rev1.1-rs485": {
+    "pcb_rev": "1.1",
+    "flags": ["external_antenna", "rs485_transceiver"]
   }
 }

@@ -33,7 +33,7 @@ inline const BoardProfile HARDWARE_VARIANTS[] = {
   },
   { // ---- OpenHVAC Rev 1.1, RS485 ----
     .model = "OH", .rev = {1, 1}, .rs485 = true,
-    .rev_name = "Rev 1.1", .hw_sku = "OH-ESP32-R11",
+    .rev_name = "Rev 1.1", .hw_sku = "OH-ESP32-R11-RS485",
     .bus_supported = false,  // until tested on a real board
     .led_pin = 13,
     .bus = {.rx = 16, .tx = 17, .rx_inverted = false, .tx_inverted = false},

@@ -53,7 +53,8 @@ TEST_CASE(board_is_found_by_model_revision_and_rs485) {
   CHECK(board(1, 0).profile == uart10);
   CHECK(board(1, 1).profile == uart11);
   CHECK(board(1, 1, HW_FLAG_RS485_TRANSCEIVER).profile == rs485);
-  CHECK_EQ(std::string(rs485->hw_sku), "OH-ESP32-R11");
+  CHECK_EQ(std::string(uart11->hw_sku), "OH-ESP32-R11");
+  CHECK_EQ(std::string(rs485->hw_sku), "OH-ESP32-R11-RS485");  // the operator can tell the two Rev 1.1 boards apart
 
   const BoardDescriptor unlisted = board(1, 0, HW_FLAG_RS485_TRANSCEIVER);
   CHECK(unlisted.profile == nullptr);

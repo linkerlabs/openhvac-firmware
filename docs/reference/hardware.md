@@ -102,9 +102,9 @@ One firmware binary per brand runs on every supported PCB revision. The board id
                             |
                             v
   2. RAINBOW TABLE in .rodata (components/openhvac_core/modules/hardware/board_variants.h)
-       OH 1.0 UART   OH-ESP32-R10  LED GPIO2    GPIO33   2.0x      3.0 V - 3.6 V
-       OH 1.1 UART   OH-ESP32-R11  LED GPIO13   GPIO32   15.706x   4.2 V - 24.0 V
-       OH 1.1 RS485  OH-ESP32-R11  LED GPIO13   GPIO32   15.706x   4.2 V - 24.0 V
+       OH 1.0 UART   OH-ESP32-R10        LED GPIO2    GPIO33   2.0x      3.0 V - 3.6 V
+       OH 1.1 UART   OH-ESP32-R11        LED GPIO13   GPIO32   15.706x   4.2 V - 24.0 V
+       OH 1.1 RS485  OH-ESP32-R11-RS485  LED GPIO13   GPIO32   15.706x   4.2 V - 24.0 V
                             |
                             v
   3. ONE BINARY PER BRAND: the LED pin comes from the matched board; sense pins, divider and window on supported boards only
@@ -113,7 +113,7 @@ One firmware binary per brand runs on every supported PCB revision. The board id
 | PCB Revision | Commercial SKU | ADC Pin | Divider | Target | Acceptance Range |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Rev 1.0** | `OH-ESP32-R10` | `GPIO33` | 2.000x (100 kOhm / 100 kOhm) | Internal 3.3 V rail | 3.0 V - 3.6 V |
-| **Rev 1.1** | `OH-ESP32-R11` | `GPIO32` | 15.706x (100 kOhm / 6.8 kOhm) | HVAC bus line | 4.2 V - 24.0 V |
+| **Rev 1.1** | `OH-ESP32-R11` (UART), `OH-ESP32-R11-RS485` (RS485) | `GPIO32` | 15.706x (100 kOhm / 6.8 kOhm) | HVAC bus line | 4.2 V - 24.0 V |
 
 ### Resolution order (`resolve_board_descriptor()`)
 1. **eFuse OTP:** valid `magic`, layout 3 and CRC-16 -> wins for model, revision, hardware flags 0-7 and date. If a valid `factory_data` block disagrees on the model, the revision or those flags, the conflict is flagged (RAM only, nothing is rewritten).

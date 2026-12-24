@@ -162,11 +162,12 @@ pins of section 1. The same values as a table: [identity layouts](identity_layou
 Both boards are revision 1.1. The firmware finds a board by model, revision and the hardware flag `rs485_transceiver` (bit 1),
 which only the RS485 board has. The factory writes revision and flags into `factory_data` and the eFuse.
 
-| Board | `pcb_rev` | Flags |
-| :--- | :--- | :--- |
-| UART Rev 1.0 | 1.0 | `external_antenna` |
-| UART Rev 1.1 | 1.1 | `external_antenna` |
-| RS485 Rev 1.1 | 1.1 | `external_antenna`, `rs485_transceiver` |
+| Board | Preset | `pcb_rev` | Flags | Part number |
+| :--- | :--- | :--- | :--- | :--- |
+| UART Rev 1.0 | `rev1.0` | 1.0 | `external_antenna` | `OH-ESP32-R10` |
+| UART Rev 1.1 | `rev1.1` | 1.1 | `external_antenna` | `OH-ESP32-R11` |
+| RS485 Rev 1.1 | `rev1.1-rs485` | 1.1 | `external_antenna`, `rs485_transceiver` | `OH-ESP32-R11-RS485` |
 
 Inversion is not a flag: the board table sets it for each UART line, and the block of UART Rev 1.1 inverts both.
-`data/hardware_variants.json` has no RS485 entry yet.
+The presets are in `data/hardware_variants.json`. **Select the right one:** an RS485 board without its flag is taken for the UART board,
+and a burned eFuse cannot be corrected.

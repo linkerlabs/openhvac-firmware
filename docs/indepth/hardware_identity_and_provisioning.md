@@ -170,7 +170,7 @@ All pins: [identity layouts, boards](../reference/identity_layout.md#boards).
 
 | Field | OH 1.0 UART | OH 1.1 UART | OH 1.1 RS485 |
 | :--- | :--- | :--- | :--- |
-| Part number | `OH-ESP32-R10` | `OH-ESP32-R11` | `OH-ESP32-R11` |
+| Part number | `OH-ESP32-R10` | `OH-ESP32-R11` | `OH-ESP32-R11-RS485` |
 | HVAC bus | supported | not supported (not tested) | not supported (not tested) |
 | Status LED | `GPIO2` | `GPIO13` | `GPIO13` |
 | Input sense | none | `GPIO32`, 15.706, 4.2 V to 24.0 V, calibration 12000 mV | the same |
