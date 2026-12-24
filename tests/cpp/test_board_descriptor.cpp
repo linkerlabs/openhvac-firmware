@@ -5,6 +5,7 @@
 #include "modules/hardware/hardware_identity.h"
 #include "modules/lifecycle/system_evaluator.h"
 #include "modules/lifecycle/system_lifecycle.h"
+#include <cstdio>
 #include <string>
 
 using namespace esphome::openhvac_core;
@@ -114,7 +115,17 @@ TEST_CASE(efuse_layout_v2_test_vectors) {
       {1, 0x08, {0x43, 0x41, 0x56, 0x48, 0x01, 0x01, 0x08, 0x1a, 0x32, 0x02, 0xdd, 0x3e}},
       {0, 0x00, {0x43, 0x41, 0x56, 0x48, 0x01, 0x00, 0x00, 0x1a, 0x32, 0x02, 0x4f, 0x11}},
   };
+  const std::string contract = test_read_factory_contract();
   for (const auto &v : vectors) {
+    // The same bytes are the examples of the published contract, which the jig's tests build.
+    std::string hex = "\"";
+    for (uint8_t b : v.bytes) {
+      char two[3];
+      snprintf(two, sizeof(two), "%02x", b);
+      hex += two;
+    }
+    CHECK(contract.find(hex + "\"") != std::string::npos);
+
     SiliconIdentity id{};
     std::memcpy(&id, v.bytes, sizeof(id));
     CHECK(is_efuse_identity_valid(id));

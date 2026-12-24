@@ -175,11 +175,22 @@ it under the `wifi` log tag when the hotspot starts (console, and API log subscr
 `wifi` (`tests/test_build_guards.py`).
 
 **Machine-readable layout (`contract/factory_data.json`).** `toolchain/factory_contract.py` generates it from
-`factory_data.h`: partition name, magic, struct version, the block as a Python `struct` format string with the member names,
-the hardware flag bits and, under `ap_password`, the hotspot password block. After changing the header run `python toolchain/factory_contract.py --write` and commit both
-files; `tests/test_factory_contract.py` (`python build.py --test`, CI) fails while they differ. Image builds neither read nor
+the sources:
+
+| Key | Source | Content |
+| :--- | :--- | :--- |
+| top level, `hw_flags`, `ap_password` | `factory_data.h` | partition name, magic, struct version, the block as a Python `struct` format string with the member names, the flag bits, the hotspot password block |
+| `efuse_identity` | `SiliconIdentity` in `board_profile.h` | layout, schema, CRC parameters, example identities as hex |
+| `boot_line` | `boot_banner.cpp` | the `printf` format of `[OPENHVAC:BOOT]`, its field names, example lines |
+| `setup_hotspot` | `composer.py`, `common.yaml`, `setup_hotspot.cpp` | the network name for the label (`OpenHVAC <MAC6> Setup`), examples, and the log strings the jig looks for in an image |
+| `pcb_revisions` | `board_variants.h` | the PCB revisions the firmware has a board profile for, in table order |
+| `signature` | `device_authenticity_v2.md` section 2 | how the 64 signature bytes are made, with a known-answer example signed with a public test key |
+
+The host C++ tests check that the firmware accepts the example identities, prints the example lines and
+composes the example names. After changing a source run
+`python toolchain/factory_contract.py --write` and commit both files; `tests/test_factory_contract.py` (`python build.py --test`, CI) fails while they differ. Image builds neither read nor
 write it. Factory tooling tests read it too and are run by hand. Partition offset and size are
-not repeated in it: they come from `yaml/board/partitions.csv`. The signature scheme is not in it either.
+not repeated in it: they come from `yaml/board/partitions.csv`.
 
 > **The device does not verify the signature, and never will.** The factory signs, Home Assistant verifies. It signs
 > the 53-byte message `b"OHVC-DEV-ID-MAC" || block[0:32] || MAC` (Ed25519, `key_id` selects the public key; MAC = eFuse base MAC),

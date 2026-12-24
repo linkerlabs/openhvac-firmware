@@ -1,4 +1,5 @@
 #include "framework/test_framework.h"
+#include "test_board_helpers.h"
 #include "../../components/openhvac_core/modules/utils/setup_ap_name.h"
 #include <cstring>
 
@@ -12,6 +13,15 @@ static std::string ssid(const char *base, const char *host) {
 
 TEST_CASE(setup_ap_name_inserts_the_mac_suffix_before_setup) {
   CHECK(ssid("OpenHVAC Setup", "openhvac-92c2d4") == "OpenHVAC 92C2D4 Setup");
+}
+
+// The jig prints this name on the label and tests against the same examples.
+TEST_CASE(setup_ap_name_is_the_contract_example) {
+  const std::string contract = test_read_factory_contract();
+  CHECK(contract.find("\"ssid_base\": \"OpenHVAC Setup\"") != std::string::npos);
+  for (const char *host : {"openhvac-ddeeff", "openhvac-92c2d4"}) {
+    CHECK(contract.find("\"ssid\": \"" + ssid("OpenHVAC Setup", host) + "\"") != std::string::npos);
+  }
 }
 
 TEST_CASE(setup_ap_name_differs_per_board) {

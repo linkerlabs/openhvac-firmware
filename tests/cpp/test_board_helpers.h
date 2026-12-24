@@ -1,7 +1,16 @@
 #pragma once
 
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include "modules/hardware/board_descriptor.h"
+
+// contract/factory_data.json as text, empty when it cannot be read (the test runner starts in the repository root).
+inline std::string test_read_factory_contract() {
+  std::ifstream in("contract/factory_data.json", std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
 
 // Builders for identity resolver tests (valid blocks, optionally signed).
 

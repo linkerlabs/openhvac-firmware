@@ -21,6 +21,7 @@ lock: someone who modifies the open-source firmware to report a false MAC can st
 - **Algorithm:** Ed25519 (RFC 8032), signature = 64 bytes.
 - **Key selection:** `body.key_id` selects the public key. `key_id 0` = LinkerLabs Production Root Key v1. Public keys are
   published (hex) in the HA integration and the factory tooling; the private key never leaves the factory key store.
+- A known-answer example, signed with a public test key, is in `contract/factory_data.json` (`signature.example`).
 
 ## 3. What the firmware does
 

@@ -132,6 +132,38 @@ TEST_CASE(test_banner_boot_token_is_stable_for_jig) {
   CHECK(contains(out, " slot=ota_0 sha=00000000 flash_kb=4096 hw=0x00\r\n\r\n"));
 }
 
+// The printed line must be, byte for byte, an example of contract/factory_data.json: the jig's parser is tested on those.
+TEST_CASE(test_banner_boot_token_is_the_contract_example) {
+  const std::string contract = test_read_factory_contract();
+  CHECK(!contract.empty());
+  for (const bool burned : {true, false}) {
+    BannerFixture f;
+    IdentityInputs in;
+    in.factory_valid = true;
+    in.factory = test_make_factory_block(1, 0, true, 26, 50);
+    in.factory.body.hw_flags = burned ? 0x0A : 0x08;
+    if (burned) {
+      in.efuse_valid = true;
+      in.efuse = test_make_efuse(1, 0, 26, 50);
+      in.efuse.hw_flags = 0x0A;
+      in.efuse.crc16 = calculate_identity_crc16(in.efuse);
+    }
+    f.identity.resolve(in);
+    PlatformSnapshot snap = f.snap();
+    snap.lifecycle.reset_code = 1;  // ESP_RST_POWERON
+
+    DiagServer diag;
+    openhvac_test::clear_diag_capture();
+    BootBanner::dump(snap, &diag);
+    const std::string out = openhvac_test::get_diag_sent_text();
+    const size_t start = out.find("[OPENHVAC:BOOT]");
+    CHECK(start != std::string::npos);
+    if (start == std::string::npos) return;
+    const std::string line = out.substr(start, out.find("\r\n", start) - start);
+    CHECK(contains(contract, "\"line\": \"" + line + "\""));
+  }
+}
+
 TEST_CASE(test_banner_tcp_kv_lines_and_crlf) {
   BannerFixture f;
   const std::string out = tcp_dump(f);

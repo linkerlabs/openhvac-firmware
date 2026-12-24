@@ -69,6 +69,8 @@ struct __attribute__((packed)) SiliconIdentity {
   uint16_t crc16{0};       // CRC-16-CCITT        [Bytes 10..11]
 };
 
+static_assert(sizeof(SiliconIdentity) == 12, "eFuse identity must be exactly 12 bytes");
+
 // Calculates CRC-16-CCITT over the 10-byte identity payload (excluding crc16 itself)
 uint16_t calculate_identity_crc16(const SiliconIdentity &id);
 
