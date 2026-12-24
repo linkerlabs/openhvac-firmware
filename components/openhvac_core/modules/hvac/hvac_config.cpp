@@ -201,12 +201,8 @@ bool HvacConfigManager::apply_uart_hardware(int uart_port, const HvacProtocolCon
   uart_stop_bits_t stop = (cfg.stop_bits == 2) ? UART_STOP_BITS_2 : UART_STOP_BITS_1;
   uart_set_stop_bits(port, stop);
 
-  // Effective inversion; the same mask is re-applied by UartSandbox after driver re-inits.
-  uint32_t inv_mask = 0;
-  if (cfg.inv_rx) inv_mask |= UART_SIGNAL_RXD_INV;
-  if (cfg.inv_tx) inv_mask |= UART_SIGNAL_TXD_INV;
-  uart_set_line_inverse(port, inv_mask);
-  UartSandbox::set_active_inversion_mask(inv_mask);
+  // Inversion: only what the unit needs is handed over. UartSandbox combines it with the board and applies it.
+  UartSandbox::apply_line_settings(LineSettings{cfg.inv_rx != 0, cfg.inv_tx != 0});
 
   uart_flush_input(port);
 

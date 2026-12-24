@@ -148,8 +148,8 @@ class HvacConfigManager {
   // NVS-backed store (namespace "hvac_cfg", key "recipe"); no-op on host builds.
   static HvacRecipeStore &nvs_store();
 
-  // Applies baud, parity, stop bits, and signal inversion directly to ESP32 hardware UART
-  // and publishes the inversion mask to UartSandbox.
+  // Applies baud, parity and stop bits to the ESP32 hardware UART and hands the unit's line settings to UartSandbox,
+  // which sets the inversion.
   static bool apply_uart_hardware(int uart_port, const HvacProtocolConfig &cfg);
 };
 

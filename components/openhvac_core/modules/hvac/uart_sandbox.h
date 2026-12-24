@@ -28,6 +28,7 @@
 
 #include "../../openhvac_build_info.h"
 #include "../hardware/board_profile.h"
+#include "bus_plan.h"
 
 #ifdef USE_ESP32
 #include <driver/uart.h>
@@ -56,6 +57,7 @@ struct UartPinPorts {
   int (*set_pin)(int uart, int tx, int rx, int rts, int cts);  // the real uart_set_pin, returns an esp_err_t
   void (*set_line_inverse)(int uart, uint32_t mask);
   BusVerdict (*bus_verdict)();  // asked only for calls that target the HVAC UART
+  const BoardProfile *(*pin_profile)();  // the board's pin map, nullptr with the bus off; asked for the HVAC UART only
 };
 
 class UartSandbox {
@@ -70,9 +72,23 @@ class UartSandbox {
   static uint32_t get_redirected_baud_reconfig_count();
   static uint32_t get_blocked_driver_delete_count();
   static uint32_t get_blocked_gpio_reset_count();
-  static void set_active_inversion_mask(uint32_t mask);
-  static uint32_t get_active_inversion_mask();
-  static void reset_counters();
+  static void reset_counters();  // the counters and the stored line settings
+
+  // Line inversion. The guard is the only code that decides it: plan_bus() of the board and the brand's settings. Before
+  // line settings arrive the board's own inversion applies; without a pin map (bus off) nothing is inverted.
+  // Stores what the unit's line needs and puts the resulting inversion on the HVAC UART.
+  static void apply_line_settings(const UartPinPorts &io, const LineSettings &brand);
+#ifdef USE_ESP32
+  static void apply_line_settings(const LineSettings &brand);  // with the ports of this device
+#endif
+  // The mask for the HVAC UART now.
+  static uint32_t get_planned_inversion_mask(const UartPinPorts &io);
+  // Pure: what a uart_set_line_inverse() call may set. The HVAC UART always gets the plan, other ports what they ask.
+  static uint32_t resolve_line_inversion(int uart, uint32_t requested, uint32_t planned);
+  // The whole of the uart_set_line_inverse wrapper up to the real call: the mask to set. A different non-zero request on
+  // the HVAC UART is counted, and printed once.
+  static uint32_t filter_line_inversion(const UartPinPorts &io, int uart, uint32_t requested);
+  static uint32_t get_ignored_inversion_count();
 
   // Pure decision predicates for host SIL unit testing & shell verification
   static int resolve_target_uart_for_config(int requested_uart, int baud_rate, int parity);

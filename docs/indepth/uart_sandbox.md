@@ -12,11 +12,11 @@
 | Attribute | Specification |
 | :--- | :--- |
 | **Module Name** | `UartSandbox` (static class) plus `__wrap_*` linker shims |
-| **Source Files** | `components/openhvac_core/modules/hvac/uart_sandbox.{h,cpp}` |
+| **Source Files** | `components/openhvac_core/modules/hvac/uart_sandbox.{h,cpp}`, `bus_plan.{h,cpp}` |
 | **Build wiring** | `components/openhvac_core/__init__.py` adds `-Wl,--wrap=<symbol>` for each wrapped call |
 | **Domain Scope** | Peripheral isolation (UART0 console, system GPIOs, HVAC UART polarity) |
 | **Mediator Accessor** | None. It is link-time infrastructure, not a runtime object owned by `OpenHVACCore` |
-| **Tests** | `tests/cpp/test_uart_sandbox.cpp` (the pure decision functions), `test_bus_gate.cpp` (the bus gate) |
+| **Tests** | `tests/cpp/test_uart_sandbox.cpp` (the pure decision functions), `test_bus_gate.cpp` (the bus gate), `test_bus_plan.cpp` (line inversion) |
 
 ### 1.1 Architectural Purpose
 
@@ -37,11 +37,12 @@ only have been meant for it, so the sandbox **redirects instead of refusing**, a
 - **Strictly owns**
   - The bus gate: no pin is connected to the HVAC UART on a board that may not use the bus (section 2.3).
   - The decision functions `resolve_target_uart_for_*` and `is_*_permitted`.
-  - The active inversion mask (`s_active_inversion_mask`).
+  - The line inversion of the HVAC UART (section 3.3). No other code decides it.
   - The redirect/block counters.
 - **Strictly delegated / out of bounds**
   - Deciding which board may use the bus: `evaluate_hvac_bus()` in the hardware module.
-  - Choosing the recipe or inversion values: `BusMonitor` / `HvacConfigManager` (this module only *stores* the mask).
+  - Choosing the recipe: `BusMonitor` / `HvacConfigManager` (they hand over what the unit's line needs).
+  - What the board's circuit does to each line: the board table (`board_variants.h`).
   - Protocol or framing logic of any brand driver.
   - Reporting: counters are exposed via getters; printing is limited to one `[OPENHVAC SANDBOX]` console line per event.
 
@@ -55,8 +56,8 @@ only have been meant for it, so the sandbox **redirects instead of refusing**, a
 | :--- | :--- |
 | `uart_param_config` | A request for UART0 passes through only if it is console-style (115200, no parity). Anything else for UART0, and **any request for a UART other than UART0**, is **redirected** to the HVAC UART |
 | `uart_set_baudrate` | Same rule; UART0 keeps only 115200 |
-| `uart_set_pin` | First the bus gate (section 2.3). Then: UART0 keeps only pins `1`/`3` (or no-change); other pin sets for UART0 are **redirected** to the HVAC UART, remapping TX `1` to `17` and RX `2`/`3` to `16`. On the HVAC UART, assigning protected system pins (`1, 3, 2, 33`) is **rejected** with `ESP_ERR_INVALID_ARG`. After a successful set, a non-zero inversion mask is re-applied |
-| `uart_set_line_inverse` | A request to clear inversion (`mask == 0`) while a recipe mask is active re-applies the recipe mask |
+| `uart_set_pin` | First the bus gate (section 2.3). Then: UART0 keeps only pins `1`/`3` (or no-change); other pin sets for UART0 are **redirected** to the HVAC UART, remapping TX `1` to `17` and RX `2`/`3` to `16`. On the HVAC UART, assigning protected system pins (`1, 3, 2, 33`) is **rejected** with `ESP_ERR_INVALID_ARG`. After a successful set, the planned inversion is applied if it is not zero |
+| `uart_set_line_inverse` | The HVAC UART gets the planned inversion (section 3.3), whatever the caller asks for. UART0 and any other port pass through unchanged |
 | `uart_driver_delete` | Deleting the UART0 console driver is **blocked**; allowed on the HVAC UART |
 | `gpio_reset_pin` | Protected system pins (`1, 3, 2, 33`) and HVAC pins (`16, 17`) are **not** reset; returns `ESP_OK` so the driver's recovery sequence proceeds without a line glitch |
 
@@ -70,8 +71,8 @@ flowchart TD
     F -- yes --> G[Block or neutralize, count, log]
     F -- no --> H[__real_* pass-through]
     E --> H
-    H --> I{Inversion mask active and call could clear it?}
-    I -- yes --> J[Re-apply mask]
+    H --> I{Pins connected, or line inversion set, on the HVAC UART?}
+    I -- yes --> J[Planned inversion]
     I -- no --> K[Done]
     J --> K
 ```
@@ -126,11 +127,23 @@ permanently low line reads as an endless start bit and yields framing errors on 
   `GPIO16` and `GPIO17` at the level shifter.
 - The fix belongs on the fixture: enable the internal pull-up on the fixture's RX pin.
 
-### 3.3 Inversion Preservation
+### 3.3 Line Inversion
 
-Third-party code frequently re-runs `uart_set_pin`/`uart_set_line_inverse` during its own recovery, which would clear
-a recipe's inversion. `BusMonitor`/`HvacConfigManager` publish the mask with `set_active_inversion_mask()`; the
-wrappers re-apply it after any call that could have cleared it.
+Two things can invert a line: the board's circuit (`rx_inverted`, `tx_inverted` in the board table) and the air
+conditioner's line (`inv_rx`, `inv_tx` of the recipe). `plan_bus()` (`bus_plan.cpp`, pure) combines them for each line
+on its own: the ESP32 inverts the signal when one of the two does, but not both. Rev 1.0 inverts neither line, so there
+the recipe alone decides.
+
+- **Who sets it.** `HvacConfigManager` passes the recipe's `LineSettings` to `apply_line_settings()`. The guard stores
+  them, computes the mask and sets it. The `set_pin()` and `uart_set_line_inverse` wrappers use the same plan.
+- **Order at boot.** ESPHome sets up its UART before the recipe is loaded, so the board's own inversion applies first
+  (with default line settings) and the recipe's follows from `openhvac_core` setup.
+- **Libraries.** Drivers set the UART up again during their own recovery and ask for no inversion; the plan stays. A
+  different non-zero request loses too: it is counted and reported with one console line.
+- **No pin map** (bus off): nothing is inverted.
+- A pin's `inverted: true` in a brand YAML therefore has no effect on the HVAC UART. Use a recipe.
+
+The plan also carries the RS485 direction pin and half duplex. Nothing acts on them yet.
 
 ### 3.4 Reference Recipes Per Integration
 
@@ -153,7 +166,7 @@ the field-known variants the sandbox must keep intact:
 | :--- | :--- | :--- |
 | **Execution context** | Whatever task calls the wrapped IDF function | Wrappers do a few integer comparisons; no allocation, no blocking |
 | **Logging** | One `snprintf` into a `char[160]` then `fputs` + `fflush` | Complies with the nano-printf rule in `AGENTS.md` |
-| **State** | Counters and one `uint32_t` mask, all `static` | No heap, no NVS, no RTC |
+| **State** | Counters and the line settings, all `static` | No heap, no NVS, no RTC |
 | **Interrupt context** | Unsafe | The wrappers print and must not be called from an ISR |
 
 ---
@@ -173,9 +186,12 @@ static bool UartSandbox::is_hvac_pin_assignment_valid(int tx, int rx);
 static int      UartSandbox::set_pin(const UartPinPorts &io, int uart, int tx, int rx, int rts, int cts);
 static uint32_t UartSandbox::get_refused_pin_assignment_count();
 
-// Inversion mask shared with the recipe engine
-static void     UartSandbox::set_active_inversion_mask(uint32_t mask);
-static uint32_t UartSandbox::get_active_inversion_mask();
+// Line inversion (section 3.3)
+static void     UartSandbox::apply_line_settings(const LineSettings &brand);  // also with UartPinPorts first (host tests)
+static uint32_t UartSandbox::get_planned_inversion_mask(const UartPinPorts &io);
+static uint32_t UartSandbox::resolve_line_inversion(int uart, uint32_t requested, uint32_t planned);  // pure
+static uint32_t UartSandbox::filter_line_inversion(const UartPinPorts &io, int uart, uint32_t requested);
+static uint32_t UartSandbox::get_ignored_inversion_count();
 
 // Counters (also available to telemetry)
 static uint32_t UartSandbox::get_redirected_param_reconfig_count();

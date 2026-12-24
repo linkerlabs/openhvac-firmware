@@ -34,7 +34,8 @@ static uint32_t s_redirected_pin_reconfigs = 0;
 static uint32_t s_redirected_baud_reconfigs = 0;
 static uint32_t s_blocked_driver_deletes = 0;
 static uint32_t s_blocked_gpio_resets = 0;
-static uint32_t s_active_inversion_mask = 0;
+static LineSettings s_line_settings{};
+static uint32_t s_ignored_inversions = 0;
 static uint32_t s_refused_pin_assignments = 0;
 
 uint32_t UartSandbox::get_redirected_param_reconfig_count() {
@@ -57,12 +58,43 @@ uint32_t UartSandbox::get_blocked_gpio_reset_count() {
   return s_blocked_gpio_resets;
 }
 
-void UartSandbox::set_active_inversion_mask(uint32_t mask) {
-  s_active_inversion_mask = mask;
+uint32_t UartSandbox::get_planned_inversion_mask(const UartPinPorts &io) {
+  const BoardProfile *board = io.pin_profile();
+  if (board == nullptr) {
+    return 0;
+  }
+  const BusPlan plan = plan_bus(*board, s_line_settings);
+  return uart_inversion_mask(plan.rx_inverted, plan.tx_inverted);
 }
 
-uint32_t UartSandbox::get_active_inversion_mask() {
-  return s_active_inversion_mask;
+void UartSandbox::apply_line_settings(const UartPinPorts &io, const LineSettings &brand) {
+  s_line_settings = brand;
+  // Also with mask 0: a reset recipe has to clear the inversion of the one before it.
+  io.set_line_inverse(DESIGNATED_HVAC_UART, get_planned_inversion_mask(io));
+}
+
+uint32_t UartSandbox::resolve_line_inversion(int uart, uint32_t requested, uint32_t planned) {
+  return uart == DESIGNATED_HVAC_UART ? planned : requested;
+}
+
+uint32_t UartSandbox::filter_line_inversion(const UartPinPorts &io, int uart, uint32_t requested) {
+  if (uart != DESIGNATED_HVAC_UART) {
+    return requested;  // the console and any other port: untouched, and the identity is not read for them
+  }
+  const uint32_t mask = resolve_line_inversion(uart, requested, get_planned_inversion_mask(io));
+  if (requested != 0 && requested != mask && s_ignored_inversions++ == 0) {
+    char buf[128];
+    snprintf(buf, sizeof(buf),
+             "[OPENHVAC SANDBOX] Ignored UART inversion 0x%02" PRIx32 ": board and brand need 0x%02" PRIx32 "\n",
+             requested, mask);
+    fputs(buf, stdout);
+    fflush(stdout);
+  }
+  return mask;
+}
+
+uint32_t UartSandbox::get_ignored_inversion_count() {
+  return s_ignored_inversions;
 }
 
 void UartSandbox::reset_counters() {
@@ -71,7 +103,8 @@ void UartSandbox::reset_counters() {
   s_redirected_baud_reconfigs = 0;
   s_blocked_driver_deletes = 0;
   s_blocked_gpio_resets = 0;
-  s_active_inversion_mask = 0;
+  s_line_settings = LineSettings{};
+  s_ignored_inversions = 0;
   s_refused_pin_assignments = 0;
 }
 
@@ -121,8 +154,11 @@ int UartSandbox::set_pin(const UartPinPorts &io, int uart, int tx_pin, int rx_pi
   }
 
   const int res = io.set_pin(target, tx, rx, rts_pin, cts_pin);
-  if (res == kOk && s_active_inversion_mask != 0) {
-    io.set_line_inverse(target, s_active_inversion_mask);
+  if (res == kOk) {
+    const uint32_t mask = get_planned_inversion_mask(io);
+    if (mask != 0) {
+      io.set_line_inverse(target, mask);
+    }
   }
   return res;
 }
@@ -215,6 +251,11 @@ bool UartSandbox::is_hvac_pin_assignment_valid(int tx_pin, int rx_pin) {
 
 #include "../hardware/hardware_identity.h"
 
+static_assert(esphome::openhvac_core::UART_RXD_INVERT_BIT == static_cast<uint32_t>(UART_SIGNAL_RXD_INV),
+              "bus_plan.h: RX inversion bit differs from ESP-IDF");
+static_assert(esphome::openhvac_core::UART_TXD_INVERT_BIT == static_cast<uint32_t>(UART_SIGNAL_TXD_INV),
+              "bus_plan.h: TX inversion bit differs from ESP-IDF");
+
 extern "C" {
 
 // Real ESP-IDF implementations provided by libdriver.a
@@ -224,6 +265,35 @@ extern esp_err_t __real_uart_set_baudrate(uart_port_t uart_num, uint32_t baud_ra
 extern esp_err_t __real_uart_set_line_inverse(uart_port_t uart_num, uint32_t inverse_mask);
 extern esp_err_t __real_uart_driver_delete(uart_port_t uart_num);
 extern esp_err_t __real_gpio_reset_pin(gpio_num_t gpio_num);
+
+}  // extern "C"
+
+namespace {
+
+// What the guard uses on the device. set_line_inverse goes through the wrapper below, which decides the same way.
+const esphome::openhvac_core::UartPinPorts DEVICE_PORTS{
+    [](int uart, int tx, int rx, int rts, int cts) -> int {
+      return __real_uart_set_pin(static_cast<uart_port_t>(uart), tx, rx, rts, cts);
+    },
+    [](int uart, uint32_t mask) { uart_set_line_inverse(static_cast<uart_port_t>(uart), mask); },
+    &esphome::openhvac_core::device_bus_verdict,
+    []() -> const esphome::openhvac_core::BoardProfile * {
+      esphome::openhvac_core::device_identity().ensure_resolved();
+      return esphome::openhvac_core::device_identity().get_pin_profile();
+    },
+};
+
+}  // namespace
+
+namespace esphome {
+namespace openhvac_core {
+
+void UartSandbox::apply_line_settings(const LineSettings &brand) { apply_line_settings(DEVICE_PORTS, brand); }
+
+}  // namespace openhvac_core
+}  // namespace esphome
+
+extern "C" {
 
 /**
  * @brief GNU ld wrapper for uart_param_config.
@@ -257,15 +327,8 @@ esp_err_t __wrap_uart_param_config(uart_port_t uart_num, const uart_config_t *ua
  * of GPIO 1/3, rogue HVAC pin assignments redirected to UART_NUM_1.
  */
 esp_err_t __wrap_uart_set_pin(uart_port_t uart_num, int tx_io_num, int rx_io_num, int rts_io_num, int cts_io_num) {
-  const esphome::openhvac_core::UartPinPorts io{
-      [](int uart, int tx, int rx, int rts, int cts) -> int {
-        return __real_uart_set_pin(static_cast<uart_port_t>(uart), tx, rx, rts, cts);
-      },
-      [](int uart, uint32_t mask) { uart_set_line_inverse(static_cast<uart_port_t>(uart), mask); },
-      &esphome::openhvac_core::device_bus_verdict,
-  };
-  return esphome::openhvac_core::UartSandbox::set_pin(io, static_cast<int>(uart_num), tx_io_num, rx_io_num, rts_io_num,
-                                                      cts_io_num);
+  return esphome::openhvac_core::UartSandbox::set_pin(DEVICE_PORTS, static_cast<int>(uart_num), tx_io_num, rx_io_num,
+                                                      rts_io_num, cts_io_num);
 }
 
 /**
@@ -306,15 +369,12 @@ esp_err_t __wrap_uart_driver_delete(uart_port_t uart_num) {
 
 /**
  * @brief GNU ld wrapper for uart_set_line_inverse.
- * Preserves active recipe polarity inversion (e.g. inverted level shifters)
- * against rogue third-party resets to UART_SIGNAL_INV_DISABLE.
+ * The HVAC UART always gets the inversion of the board and brand (plan_bus), whatever a caller asks for; every other
+ * port, the console included, passes through.
  */
 esp_err_t __wrap_uart_set_line_inverse(uart_port_t uart_num, uint32_t inverse_mask) {
-  uint32_t active_mask = esphome::openhvac_core::UartSandbox::get_active_inversion_mask();
-  if (active_mask != 0 && inverse_mask == 0) {
-    return __real_uart_set_line_inverse(uart_num, active_mask);
-  }
-  return __real_uart_set_line_inverse(uart_num, inverse_mask);
+  return __real_uart_set_line_inverse(uart_num, esphome::openhvac_core::UartSandbox::filter_line_inversion(
+                                                    DEVICE_PORTS, static_cast<int>(uart_num), inverse_mask));
 }
 
 /**

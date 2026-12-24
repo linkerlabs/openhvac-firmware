@@ -145,7 +145,7 @@ pins of section 1. The same values as a table: [identity layouts](identity_layou
 | Topic | In the table | Still needed in the code |
 | :--- | :--- | :--- |
 | Voltage | input on `IO32`, rail on `IO34` | The power monitor reads one voltage: the input where there is one. The rail sense is not read |
-| Bus polarity | inverted on UART Rev 1.1 | Set the UART inversion from the board before the pins are connected, and combine it with a recipe's inversion, which today replaces it (`hvac_config.cpp`) |
+| Bus polarity | inverted on UART Rev 1.1 | The UART guard combines it with a recipe's inversion (`bus_plan.cpp`), but only for a board with the bus on. Not tested on a Rev 1.1 board |
 | Bus pins | RX `IO16`, TX `IO17` on every board | Nothing: they are still fixed at build time |
 | Direction | `IO15` on RS485 | Drive it. ESPHome's `uart` has `flow_control_pin`, but it is fixed at build time |
 | RX pull-up and level sense | `IO2` and `IO33` on UART Rev 1.1 | When to enable the pull-up, and a real "no cable" state |

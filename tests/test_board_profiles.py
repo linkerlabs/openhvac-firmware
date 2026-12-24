@@ -172,6 +172,8 @@ class TestBoardProfiles(unittest.TestCase):
             # HVAC
             "hvac/bus_monitor.h",
             "hvac/bus_monitor.cpp",
+            "hvac/bus_plan.h",
+            "hvac/bus_plan.cpp",
             "hvac/hvac_config.h",
             "hvac/hvac_config.cpp",
             "hvac/uart_sandbox.h",

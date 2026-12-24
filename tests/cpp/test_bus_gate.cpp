@@ -64,6 +64,9 @@ const UartPinPorts PORTS{
       g_verdict_asked++;
       return g_verdict;
     },
+    []() -> const BoardProfile * {
+      return g_verdict == BusVerdict::ALLOWED ? find_board_profile("OH", 1, 0, false) : nullptr;
+    },
 };
 
 void reset_gate(BusVerdict v) {
@@ -198,7 +201,8 @@ TEST_CASE(gate_on_an_allowed_board_behaves_as_before) {
   CHECK_EQ(UartSandbox::set_pin(PORTS, 1, 17, 33, -1, -1), 0x102);  // ESP_ERR_INVALID_ARG, as before
   CHECK_EQ(g_pin_calls.size(), 2u);
   CHECK(g_inversions.empty());
-  UartSandbox::set_active_inversion_mask(0x03u);
+  UartSandbox::apply_line_settings(PORTS, {true, true});
+  g_inversions.clear();
   CHECK_EQ(UartSandbox::set_pin(PORTS, 1, 17, 16, -1, -1), 0);
   CHECK_EQ(g_inversions.size(), 1u);
   UartSandbox::reset_counters();

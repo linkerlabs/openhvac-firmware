@@ -35,7 +35,7 @@ this domain makes the *wire* trustworthy:
   - UART error counters and the raw interrupt-flag inspection (`UART_LL_GET_HW`).
   - The bus state machine and its debounce.
   - The compiled UART base (from the brand YAML) and the 32-byte override record in NVS namespace `hvac_cfg`, key `recipe`.
-  - The UART call guards and the inversion mask that survives driver re-initialization (`UartSandbox`).
+  - The UART call guards and the line inversion, which survives driver re-initialization (`UartSandbox`).
 - **Strictly delegated / out of bounds**
   - HVAC protocol framing and climate control: the brand driver (e.g. CN105 library).
   - Console and TCP output of frames: `TelemetryStreamer` (this domain only emits `BusFrameEvent`s).
@@ -71,14 +71,14 @@ classDiagram
     }
     class UartSandbox {
         <<static, linker wrappers>>
-        +set_active_inversion_mask(mask)
-        +get_active_inversion_mask() uint32_t
+        +apply_line_settings(brand)
+        +filter_line_inversion(io, uart, requested) uint32_t
         +resolve_target_uart_for_*() int
     }
     class EventDispatcher
     class TelemetryStreamer
     BusMonitor --> HvacConfigManager : load / apply recipe
-    HvacConfigManager --> UartSandbox : publishes inversion mask
+    HvacConfigManager --> UartSandbox : hands over line settings
     BusMonitor ..> EventDispatcher : link / online callbacks
     BusMonitor ..> TelemetryStreamer : frame callback
 ```
@@ -196,7 +196,8 @@ A recipe is a model-specific **override** of the brand's compiled UART profile. 
 ### 3.4 Keeping the Recipe Applied
 
 Third-party climate drivers re-initialize the UART during their own recovery, which would clear a configured
-inversion. The linker-level `UartSandbox` re-applies the active inversion mask after such calls and also redirects
+inversion. The linker-level `UartSandbox` keeps the inversion planned from the board and the recipe on the HVAC UART
+through such calls and also redirects
 mis-targeted UART0 requests to the HVAC UART. Full behavior: [`uart_sandbox.md`](uart_sandbox.md).
 
 > **Documentation drift:** `AGENTS.md` §2 and a comment in `yaml/board/esp32_4mb.yaml` call the HVAC UART "UART2". The code
@@ -313,7 +314,7 @@ sensor:
   `true` cannot pin the verdict) or remove the state.
 - **Format overrides (`UART_FORMAT`).** Baud/parity/stop overrides are rejected until `UartSandbox` rewrites
   `uart_param_config` / `uart_set_baudrate` for the HVAC UART, because drivers re-initialise the UART and would
-  undo them. Only the inversion mask survives re-init today.
+  undo them. Only the line inversion survives re-init today.
 - **Link events are emitted from `loop()`** on state change only; there is no periodic re-emission, so a late
   subscriber learns the state through `get_link_event()` rather than a replay.
 - **Register.** Open items from this spec are tracked in [`architecture_audit_status.md`](architecture_audit_status.md).
