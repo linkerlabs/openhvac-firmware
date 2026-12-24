@@ -29,6 +29,7 @@
 | Hardware Variant, Power Topology | board revision from the rainbow table, ADC pin and divider, accepted rail window |
 | Status Indicator | the board's LED pin, `none (board not listed)` without one |
 | Silicon Identity, Signature | identity source (with the eFuse CRC when eFuse is the source), batch, model; whether a signature is present (never verified on the device) |
+| Hardware Flags | the flags in use (eFuse wins over factory_data) in hex, then one `- name` row per set bit 0 to 7, `Unknown flag (bit N)` without a name; `0x00 (none)` without flags; only on a provisioned board |
 | Active Boot Slot, Other Slot | the slot that booted, and the state of the other one |
 | Firmware Change | `none`, `first_install`, `update`, `downgrade`, `rebuild`, `brand_switch`, `rollback`, `revert` (the same `kind` as `device_boot`) |
 | Reset Reason, Previous Boot | ESP reset reason with raw codes; how the previous boot ended |

@@ -27,6 +27,8 @@ class BannerSink {
   // "Key : value" row (UART: "[I][openhvac.banner]: key : value\r\n"; TCP: " key : value\r\n").
   // The formatted value is capped at 256 bytes.
   void kv(const char *key, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+  // List row under a kv() row: "  - text" (UART: after the log prefix; TCP: after the one-space margin of kv rows).
+  void item(const char *text);
   // Separator rule row.
   void sep(const char *rule);
   // One box line, terminated with the medium's line ending (UART "\n", TCP "\r\n").

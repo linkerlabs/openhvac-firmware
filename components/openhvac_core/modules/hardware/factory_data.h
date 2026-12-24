@@ -52,6 +52,30 @@ static constexpr uint32_t HW_FLAGS_DEFINED =
     HW_FLAG_RS485_TRANSCEIVER | HW_FLAG_EXTERNAL_ANTENNA;
 static constexpr uint32_t HW_FLAGS_EFUSE_MASK = 0xFFu;
 
+// The display name of every defined flag, in bit order. The only place with names.
+struct HwFlagName {
+  uint32_t mask;
+  const char *name;
+};
+inline constexpr HwFlagName HW_FLAG_NAMES[] = {
+    {HW_FLAG_RS485_TRANSCEIVER, "RS485 transceiver"},
+    {HW_FLAG_EXTERNAL_ANTENNA, "External antenna"},
+};
+constexpr uint32_t named_hw_flags() {
+  uint32_t mask = 0;
+  for (const HwFlagName &flag : HW_FLAG_NAMES) mask |= flag.mask;
+  return mask;
+}
+static_assert(named_hw_flags() == HW_FLAGS_DEFINED, "HW_FLAG_NAMES and HW_FLAGS_DEFINED differ");
+
+// nullptr for a mask that is not one defined flag.
+constexpr const char *hw_flag_name(uint32_t mask) {
+  for (const HwFlagName &flag : HW_FLAG_NAMES) {
+    if (flag.mask == mask) return flag.name;
+  }
+  return nullptr;
+}
+
 inline bool is_known_model(const char (&model)[2]) {
   return model[0] == FACTORY_MODEL_OPENHVAC[0] && model[1] == FACTORY_MODEL_OPENHVAC[1];
 }

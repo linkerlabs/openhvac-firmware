@@ -78,6 +78,17 @@ void BannerSink::kv(const char *key, const char *fmt, ...) {
   }
 }
 
+void BannerSink::item(const char *text) {
+  char row[96];
+  if (this->tcp_ != nullptr) {
+    snprintf(row, sizeof(row), "   - %s\r\n", text);
+    this->tcp_->send(row);
+  } else {
+    snprintf(row, sizeof(row), "[I][%s]:   - %s\r\n", TAG, text);
+    console_uart::write(row);
+  }
+}
+
 void BannerSink::sep(const char *rule) {
   if (this->tcp_ != nullptr) {
     this->tcp_->send(rule);
@@ -152,6 +163,24 @@ static void dump_previous_boot(BannerSink &out, const restart_diag::PrevBoot &pb
     verdict = "software reset without esp_restart() or an announcement (not a panic): it came from outside the restart paths";
   }
   out.kv("Prev Verdict", "%s", verdict);
+}
+
+// The flags in use as a list, one row per set bit, lowest bit first.
+static void dump_hw_flags(BannerSink &out, uint8_t flags) {
+  out.kv("Hardware Flags", "0x%02X%s", flags, flags == 0 ? " (none)" : "");
+  for (unsigned bit = 0; bit < 8; bit++) {
+    if ((flags & (1u << bit)) == 0) {
+      continue;
+    }
+    const char *name = hw_flag_name(1u << bit);
+    if (name != nullptr) {
+      out.item(name);
+    } else {
+      char unknown[24];
+      snprintf(unknown, sizeof(unknown), "Unknown flag (bit %u)", bit);
+      out.item(unknown);
+    }
+  }
 }
 
 // ==============================================================================
@@ -295,6 +324,9 @@ R"(========================================================
   }
   out.kv("Silicon Identity", "%s%s | Batch: %s | Model: %c%c", id.source_label, efuse_crc, id.mfg_batch,
          model_char(id.model[0]), model_char(id.model[1]));
+  if (id.provisioned) {
+    dump_hw_flags(out, id.hw_flags);
+  }
   if (id.has_signature) {
     out.kv("Signature", "%s... [signature present, not verified on device]", id.auth_sig);
   } else {

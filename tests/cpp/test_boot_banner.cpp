@@ -642,3 +642,72 @@ TEST_CASE(test_banner_reset_reason_gains_rom_codes_and_previous_boot_line) {
 
   restart_diag::testing_reset();  // leave the process-wide snapshot as a cold boot for the other tests
 }
+
+namespace {
+
+// A board whose factory_data states these flags.
+std::string dump_with_flags(uint32_t flags) {
+  BannerFixture f;
+  IdentityInputs in;
+  in.factory_valid = true;
+  in.factory = test_make_factory_block(1, 0, false);
+  in.factory.body.hw_flags = flags;
+  test_seal_factory_block(in.factory);
+  f.identity.resolve(in);
+  return tcp_dump(f);
+}
+
+// Everything between the Silicon Identity row and the Signature row.
+std::string flag_rows(const std::string &out) {
+  const size_t identity = out.find(" Silicon Identity : ");
+  const size_t start = out.find("\r\n", identity) + 2;
+  return out.substr(start, out.find(" Signature        : ") - start);
+}
+
+}  // namespace
+
+TEST_CASE(test_banner_lists_the_hardware_flags_one_per_row_in_bit_order) {
+  CHECK_EQ(flag_rows(dump_with_flags(0)), " Hardware Flags   : 0x00 (none)\r\n");
+  CHECK_EQ(flag_rows(dump_with_flags(0x08)), " Hardware Flags   : 0x08\r\n   - External antenna\r\n");
+  CHECK_EQ(flag_rows(dump_with_flags(0x0A)),
+           " Hardware Flags   : 0x0A\r\n   - RS485 transceiver\r\n   - External antenna\r\n");
+  CHECK_EQ(flag_rows(dump_with_flags(0x04)), " Hardware Flags   : 0x04\r\n   - Unknown flag (bit 2)\r\n");
+  CHECK_EQ(flag_rows(dump_with_flags(0x80)), " Hardware Flags   : 0x80\r\n   - Unknown flag (bit 7)\r\n");
+  // Bits 8-31 are information only: not listed
+  CHECK_EQ(flag_rows(dump_with_flags(0x100)), " Hardware Flags   : 0x00 (none)\r\n");
+}
+
+TEST_CASE(test_banner_lists_all_eight_flag_bits_without_truncation) {
+  const std::string out = dump_with_flags(0xFF);
+  CHECK_EQ(flag_rows(out),
+           " Hardware Flags   : 0xFF\r\n"
+           "   - Unknown flag (bit 0)\r\n"
+           "   - RS485 transceiver\r\n"
+           "   - Unknown flag (bit 2)\r\n"
+           "   - External antenna\r\n"
+           "   - Unknown flag (bit 4)\r\n"
+           "   - Unknown flag (bit 5)\r\n"
+           "   - Unknown flag (bit 6)\r\n"
+           "   - Unknown flag (bit 7)\r\n");
+  CHECK(contains(out, " hw=0xFF model=OH\r\n\r\n"));
+  CHECK(contains(out, " Factory Diag Port: TX=GPIO1 | RX=GPIO3 (115200 baud)\r\n"));
+}
+
+TEST_CASE(test_banner_flag_rows_carry_the_log_tag_on_the_console) {
+  BannerFixture f;
+  IdentityInputs in;
+  in.factory_valid = true;
+  in.factory = test_make_factory_block(1, 0, false);
+  in.factory.body.hw_flags = 0x08;
+  test_seal_factory_block(in.factory);
+  f.identity.resolve(in);
+  const std::string out = capture_stdout([&]() { BootBanner::dump(f.snap(), nullptr); });
+  CHECK(contains(out, "[I][openhvac.banner]: Hardware Flags   : 0x08\r\n"
+                      "[I][openhvac.banner]:   - External antenna\r\n"));
+}
+
+TEST_CASE(test_banner_has_no_flag_rows_on_an_unprovisioned_board) {
+  BannerFixture f;
+  f.identity.resolve(IdentityInputs{});
+  CHECK_FALSE(contains(tcp_dump(f), "Hardware Flags"));
+}
