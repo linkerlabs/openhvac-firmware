@@ -97,7 +97,7 @@ flowchart TD
 ### Pattern 1: Refactoring Tangled Flash Parsers
 ```cpp
 // ❌ BEFORE: Tightly coupled (requires mocking esp_partition)
-bool FactoryData::read(OpenHVACFactoryV1Block &block) {
+bool FactoryData::read(OpenHVACFactoryBlock &block) {
   const esp_partition_t *part = esp_partition_find_first(...);
   esp_partition_read(part, 0, &block, sizeof(block));
   if (block.hdr.magic != FACTORY_MAGIC) return false;
@@ -106,14 +106,14 @@ bool FactoryData::read(OpenHVACFactoryV1Block &block) {
 
 // ✅ AFTER: Decoupled into Pure Core + Thin Shell
 // 1. Pure Functional Core (Tested on Host with ZERO Mocks)
-bool is_factory_block_valid(const OpenHVACFactoryV1Block &block) {
+bool is_factory_block_valid(const OpenHVACFactoryBlock &block) {
   if (block.hdr.magic != FACTORY_MAGIC) return false;
-  if (block.hdr.payload_len < 32 || block.hdr.payload_len > 4032) return false;
+  if (block.hdr.payload_len != 32) return false;
   return true;
 }
 
 // 2. Thin Imperative Shell (Hardware Target Only)
-bool FactoryData::read_from_flash(OpenHVACFactoryV1Block &block) {
+bool FactoryData::read_from_flash(OpenHVACFactoryBlock &block) {
 #ifdef USE_ESP32
   const esp_partition_t *part = esp_partition_find_first(...);
   if (!part || esp_partition_read(part, 0, &block, sizeof(block)) != ESP_OK) return false;

@@ -7,6 +7,7 @@
 #include "../lifecycle/firmware_history.h"
 #include "../lifecycle/restart_diagnostics.h"
 #include "../hardware/board_profile.h"
+#include "../hardware/factory_data.h"
 
 #include "../../openhvac_build_info.h"
 
@@ -179,11 +180,10 @@ R"(========================================================
 
   char boot_token[buffers::BOOT_TOKEN_LEN];
   snprintf(boot_token, sizeof(boot_token),
-           "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=%u batch=%s efuse_crc=0x%04X signed=%u reset=%s slot=%s sha=%s flash_kb=%u hw=0x%02X\r\n\r\n",
+           "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=0 batch=%s efuse_crc=0x%04X signed=%u reset=%s slot=%s sha=%s flash_kb=%u hw=0x%02X model=%c%c\r\n\r\n",
            get_mac_address_pretty().c_str(),
            id.rev_major,
            id.rev_minor,
-           id.hw_variant,
            id.mfg_batch,
            id.crc,
            id.has_signature ? 1 : 0,
@@ -195,7 +195,9 @@ R"(========================================================
 #else
            4096,
 #endif
-           id.hw_flags
+           id.hw_flags,
+           model_char(id.model[0]),
+           model_char(id.model[1])
   );
   out.raw(boot_token);
 
@@ -239,6 +241,33 @@ R"(========================================================
     emit_notice(out, notice);
   }
 
+  if (id.model_conflict) {
+    char notice[160];
+    snprintf(notice, sizeof(notice),
+             "*** NOTICE: MODEL CONFLICT between eFuse and factory_data.\n"
+             "*** eFuse wins: model %c%c. Nothing is rewritten.\n",
+             model_char(id.model[0]), model_char(id.model[1]));
+    emit_notice(out, notice);
+  }
+
+  if (id.unknown_model) {
+    char notice[160];
+    snprintf(notice, sizeof(notice),
+             "*** NOTICE: UNKNOWN MODEL (%c%c)\n"
+             "*** This firmware is for model %s. Update firmware.\n",
+             model_char(id.model[0]), model_char(id.model[1]), FACTORY_MODEL_OPENHVAC);
+    emit_notice(out, notice);
+  }
+
+  if (id.unknown_hw_flags) {
+    char notice[160];
+    snprintf(notice, sizeof(notice),
+             "*** NOTICE: UNKNOWN HARDWARE FLAG (flags 0x%02X)\n"
+             "*** This firmware does not know all fitted parts. Update firmware.\n",
+             id.hw_flags);
+    emit_notice(out, notice);
+  }
+
   if (hw != nullptr) {
     out.kv("Hardware Variant", "%s [%s] (ADC: GPIO%u | Divider: %.2f)",
            hw->rev_name, hw->hw_sku, hw->adc_pin, hw->divider_ratio);
@@ -251,7 +280,8 @@ R"(========================================================
   if (id.source == static_cast<uint8_t>(IdentitySource::EFUSE_OTP)) {
     snprintf(efuse_crc, sizeof(efuse_crc), " [CRC: 0x%04X]", id.crc);
   }
-  out.kv("Silicon Identity", "%s%s | Batch: %s | Variant: %u", id.source_label, efuse_crc, id.mfg_batch, id.hw_variant);
+  out.kv("Silicon Identity", "%s%s | Batch: %s | Model: %c%c", id.source_label, efuse_crc, id.mfg_batch,
+         model_char(id.model[0]), model_char(id.model[1]));
   if (id.has_signature) {
     out.kv("Signature", "%s... [signature present, not verified on device]", id.auth_sig);
   } else {

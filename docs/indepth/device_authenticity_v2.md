@@ -10,8 +10,9 @@ shop's private key, so a `factory_data` sector copied to another ESP32 does not 
 lock: someone who modifies the open-source firmware to report a false MAC can still clone a block.
 
 ## 2. Format (canonical)
-- On-flash block **unchanged**: 96 bytes = header (8) + body (24) + signature (64) at the start of the `factory_data`
-  partition (0x3FF000). `magic = 0x43415648`, **`struct_version = 1` (unchanged)**, `payload_len = 32`.
+- On-flash block: 96 bytes = header (8) + body (24) + signature (64) at the start of the `factory_data`
+  partition (0x3FF000). `magic = 0x43415648`, `struct_version = 2`, `payload_len = 32`. Bytes 28-31
+  are a CRC-32 of bytes 0-27, so the signature covers the CRC too.
 - **Signed message (53 bytes):** `b"OHVC-DEV-ID-MAC" (15 ASCII bytes, no NUL) || block[0:32] || mac[6]`
   - The prefix is a **fixed constant**, byte-identical in the factory tooling and in HA. It is never per device or configurable; it
     only marks what the signature is for (domain separation), so it can never be confused with another signature.

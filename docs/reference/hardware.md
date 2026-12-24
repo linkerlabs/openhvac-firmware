@@ -96,7 +96,7 @@ One firmware binary per brand runs on every supported PCB revision. The board id
 
 ```text
   1. SILICON IDENTITY (read-only on the device)
-     ├── eFuse BLK3 (12 bytes: revision, flags, build week, CRC-16)         -> optional, wins when valid
+     ├── eFuse BLK3 (12 bytes: model, revision, flags, week, CRC-16)        -> optional, wins when valid
      └── factory_data partition @ 0x3FF000 (96-byte block)                  -> normal production identity
                             |
                             v
@@ -114,13 +114,13 @@ One firmware binary per brand runs on every supported PCB revision. The board id
 | **Rev 1.1** | `OH-ESP32-R11` | `GPIO36` | 15.706x (100 kOhm / 6.8 kOhm) | HVAC bus line | 4.2 V - 24.0 V |
 
 ### Resolution order (`resolve_board_descriptor()`)
-1. **eFuse OTP:** valid `magic`, schema 2 and CRC-16 -> wins for revision, hardware flags and date. If a valid `factory_data` block disagrees on the revision or the flags, the conflict is flagged (RAM only, nothing is rewritten).
-2. **Factory data partition:** a valid 96-byte block at `0x3FF000` -> normal production identity.
+1. **eFuse OTP:** valid `magic`, layout 3 and CRC-16 -> wins for model, revision, hardware flags 0-7 and date. If a valid `factory_data` block disagrees on the model, the revision or those flags, the conflict is flagged (RAM only, nothing is rewritten).
+2. **Factory data partition:** a valid 96-byte block (version 2, CRC-32) at `0x3FF000` -> normal production identity.
 3. **Neither:** the board is *unprovisioned* and the firmware halts with a blinking LED until `factory_data` is flashed.
 4. A revision that is not in the table runs on the newest known profile, reports `identity_status "unknown_revision"` and fires the `profile_mismatch` event once. It is not a hardware fault.
 
 ### What is stored where
-The factory block carries only identity (revision, variant, build year and week, key id, SKU, hardware flags) and a signature field; it does **not** carry ADC calibration constants. Full layout, partition map and the tooling that writes it: [`../indepth/storage_and_partitions.md`](../indepth/storage_and_partitions.md). Behavior and open issues (for example, the signature is not verified on the device): [`../indepth/hardware_identity_and_provisioning.md`](../indepth/hardware_identity_and_provisioning.md).
+The factory block carries only identity (revision, build year and week, key id, product model, hardware flags), a CRC-32 and a signature field; it does **not** carry ADC calibration constants. Full layout, partition map and the tooling that writes it: [`../indepth/storage_and_partitions.md`](../indepth/storage_and_partitions.md). Behavior and open issues (for example, the signature is not verified on the device): [`../indepth/hardware_identity_and_provisioning.md`](../indepth/hardware_identity_and_provisioning.md).
 
 ### Diagnostic information in Home Assistant
 The firmware publishes few native entities and exposes the rest on demand:

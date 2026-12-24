@@ -12,6 +12,7 @@ import datetime
 import json
 import re
 import struct
+import zlib
 from pathlib import Path
 
 from .config import DIY_DIR
@@ -25,7 +26,7 @@ OUTPUT_DIR = DIY_DIR
 
 SECTOR_SIZE = 4096
 SIGNATURE_LEN = 64
-SKU = b"OH"
+MODEL = "openhvac"  # key of contract["models"]: DIY boards are OpenHVAC
 
 
 class FactoryDataError(ValueError):
@@ -48,7 +49,7 @@ def known_revisions() -> list[str]:
 
 
 def pack_block(pcb_rev: str, flags: list[str] | tuple[str, ...] = (), date: datetime.date | None = None) -> bytes:
-    """The 96-byte block with an all-zero signature. The first 32 bytes are what the jig signs."""
+    """The 96-byte block with its CRC-32 and an all-zero signature. The first 32 bytes are what the jig signs."""
     contract = load_contract()
     revisions = known_revisions()
     if pcb_rev not in revisions:
@@ -67,19 +68,28 @@ def pack_block(pcb_rev: str, flags: list[str] | tuple[str, ...] = (), date: date
     values = {
         "magic": int(contract["magic"], 16),
         "struct_version": contract["struct_version"],
-        "payload_len": block_len - SIGNATURE_LEN,
+        "payload_len": contract["payload_len"],
         "pcb_major": major,
         "pcb_minor": minor,
-        "hw_variant": 0,
+        "reserved0": 0,
         "mfg_year": year % 100,
         "mfg_week": week,
         "key_id": 0,
-        "sku": SKU,
+        "sku": contract["models"][MODEL].encode("ascii"),
         "hw_flags": mask,
-        "reserved": bytes(12),
+        "reserved": bytes(8),
+        "crc32": 0,
         "signature": bytes(SIGNATURE_LEN),
     }
-    return struct.pack(contract["format"], *(values[name] for name in contract["fields"]))
+
+    def pack() -> bytes:
+        return struct.pack(contract["format"], *(values[name] for name in contract["fields"]))
+
+    values["crc32"] = zlib.crc32(pack()[: contract["crc32"]["covers_bytes"]])
+    block = pack()
+    if len(block) != block_len:
+        raise FactoryDataError("the contract format and the block size disagree")
+    return block
 
 
 def write_sector(label: str, pcb_rev: str, flags: list[str], output_dir: Path = OUTPUT_DIR) -> Path:

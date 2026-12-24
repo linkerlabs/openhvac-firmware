@@ -78,6 +78,38 @@ class FactoryContractTest(unittest.TestCase):
         block = head + struct.pack("<I", zlib.crc32(head))
         self.assertEqual(block.hex(), "4f48415001000c005465737450617373323334350000000000000000000000001cc81cdf")
 
+    def test_block_examples_and_crc_description(self):
+        contract = build_contract(SOURCES)
+        self.assertEqual((contract["struct_version"], contract["payload_len"]), (2, 32))
+        self.assertEqual(contract["models"], {"openhvac": "OH"})
+        covers = contract["crc32"]["covers_bytes"]
+        self.assertEqual(covers, 28)
+        for example in contract["examples"]:
+            block = bytes.fromhex(example["hex"])
+            fields = dict(zip(contract["fields"], struct.unpack(contract["format"], block)))
+            self.assertEqual(fields["crc32"], zlib.crc32(block[:covers]))
+            self.assertEqual(f"0x{fields['crc32']:08X}", example["crc32"])
+            self.assertEqual(fields["sku"], example["sku"].encode("ascii"))
+            for name in ("pcb_major", "pcb_minor", "mfg_year", "mfg_week", "key_id", "hw_flags"):
+                self.assertEqual(fields[name], example[name], name)
+        self.assertEqual(
+            [e["hex"][:64] for e in contract["examples"]],
+            [
+                "48564143020020000101001b05004f48000000000000000000000000badd29c6",
+                "48564143020020000101001b05004f480200000000000000000000002543122a",
+            ],
+        )
+
+    def test_efuse_examples_hold_the_independent_vectors(self):
+        efuse = build_contract(SOURCES)["efuse_identity"]
+        self.assertEqual((efuse["magic"], efuse["schema"], efuse["format"]), ("0x5648", 3, "<HB2sBBBBBH"))
+        hexes = [e["hex"] for e in efuse["examples"]]
+        for vector in ("4856034f480101001b052c24", "4856034f480101021b054c4a"):
+            self.assertIn(vector, hexes)
+
+    def test_the_page_is_text(self):
+        self.assertNotIn("\x00", build_doc(SOURCES))
+
     def test_unknown_member_type_is_an_error(self):
         broken = HEADER.replace("uint32_t hw_flags;", "float hw_flags;")
         self.assertNotEqual(broken, HEADER)
@@ -91,7 +123,7 @@ class FactoryContractTest(unittest.TestCase):
             build_contract(SOURCES._replace(factory_header=broken))
 
     def test_size_disagreement_is_an_error(self):
-        broken = HEADER.replace("reserved[12]", "reserved[11]")
+        broken = HEADER.replace("reserved[8]", "reserved[7]")
         self.assertNotEqual(broken, HEADER)
         with self.assertRaises(ContractError):
             build_contract(SOURCES._replace(factory_header=broken))
@@ -143,7 +175,7 @@ class FactoryContractTest(unittest.TestCase):
     def test_a_changed_block_layout_is_an_error_until_the_signature_follows(self):
         for old, new in (
             ("uint8_t  pcb_major;", "uint8_t  pcb_minor_x;"),
-            ("#define FACTORY_STRUCT_V1   1u", "#define FACTORY_STRUCT_V1   2u"),
+            ("#define FACTORY_STRUCT_VERSION 2u", "#define FACTORY_STRUCT_VERSION 3u"),
         ):
             broken = HEADER.replace(old, new)
             self.assertNotEqual(broken, HEADER)
@@ -193,8 +225,8 @@ class FactoryContractTest(unittest.TestCase):
 
     def test_a_new_version_needs_a_history_line(self):
         for field, source, old, new in (
-            ("factory_header", HEADER, "#define FACTORY_STRUCT_V1   1u", "#define FACTORY_STRUCT_V1   2u"),
-            ("efuse_header", EFUSE, "schema_ver{2};", "schema_ver{3};"),
+            ("factory_header", HEADER, "#define FACTORY_STRUCT_VERSION 2u", "#define FACTORY_STRUCT_VERSION 3u"),
+            ("efuse_header", EFUSE, "schema_ver{3};", "schema_ver{4};"),
         ):
             broken = source.replace(old, new)
             self.assertNotEqual(broken, source)
@@ -204,7 +236,8 @@ class FactoryContractTest(unittest.TestCase):
     def test_changed_acceptance_rules_are_an_error(self):
         for field, source, old, new in (
             ("factory_header", HEADER, "block.body.mfg_year < 24", "block.body.mfg_year < 24 && block.body.key_id == 0"),
-            ("descriptor", SOURCES.descriptor, "id.schema_ver == 2", "id.schema_ver >= 2"),
+            ("factory_header", HEADER, "block.hdr.payload_len != FACTORY_PAYLOAD_LEN", "block.hdr.payload_len < 32"),
+            ("descriptor", SOURCES.descriptor, "id.schema_ver == 3", "id.schema_ver >= 3"),
         ):
             broken = source.replace(old, new)
             self.assertNotEqual(broken, source)

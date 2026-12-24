@@ -42,17 +42,24 @@ Rules:
 4. A missing flag bit means "not fitted", because boards in the field cannot gain bits: firmware never writes the label.
 5. There is no default revision. A board without a label halts rather than guessing its wiring.
 6. The factory can also burn the identity into eFuse, permanently. A valid eFuse identity wins over the label for the
-   revision, date and hardware flags.
+   model, revision, date and hardware flags 0-7.
 
 RS485 is a flag the firmware stores and does not act on yet (planned board).
+
+## Label version 2: rewrite it with the firmware
+
+The label now has a CRC-32 and is version 2. Firmware up to `hisense/v0.1.0-rc.2` does not accept the new label, and newer
+firmware does not accept the old one: the unit stops at boot. Every unit needs a new label written over the wires together with
+the new firmware. Do not update such a unit over Wi-Fi first. Self-built units: run `python build.py --factory-data <variant>`
+again and write the new file.
 
 ## eFuse identity
 
 A small binary record in eFuse BLK3 with its own CRC. One flag list serves both sources: `OpenHVACHardwareFlags`, same bit
 numbers. The bytes, the layout version and the checks are in [identity layouts](reference/identity_layout.md).
 
-When eFuse and `factory_data` disagree on the revision or the flags, the eFuse wins and the difference is reported (banner
-notice; `rev_conflict` / `hw_flags_conflict` telemetry). A flagged part added or removed on a burned board cannot be corrected.
+When eFuse and `factory_data` disagree on the model, the revision or flags 0-7, the eFuse wins and the difference is reported
+(banner notice; `rev_conflict` / `hw_flags_conflict` telemetry, none for the model). A flagged part added or removed on a burned board cannot be corrected.
 
 ---
 

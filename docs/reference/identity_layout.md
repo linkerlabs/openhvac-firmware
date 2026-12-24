@@ -9,37 +9,40 @@ The firmware only reads these layouts. All numbers of more than one byte are lit
 
 | Layout | Version | Where | Size | Integrity check | Written by |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| factory_data block | 1 | `factory_data` partition (`0x3FF000`, 4 KB), bytes 0-95 | 96 bytes | No CRC. Ed25519 signature, not checked by the firmware | Factory (signed), or `build.py --factory-data` for a self-built board (unsigned) |
+| factory_data block | 2 | `factory_data` partition (`0x3FF000`, 4 KB), bytes 0-95 | 96 bytes | CRC-32. Ed25519 signature, not checked by the firmware | Factory (signed), or `build.py --factory-data` for a self-built board (unsigned) |
 | Hotspot password block | 1 | Same partition, bytes 96-131 | 36 bytes | CRC-32 | Factory only; optional |
-| eFuse identity | 2 | eFuse BLK3, bytes 0-11 | 12 bytes | CRC-16 | Factory, once (eFuse bits cannot be erased); optional |
+| eFuse identity | 3 | eFuse BLK3, bytes 0-11 | 12 bytes | CRC-16 | Factory, once (eFuse bits cannot be erased); optional |
 
 ### Version history
 
 | Layout | Version | Change |
 | :--- | :--- | :--- |
-| factory_data block | 1 | First layout. |
+| factory_data block | 1 | No CRC; byte 10 held a hardware variant. Not accepted any more. |
+| factory_data block | 2 | Byte 10 is reserved, bytes 14-15 are the product model, bytes 28-31 hold a CRC-32. |
 | Hotspot password block | 1 | First layout. |
 | eFuse identity | 1 | Byte 6 held a hardware variant. Never burned on a board, not accepted any more. |
-| eFuse identity | 2 | Byte 6 holds the hardware flags. |
+| eFuse identity | 2 | Byte 6 held the hardware flags. Never burned on a board, not accepted any more. |
+| eFuse identity | 3 | Starts with `HV`; the layout version and the product model come before the PCB revision. |
 
 ## Byte map: factory_data block
 
-`OpenHVACFactoryV1Block`, at the start of the partition.
+`OpenHVACFactoryBlock`, at the start of the partition.
 
 | Bytes | Field | Type | Value or meaning |
 | :--- | :--- | :--- | :--- |
 | 0-3 | `magic` | `uint32_t` | `0x43415648`, stored as `48 56 41 43` ("HVAC"). Marks a factory block (FACTORY_MAGIC) |
-| 4-5 | `struct_version` | `uint16_t` | `1`. Layout version of this block |
-| 6-7 | `payload_len` | `uint16_t` | Written as `32`. Count of the bytes before the signature (header and body) |
+| 4-5 | `struct_version` | `uint16_t` | `2`. Layout version of this block |
+| 6-7 | `payload_len` | `uint16_t` | Exactly `32`. Count of the bytes before the signature (header and body) |
 | 8 | `pcb_major` | `uint8_t` | PCB revision, major number (1 for Rev 1.x) |
 | 9 | `pcb_minor` | `uint8_t` | PCB revision, minor number (0 for Rev 1.0, 1 for Rev 1.1) |
-| 10 | `hw_variant` | `uint8_t` | Product variant: 0 = standard dongle |
+| 10 | `reserved0` | `uint8_t` | Reserved, written as zero |
 | 11 | `mfg_year` | `uint8_t` | Build year, two digits (26 = 2026) |
 | 12 | `mfg_week` | `uint8_t` | Build week (ISO week, 1 to 53) |
 | 13 | `key_id` | `uint8_t` | Public key for the signature: 0 = LinkerLabs Production Root Key v1 |
-| 14-15 | `sku` | `char[2]` | Product code: "OH" |
+| 14-15 | `sku` | `char[2]` | Product model: "OH" |
 | 16-19 | `hw_flags` | `uint32_t` | Bit mask of the fitted optional circuits (hardware flags) |
-| 20-31 | `reserved` | `uint8_t[12]` | Reserved, written as zero. Boards signed by earlier jig builds hold 4C 04 00 00 02 00 in its first 6 bytes: do not assume zeros. |
+| 20-27 | `reserved` | `uint8_t[8]` | Reserved, written as zero |
+| 28-31 | `crc32` | `uint32_t` | CRC-32 of the block bytes before it, as Python zlib.crc32 |
 | 32-95 | `signature` | `uint8_t[64]` | Ed25519 over a prefix, the header, the body and the chip MAC; all zero when unsigned |
 
 ## Byte map: hotspot password block
@@ -60,19 +63,21 @@ The firmware only reads these layouts. All numbers of more than one byte are lit
 
 | Bytes | Field | Type | Value or meaning |
 | :--- | :--- | :--- | :--- |
-| 0-3 | `magic` | `uint32_t` | `0x48564143`, stored as `43 41 56 48` ("CAVH"). Marks a burned identity (OPENHVAC_EFUSE_MAGIC) |
-| 4 | `pcb_major` | `uint8_t` | PCB revision, major number (1 for Rev 1.x) |
-| 5 | `pcb_minor` | `uint8_t` | PCB revision, minor number (0 for Rev 1.0, 1 for Rev 1.1) |
-| 6 | `hw_flags` | `uint8_t` | Fitted optional circuits: hardware flags, bits 0 to 7 |
-| 7 | `mfg_year` | `uint8_t` | Build year, two digits (26 = 2026) |
-| 8 | `mfg_week` | `uint8_t` | Build week (ISO week, 1 to 53) |
-| 9 | `schema_ver` | `uint8_t` | `2`. eFuse layout version; the firmware accepts only the current one |
+| 0-1 | `magic` | `uint16_t` | `0x5648`, stored as `48 56` ("HV"). Marks a burned identity (OPENHVAC_EFUSE_MAGIC) |
+| 2 | `schema_ver` | `uint8_t` | `3`. eFuse layout version; the firmware accepts only the current one |
+| 3-4 | `model` | `char[2]` | Product model, the same two letters as in factory_data |
+| 5 | `pcb_major` | `uint8_t` | PCB revision, major number (1 for Rev 1.x) |
+| 6 | `pcb_minor` | `uint8_t` | PCB revision, minor number (0 for Rev 1.0, 1 for Rev 1.1) |
+| 7 | `hw_flags` | `uint8_t` | Fitted optional circuits: hardware flags, bits 0 to 7 |
+| 8 | `mfg_year` | `uint8_t` | Build year, two digits (26 = 2026) |
+| 9 | `mfg_week` | `uint8_t` | Build week (ISO week, 1 to 53) |
 | 10-11 | `crc16` | `uint16_t` | CRC-16-CCITT of the bytes before it |
 
 ## Hardware flags
 
 Only optional fitted parts have a flag. The `factory_data` block and the eFuse identity use the same bit numbers.
-The eFuse holds bits 0-7 only.
+The eFuse holds bits 0-7 only. Those bits are hardware the firmware must understand; higher bits are
+information only.
 
 | Bit | Name | Meaning |
 | :--- | :--- | :--- |
@@ -82,8 +87,15 @@ The eFuse holds bits 0-7 only.
 | 3 | `external_antenna` | IPEX/U.FL external connector populated |
 | 4 | `opto_isolated` | Optocoupler isolated HVAC bus |
 
+## Product models
+
+Two ASCII letters: `OH` (openhvac). `OT` is reserved for OpenTherm; nothing is built for it. A model has its own
+revisions and flags.
+
 ## What each check covers
 
+- **`factory_data` block, CRC-32** (as `zlib.crc32`): bytes 0-27. Reserved bytes are
+  written as zero; a nonzero reserved byte with a correct CRC is accepted.
 - **Hotspot password block, CRC-32** (as `zlib.crc32`): bytes 0-31 of that block. The firmware
   uses the password only when magic, version, length (8 to 24), CRC and characters (printable ASCII,
   then NUL) are all right. Otherwise the setup hotspot stays open.
@@ -91,7 +103,7 @@ The eFuse holds bits 0-7 only.
 - **Signature, Ed25519:** the signed message is `"OHVC-DEV-ID-MAC"` then `block[0:32]` then MAC
   (53 bytes). MAC: eFuse base MAC, 6 bytes in printed order. `key_id` selects the public key. The signature does not cover
   the hotspot password block.
-- **The `factory_data` identity block has no CRC of its own, and the firmware does not verify the signature.** It only
+- **The firmware does not verify the signature.** It only
   reports `signed` when any signature byte is not zero. Home Assistant does the verification
   ([device authenticity](../indepth/device_authenticity_v2.md)).
 
@@ -99,14 +111,18 @@ The eFuse holds bits 0-7 only.
 
 At boot the firmware reads both.
 
-1. **A valid eFuse identity wins** for the PCB revision, hardware flags and build date. Valid means: magic,
-   layout version 2 and CRC-16 all match. No value range is checked.
-2. **Else a valid `factory_data` block is used.** Valid means: magic, `struct_version` 1, `payload_len` 32 to 4032,
+1. **A valid eFuse identity wins** for the model, PCB revision, hardware flags 0-7 and build date. Valid
+   means: magic, layout version 3 and CRC-16 all match. No value range is checked.
+2. **Else a valid `factory_data` block is used.** Valid means: magic, `struct_version` 2, `payload_len` 32, CRC-32,
    `mfg_week` 1 to 53 and `mfg_year` 24 or higher. Nothing else is checked.
 3. **Without either, the board stops at boot:** Wi-Fi and the HVAC library do not start.
 
-`hw_variant`, `key_id` and the signature always come from a valid `factory_data` block, also when the eFuse wins. When
-both are valid and the revision or the flags differ, the firmware uses the eFuse values and reports the difference.
+`key_id`, the signature and hardware flags 8-31 always come from a valid `factory_data` block, also when the
+eFuse wins. When both are valid and the model, the revision or flags 0-7 differ, the firmware uses the eFuse
+values and reports the difference.
+
+An unknown model or an unknown flag in bits 0-7 is reported in the boot banner. It does not yet change the board
+profile or the HVAC bus.
 
 ## PCB revisions known to the firmware
 
@@ -124,29 +140,31 @@ Bytes 0-31. The 64 byte signature follows them on flash.
 | Bytes | Field | Raw | Decoded |
 | :--- | :--- | :--- | :--- |
 | 0-3 | `magic` | `48 56 41 43` | `0x43415648` |
-| 4-5 | `struct_version` | `01 00` | 1 |
+| 4-5 | `struct_version` | `02 00` | 2 |
 | 6-7 | `payload_len` | `20 00` | 32 |
 | 8 | `pcb_major` | `01` | 1 |
 | 9 | `pcb_minor` | `00` | 0 |
-| 10 | `hw_variant` | `00` | 0 |
+| 10 | `reserved0` | `00` | 0 |
 | 11 | `mfg_year` | `1A` | 26 |
 | 12 | `mfg_week` | `2E` | 46 |
 | 13 | `key_id` | `00` | 0 |
 | 14-15 | `sku` | `4F 48` | "OH" |
 | 16-19 | `hw_flags` | `00 00 00 00` | `0x00`: none |
-| 20-31 | `reserved` | `00 00 00 00 00 00 00 00 00 00 00 00` | all zero |
+| 20-27 | `reserved` | `00 00 00 00 00 00 00 00` | all zero |
+| 28-31 | `crc32` | `61 C6 89 DB` | `0xDB89C661` |
 
 ### eFuse identity: RS485 transceiver fitted
 
-`43 41 56 48 01 00 0A 1A 32 02 E4 79`
+`48 56 03 4F 48 01 00 0A 1A 32 DC E0`
 
 | Bytes | Field | Raw | Decoded |
 | :--- | :--- | :--- | :--- |
-| 0-3 | `magic` | `43 41 56 48` | `0x48564143` |
-| 4 | `pcb_major` | `01` | 1 |
-| 5 | `pcb_minor` | `00` | 0 |
-| 6 | `hw_flags` | `0A` | `0x0A`: `rs485_transceiver`, `external_antenna` |
-| 7 | `mfg_year` | `1A` | 26 |
-| 8 | `mfg_week` | `32` | 50 |
-| 9 | `schema_ver` | `02` | 2 |
-| 10-11 | `crc16` | `E4 79` | `0x79E4` |
+| 0-1 | `magic` | `48 56` | `0x5648` |
+| 2 | `schema_ver` | `03` | 3 |
+| 3-4 | `model` | `4F 48` | "OH" |
+| 5 | `pcb_major` | `01` | 1 |
+| 6 | `pcb_minor` | `00` | 0 |
+| 7 | `hw_flags` | `0A` | `0x0A`: `rs485_transceiver`, `external_antenna` |
+| 8 | `mfg_year` | `1A` | 26 |
+| 9 | `mfg_week` | `32` | 50 |
+| 10-11 | `crc16` | `DC E0` | `0xE0DC` |

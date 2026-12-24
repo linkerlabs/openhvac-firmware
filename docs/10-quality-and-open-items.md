@@ -18,7 +18,7 @@
 | :--- | :--- |
 | RS-485 board (Rev 1.1, SP3485, direction on `IO15`) | designed, not built; the firmware does not drive the pin, the flag is stored only |
 | UART Rev 1.1 board | designed, not built; the firmware profile does not match the design yet ([hardware](reference/hardware.md)) |
-| eFuse identity burned at the factory | firmware reads layout 2; no board has been burned |
+| eFuse identity burned at the factory | firmware reads layout 3; no board has been burned |
 | Stack-frame check and a release gate on the rollback bench | see [`indepth/build_guards.md`](indepth/build_guards.md) |
 
 ## Hand-offs to the Home Assistant side

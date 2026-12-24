@@ -55,17 +55,19 @@ struct BoardProfile {
   }
 };
 
-#define OPENHVAC_EFUSE_MAGIC 0x48564143  // "HVAC" in ASCII (32 bits)
+#define OPENHVAC_EFUSE_MAGIC 0x5648u  // ASCII "HV" in little-endian (0x48, 0x56)
 
-// 12-Byte Silicon Identity Structure (Bytes 0..11 in EFUSE_BLK3)
+// 12-Byte Silicon Identity Structure (Bytes 0..11 in EFUSE_BLK3), layout 3.
+// Magic and layout version stay in bytes 0-2 in every future layout.
 struct __attribute__((packed)) SiliconIdentity {
-  uint32_t magic{0};       // Marks a burned identity (OPENHVAC_EFUSE_MAGIC)
+  uint16_t magic{0};       // Marks a burned identity (OPENHVAC_EFUSE_MAGIC)
+  uint8_t  schema_ver{3};  // eFuse layout version; the firmware accepts only the current one
+  char     model[2]{};     // Product model, the same two letters as in factory_data
   uint8_t  pcb_major{1};   // PCB revision, major number (1 for Rev 1.x)
   uint8_t  pcb_minor{0};   // PCB revision, minor number (0 for Rev 1.0, 1 for Rev 1.1)
   uint8_t  hw_flags{0};    // Fitted optional circuits: hardware flags, bits 0 to 7
   uint8_t  mfg_year{26};   // Build year, two digits (26 = 2026)
   uint8_t  mfg_week{1};    // Build week (ISO week, 1 to 53)
-  uint8_t  schema_ver{2};  // eFuse layout version; the firmware accepts only the current one
   uint16_t crc16{0};       // CRC-16-CCITT of the bytes before it
 };
 

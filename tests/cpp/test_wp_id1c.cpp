@@ -58,6 +58,7 @@ IdentityInputs factory_inputs(bool signed_block, uint8_t key_id = 0) {
   in.factory_valid = true;
   in.factory = test_make_factory_block(1, 0, signed_block);
   in.factory.body.key_id = key_id;
+  test_seal_factory_block(in.factory);
   return in;
 }
 

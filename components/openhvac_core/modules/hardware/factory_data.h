@@ -17,8 +17,14 @@ namespace esphome {
 namespace openhvac_core {
 
 #define FACTORY_MAGIC       0x43415648u  // ASCII "HVAC" in little-endian (0x48, 0x56, 0x41, 0x43)
-#define FACTORY_STRUCT_V1   1u
+#define FACTORY_STRUCT_VERSION 2u    // The only layout version the firmware accepts
+#define FACTORY_PAYLOAD_LEN 32u      // Bytes before the signature; the signature and the password block have fixed places
+#define FACTORY_CRC_OFFSET  28u      // The CRC-32 covers the bytes before this offset
 #define FACTORY_SIG_LEN     64u
+
+// Product model codes: two ASCII letters, in the factory block and in the eFuse identity.
+// "OT" is reserved for OpenTherm; nothing is built for it.
+#define FACTORY_MODEL_OPENHVAC "OH"
 
 // Setup hotspot password block: second block of the same partition, outside the signed 96 bytes.
 #define FACTORY_AP_MAGIC       0x5041484Fu  // ASCII "OHAP" in little-endian (0x4F, 0x48, 0x41, 0x50)
@@ -37,6 +43,16 @@ enum OpenHVACHardwareFlags : uint32_t {
   HW_FLAG_OPTO_ISOLATED     = (1u << 4), // Optocoupler isolated HVAC bus
 };
 
+// Flag bits 0-7 are hardware the firmware must understand (the eFuse identity holds them); bits 8-31 are information
+// only. These are the bits this firmware defines.
+static constexpr uint32_t HW_FLAGS_DEFINED =
+    HW_FLAG_INVERTING_SHIFTER | HW_FLAG_RS485_TRANSCEIVER | HW_FLAG_EXTERNAL_ANTENNA | HW_FLAG_OPTO_ISOLATED;
+static constexpr uint32_t HW_FLAGS_EFUSE_MASK = 0xFFu;
+
+inline bool is_known_model(const char (&model)[2]) {
+  return model[0] == FACTORY_MODEL_OPENHVAC[0] && model[1] == FACTORY_MODEL_OPENHVAC[1];
+}
+
 // --- Header (8 Bytes) ---
 struct __attribute__((packed)) OpenHVACFactoryHeader {
   uint32_t magic;              // Marks a factory block (FACTORY_MAGIC)
@@ -44,31 +60,35 @@ struct __attribute__((packed)) OpenHVACFactoryHeader {
   uint16_t payload_len;        // Count of the bytes before the signature (header and body)
 };
 
-// --- Version 1 Body (24 Bytes) ---
-struct __attribute__((packed)) OpenHVACFactoryV1Body {
+// --- Body (24 Bytes) ---
+// Reserved bytes are written as zero. A nonzero value does not make the block invalid: they can get a use later without
+// a version change, where 0 means "not stated".
+struct __attribute__((packed)) OpenHVACFactoryBody {
   uint8_t  pcb_major;          // PCB revision, major number (1 for Rev 1.x)
   uint8_t  pcb_minor;          // PCB revision, minor number (0 for Rev 1.0, 1 for Rev 1.1)
-  uint8_t  hw_variant;         // Product variant: 0 = standard dongle
+  uint8_t  reserved0;          // Reserved, written as zero
   uint8_t  mfg_year;           // Build year, two digits (26 = 2026)
   uint8_t  mfg_week;           // Build week (ISO week, 1 to 53)
   uint8_t  key_id;             // Public key for the signature: 0 = LinkerLabs Production Root Key v1
-  char     sku[2];             // Product code: "OH"
+  char     sku[2];             // Product model: "OH"
   uint32_t hw_flags;           // Bit mask of the fitted optional circuits (hardware flags)
-  uint8_t  reserved[12];       // Reserved, written as zero.
-  // Boards signed by earlier jig builds hold 4C 04 00 00 02 00 in its first 6 bytes: do not assume zeros.
+  uint8_t  reserved[8];        // Reserved, written as zero
+  uint32_t crc32;              // CRC-32 of the block bytes before it, as Python zlib.crc32
 };
 
-// --- Complete Version 1 Block (96 Bytes total on flash) ---
-struct __attribute__((packed)) OpenHVACFactoryV1Block {
-  OpenHVACFactoryHeader hdr;   // 8 bytes (magic, ver=1, payload_len=32)
-  OpenHVACFactoryV1Body body;  // 24 bytes
+// --- Complete Block (96 Bytes total on flash) ---
+struct __attribute__((packed)) OpenHVACFactoryBlock {
+  OpenHVACFactoryHeader hdr;   // 8 bytes (magic, version, payload_len)
+  OpenHVACFactoryBody body;    // 24 bytes
   uint8_t signature[64];       // Ed25519 over a prefix, the header, the body and the chip MAC; all zero when unsigned
 };
 
 static_assert(sizeof(OpenHVACFactoryHeader) == 8, "Header must be 8 bytes");
-static_assert(sizeof(OpenHVACFactoryV1Body) == 24, "V1 body must be 24 bytes");
-static_assert(sizeof(OpenHVACFactoryV1Block) == 96, "Complete V1 block must be exactly 96 bytes");
-static_assert(offsetof(OpenHVACFactoryV1Block, signature) == 32, "Signature must start at byte offset 32");
+static_assert(sizeof(OpenHVACFactoryBody) == 24, "Body must be 24 bytes");
+static_assert(sizeof(OpenHVACFactoryBlock) == 96, "Complete block must be exactly 96 bytes");
+static_assert(offsetof(OpenHVACFactoryBlock, signature) == FACTORY_PAYLOAD_LEN, "Signature must start at byte offset 32");
+static_assert(sizeof(OpenHVACFactoryHeader) + offsetof(OpenHVACFactoryBody, crc32) == FACTORY_CRC_OFFSET,
+              "CRC must start at byte offset 28");
 
 // --- Setup hotspot password block (36 Bytes at FACTORY_AP_OFFSET) ---
 struct __attribute__((packed)) OpenHVACApPasswordBlock {
@@ -81,7 +101,7 @@ struct __attribute__((packed)) OpenHVACApPasswordBlock {
 
 static_assert(sizeof(OpenHVACApPasswordBlock) == 36, "AP password block must be exactly 36 bytes");
 static_assert(offsetof(OpenHVACApPasswordBlock, crc32) == 32, "AP password CRC must start at byte offset 32");
-static_assert(FACTORY_AP_OFFSET >= sizeof(OpenHVACFactoryV1Block), "AP password block overlaps the signed block");
+static_assert(FACTORY_AP_OFFSET >= sizeof(OpenHVACFactoryBlock), "AP password block overlaps the signed block");
 
 enum class ApPasswordStatus : uint8_t {
   ABSENT,   // no block (blank flash, boards signed before it existed, DIY): the hotspot stays open
@@ -120,14 +140,17 @@ inline ApPasswordStatus parse_ap_password(const OpenHVACApPasswordBlock &block, 
 
 // --- Pure Functional Core: Block Validation and Parsing (Host SIL Testable) ---
 
-inline bool is_factory_block_valid(const OpenHVACFactoryV1Block &block) {
+inline bool is_factory_block_valid(const OpenHVACFactoryBlock &block) {
   if (block.hdr.magic != FACTORY_MAGIC) {
     return false;
   }
-  if (block.hdr.struct_version != FACTORY_STRUCT_V1) {
+  if (block.hdr.struct_version != FACTORY_STRUCT_VERSION) {
     return false;
   }
-  if (block.hdr.payload_len < 32 || block.hdr.payload_len > 4032) {
+  if (block.hdr.payload_len != FACTORY_PAYLOAD_LEN) {
+    return false;
+  }
+  if (factory_crc32(reinterpret_cast<const uint8_t *>(&block), FACTORY_CRC_OFFSET) != block.body.crc32) {
     return false;
   }
   if (block.body.mfg_week < 1 || block.body.mfg_week > 53) {
@@ -159,7 +182,7 @@ class FactoryData {
   static constexpr const char *PARTITION_NAME = "factory_data";
 
   // Reads and validates the raw factory_data partition
-  static bool read(OpenHVACFactoryV1Block &block) {
+  static bool read(OpenHVACFactoryBlock &block) {
     if (!read_at(0, &block, sizeof(block))) return false;
     return is_factory_block_valid(block);
   }

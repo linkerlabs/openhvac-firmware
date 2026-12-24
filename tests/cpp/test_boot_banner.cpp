@@ -129,7 +129,56 @@ TEST_CASE(test_banner_boot_token_is_stable_for_jig) {
   const std::string expected_prefix =
       "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0 variant=0 batch=2026-W12 efuse_crc=0x0000 signed=1 reset=";
   CHECK(contains(out, expected_prefix));
-  CHECK(contains(out, " slot=ota_0 sha=00000000 flash_kb=4096 hw=0x00\r\n\r\n"));
+  CHECK(contains(out, " slot=ota_0 sha=00000000 flash_kb=4096 hw=0x00 model=OH\r\n\r\n"));
+}
+
+// A stored model byte that is not a letter or a digit never reaches a line.
+TEST_CASE(test_banner_never_prints_an_unsafe_model_byte) {
+  const struct {
+    char first, second;
+    const char *printed;
+  } cases[] = {{'\r', '\n', "??"}, {'\0', 'H', "?H"}, {'O', ' ', "O?"}, {'=', '\x80', "??"}, {'O', 'T', "OT"}};
+  for (const auto &c : cases) {
+    BannerFixture f;
+    IdentityInputs in;
+    in.factory_valid = true;
+    in.factory = test_make_factory_block(1, 0, false);
+    in.factory.body.sku[0] = c.first;
+    in.factory.body.sku[1] = c.second;
+    test_seal_factory_block(in.factory);
+    f.identity.resolve(in);
+
+    const std::string out = tcp_dump(f);
+    const std::string printed = c.printed;
+    CHECK(contains(out, " flash_kb=4096 hw=0x00 model=" + printed + "\r\n\r\n"));
+    CHECK(contains(out, " | Model: " + printed + "\r\n"));
+    CHECK(contains(out, "*** NOTICE: UNKNOWN MODEL (" + printed + ")\r\n"
+                        "*** This firmware is for model OH. Update firmware.\r\n"));
+  }
+}
+
+TEST_CASE(test_banner_reports_a_model_conflict_and_an_unknown_flag) {
+  BannerFixture f;
+  IdentityInputs in;
+  in.efuse_valid = true;
+  in.efuse = test_make_efuse(1, 0);
+  in.efuse.hw_flags = 0x20;
+  test_seal_efuse(in.efuse);
+  in.factory_valid = true;
+  in.factory = test_make_factory_block(1, 0, false);
+  in.factory.body.sku[1] = 'T';
+  in.factory.body.hw_flags = 0x20;
+  test_seal_factory_block(in.factory);
+  f.identity.resolve(in);
+
+  const std::string out = tcp_dump(f);
+  CHECK(contains(out, " hw=0x20 model=OH\r\n\r\n"));
+  CHECK(contains(out, "*** NOTICE: MODEL CONFLICT between eFuse and factory_data.\r\n"
+                      "*** eFuse wins: model OH. Nothing is rewritten.\r\n"));
+  CHECK(contains(out, "*** NOTICE: UNKNOWN HARDWARE FLAG (flags 0x20)\r\n"
+                      "*** This firmware does not know all fitted parts. Update firmware.\r\n"));
+  CHECK_FALSE(contains(out, "UNKNOWN MODEL"));
+  CHECK_FALSE(contains(out, "FLAGS CONFLICT"));
 }
 
 // The printed line must be, byte for byte, an example of contract/factory_data.json: the jig's parser is tested on those.
@@ -142,6 +191,7 @@ TEST_CASE(test_banner_boot_token_is_the_contract_example) {
     in.factory_valid = true;
     in.factory = test_make_factory_block(1, 0, true, 26, 50);
     in.factory.body.hw_flags = burned ? 0x0A : 0x08;
+    test_seal_factory_block(in.factory);
     if (burned) {
       in.efuse_valid = true;
       in.efuse = test_make_efuse(1, 0, 26, 50);
@@ -184,7 +234,7 @@ TEST_CASE(test_banner_tcp_kv_lines_and_crlf) {
   CHECK(contains(out, " IP Address       : 192.168.1.50\r\n"));
   CHECK(contains(out, " Diagnostic Link  : Active TCP Stream [Port 8888]\r\n"));
   CHECK(contains(out, " Hardware Variant : Rev 1.0 [OH-ESP32-R10] (ADC: GPIO33 | Divider: 2.00)\r\n"));
-  CHECK(contains(out, " Silicon Identity : factory_data | Batch: 2026-W12 | Variant: 0\r\n"));
+  CHECK(contains(out, " Silicon Identity : factory_data | Batch: 2026-W12 | Model: OH\r\n"));
   CHECK(contains(out, " Signature        : 5a5a5a5a5a5a5a5a... [signature present, not verified on device]\r\n"));
   CHECK(contains(out, " Hardware Divider : Ratio=2.00x (from board profile)\r\n"));
   CHECK(contains(out, " Build Timestamp  : "));
@@ -226,7 +276,7 @@ TEST_CASE(test_banner_reports_the_flags_in_use_and_a_flags_conflict) {
   f.identity.resolve(in);
 
   const std::string out = tcp_dump(f);
-  CHECK(contains(out, " flash_kb=4096 hw=0x0A\r\n\r\n"));
+  CHECK(contains(out, " flash_kb=4096 hw=0x0A model=OH\r\n\r\n"));
   CHECK(contains(out, "*** NOTICE: HARDWARE FLAGS CONFLICT between eFuse and factory_data.\r\n"
                       "*** eFuse wins: running with flags 0x0A. Nothing is rewritten.\r\n"));
 }

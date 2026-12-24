@@ -1,22 +1,60 @@
 {
   "partition": "factory_data",
   "magic": "0x43415648",
-  "struct_version": 1,
-  "format": "<IHHBBBBBB2sI12s64s",
+  "struct_version": 2,
+  "payload_len": 32,
+  "format": "<IHHBBBBBB2sI8sI64s",
   "fields": [
     "magic",
     "struct_version",
     "payload_len",
     "pcb_major",
     "pcb_minor",
-    "hw_variant",
+    "reserved0",
     "mfg_year",
     "mfg_week",
     "key_id",
     "sku",
     "hw_flags",
     "reserved",
+    "crc32",
     "signature"
+  ],
+  "crc32": {
+    "algorithm": "CRC-32 as Python zlib.crc32; stored little-endian",
+    "covers_bytes": 28
+  },
+  "limits": {
+    "mfg_week_min": 1,
+    "mfg_week_max": 53,
+    "mfg_year_min": 24
+  },
+  "models": {
+    "openhvac": "OH"
+  },
+  "examples": [
+    {
+      "pcb_major": 1,
+      "pcb_minor": 1,
+      "mfg_year": 27,
+      "mfg_week": 5,
+      "key_id": 0,
+      "hw_flags": 0,
+      "sku": "OH",
+      "crc32": "0xC629DDBA",
+      "hex": "48564143020020000101001b05004f48000000000000000000000000badd29c600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "pcb_major": 1,
+      "pcb_minor": 1,
+      "mfg_year": 27,
+      "mfg_week": 5,
+      "key_id": 0,
+      "hw_flags": 2,
+      "sku": "OH",
+      "crc32": "0x2A124325",
+      "hex": "48564143020020000101001b05004f480200000000000000000000002543122a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    }
   ],
   "hw_flags": {
     "inverting_shifter": 0,
@@ -40,61 +78,86 @@
   "efuse_identity": {
     "block": "BLK3",
     "offset": 0,
-    "magic": "0x48564143",
-    "schema": 2,
-    "format": "<IBBBBBBH",
+    "magic": "0x5648",
+    "schema": 3,
+    "format": "<HB2sBBBBBH",
     "fields": [
       "magic",
+      "schema_ver",
+      "model",
       "pcb_major",
       "pcb_minor",
       "hw_flags",
       "mfg_year",
       "mfg_week",
-      "schema_ver",
       "crc16"
     ],
+    "hw_flags_bits": 8,
     "crc16": {
+      "algorithm": "CRC-16-CCITT, not reflected, no final xor; stored little-endian",
       "polynomial": "0x1021",
       "init": "0xFFFF",
       "covers_bytes": 10
     },
     "examples": [
       {
+        "model": "OH",
         "pcb_major": 1,
         "pcb_minor": 0,
         "hw_flags": 8,
         "mfg_year": 26,
         "mfg_week": 50,
-        "hex": "434156480100081a32028c94"
+        "hex": "4856034f480100081a32bc8e"
       },
       {
+        "model": "OH",
         "pcb_major": 1,
         "pcb_minor": 0,
         "hw_flags": 10,
         "mfg_year": 26,
         "mfg_week": 50,
-        "hex": "4341564801000a1a3202e479"
+        "hex": "4856034f4801000a1a32dce0"
       },
       {
+        "model": "OH",
         "pcb_major": 1,
         "pcb_minor": 1,
         "hw_flags": 8,
         "mfg_year": 26,
         "mfg_week": 50,
-        "hex": "434156480101081a3202dd3e"
+        "hex": "4856034f480101081a3208f8"
       },
       {
+        "model": "OH",
         "pcb_major": 1,
         "pcb_minor": 0,
         "hw_flags": 0,
         "mfg_year": 26,
         "mfg_week": 50,
-        "hex": "434156480100001a32024f11"
+        "hex": "4856034f480100001a321d27"
+      },
+      {
+        "model": "OH",
+        "pcb_major": 1,
+        "pcb_minor": 1,
+        "hw_flags": 0,
+        "mfg_year": 27,
+        "mfg_week": 5,
+        "hex": "4856034f480101001b052c24"
+      },
+      {
+        "model": "OH",
+        "pcb_major": 1,
+        "pcb_minor": 1,
+        "hw_flags": 2,
+        "mfg_year": 27,
+        "mfg_week": 5,
+        "hex": "4856034f480101021b054c4a"
       }
     ]
   },
   "boot_line": {
-    "format": "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=%u batch=%s efuse_crc=0x%04X signed=%u reset=%s slot=%s sha=%s flash_kb=%u hw=0x%02X",
+    "format": "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=0 batch=%s efuse_crc=0x%04X signed=%u reset=%s slot=%s sha=%s flash_kb=%u hw=0x%02X model=%c%c",
     "fields": [
       "mac",
       "rev",
@@ -106,20 +169,21 @@
       "slot",
       "sha",
       "flash_kb",
-      "hw"
+      "hw",
+      "model"
     ],
     "examples": [
       {
         "identity": "efuse",
-        "efuse_crc": "0x79E4",
+        "efuse_crc": "0xE0DC",
         "hw_flags": 10,
-        "line": "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0 variant=0 batch=2026-W50 efuse_crc=0x79E4 signed=1 reset=POWER_ON (Cold Boot) slot=ota_0 sha=00000000 flash_kb=4096 hw=0x0A"
+        "line": "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0 variant=0 batch=2026-W50 efuse_crc=0xE0DC signed=1 reset=POWER_ON (Cold Boot) slot=ota_0 sha=00000000 flash_kb=4096 hw=0x0A model=OH"
       },
       {
         "identity": "factory_data",
         "efuse_crc": "0x0000",
         "hw_flags": 8,
-        "line": "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0 variant=0 batch=2026-W50 efuse_crc=0x0000 signed=1 reset=POWER_ON (Cold Boot) slot=ota_0 sha=00000000 flash_kb=4096 hw=0x08"
+        "line": "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0 variant=0 batch=2026-W50 efuse_crc=0x0000 signed=1 reset=POWER_ON (Cold Boot) slot=ota_0 sha=00000000 flash_kb=4096 hw=0x08 model=OH"
       }
     ]
   },
@@ -158,11 +222,11 @@
     "key_id_field": "key_id",
     "example": {
       "mac": "88:F1:55:93:73:90",
-      "block_hex": "48564143010020000100001a2e004f4800000000000000000000000000000000",
-      "message_hex": "4f4856432d4445562d49442d4d414348564143010020000100001a2e004f480000000000000000000000000000000088f155937390",
+      "block_hex": "48564143020020000100001a2e004f4800000000000000000000000061c689db",
+      "message_hex": "4f4856432d4445562d49442d4d414348564143020020000100001a2e004f4800000000000000000000000061c689db88f155937390",
       "test_private_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "test_public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
-      "signature_hex": "4eee2cbc12609c83160d0a6fd5924020fc1843b6e77c89905cac61c3dc2484e6605272717189420930c56967babb8bb226fadb74e4937103526e92c91437a00e"
+      "signature_hex": "3ec1aefa703f7586b83e64b3c3aa8f1f58bc03f20a44753e7a2ed611b8041a6cbda5ff0da7e34dc2e045ecf866e819d5c498137f7d0b2934bdd73a85e563040c"
     }
   }
 }

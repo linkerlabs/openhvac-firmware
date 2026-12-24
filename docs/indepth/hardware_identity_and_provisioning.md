@@ -63,10 +63,11 @@ classDiagram
     }
     class BoardDescriptor {
         source: EFUSE_OTP / FACTORY_DATA / UNPROVISIONED
-        rev_major, rev_minor, hw_variant
+        rev_major, rev_minor, model
         mfg_year, mfg_week, hw_flags
         has_signature, unknown_revision
-        revision_conflict, hw_flags_conflict
+        unknown_model, unknown_hw_flags
+        revision_conflict, hw_flags_conflict, model_conflict
         profile*
     }
     class HardwareIdentity {
@@ -93,8 +94,8 @@ classDiagram
 ### 2.2 Identity Resolution (runs once, in `resolve()`)
 
 `read_identity_inputs()` is the only ESP32-specific step: it reads eFuse `BLK3` and the `factory_data` partition.
-`resolve_board_descriptor()` is pure and does all validation (eFuse magic, schema 2 and CRC16; factory magic, version,
-payload length, week and year ranges).
+`resolve_board_descriptor()` is pure and does all validation (eFuse magic, layout 3 and CRC16; factory magic, version 2,
+payload length 32, CRC-32, week and year ranges).
 
 ```mermaid
 stateDiagram-v2
@@ -103,9 +104,9 @@ stateDiagram-v2
     CheckEfuse --> CheckFactory : eFuse blank or corrupt
     CheckFactory --> FactoryWins : factory_data valid (normal production)
     CheckFactory --> Unprovisioned : neither valid
-    EfuseWins --> Conflict : factory_data valid and revision differs
+    EfuseWins --> Conflict : factory_data valid and model, revision or flags 0-7 differ
     EfuseWins --> Lookup
-    Conflict --> Lookup : revision_conflict = true (RAM only)
+    Conflict --> Lookup : conflict recorded (RAM only)
     FactoryWins --> Lookup
     Lookup --> Known : revision in HARDWARE_VARIANTS
     Lookup --> Unknown : revision not in table
@@ -116,15 +117,19 @@ stateDiagram-v2
 
 | Inputs | `source` (`identity_source`) | Result |
 | :--- | :--- | :--- |
-| eFuse valid | `EFUSE_OTP` (1) | eFuse wins for revision, hardware flags and manufacturing date |
+| eFuse valid | `EFUSE_OTP` (1) | eFuse wins for model, revision, hardware flags 0-7 and manufacturing date; flags 8-31 come from a valid `factory_data` block |
+| eFuse valid and `factory_data` valid, models differ | `EFUSE_OTP` (1) | `model_conflict = true` (banner notice only) |
 | eFuse valid and `factory_data` valid, revisions differ | `EFUSE_OTP` (1) | `revision_conflict = true` (banner notice and `rev_conflict` telemetry key; nothing is rewritten) |
-| eFuse valid and `factory_data` valid, hardware flags differ | `EFUSE_OTP` (1) | `hw_flags_conflict = true` (banner notice and telemetry key; the eFuse flags are used) |
+| eFuse valid and `factory_data` valid, hardware flags 0-7 differ | `EFUSE_OTP` (1) | `hw_flags_conflict = true` (banner notice and telemetry key; the eFuse flags are used) |
 | Only `factory_data` valid | `FACTORY_DATA` (2) | Normal production case |
 | Neither valid | `UNPROVISIONED` (3) | `ProvisioningGuard::halt_if_unprovisioned` stops boot |
 | Revision not in the table | unchanged | Newest known profile, `unknown_revision = true`, `profile_mismatch` event once. Not a hardware fault: no LED fault, no `DEGRADED_OPERATION`, no `flash_status "degraded"` |
 
 `hw_flags` (from a valid eFuse identity, else from `factory_data`) marks only optional populated parts (inverting shifter, RS-485, external antenna,
 opto isolation). Bit 2 is reserved; the revision defines the ADC pin.
+
+The model is two letters (`OH`; `OT` is reserved). A model the firmware does not know, or a flag in bits 0-7 that it does not
+define, is shown as a banner notice. It does not yet change the profile, the bus, the start order or the OTA checks.
 
 ### 2.3 Variant Table
 
@@ -153,7 +158,7 @@ The byte maps, versions, checks and worked examples of the three layouts are in
 [identity layouts](../reference/identity_layout.md), generated from the headers:
 
 - the eFuse identity (`SiliconIdentity`, `EFUSE_BLK3`);
-- the factory block (`OpenHVACFactoryV1Block`, at the start of `factory_data`);
+- the factory block (`OpenHVACFactoryBlock`, at the start of `factory_data`);
 - the setup hotspot password block (`OpenHVACApPasswordBlock`, behind it in the same partition, optional, outside the signature).
 
 The factory derives the password and writes the block; the firmware only reads it, during `openhvac_core` setup and before Wi-Fi,
@@ -167,7 +172,7 @@ it under the `wifi` log tag when the hotspot starts (console, and API log subscr
 
 | Key | Source | Content |
 | :--- | :--- | :--- |
-| top level, `hw_flags`, `ap_password` | `factory_data.h` | partition name, magic, struct version, the block as a Python `struct` format string with the member names, the flag bits, the hotspot password block |
+| top level, `hw_flags`, `ap_password` | `factory_data.h` | partition name, magic, struct version, the block as a Python `struct` format string with the member names, CRC-32, week and year limits, model codes, worked examples, the flag bits, the hotspot password block |
 | `efuse_identity` | `SiliconIdentity` in `board_profile.h` | layout, schema, CRC parameters, example identities as hex |
 | `boot_line` | `boot_banner.cpp` | the `printf` format of `[OPENHVAC:BOOT]`, its field names, example lines |
 | `setup_hotspot` | `composer.py`, `common.yaml`, `setup_hotspot.cpp` | the network name for the label (`OpenHVAC <MAC6> Setup`), examples, and the log strings the jig looks for in an image |

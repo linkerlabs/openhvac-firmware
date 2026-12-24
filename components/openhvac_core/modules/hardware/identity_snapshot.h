@@ -20,7 +20,7 @@ struct IdentitySnapshot {
   uint16_t crc{0};
   uint8_t rev_major{0};
   uint8_t rev_minor{0};
-  uint8_t hw_variant{0};
+  char model[2]{};  // Product model bytes as stored, not NUL terminated; print through model_char()
   uint8_t hw_sku{0};
   uint8_t hw_flags{0};        // Flags in use (OpenHVACHardwareFlags bits 0..7)
   uint8_t source{0};          // IdentitySource: 1 = eFuse, 2 = factory_data, 3 = unprovisioned
@@ -29,6 +29,9 @@ struct IdentitySnapshot {
   bool unknown_revision{false};
   bool rev_conflict{false};
   bool hw_flags_conflict{false};
+  bool model_conflict{false};
+  bool unknown_model{false};
+  bool unknown_hw_flags{false};
   bool provisioned{false};
 };
 
@@ -37,6 +40,12 @@ struct IdentitySnapshot {
 inline const char *hw_sku_name(const IdentitySnapshot &s) {
   return (s.profile != nullptr && s.profile->hw_sku != nullptr && s.profile->hw_sku[0] != '\0') ? s.profile->hw_sku
                                                                                                 : "unknown";
+}
+
+// A model byte as it may be printed: letters and digits only, so that no stored byte can break a line.
+inline char model_char(char c) {
+  const bool safe = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+  return safe ? c : '?';
 }
 
 // identity_source_name: where the identity came from (the numeric `id_source` / `identity_source` is 1, 2, 3).

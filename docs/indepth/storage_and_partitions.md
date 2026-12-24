@@ -36,8 +36,8 @@ Rules that follow from the layout:
 
 | Store | Contents | Written by | Survives |
 | :--- | :--- | :--- | :--- |
-| **eFuse `BLK3`** (12 bytes) | `SiliconIdentity` (revision, hardware flags, build week, CRC-16) | Factory, once, off-device | Everything (OTP) |
-| **`factory_data` partition** (96 B in 4 KB) | `OpenHVACFactoryV1Block` identity and flags | LinkerLabs at the factory (signed), or `toolchain/factory_data.py` for self-built boards (unsigned), flashed at `0x3FF000` | Updates, resets, NVS erase |
+| **eFuse `BLK3`** (12 bytes) | `SiliconIdentity` (model, revision, hardware flags, build week, CRC-16) | Factory, once, off-device | Everything (OTP) |
+| **`factory_data` partition** (96 B in 4 KB) | `OpenHVACFactoryBlock` identity and flags | LinkerLabs at the factory (signed), or `toolchain/factory_data.py` for self-built boards (unsigned), flashed at `0x3FF000` | Updates, resets, NVS erase |
 | **NVS `hvac_cfg` / `recipe`** (32 B blob) | Active HVAC protocol recipe | `BusMonitor::apply_recipe` (through `HvacRecipeStore::write`) on an explicit reconfigure only | Updates and brand switches (a recipe of another brand is erased at the commit); erased by `reset_hvac_config` and by `factory_reset` |
 | **NVS `ohv_setup` / `done`** (u8, `0xA5`) | Advisory setup state: key present = `configured`, absent or any other value = `virgin` | `SetupStateManager::complete()` once, on `complete_setup`; never from `loop()` | Updates, rollbacks, brand switches, `reset_hvac_config`; erased only by `factory_reset` (and by an NVS erase at the factory). **Its own namespace on purpose**: `hvac_cfg` is `nvs_erase_all`-ed |
 | **NVS `fw_history` / `last_sha`** (u64) | Stamp of the last firmware change delivered to Home Assistant | `FirmwareHistory` after `device_boot` was delivered | Updates, resets, `factory_reset` |
@@ -58,18 +58,26 @@ Layout (little endian, 96 bytes, padded with `0xFF` to the 4 KB sector):
 | Offset | Size | Field |
 | :---: | :---: | :--- |
 | 0 | 4 | `magic = 0x43415648` (bytes `48 56 41 43`) |
-| 4 | 2 | `struct_version = 1` |
+| 4 | 2 | `struct_version = 2` |
 | 6 | 2 | `payload_len = 32` |
 | 8 | 1 | `pcb_major` |
 | 9 | 1 | `pcb_minor` |
-| 10 | 1 | `hw_variant` (0 = standard) |
+| 10 | 1 | reserved, 0 |
 | 11 | 1 | `mfg_year` (two digits) |
 | 12 | 1 | `mfg_week` (1-53) |
 | 13 | 1 | `key_id` (0 = LinkerLabs production root key v1) |
-| 14 | 2 | `sku = "OH"` |
-| 16 | 4 | `hw_flags` (inverting shifter, RS-485, GPIO36 VIN sense, external antenna, opto isolation) |
-| 20 | 12 | reserved |
+| 14 | 2 | `sku = "OH"`, the product model |
+| 16 | 4 | `hw_flags` (inverting shifter, RS-485, external antenna, opto isolation) |
+| 20 | 8 | reserved, 0 |
+| 28 | 4 | `crc32` of bytes 0 to 27 (as `zlib.crc32`) |
 | 32 | 64 | `signature` (written at the factory: Ed25519 over `"OHVC-DEV-ID-MAC" \|\| block[0:32] \|\| MAC`; 64 zero bytes when unsigned; never verified on the device) |
+
+The block is valid when magic, version 2, `payload_len` 32, CRC, week and year are all right. A nonzero reserved byte does not
+make it invalid.
+
+**Changing from version 1.** Firmware up to `hisense/v0.1.0-rc.2` does not accept a version 2 label, and newer firmware does not
+accept a version 1 label: in both cases the unit stops at boot. Write the new firmware and a new label together over the wires,
+not over Wi-Fi.
 
 Producing and flashing it:
 

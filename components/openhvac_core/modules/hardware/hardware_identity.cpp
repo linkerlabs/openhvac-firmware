@@ -56,7 +56,8 @@ IdentitySnapshot HardwareIdentity::snapshot() const {
   s.crc = this->get_identity_crc();
   s.rev_major = this->rev_major();
   s.rev_minor = this->rev_minor();
-  s.hw_variant = this->get_hw_variant();
+  s.model[0] = this->desc_.model[0];
+  s.model[1] = this->desc_.model[1];
   s.hw_sku = static_cast<uint8_t>(this->get_hw_sku_enum());
   s.source = static_cast<uint8_t>(this->get_identity_source_enum());
   s.has_signature = this->is_hardware_signed();
@@ -64,6 +65,9 @@ IdentitySnapshot HardwareIdentity::snapshot() const {
   s.rev_conflict = this->has_revision_conflict();
   s.hw_flags = static_cast<uint8_t>(this->get_hw_flags());
   s.hw_flags_conflict = this->has_hw_flags_conflict();
+  s.model_conflict = this->has_model_conflict();
+  s.unknown_model = this->is_unknown_model();
+  s.unknown_hw_flags = this->has_unknown_hw_flags();
   s.provisioned = this->is_provisioned();
   return s;
 }

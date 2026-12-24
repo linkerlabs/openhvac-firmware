@@ -144,6 +144,10 @@ OTA updates and re-flashing a `.factory.bin` leave it in place; `erase_flash` re
 `unsigned`, which is normal for a self-built unit. Do not write this file to a LinkerLabs board: it replaces the factory
 signature.
 
+**Already have a board running `hisense/v0.1.0-rc.2` or older?** Its label is the old version, which newer firmware does not
+accept (and old firmware does not accept the new one). The board would stop at boot. Run the `--factory-data` command again and
+write the new file over the wires together with the new firmware. Do not update such a board over Wi-Fi first.
+
 ---
 
 ## 🚀 First-Time Wi-Fi & Home Assistant Setup

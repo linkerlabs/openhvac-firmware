@@ -32,7 +32,6 @@ class HardwareIdentity {
 
   uint8_t rev_major() const { return this->desc_.rev_major; }
   uint8_t rev_minor() const { return this->desc_.rev_minor; }
-  uint8_t get_hw_variant() const { return this->desc_.hw_variant; }
   uint16_t get_identity_crc() const { return this->desc_.identity_crc; }
   uint32_t get_hw_flags() const { return this->desc_.hw_flags; }
 
@@ -40,6 +39,9 @@ class HardwareIdentity {
   bool has_revision_conflict() const { return this->desc_.revision_conflict; }
   bool has_hw_flags_conflict() const { return this->desc_.hw_flags_conflict; }
   bool is_unknown_revision() const { return this->desc_.unknown_revision; }
+  bool has_model_conflict() const { return this->desc_.model_conflict; }
+  bool is_unknown_model() const { return this->desc_.unknown_model; }
+  bool has_unknown_hw_flags() const { return this->desc_.unknown_hw_flags; }
 
   // Derived strings (stable pointers into this object; valid for its lifetime)
   const char *get_board_name() const { return identity::CANONICAL_PROJECT_NAME; }
@@ -65,7 +67,7 @@ class HardwareIdentity {
   char mfg_batch_[16]{};
   char auth_sig_[kAuthSigPrefixBytes * 2 + 1]{};
   // The whole factory block (header + body + signature) for the `identity` stream: Home Assistant verifies it, the device never does.
-  char id_block_hex_[sizeof(OpenHVACFactoryV1Block) * 2 + 1]{};
+  char id_block_hex_[sizeof(OpenHVACFactoryBlock) * 2 + 1]{};
 };
 
 }  // namespace openhvac_core

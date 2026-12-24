@@ -3,6 +3,7 @@ import datetime
 import struct
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from toolchain.factory_data import (
@@ -21,8 +22,20 @@ class FactoryDataPackerTest(unittest.TestCase):
     def test_golden_block(self):
         # Other writers of this block (the factory jig) can pin their first 32 bytes to these.
         block = pack_block("1.1", ["external_antenna"], DATE)
-        self.assertEqual(block[:32].hex(), "4856414301002000" "010100" "1a32" "00" "4f48" "08000000" + "00" * 12)
+        head = bytes.fromhex("4856414302002000" "010100" "1a32" "00" "4f48" "08000000" + "00" * 8)
+        self.assertEqual(block[:32], head + struct.pack("<I", zlib.crc32(head)))
         self.assertEqual(block[32:], bytes(64))
+
+    def test_independent_vectors(self):
+        # Computed independently of the packer (OH, 2027-W05, key 0, Rev 1.1); the C++ tests hold the same bytes.
+        date = datetime.date.fromisocalendar(2027, 5, 1)
+        prefix = "4856414302002000" "010100" "1b05" "00" "4f48"
+        for flags, tail in (
+            ([], "00000000" + "00" * 8 + "badd29c6"),
+            (["rs485_transceiver"], "02000000" + "00" * 8 + "2543122a"),
+        ):
+            with self.subTest(flags):
+                self.assertEqual(pack_block("1.1", flags, date)[:32].hex(), prefix + tail)
 
     def test_every_variant_packs(self):
         variants = load_variants()

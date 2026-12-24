@@ -11,7 +11,7 @@ namespace esphome {
 namespace openhvac_core {
 
 bool is_efuse_identity_valid(const SiliconIdentity &id) {
-  return id.magic == OPENHVAC_EFUSE_MAGIC && id.schema_ver == 2 &&
+  return id.magic == OPENHVAC_EFUSE_MAGIC && id.schema_ver == 3 &&
          calculate_identity_crc16(id) == id.crc16;
 }
 
@@ -49,17 +49,24 @@ BoardDescriptor resolve_board_descriptor(const IdentityInputs &in) {
 
   if (efuse_ok) {
     d.source = IdentitySource::EFUSE_OTP;
+    d.model[0] = in.efuse.model[0];
+    d.model[1] = in.efuse.model[1];
     d.rev_major = in.efuse.pcb_major;
     d.rev_minor = in.efuse.pcb_minor;
     d.hw_flags = in.efuse.hw_flags;
+    if (factory_ok) d.hw_flags |= in.factory.body.hw_flags & ~HW_FLAGS_EFUSE_MASK;
     d.mfg_year = in.efuse.mfg_year;
     d.mfg_week = in.efuse.mfg_week;
     d.identity_crc = in.efuse.crc16;
     d.revision_conflict = factory_ok && (in.factory.body.pcb_major != in.efuse.pcb_major ||
                                          in.factory.body.pcb_minor != in.efuse.pcb_minor);
-    d.hw_flags_conflict = factory_ok && in.factory.body.hw_flags != in.efuse.hw_flags;
+    d.hw_flags_conflict = factory_ok && (in.factory.body.hw_flags & HW_FLAGS_EFUSE_MASK) != in.efuse.hw_flags;
+    d.model_conflict = factory_ok && (in.factory.body.sku[0] != in.efuse.model[0] ||
+                                      in.factory.body.sku[1] != in.efuse.model[1]);
   } else if (factory_ok) {
     d.source = IdentitySource::FACTORY_DATA;
+    d.model[0] = in.factory.body.sku[0];
+    d.model[1] = in.factory.body.sku[1];
     d.rev_major = in.factory.body.pcb_major;
     d.rev_minor = in.factory.body.pcb_minor;
     d.hw_flags = in.factory.body.hw_flags;
@@ -72,13 +79,15 @@ BoardDescriptor resolve_board_descriptor(const IdentityInputs &in) {
   if (factory_ok) {
     d.factory_block = in.factory;
     d.has_factory_block = true;
-    d.hw_variant = in.factory.body.hw_variant;  // the eFuse identity has no variant
     d.key_id = in.factory.body.key_id;
     for (size_t i = 0; i < sizeof(d.signature); i++) {
       d.signature[i] = in.factory.signature[i];
       if (d.signature[i] != 0) d.has_signature = true;
     }
   }
+
+  d.unknown_model = !is_known_model(d.model);
+  d.unknown_hw_flags = (d.hw_flags & HW_FLAGS_EFUSE_MASK & ~HW_FLAGS_DEFINED) != 0;
 
   const BoardProfile *exact = find_board_profile(d.rev_major, d.rev_minor);
   d.unknown_revision = (exact == nullptr);
