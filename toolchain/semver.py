@@ -19,6 +19,13 @@ def parse_semver(version_str: str) -> tuple[int, int, int, str]:
     return major, minor, patch, prerelease
 
 
+def semver_key(version_str: str) -> tuple:
+    """Sort key in SemVer order: 0.1.0-rc.2 < 0.1.0-rc.10 < 0.1.0."""
+    major, minor, patch, pre = parse_semver(version_str)
+    identifiers = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")) if pre else ()
+    return major, minor, patch, not pre, identifiers
+
+
 def bump_version(current_ver: str, bump_type: str) -> str:
     """
     Computes new version given current version and bump type:

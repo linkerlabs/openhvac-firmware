@@ -41,6 +41,7 @@ from .git_tracker import (
     is_git_dirty,
     sync_build_info_header,
 )
+from .semver import semver_key
 
 # -----------------------------------------------------------------------------
 # Filesystem Topology (Auto-detects parent firmware repo or local submodule)
@@ -171,6 +172,8 @@ def get_brand_binary_dir(brand: str) -> Path:
 def resolve_firmware_version(brand: str | None = None) -> str:
     """
     Resolves firmware release version for a specific brand or platform baseline:
+      0. The brand's declared version (rule 3) when it is newer than the tag: work towards the next release must not
+         carry the version of the last one.
       1. Brand-scoped Git tag (e.g. 'mitsubishi/v1.2.0' -> '1.2.0').
       2. Global Git tag (e.g. 'v1.0.0' -> '1.0.0').
       3. Brand-specific declared version from yaml/brands/<brand>.yaml (brand_version).
@@ -184,7 +187,12 @@ def resolve_firmware_version(brand: str | None = None) -> str:
             clean = clean.split("/", 1)[1]
         elif "-" in clean and "-v" in clean:
             clean = clean.split("-v", 1)[1]
-        return clean.lstrip("v")
+        clean = clean.lstrip("v")
+        declared = (get_brand_version(brand) or "").lstrip("v") if brand else ""
+        try:
+            return declared if declared and semver_key(declared) > semver_key(clean) else clean
+        except ValueError:  # a tag or a declared version that is not SemVer: the tag wins, as without a declared one
+            return clean
 
     if brand:
         b_ver = get_brand_version(brand)

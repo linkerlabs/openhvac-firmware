@@ -3,6 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -16,6 +17,7 @@ from toolchain.config import (
 from toolchain.semver import (
     bump_version,
     parse_semver,
+    semver_key,
 )
 
 
@@ -149,6 +151,26 @@ class TestIndependentBrandVersioning(unittest.TestCase):
             resolved = resolve_firmware_version(brand)
             b_ver = get_brand_version(brand)
             self.assertEqual(resolved, b_ver)
+
+    def test_semver_order(self):
+        order = ["0.1.0-alpha.2", "0.1.0-beta.1", "0.1.0-rc.2", "0.1.0-rc.3", "0.1.0-rc.10", "0.1.0", "0.1.1-alpha.1", "1.0.0"]
+        self.assertEqual(sorted(reversed(order), key=semver_key), order)
+
+    def test_the_newer_of_tag_and_declared_version_wins(self):
+        """Work after a release must not build images with the version of that release."""
+        cases = (
+            ("hisense/v0.1.0-rc.2", "0.1.0-rc.3", "0.1.0-rc.3"),  # working towards the next release
+            ("hisense/v0.1.0-rc.3", "0.1.0-rc.3", "0.1.0-rc.3"),  # at the release
+            ("hisense/v0.1.0", "0.1.0-rc.3", "0.1.0"),  # the declared version was not updated
+            ("hisense/v0.1.0-rc.2", None, "0.1.0-rc.2"),
+            (None, "0.1.0-rc.3", "0.1.0-rc.3"),
+            ("hisense/vnext", "0.1.0-rc.3", "next"),  # not SemVer: the tag wins, as before
+        )
+        for tag, declared, expected in cases:
+            with self.subTest(tag=tag, declared=declared), \
+                    patch("toolchain.config.get_git_tag", return_value=tag), \
+                    patch("toolchain.config.get_brand_version", return_value=declared):
+                self.assertEqual(resolve_firmware_version("hisense"), expected)
 
     def test_independent_versions_in_composed_config(self):
         """Verify composer embeds the exact brand version into ESPHome substitutions."""
