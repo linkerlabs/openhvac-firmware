@@ -4,7 +4,7 @@ Two boards share revision 1.1: the **UART** board (successor of Rev 1.0) and the
 built**, and no firmware supports them yet. This page describes what the schematics say. Nothing here was measured.
 
 Read on 2026-12-24 from the KiCad files in the [`openhvac`](https://github.com/LinkerLabs/openhvac/tree/main/hardware) repository:
-`hardware/uart/rev1.1` and `hardware/rs485/rev1.1`. The PDFs next to them are copies of the Rev 1.0 drawing; use the KiCad files.
+`hardware/uart/rev1.1` and `hardware/rs485/rev1.1`. The RS485 PDF is still a copy of the Rev 1.0 drawing; use its KiCad files.
 Values marked *calculated* follow from the parts, not from a test. The board that exists is described in [hardware](hardware.md).
 
 ## 1. Pin map
@@ -127,7 +127,7 @@ To settle before ordering boards. Most important first.
 | 4 | UART | R16 (transmit series) is 100R in the schematic and 47R on the PCB | Small; the parts list depends on which file it comes from | Choose one, update the other |
 | 5 | RS485 | On the PCB the unit connector is named `J1`, the same as the factory pads; the schematic calls it `U1` | The copper is right, but the parts and placement files get two `J1` | Rename to `U1` |
 | 6 | RS485 | The title block says Rev 1.0; the folder says 1.1 | Wrong revision on the drawing | 1.1 |
-| 7 | both | The published PDFs are the Rev 1.0 drawing | Readers see the wrong circuit | Export them again |
+| 7 | RS485 | The published PDF is the Rev 1.0 drawing (the UART PDF was exported again on 2026-12-24) | Readers see the wrong circuit | Export it again |
 
 ## 6. What the firmware lacks
 
