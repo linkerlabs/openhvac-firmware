@@ -40,7 +40,8 @@ DOC_REL = Path("docs/reference/identity_layout.md")
 # One line per layout version, ever. A version found in the headers without a line here is an error.
 VERSION_HISTORY = {
     "factory_data block": {
-        1: "No CRC; byte 10 held a hardware variant. Not accepted any more.",
+        1: "No CRC; byte 10 held a hardware variant. Not accepted any more. "
+           "Full contract: [`contract/history/factory_data_v1.json`](../../contract/history/factory_data_v1.json).",
         2: "Byte 10 is reserved, bytes 14-15 are the product model, bytes 28-31 hold a CRC-32.",
     },
     "Hotspot password block": {1: "First layout."},

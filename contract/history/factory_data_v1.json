@@ -1,0 +1,168 @@
+{
+  "partition": "factory_data",
+  "magic": "0x43415648",
+  "struct_version": 1,
+  "format": "<IHHBBBBBB2sI12s64s",
+  "fields": [
+    "magic",
+    "struct_version",
+    "payload_len",
+    "pcb_major",
+    "pcb_minor",
+    "hw_variant",
+    "mfg_year",
+    "mfg_week",
+    "key_id",
+    "sku",
+    "hw_flags",
+    "reserved",
+    "signature"
+  ],
+  "hw_flags": {
+    "inverting_shifter": 0,
+    "rs485_transceiver": 1,
+    "external_antenna": 3,
+    "opto_isolated": 4
+  },
+  "ap_password": {
+    "offset": 96,
+    "magic": "0x5041484F",
+    "struct_version": 1,
+    "format": "<IHH24sI",
+    "fields": [
+      "magic",
+      "struct_version",
+      "password_len",
+      "password",
+      "crc32"
+    ]
+  },
+  "efuse_identity": {
+    "block": "BLK3",
+    "offset": 0,
+    "magic": "0x48564143",
+    "schema": 2,
+    "format": "<IBBBBBBH",
+    "fields": [
+      "magic",
+      "pcb_major",
+      "pcb_minor",
+      "hw_flags",
+      "mfg_year",
+      "mfg_week",
+      "schema_ver",
+      "crc16"
+    ],
+    "crc16": {
+      "polynomial": "0x1021",
+      "init": "0xFFFF",
+      "covers_bytes": 10
+    },
+    "examples": [
+      {
+        "pcb_major": 1,
+        "pcb_minor": 0,
+        "hw_flags": 8,
+        "mfg_year": 26,
+        "mfg_week": 50,
+        "hex": "434156480100081a32028c94"
+      },
+      {
+        "pcb_major": 1,
+        "pcb_minor": 0,
+        "hw_flags": 10,
+        "mfg_year": 26,
+        "mfg_week": 50,
+        "hex": "4341564801000a1a3202e479"
+      },
+      {
+        "pcb_major": 1,
+        "pcb_minor": 1,
+        "hw_flags": 8,
+        "mfg_year": 26,
+        "mfg_week": 50,
+        "hex": "434156480101081a3202dd3e"
+      },
+      {
+        "pcb_major": 1,
+        "pcb_minor": 0,
+        "hw_flags": 0,
+        "mfg_year": 26,
+        "mfg_week": 50,
+        "hex": "434156480100001a32024f11"
+      }
+    ]
+  },
+  "boot_line": {
+    "format": "[OPENHVAC:BOOT] mac=%s rev=%u.%u variant=%u batch=%s efuse_crc=0x%04X signed=%u reset=%s slot=%s sha=%s flash_kb=%u hw=0x%02X",
+    "fields": [
+      "mac",
+      "rev",
+      "variant",
+      "batch",
+      "efuse_crc",
+      "signed",
+      "reset",
+      "slot",
+      "sha",
+      "flash_kb",
+      "hw"
+    ],
+    "examples": [
+      {
+        "identity": "efuse",
+        "efuse_crc": "0x79E4",
+        "hw_flags": 10,
+        "line": "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0 variant=0 batch=2026-W50 efuse_crc=0x79E4 signed=1 reset=POWER_ON (Cold Boot) slot=ota_0 sha=00000000 flash_kb=4096 hw=0x0A"
+      },
+      {
+        "identity": "factory_data",
+        "efuse_crc": "0x0000",
+        "hw_flags": 8,
+        "line": "[OPENHVAC:BOOT] mac=AA:BB:CC:DD:EE:FF rev=1.0 variant=0 batch=2026-W50 efuse_crc=0x0000 signed=1 reset=POWER_ON (Cold Boot) slot=ota_0 sha=00000000 flash_kb=4096 hw=0x08"
+      }
+    ]
+  },
+  "setup_hotspot": {
+    "ssid_base": "OpenHVAC Setup",
+    "ssid_format": "OpenHVAC <MAC6> Setup",
+    "image_markers": {
+      "name": "Setup hotspot name: %s",
+      "password": "Setup hotspot: password from factory_data"
+    },
+    "examples": [
+      {
+        "mac": "AA:BB:CC:DD:EE:FF",
+        "ssid": "OpenHVAC DDEEFF Setup"
+      },
+      {
+        "mac": "24:0A:C4:92:C2:D4",
+        "ssid": "OpenHVAC 92C2D4 Setup"
+      }
+    ]
+  },
+  "pcb_revisions": [
+    "1.0",
+    "1.1"
+  ],
+  "signature": {
+    "algorithm": "Ed25519",
+    "prefix": "OHVC-DEV-ID-MAC",
+    "message": [
+      "prefix",
+      "block[0:32]",
+      "mac"
+    ],
+    "message_len": 53,
+    "mac": "eFuse base MAC, 6 bytes in printed order",
+    "key_id_field": "key_id",
+    "example": {
+      "mac": "88:F1:55:93:73:90",
+      "block_hex": "48564143010020000100001a2e004f4800000000000000000000000000000000",
+      "message_hex": "4f4856432d4445562d49442d4d414348564143010020000100001a2e004f480000000000000000000000000000000088f155937390",
+      "test_private_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "test_public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "signature_hex": "4eee2cbc12609c83160d0a6fd5924020fc1843b6e77c89905cac61c3dc2484e6605272717189420930c56967babb8bb226fadb74e4937103526e92c91437a00e"
+    }
+  }
+}

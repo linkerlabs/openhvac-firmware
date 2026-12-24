@@ -17,7 +17,7 @@ The firmware only reads these layouts. All numbers of more than one byte are lit
 
 | Layout | Version | Change |
 | :--- | :--- | :--- |
-| factory_data block | 1 | No CRC; byte 10 held a hardware variant. Not accepted any more. |
+| factory_data block | 1 | No CRC; byte 10 held a hardware variant. Not accepted any more. Full contract: [`contract/history/factory_data_v1.json`](../../contract/history/factory_data_v1.json). |
 | factory_data block | 2 | Byte 10 is reserved, bytes 14-15 are the product model, bytes 28-31 hold a CRC-32. |
 | Hotspot password block | 1 | First layout. |
 | eFuse identity | 1 | Byte 6 held a hardware variant. Never burned on a board, not accepted any more. |
