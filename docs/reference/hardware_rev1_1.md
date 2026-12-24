@@ -164,5 +164,5 @@ which only the RS485 board has. The factory writes revision and flags into `fact
 | UART Rev 1.1 | 1.1 | `external_antenna` |
 | RS485 Rev 1.1 | 1.1 | `external_antenna`, `rs485_transceiver` |
 
-The inversion of UART Rev 1.1 is in its table block; the flag `inverting_shifter` (bit 0) stays unset.
+Inversion is not a flag: the board table sets it for each UART line, and the block of UART Rev 1.1 inverts both.
 `data/hardware_variants.json` has no RS485 entry yet.

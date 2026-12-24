@@ -231,7 +231,7 @@ TEST_CASE(descriptor_unknown_low_flag_is_reported_and_high_flags_are_not) {
     in.factory.body.hw_flags = 1u << bit;
     test_seal_factory_block(in.factory);
     const BoardDescriptor d = resolve_board_descriptor(in);
-    const bool undefined_low = bit == 2 || (bit >= 5 && bit <= 7);
+    const bool undefined_low = bit < 8 && bit != 1 && bit != 3;
     CHECK_EQ(d.unknown_hw_flags, undefined_low);
     CHECK_EQ(d.hw_flags, 1u << bit);
   }

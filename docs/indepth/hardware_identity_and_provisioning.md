@@ -136,8 +136,8 @@ stateDiagram-v2
 | Neither valid | `UNPROVISIONED` (3) | `ProvisioningGuard::halt_if_unprovisioned` stops boot |
 | Revision not in the table | unchanged | No profile, no LED pin, bus off, `unknown_revision = true`, `profile_mismatch` event once. Not a hardware fault: no LED fault, no `DEGRADED_OPERATION`, no `flash_status "degraded"` |
 
-`hw_flags` (from a valid eFuse identity, else from `factory_data`) marks only optional populated parts (inverting shifter, RS-485, external antenna,
-opto isolation). Bit 2 is reserved; the revision defines the ADC pin.
+`hw_flags` (from a valid eFuse identity, else from `factory_data`) marks only optional populated parts (RS-485, external antenna). Bits 0, 2 and 4
+are reserved: the board table sets the inversion of each UART line and the ADC pin, and no isolated board exists.
 
 The model is two letters (`OH`; `OT` is reserved). A model the firmware does not know, or a flag in bits 0-7 that it does not
 define, is shown as a banner notice and keeps the bus off. An update for another model than the board's is refused
@@ -154,7 +154,6 @@ define, is shown as a banner notice and keeps the bus off. An update for another
 | `REVISION_NOT_SUPPORTED` | PCB revision not supported yet |
 | `UNKNOWN_HW_FLAG` | unknown hardware flag |
 | `RS485_NOT_SUPPORTED` | RS485 flag on a revision without an RS485 board in the table (Rev 1.0) |
-| `INVERTING_SHIFTER_NOT_SUPPORTED`, `OPTO_ISOLATED_NOT_SUPPORTED` | no supported board has it |
 | `ALLOWED` | allowed |
 
 `external_antenna` and flag bits 8-31 never matter. On a refused board `get_pin_profile()` is `nullptr`: the power monitor

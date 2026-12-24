@@ -67,7 +67,7 @@ Layout (little endian, 96 bytes, padded with `0xFF` to the 4 KB sector):
 | 12 | 1 | `mfg_week` (1-53) |
 | 13 | 1 | `key_id` (0 = LinkerLabs production root key v1) |
 | 14 | 2 | `sku = "OH"`, the product model |
-| 16 | 4 | `hw_flags` (inverting shifter, RS-485, external antenna, opto isolation) |
+| 16 | 4 | `hw_flags` (RS-485, external antenna) |
 | 20 | 8 | reserved, 0 |
 | 28 | 4 | `crc32` of bytes 0 to 27 (as `zlib.crc32`) |
 | 32 | 64 | `signature` (written at the factory: Ed25519 over `"OHVC-DEV-ID-MAC" \|\| block[0:32] \|\| MAC`; 64 zero bytes when unsigned; never verified on the device) |

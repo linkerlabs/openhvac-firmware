@@ -60,10 +60,8 @@
     }
   ],
   "hw_flags": {
-    "inverting_shifter": 0,
     "rs485_transceiver": 1,
-    "external_antenna": 3,
-    "opto_isolated": 4
+    "external_antenna": 3
   },
   "ap_password": {
     "offset": 96,

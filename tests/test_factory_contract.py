@@ -100,6 +100,12 @@ class FactoryContractTest(unittest.TestCase):
             ],
         )
 
+    def test_only_the_two_fitted_parts_have_a_flag(self):
+        self.assertEqual(build_contract(SOURCES)["hw_flags"], {"rs485_transceiver": 1, "external_antenna": 3})
+        page = build_doc(SOURCES)
+        for bit in (0, 2, 4):
+            self.assertIn(f"| {bit} | reserved |", page)
+
     def test_efuse_examples_hold_the_independent_vectors(self):
         efuse = build_contract(SOURCES)["efuse_identity"]
         self.assertEqual((efuse["magic"], efuse["schema"], efuse["format"]), ("0x5648", 3, "<HB2sBBBBBH"))
@@ -117,7 +123,7 @@ class FactoryContractTest(unittest.TestCase):
             build_contract(SOURCES._replace(factory_header=broken))
 
     def test_a_flag_the_efuse_identity_cannot_hold_is_an_error(self):
-        broken = HEADER.replace("(1u << 4), // Optocoupler", "(1u << 8), // Optocoupler")
+        broken = HEADER.replace("(1u << 3), // IPEX", "(1u << 8), // IPEX")
         self.assertNotEqual(broken, HEADER)
         with self.assertRaises(ContractError):
             build_contract(SOURCES._replace(factory_header=broken))

@@ -67,7 +67,7 @@ and label.
 | Rev 1.1, UART or RS485 | off (not supported yet) | unit online, climate state unknown, no supply voltage, boot notice `HVAC BUS OFF` with the reason; the status LED works |
 | Unknown revision or model | off | the same without a status LED, and `identity_status` `unknown_revision` with a `profile_mismatch` event for a revision |
 | `rs485_transceiver` on Rev 1.0 (not a listed board) | off | the same, without a status LED |
-| `inverting_shifter`, `opto_isolated` or an undefined flag (bits 0-7) | off | the same as Rev 1.1 |
+| An undefined or reserved flag (bits 0-7) | off | the same as Rev 1.1 |
 | eFuse and label differ in model, revision or flags 0-7 | off | the same, plus the conflict notice |
 | No valid eFuse identity and no valid label | off, the unit stops at boot | a console message; no LED, no Wi-Fi |
 

@@ -33,8 +33,6 @@ BusVerdict reference_verdict(const BoardDescriptor &d) {
   if (d.rev_minor != 0) return BusVerdict::REVISION_NOT_SUPPORTED;
   if (d.unknown_hw_flags) return BusVerdict::UNKNOWN_HW_FLAG;
   if ((d.hw_flags & HW_FLAG_RS485_TRANSCEIVER) != 0) return BusVerdict::RS485_NOT_SUPPORTED;
-  if ((d.hw_flags & HW_FLAG_INVERTING_SHIFTER) != 0) return BusVerdict::INVERTING_SHIFTER_NOT_SUPPORTED;
-  if ((d.hw_flags & HW_FLAG_OPTO_ISOLATED) != 0) return BusVerdict::OPTO_ISOLATED_NOT_SUPPORTED;
   return BusVerdict::ALLOWED;
 }
 
@@ -95,7 +93,7 @@ TEST_CASE(board_led_pin_comes_from_the_board) {
   CHECK_EQ(board_led_pin(board(1, 0, HW_FLAG_EXTERNAL_ANTENNA)), 2);
   CHECK_EQ(board_led_pin(board(1, 1)), 13);  // never GPIO2: the receive pull-up there
   CHECK_EQ(board_led_pin(board(1, 1, HW_FLAG_RS485_TRANSCEIVER)), 13);
-  CHECK_EQ(board_led_pin(board(1, 0, HW_FLAG_OPTO_ISOLATED)), 2);  // bus off, board listed
+  CHECK_EQ(board_led_pin(board(1, 0, 1u << 4)), 2);  // reserved bit: bus off, board listed
 }
 
 TEST_CASE(board_that_is_not_listed_or_not_provisioned_drives_no_led) {

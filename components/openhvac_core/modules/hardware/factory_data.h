@@ -39,17 +39,17 @@ static constexpr uint8_t IMAGE_FAMILY_OPENHVAC = 1;
 // Hardware Circuit Flags (optional populated parts only; the PCB revision defines everything else)
 enum OpenHVACHardwareFlags : uint32_t {
   HW_FLAG_NONE              = 0,
-  HW_FLAG_INVERTING_SHIFTER = (1u << 0), // Physical transceiver inverts RX/TX logic
+  // Bit 0 is reserved (formerly an inverting shifter; the board table now sets the inversion of each line)
   HW_FLAG_RS485_TRANSCEIVER = (1u << 1), // Onboard RS485 transceiver fitted; no supported board has it yet, so the HVAC bus stays off
   // Bit 2 is reserved (formerly VIN sense on GPIO36; the revision now defines the ADC pin)
   HW_FLAG_EXTERNAL_ANTENNA  = (1u << 3), // IPEX/U.FL external connector populated
-  HW_FLAG_OPTO_ISOLATED     = (1u << 4), // Optocoupler isolated HVAC bus
+  // Bit 4 is reserved (formerly an opto isolated bus; no isolated board exists)
 };
 
 // Flag bits 0-7 are hardware the firmware must understand (the eFuse identity holds them); bits 8-31 are information
 // only. These are the bits this firmware defines.
 static constexpr uint32_t HW_FLAGS_DEFINED =
-    HW_FLAG_INVERTING_SHIFTER | HW_FLAG_RS485_TRANSCEIVER | HW_FLAG_EXTERNAL_ANTENNA | HW_FLAG_OPTO_ISOLATED;
+    HW_FLAG_RS485_TRANSCEIVER | HW_FLAG_EXTERNAL_ANTENNA;
 static constexpr uint32_t HW_FLAGS_EFUSE_MASK = 0xFFu;
 
 inline bool is_known_model(const char (&model)[2]) {

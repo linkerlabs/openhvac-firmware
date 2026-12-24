@@ -81,11 +81,11 @@ information only.
 
 | Bit | Name | Meaning |
 | :--- | :--- | :--- |
-| 0 | `inverting_shifter` | Physical transceiver inverts RX/TX logic |
+| 0 | reserved | Formerly an inverting shifter; the board table now sets the inversion of each line |
 | 1 | `rs485_transceiver` | Onboard RS485 transceiver fitted; no supported board has it yet, so the HVAC bus stays off |
 | 2 | reserved | Formerly VIN sense on GPIO36; the revision now defines the ADC pin |
 | 3 | `external_antenna` | IPEX/U.FL external connector populated |
-| 4 | `opto_isolated` | Optocoupler isolated HVAC bus |
+| 4 | reserved | Formerly an opto isolated bus; no isolated board exists |
 
 ## Product models
 

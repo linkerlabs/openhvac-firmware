@@ -54,10 +54,8 @@ BusVerdict evaluate_hvac_bus(const BoardDescriptor &d) {
   }
   if (!d.profile->bus_supported) return BusVerdict::REVISION_NOT_SUPPORTED;
   if (d.unknown_hw_flags) return BusVerdict::UNKNOWN_HW_FLAG;
-  // Defined flags that the board's table entry does not cover. The external antenna never matters.
+  // A transceiver that the board's table entry does not have. The external antenna never matters.
   if (rs485 && !d.profile->rs485) return BusVerdict::RS485_NOT_SUPPORTED;
-  if ((d.hw_flags & HW_FLAG_INVERTING_SHIFTER) != 0) return BusVerdict::INVERTING_SHIFTER_NOT_SUPPORTED;
-  if ((d.hw_flags & HW_FLAG_OPTO_ISOLATED) != 0) return BusVerdict::OPTO_ISOLATED_NOT_SUPPORTED;
   return BusVerdict::ALLOWED;
 }
 

@@ -38,17 +38,16 @@ TEST_CASE(factory_struct_protocol_constants) {
 
 TEST_CASE(factory_struct_hardware_flags_bitmask) {
   CHECK_EQ(static_cast<uint32_t>(HW_FLAG_NONE), 0u);
-  CHECK_EQ(static_cast<uint32_t>(HW_FLAG_INVERTING_SHIFTER), 1u << 0);
   CHECK_EQ(static_cast<uint32_t>(HW_FLAG_RS485_TRANSCEIVER), 1u << 1);
   CHECK_EQ(static_cast<uint32_t>(HW_FLAG_EXTERNAL_ANTENNA), 1u << 3);
-  CHECK_EQ(static_cast<uint32_t>(HW_FLAG_OPTO_ISOLATED), 1u << 4);
+  CHECK_EQ(HW_FLAGS_DEFINED, (1u << 1) | (1u << 3));  // bits 0, 2 and 4 are reserved
 
   // Combined feature flags bitwise composition
-  uint32_t combined = HW_FLAG_INVERTING_SHIFTER | HW_FLAG_EXTERNAL_ANTENNA;
-  CHECK(combined & HW_FLAG_INVERTING_SHIFTER);
+  uint32_t combined = HW_FLAG_RS485_TRANSCEIVER | HW_FLAG_EXTERNAL_ANTENNA;
+  CHECK(combined & HW_FLAG_RS485_TRANSCEIVER);
   CHECK(combined & HW_FLAG_EXTERNAL_ANTENNA);
-  CHECK_FALSE(combined & HW_FLAG_RS485_TRANSCEIVER);
-  CHECK_FALSE(combined & HW_FLAG_OPTO_ISOLATED);
+  CHECK_FALSE(combined & (1u << 0));
+  CHECK_FALSE(combined & (1u << 4));
 }
 
 TEST_CASE(factory_struct_in_memory_serialization_roundtrip) {
@@ -67,7 +66,7 @@ TEST_CASE(factory_struct_in_memory_serialization_roundtrip) {
   block.body.key_id = 0;
   block.body.sku[0] = 'O';
   block.body.sku[1] = 'H';
-  block.body.hw_flags = HW_FLAG_INVERTING_SHIFTER | HW_FLAG_EXTERNAL_ANTENNA;
+  block.body.hw_flags = HW_FLAG_RS485_TRANSCEIVER | HW_FLAG_EXTERNAL_ANTENNA;
 
   std::memset(block.signature, 0x5A, sizeof(block.signature));
 

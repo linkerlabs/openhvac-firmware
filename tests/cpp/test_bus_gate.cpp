@@ -103,13 +103,15 @@ TEST_CASE(bus_refused_with_a_reason_for_every_other_board) {
   CHECK(verdict(label(2, 0)) == BusVerdict::UNKNOWN_REVISION);
   CHECK(verdict(label(1, 1)) == BusVerdict::REVISION_NOT_SUPPORTED);
   CHECK(verdict(label(1, 1, HW_FLAG_RS485_TRANSCEIVER)) == BusVerdict::REVISION_NOT_SUPPORTED);
-  for (int bit : {2, 5, 6, 7}) CHECK(verdict(label(1, 0, 1u << bit)) == BusVerdict::UNKNOWN_HW_FLAG);
+  for (int bit : {0, 2, 4, 5, 6, 7}) CHECK(verdict(label(1, 0, 1u << bit)) == BusVerdict::UNKNOWN_HW_FLAG);
   CHECK(verdict(label(1, 0, HW_FLAG_RS485_TRANSCEIVER)) == BusVerdict::RS485_NOT_SUPPORTED);
-  CHECK(verdict(label(1, 0, HW_FLAG_INVERTING_SHIFTER)) == BusVerdict::INVERTING_SHIFTER_NOT_SUPPORTED);
-  CHECK(verdict(label(1, 0, HW_FLAG_OPTO_ISOLATED)) == BusVerdict::OPTO_ISOLATED_NOT_SUPPORTED);
   // eFuse alone is judged the same way
   IdentityInputs e = with_efuse(IdentityInputs{}, 1, 0, HW_FLAG_RS485_TRANSCEIVER);
   CHECK(verdict(e) == BusVerdict::RS485_NOT_SUPPORTED);
+  for (int bit : {0, 2, 4}) {  // reserved bits
+    const uint8_t flags = static_cast<uint8_t>(1u << bit);
+    CHECK(verdict(with_efuse(IdentityInputs{}, 1, 0, flags)) == BusVerdict::UNKNOWN_HW_FLAG);
+  }
 }
 
 TEST_CASE(bus_reasons_have_an_order_and_distinct_texts) {
@@ -132,13 +134,11 @@ TEST_CASE(bus_reasons_have_an_order_and_distinct_texts) {
   CHECK(evaluate_hvac_bus(d) == BusVerdict::UNKNOWN_HW_FLAG);
   d.unknown_hw_flags = false;
   CHECK(evaluate_hvac_bus(d) == BusVerdict::RS485_NOT_SUPPORTED);
-  d.hw_flags = HW_FLAG_INVERTING_SHIFTER | HW_FLAG_OPTO_ISOLATED;
-  CHECK(evaluate_hvac_bus(d) == BusVerdict::INVERTING_SHIFTER_NOT_SUPPORTED);
-  d.hw_flags = HW_FLAG_OPTO_ISOLATED;
-  CHECK(evaluate_hvac_bus(d) == BusVerdict::OPTO_ISOLATED_NOT_SUPPORTED);
+  d.hw_flags = HW_FLAG_EXTERNAL_ANTENNA;
+  CHECK(evaluate_hvac_bus(d) == BusVerdict::ALLOWED);
 
   std::vector<std::string> texts;
-  for (int v = 0; v <= static_cast<int>(BusVerdict::OPTO_ISOLATED_NOT_SUPPORTED); v++) {
+  for (int v = 0; v <= static_cast<int>(BusVerdict::RS485_NOT_SUPPORTED); v++) {
     const std::string text = bus_verdict_text(static_cast<BusVerdict>(v));
     CHECK(text != "unknown reason");
     CHECK(text.size() <= 48);

@@ -56,6 +56,9 @@ class FactoryDataPackerTest(unittest.TestCase):
             pack_block("2.0")
         with self.assertRaises(FactoryDataError):
             pack_block("1.0", ["wifi_6"])
+        for removed in ("inverting_shifter", "opto_isolated"):
+            with self.subTest(removed), self.assertRaises(FactoryDataError):
+                pack_block("1.0", [removed])
 
     def test_sector_is_one_flash_sector(self):
         with tempfile.TemporaryDirectory() as tmp:

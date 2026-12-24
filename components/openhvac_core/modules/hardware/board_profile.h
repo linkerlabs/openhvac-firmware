@@ -35,8 +35,6 @@ enum class BusVerdict : uint8_t {
   REVISION_NOT_SUPPORTED,
   UNKNOWN_HW_FLAG,
   RS485_NOT_SUPPORTED,
-  INVERTING_SHIFTER_NOT_SUPPORTED,
-  OPTO_ISOLATED_NOT_SUPPORTED,
 };
 
 // Short text for the console, the banner and the log.
@@ -52,8 +50,6 @@ inline const char *bus_verdict_text(BusVerdict verdict) {
     case BusVerdict::REVISION_NOT_SUPPORTED:          return "PCB revision not supported yet";
     case BusVerdict::UNKNOWN_HW_FLAG:                 return "unknown hardware flag";
     case BusVerdict::RS485_NOT_SUPPORTED:             return "RS485 board not supported yet";
-    case BusVerdict::INVERTING_SHIFTER_NOT_SUPPORTED: return "inverting shifter not supported";
-    case BusVerdict::OPTO_ISOLATED_NOT_SUPPORTED:     return "opto isolated bus not supported";
   }
   return "unknown reason";
 }
