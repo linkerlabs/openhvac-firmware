@@ -713,10 +713,11 @@ ESPHome's own safe mode is replaced by this supervisor.
 
 ```cpp
 // Boot (OpenHVACCore::bootstrap_hardware)
-RadioMode SystemLifecycle::setup(int status_led_pin, RadioMode mode);  // init(), boot-pin window
+void SystemLifecycle::setup(bool image_is_new = true);         // boot clock, init(), reset reason
+void SystemLifecycle::set_radio_mode(RadioMode mode);          // result of ProvisioningGuard::evaluate_boot_window()
 
 // Cooperative tick
-void SystemLifecycle::loop(uint32_t now, bool hw_safe, bool wifi_connected);
+void SystemLifecycle::loop(uint32_t now, bool is_hardware_safe = true, bool is_wifi_connected = true, uint32_t max_loop_ms = 0);
 
 // State
 LifecycleState SystemLifecycle::get_state() const;

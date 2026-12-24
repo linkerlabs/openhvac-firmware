@@ -17,17 +17,21 @@
 | Item | State |
 | :--- | :--- |
 | RS-485 board (Rev 1.1, SP3485, direction on `IO15`) | designed, not built; the firmware does not drive the pin and keeps the HVAC bus off on a board with the flag |
-| UART Rev 1.1 board | designed, not built; the firmware profile does not match the design yet, so the HVAC bus stays off ([hardware](reference/hardware.md)) |
+| UART Rev 1.1 board | designed, not built; its pins are in the board table and the line inversion is coded, but untested, so the HVAC bus stays off ([Rev 1.1](reference/hardware_rev1_1.md)) |
 | eFuse identity burned at the factory | firmware reads layout 3; no board has been burned |
 | Stack-frame check and a release gate on the rollback bench | see [`indepth/build_guards.md`](indepth/build_guards.md) |
 
 ## Hand-offs to the Home Assistant side
 
-`hvac_disabled` on `safe_recovery_entered` and the unavailable climate in Safe Recovery (the board already reports both; what Home Assistant shows is not verified from here), and the brand-free device naming.
+- **HVAC bus off on a refused board:** the board reports `bus_status` `boot_grace` for as long as it runs, so Home Assistant cannot tell it from
+  a board that is still starting. The reason is only in the boot banner. A value of its own is proposed.
+- **`ota_rejected` with `wrong_model`:** in the contract; Home Assistant has no text for it yet.
+
+Also open: `hvac_disabled` on `safe_recovery_entered` and the unavailable climate in Safe Recovery (the board already reports both; what Home Assistant shows is not verified from here), and the brand-free device naming.
 
 ## Not yet verified on hardware
 
-A long run of the current image, an upload through the setup hotspot in Safe Recovery, and a key reset from the hotspot page. What the
+The line inversion plan and the list of hardware flags in the boot banner (both 2026-12-24), a long run of the current image, an upload through the setup hotspot in Safe Recovery, and a key reset from the hotspot page. What the
 fail-safe tests did show is in [`reference/fail_safe_results.md`](reference/fail_safe_results.md).
 
 Never recorded as run on a board: setup state and `factory_reset` scope `setup`, the reset refusals, and the transient heap of

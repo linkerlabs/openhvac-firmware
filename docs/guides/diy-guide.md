@@ -162,14 +162,12 @@ Without LinkerLabs Companion the adapter also works as a plain ESPHome device: H
 
 ## 🔧 Customizing Pins
 
-If your DIY ESP32 board uses different pins for UART, you can override them in `yaml/board/esp32_4mb.yaml`:
+**The HVAC pins are fixed: RX is `GPIO16` and TX is `GPIO17`.** Wire your board to these two. The build stops if `hvac_rx_pin` or
+`hvac_tx_pin` in `yaml/board/esp32_4mb.yaml` names another pin, because the firmware protects exactly these pins from being
+taken over by a library.
 
-```yaml
-substitutions:
-  # Change to any available hardware UART pins
-  hvac_rx_pin: "GPIO21"
-  hvac_tx_pin: "GPIO22"
-```
+`inverted: true` on a UART pin has no effect on the HVAC bus. If your unit needs an inverted line, use a
+[recipe](../08-brands-and-recipes.md).
 
 The status LED pin is not set in YAML: it is `led_pin` of your board in
 [`board_variants.h`](../../components/openhvac_core/modules/hardware/board_variants.h) (`GPIO2` in the Rev 1.0 block). To use another
