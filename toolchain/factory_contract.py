@@ -362,25 +362,145 @@ def _setup_hotspot(sources):
     }
 
 
-def _pcb_revisions(text):
-    pairs = re.findall(r"\.rev_major\s*=\s*(\d+),\s*\.rev_minor\s*=\s*(\d+),", text)
-    if not pairs or len(pairs) != len(re.findall(r"\.rev_major\b", text)):
-        raise ContractError("board_variants.h: every .rev_major must be directly followed by .rev_minor")
-    revisions = [f"{major}.{minor}" for major, minor in pairs]
-    if len(set(revisions)) != len(revisions):
-        raise ContractError(f"board_variants.h: duplicate PCB revision in {revisions}")
+# The lines of one board block in board_variants.h, in order. A tuple names the members of a nested struct.
+BOARD_FIELDS = {
+    "model": None,
+    "rev": None,
+    "rs485": None,
+    "rev_name": None,
+    "hw_sku": None,
+    "bus_supported": None,
+    "led_pin": None,
+    "bus": ("rx", "tx", "rx_inverted", "tx_inverted"),
+    "rs485_dir_pin": None,
+    "rx_pullup_pin": None,
+    "rx_sense_pin": None,
+    "vin_sense": ("pin", "ratio", "cal_mv", "min_v", "max_v"),
+    "rail_sense": ("pin", "ratio", "cal_mv", "min_v", "max_v"),
+}
+_TOKEN = r'\s*("[^"\n]*"|[{}=,]|\.[A-Za-z_]\w*|[A-Za-z_]\w*|\d+(?:\.\d+)?f?)'
+
+
+def _initialiser(tokens, at):
+    """(value, next position). {.a = 1} is a dict, {1, 1} a list, NO_PIN is None."""
+    token = tokens[at]
+    if token != "{":
+        if token in ("true", "false", "NO_PIN"):
+            return {"true": True, "false": False, "NO_PIN": None}[token], at + 1
+        if token.startswith('"'):
+            return token[1:-1], at + 1
+        if token[0].isdigit():
+            return (float(token.rstrip("f")) if "." in token else int(token)), at + 1
+        raise ContractError(f"board_variants.h: unexpected '{token}'")
+    named, listed, at = {}, [], at + 1
+    while tokens[at] != "}":
+        if tokens[at].startswith("."):
+            name = tokens[at][1:]
+            if tokens[at + 1] != "=" or name in named:
+                raise ContractError(f"board_variants.h: cannot parse .{name}")
+            named[name], at = _initialiser(tokens, at + 2)
+        else:
+            value, at = _initialiser(tokens, at)
+            listed.append(value)
+        if tokens[at] == ",":
+            at += 1
+        elif tokens[at] != "}":
+            raise ContractError(f"board_variants.h: expected ',' before '{tokens[at]}'")
+    if named and listed:
+        raise ContractError("board_variants.h: named and positional values are mixed")
+    return (named or listed), at + 1
+
+
+def parse_boards(text):
+    """The boards of board_variants.h: one dict per block, with the keys of BOARD_FIELDS."""
+    body = _one(r"HARDWARE_VARIANTS\[\]\s*=\s*(\{.*?\n\});", _strip_comments(text), "HARDWARE_VARIANTS table")
+    tokens, at = [], 0
+    while body[at:].strip():
+        m = re.compile(_TOKEN).match(body, at)
+        if not m:
+            raise ContractError(f"board_variants.h: cannot parse '{body[at:].strip()[:30]}'")
+        tokens.append(m.group(1))
+        at = m.end()
+    try:
+        boards, end = _initialiser(tokens, 0)
+    except IndexError as ex:
+        raise ContractError("board_variants.h: unbalanced braces") from ex
+    if end != len(tokens) or not isinstance(boards, list) or not boards:
+        raise ContractError("board_variants.h: the table must be a list of board blocks")
+    keys = set()
+    for board in boards:
+        if not isinstance(board, dict) or list(board) != list(BOARD_FIELDS):
+            raise ContractError(f"board_variants.h: every board needs these lines, in order: {', '.join(BOARD_FIELDS)}")
+        for name, members in BOARD_FIELDS.items():
+            if members is None:
+                continue
+            value = board[name]
+            # A sense the board does not have is written as {.pin = NO_PIN}.
+            absent = value == {"pin": None}
+            if not absent and (not isinstance(value, dict) or tuple(value) != members):
+                raise ContractError(f"board_variants.h: .{name} needs {', '.join(members)}, in order")
+        rev = board["rev"]
+        if not (isinstance(rev, list) and len(rev) == 2 and all(isinstance(part, int) for part in rev)):
+            raise ContractError("board_variants.h: .rev must be {major, minor}")
+        key = (board["model"], tuple(rev), board["rs485"])
+        if key in keys:
+            raise ContractError(f"board_variants.h: two blocks for the board {key}")
+        keys.add(key)
+    return boards
+
+
+def board_revision(board):
+    return "{}.{}".format(*board["rev"])
+
+
+def pcb_revisions(boards):
+    """The PCB revisions with at least one board, in table order."""
+    return list(dict.fromkeys(board_revision(board) for board in boards))
+
+
+def _pcb_revisions(boards):
+    revisions = pcb_revisions(boards)
     unknown = {f"{major}.{minor}" for major, minor, *_ in EFUSE_EXAMPLES + BLOCK_EXAMPLES} - set(revisions)
     if unknown:
         raise ContractError(f"an eFuse example uses the unknown PCB revision {', '.join(sorted(unknown))}")
     return revisions
 
 
-def _hvac_bus(text, revisions):
-    """{revision: may a board of it use the HVAC bus (without the RS485 flag)}, from .hvac_bus_supported."""
-    values = re.findall(r"\.hvac_bus_supported\s*=\s*(true|false)\b", text)
-    if len(values) != len(revisions):
-        raise ContractError("board_variants.h: every entry needs .hvac_bus_supported = true or false")
-    return {revision: value == "true" for revision, value in zip(revisions, values)}
+def _hvac_bus(boards, revisions):
+    """{revision: may a board of it use the HVAC bus (without the RS485 flag)}, from .bus_supported."""
+    supported = {board_revision(b) for b in boards if b["bus_supported"] is True and not b["rs485"]}
+    return {revision: revision in supported for revision in revisions}
+
+
+def _pin(number, inverted=False):
+    if number is None:
+        return "-"
+    return f"`IO{number}`, inverted" if inverted else f"`IO{number}`"
+
+
+def _sense(sense):
+    return "-" if sense["pin"] is None else f"`IO{sense['pin']}`, ratio {sense['ratio']:g}"
+
+
+def _board_table(boards):
+    header = ("Board", "Bus supported", "LED", "Bus RX", "Bus TX", "Direction", "RX pull-up", "RX level sense",
+              "Input sense", "3.3 V rail sense")
+    rows = [
+        (
+            f"{b['model']} {board_revision(b)} {'RS485' if b['rs485'] else 'UART'}",
+            "yes" if b["bus_supported"] else "no",
+            _pin(b["led_pin"]),
+            _pin(b["bus"]["rx"], b["bus"]["rx_inverted"]),
+            _pin(b["bus"]["tx"], b["bus"]["tx_inverted"]),
+            _pin(b["rs485_dir_pin"]),
+            _pin(b["rx_pullup_pin"]),
+            _pin(b["rx_sense_pin"]),
+            _sense(b["vin_sense"]),
+            _sense(b["rail_sense"]),
+        )
+        for b in boards
+    ]
+    return _table(header, rows)
 
 
 def _signature(text, fmt, fields):
@@ -421,8 +541,8 @@ def build_contract(sources):
     ap_fmt, ap_fields = _layout(text, AP_STRUCT)
     efuse = _efuse_identity(_strip_comments(sources.efuse_header), flags)
     _, _, week_min, week_max, year_min = _factory_rules(text)
-    variants = _strip_comments(sources.board_variants)
-    revisions = _pcb_revisions(variants)
+    boards = parse_boards(sources.board_variants)
+    revisions = _pcb_revisions(boards)
     return {
         "partition": _one(r'PARTITION_NAME\s*=\s*"(\w+)"', text, "PARTITION_NAME"),
         "magic": _define(text, "FACTORY_MAGIC"),
@@ -450,7 +570,7 @@ def build_contract(sources):
         "boot_line": _boot_line(sources.banner, flags, efuse),
         "setup_hotspot": _setup_hotspot(sources),
         "pcb_revisions": revisions,
-        "pcb_revision_hvac_bus": _hvac_bus(variants, revisions),
+        "pcb_revision_hvac_bus": _hvac_bus(boards, revisions),
         "signature": _signature(text, fmt, fields),
     }
 
@@ -734,6 +854,11 @@ def build_doc(sources):
         ),
         "A board with another revision stays online without the bus and reports it. A profile does not mean that the board\n"
         "exists: see [hardware](hardware.md).",
+        "## Boards",
+        "From [`board_variants.h`](../../components/openhvac_core/modules/hardware/board_variants.h). A board is found by\n"
+        "model, PCB revision and the `rs485_transceiver` flag. The LED pin is used on every listed board; the other pins only\n"
+        "when the bus is supported.",
+        _board_table(parse_boards(sources.board_variants)),
         "## Worked examples",
         "Both come from [`contract/factory_data.json`](../../contract/factory_data.json), which has the full examples.",
         "### factory_data block: the signed part of the signature example",

@@ -1,5 +1,6 @@
 import importlib.resources
 from pathlib import Path
+from esphome import pins
 import esphome.codegen as cg
 import esphome.config_validation as cv
 import esphome.final_validate as fv
@@ -9,6 +10,8 @@ from esphome.components import climate
 from esphome.components.logger import request_log_listener
 from esphome.const import (
     CONF_ID,
+    CONF_MODE,
+    CONF_OUTPUT,
     CONF_PLATFORM,
     CONF_PORT,
 )
@@ -69,6 +72,24 @@ CODEOWNERS = ["@openhvac"]
 
 openhvac_core_ns = cg.esphome_ns.namespace("openhvac_core")
 OpenHVACCore = openhvac_core_ns.class_("OpenHVACCore", cg.Component)
+
+# Pin of ESPHome's status_led (`pin: {openhvac_board_led: true}`): the LED pin of the board found at boot, from
+# modules/hardware/board_variants.h. No GPIO number here, so ESPHome itself configures none.
+CONF_BOARD_LED = "openhvac_board_led"
+BoardLedPin = openhvac_core_ns.class_("BoardLedPin", cg.GPIOPin)
+BOARD_LED_PIN_SCHEMA = cv.Schema(
+    {
+        cv.GenerateID(): cv.declare_id(BoardLedPin),
+        cv.Required(CONF_BOARD_LED): cv.boolean,
+        cv.Optional(CONF_MODE): cv.Schema({cv.Optional(CONF_OUTPUT): cv.boolean}),
+    }
+)
+
+
+@pins.PIN_SCHEMA_REGISTRY.register(CONF_BOARD_LED, BOARD_LED_PIN_SCHEMA)
+async def board_led_pin_to_code(config):
+    return cg.new_Pvariable(config[CONF_ID])
+
 
 CONF_CLIMATE_ID = "climate_id"
 

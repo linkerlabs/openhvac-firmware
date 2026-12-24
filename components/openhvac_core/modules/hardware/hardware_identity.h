@@ -31,6 +31,7 @@ class HardwareIdentity {
   bool is_provisioned() const { return this->desc_.is_provisioned(); }
   const BoardProfile *get_profile() const { return this->desc_.profile; }  // for reporting, not for pins
   const BoardProfile *get_pin_profile() const { return hvac_pin_profile(this->desc_); }
+  int get_led_pin() const { return board_led_pin(this->desc_); }
   BusVerdict get_bus_verdict() const { return evaluate_hvac_bus(this->desc_); }
   IdentitySource get_identity_source_enum() const { return this->desc_.source; }
   HwSku get_hw_sku_enum() const { return HwSku::OH; }
@@ -76,8 +77,8 @@ class HardwareIdentity {
   char id_block_hex_[sizeof(OpenHVACFactoryBlock) * 2 + 1]{};
 };
 
-// The one identity of this device. Two callers need it: the UART pin gate (ESPHome sets up its UART before the core) and
-// the core. It lives here, below both, so that the gate does not depend on the core object.
+// The one identity of this device. Three callers need it: the status LED pin (board_led_pin.h, before App.setup()), the
+// UART pin gate (ESPHome sets up its UART before the core) and the core. It lives here, below all of them.
 HardwareIdentity &device_identity();
 // May the HVAC bus of this device be used. Resolves device_identity() if nothing has yet.
 BusVerdict device_bus_verdict();

@@ -76,7 +76,7 @@ The `openhvac_core` C++ component runs as an active supervisor (`setup_priority:
 
 ### 3.1 Hardware Identity & Silicon Provisioning Guard
 - **Identity sources:** the board revision and production batch come from the signed `factory_data` partition at `0x3FF000` (the normal production case) or, when present and valid, from the 12-byte eFuse record (`EFUSE_BLK3`), which wins. Revisions are `MAJOR.MINOR` (for example `1.0`). Resolved once by `resolve_board_descriptor()` and owned by `HardwareIdentity`. Every firmware runs on every revision; the profile is chosen at boot. Only a supported board uses the HVAC bus ([which board](../07-hardware-and-factory.md#which-board-may-use-the-bus)).
-- **Provisioning guard:** if neither source is valid the core halts startup and blinks the LED, so unknown silicon never drives the pins.
+- **Provisioning guard:** if neither source is valid the core halts startup with a console message and drives no LED pin, so unknown silicon never drives the pins.
 - **Factory self-calibration (GPIO0):** holding the BOOT pin during the 500 ms boot window starts a Wi-Fi-off ADC calibration (128 oversampled measurements). The result is currently reported on the console only; it is not stored or applied (see the findings register).
 - Details: [`../indepth/hardware_identity_and_provisioning.md`](../indepth/hardware_identity_and_provisioning.md).
 
@@ -123,7 +123,7 @@ The default commercial reference hardware (Rev 1.0) isolates the ESP32 from high
 | :--- | :--- | :--- | :--- |
 | **HVAC UART RX** | `GPIO16` | Serial input from AC | Level-shifted (5V $\rightarrow$ 3.3V), not inverted. |
 | **HVAC UART TX** | `GPIO17` | Serial output to AC | Two 2N7002 stages with a 3.3 V pull-up (not driven to 5 V), not inverted. |
-| **Status LED** | `GPIO2` | Visual indicator | Strapping pin. Rapid blink on AP boot; solid when connected. |
+| **Status LED** | `GPIO2` | Visual indicator | Rev 1.0 pin, from the board table. Strapping pin. Rapid blink on AP boot; solid when connected. |
 | **Rail Monitor** | `GPIO33` | 3.3V Buck ADC | ADC1_CH5 via $2 \times 100\,\text{k}\Omega$ voltage divider (`multiply: 2.0`). |
 | **Diag Console** | `GPIO1` / `GPIO3` | UART0 flashing & logs | Factory tooling and development logging (115200 baud). |
 

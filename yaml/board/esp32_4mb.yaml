@@ -15,11 +15,8 @@ substitutions:
   hvac_rx_pin: "GPIO16"
   hvac_tx_pin: "GPIO17"
   
-  # Status Indicator
-  status_led_pin: "GPIO2"
-  
-  # Rail monitor ADC pin/divider are NOT declared here: the C++ variant table
-  # (modules/hardware/board_variants.h) defines them per revision and firmware picks them at boot.
+  # Status LED and rail monitor pins are NOT declared here: the C++ board table
+  # (modules/hardware/board_variants.h) defines them per board and firmware picks them at boot.
 
   # Diagnostic & Flashing Header (Hardware UART0 console / factory jig)
   diag_tx_pin: "GPIO1"
@@ -38,6 +35,4 @@ esp32:
 
 status_led:
   pin:
-    number: ${status_led_pin}
-    inverted: false
-    ignore_strapping_warning: true
+    openhvac_board_led: true  # the LED pin of the identified board (openhvac_core)

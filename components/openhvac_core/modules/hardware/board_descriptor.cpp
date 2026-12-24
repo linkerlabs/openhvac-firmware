@@ -15,15 +15,27 @@ bool is_efuse_identity_valid(const SiliconIdentity &id) {
          calculate_identity_crc16(id) == id.crc16;
 }
 
-const BoardProfile *find_board_profile(uint8_t major, uint8_t minor) {
-  const uint16_t target = static_cast<uint16_t>((static_cast<uint16_t>(major) << 8) | minor);
+const BoardProfile *find_board_profile(const char *model, uint8_t major, uint8_t minor, bool rs485) {
   for (size_t i = 0; i < HARDWARE_VARIANT_COUNT; i++) {
-    if (HARDWARE_VARIANTS[i].get_rev_id() == target) {
-      return &HARDWARE_VARIANTS[i];
+    const BoardProfile &board = HARDWARE_VARIANTS[i];
+    if (board.model[0] == model[0] && board.model[1] == model[1] && board.rev.major == major &&
+        board.rev.minor == minor && board.rs485 == rs485) {
+      return &board;
     }
   }
   return nullptr;
 }
+
+namespace {
+
+bool is_revision_listed(uint8_t major, uint8_t minor) {
+  for (size_t i = 0; i < HARDWARE_VARIANT_COUNT; i++) {
+    if (HARDWARE_VARIANTS[i].rev.major == major && HARDWARE_VARIANTS[i].rev.minor == minor) return true;
+  }
+  return false;
+}
+
+}  // namespace
 
 BusVerdict evaluate_hvac_bus(const BoardDescriptor &d) {
   if (!d.is_provisioned()) return BusVerdict::NOT_PROVISIONED;
@@ -33,11 +45,17 @@ BusVerdict evaluate_hvac_bus(const BoardDescriptor &d) {
   if (d.hw_flags_conflict) return BusVerdict::FLAGS_CONFLICT;
   // Model first: revision and flags only have a meaning within one model.
   if (d.unknown_model) return BusVerdict::UNKNOWN_MODEL;
-  if (d.unknown_revision || d.profile == nullptr) return BusVerdict::UNKNOWN_REVISION;
-  if (!d.profile->hvac_bus_supported) return BusVerdict::REVISION_NOT_SUPPORTED;
+  if (d.unknown_revision) return BusVerdict::UNKNOWN_REVISION;
+  const bool rs485 = (d.hw_flags & HW_FLAG_RS485_TRANSCEIVER) != 0;
+  if (d.profile == nullptr) {
+    // The revision is listed, but not with this transceiver setting.
+    if (d.unknown_hw_flags) return BusVerdict::UNKNOWN_HW_FLAG;
+    return rs485 ? BusVerdict::RS485_NOT_SUPPORTED : BusVerdict::UNKNOWN_REVISION;
+  }
+  if (!d.profile->bus_supported) return BusVerdict::REVISION_NOT_SUPPORTED;
   if (d.unknown_hw_flags) return BusVerdict::UNKNOWN_HW_FLAG;
-  // Defined flags that no supported board has. The external antenna never matters.
-  if ((d.hw_flags & HW_FLAG_RS485_TRANSCEIVER) != 0) return BusVerdict::RS485_NOT_SUPPORTED;
+  // Defined flags that the board's table entry does not cover. The external antenna never matters.
+  if (rs485 && !d.profile->rs485) return BusVerdict::RS485_NOT_SUPPORTED;
   if ((d.hw_flags & HW_FLAG_INVERTING_SHIFTER) != 0) return BusVerdict::INVERTING_SHIFTER_NOT_SUPPORTED;
   if ((d.hw_flags & HW_FLAG_OPTO_ISOLATED) != 0) return BusVerdict::OPTO_ISOLATED_NOT_SUPPORTED;
   return BusVerdict::ALLOWED;
@@ -45,6 +63,10 @@ BusVerdict evaluate_hvac_bus(const BoardDescriptor &d) {
 
 const BoardProfile *hvac_pin_profile(const BoardDescriptor &d) {
   return evaluate_hvac_bus(d) == BusVerdict::ALLOWED ? d.profile : nullptr;
+}
+
+int board_led_pin(const BoardDescriptor &d) {
+  return d.profile != nullptr ? d.profile->led_pin : NO_PIN;
 }
 
 bool format_board_rev(uint8_t major, uint8_t minor, char *out, size_t out_len) {
@@ -101,9 +123,10 @@ BoardDescriptor resolve_board_descriptor(const IdentityInputs &in) {
   d.unknown_model = !is_known_model(d.model);
   d.unknown_hw_flags = (d.hw_flags & HW_FLAGS_EFUSE_MASK & ~HW_FLAGS_DEFINED) != 0;
 
-  const BoardProfile *exact = find_board_profile(d.rev_major, d.rev_minor);
-  d.unknown_revision = (exact == nullptr);
-  d.profile = d.unknown_model ? nullptr : exact;
+  d.unknown_revision = !is_revision_listed(d.rev_major, d.rev_minor);
+  d.profile = d.unknown_model ? nullptr
+                              : find_board_profile(d.model, d.rev_major, d.rev_minor,
+                                                   (d.hw_flags & HW_FLAG_RS485_TRANSCEIVER) != 0);
   return d;
 }
 

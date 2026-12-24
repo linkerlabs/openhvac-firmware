@@ -1,7 +1,7 @@
 # Hardware Rev 1.1: UART and RS485 boards
 
 Two boards share revision 1.1: the **UART** board (successor of Rev 1.0) and the new **RS485** board. Both are **designed, not
-built**, and no firmware supports them yet. This page describes what the schematics say. Nothing here was measured.
+built**. The firmware has them in its board table and refuses them the HVAC bus. This page describes what the schematics say. Nothing here was measured.
 
 Read on 2026-12-24 from the KiCad files in the [`openhvac`](https://github.com/LinkerLabs/openhvac/tree/main/hardware) repository:
 `hardware/uart/rev1.1` and `hardware/rs485/rev1.1`. The RS485 PDF is still a copy of the Rev 1.0 drawing; use its KiCad files.
@@ -21,8 +21,7 @@ Values marked *calculated* follow from the parts, not from a test. The board tha
 | `IO33` | 3.3 V rail sense | **RX line level sense** | - |
 | `IO0`, `EN`, `IO1`, `IO3` | boot, reset, console | same | same |
 
-The firmware's present Rev 1.1 profile was written before the boards were designed. The schematic is the reference: `IO36`, which that
-profile reads, is not connected on either board. `IO4` has a net name and goes nowhere.
+The schematic is the reference for the board table. `IO36` is not connected on either board. `IO4` has a net name and goes nowhere.
 All sense pins are on ADC1, so they work while Wi-Fi is on.
 
 **The dangerous difference is `IO2`.** A Rev 1.0 image blinks its LED there; on UART Rev 1.1 that switches the receive pull-up.
@@ -46,7 +45,7 @@ Sense voltages at the pin (*calculated*). Input sense ratio 15.706, rail sense r
 | Input | 5 V / 12 V / 24 V | 0.32 V / 0.76 V / 1.53 V |
 | 3.3 V rail | 3.3 V | 1.65 V |
 
-Rev 1.1 can measure both voltages; the firmware's board profile has room for one.
+Rev 1.1 can measure both voltages. Both are in the board table; the power monitor reads one.
 
 ### Connectors
 
@@ -129,32 +128,35 @@ To settle before ordering boards. Most important first.
 | 6 | RS485 | The title block says Rev 1.0; the folder says 1.1 | Wrong revision on the drawing | 1.1 |
 | 7 | RS485 | The published PDF is the Rev 1.0 drawing (the UART PDF was exported again on 2026-12-24) | Readers see the wrong circuit | Export it again |
 
-## 6. What the firmware lacks
+## 6. What the firmware has and lacks
 
-**Already in place:** a Rev 1.1 board is refused the HVAC bus. No bus pin is connected, the HVAC library does not run, the
-supply is not measured, and the unit stays online for updates
-([which board may use the bus](../07-hardware-and-factory.md#which-board-may-use-the-bus)). Support is switched on per profile
-(`hvac_bus_supported` in `board_variants.h`; the RS485 flag also has its own rule in `evaluate_hvac_bus()`). The identity is
-now read before the UART gets its pins, in the `uart_set_pin` wrapper.
+Each board has its own block in [`board_variants.h`](../../components/openhvac_core/modules/hardware/board_variants.h), with the
+pins of section 1. The same values as a table: [identity layouts](identity_layout.md#boards).
 
-One image has to run on all three boards ([identity](../indepth/hardware_identity_and_provisioning.md)), so pins that YAML fixes at
-build time today must follow the board found at boot. The Rev 1.1 profile in the code is a placeholder from before the design: replace
-it, there are no boards to stay compatible with.
+**Used today on a Rev 1.1 board:**
 
-| Topic | Today | Needed |
+- The HVAC bus is refused: no bus pin is connected, the HVAC library does not run, nothing is measured, and the unit stays
+  online for updates ([which board may use the bus](../07-hardware-and-factory.md#which-board-may-use-the-bus)).
+- The status LED is on the board's pin, `IO13`, also with the bus off. The firmware configures no pin as `IO2` for the LED, so on
+  UART Rev 1.1 the receive pull-up enable is left alone.
+
+**In the table but not used yet**, because `bus_supported` is false:
+
+| Topic | In the table | Still needed in the code |
 | :--- | :--- | :--- |
-| Board profile 1.1 (`board_variants.h`) | input sense on `IO36`, LED on `IO2` | `IO32`, `IO13`; a second voltage sense (`IO34`) |
-| Status LED | `IO2`, fixed in `yaml/board/esp32_4mb.yaml` and used by `openhvac_core.cpp` and the provisioning halt. On UART Rev 1.1 `IO2` is the receive pull-up enable, so the LED blinking switches the pull-up, also while the bus is off | the pin of the profile; `IO2` handled as the pull-up on UART Rev 1.1 |
-| Bus polarity | only from a recipe (`hvac_config.cpp` sets the UART inversion from it) | from the board: inverted on UART Rev 1.1. A recipe's inversion must be combined with it, not replace it |
-| Start order | the identity is read in the `uart_set_pin` wrapper, before the pins are connected | set the board's polarity there too, before the pins are connected |
-| Direction pin | not driven | `IO15` on RS485. ESPHome's `uart` has `flow_control_pin` (ESP-IDF RS485 half duplex mode), but it is fixed at build time |
-| RX pull-up and level sense | not known | `IO2` and `IO33` on UART Rev 1.1: when to enable the pull-up, and a real "no cable" state |
-| Pin protection (`uart_sandbox.cpp`) | protects the Rev 1.0 pins | the pins of the board in use |
+| Voltage | input on `IO32`, rail on `IO34` | The power monitor reads one voltage: the input where there is one. The rail sense is not read |
+| Bus polarity | inverted on UART Rev 1.1 | Set the UART inversion from the board before the pins are connected, and combine it with a recipe's inversion, which today replaces it (`hvac_config.cpp`) |
+| Bus pins | RX `IO16`, TX `IO17` on every board | Nothing: they are still fixed at build time |
+| Direction | `IO15` on RS485 | Drive it. ESPHome's `uart` has `flow_control_pin`, but it is fixed at build time |
+| RX pull-up and level sense | `IO2` and `IO33` on UART Rev 1.1 | When to enable the pull-up, and a real "no cable" state |
+| Pin protection (`uart_sandbox.cpp`) | - | It protects the same pins on every board (`GPIO2`, `GPIO33`), not the pins of the board in use |
+
+`bus_supported` is switched on per block after a test on a real board.
 
 ## 7. Telling the boards apart
 
-Both boards are revision 1.1. The identity already has what is needed: the revision, plus the hardware flag `rs485_transceiver` (bit 1)
-on the RS485 board. The factory writes both into `factory_data` and the eFuse.
+Both boards are revision 1.1. The firmware finds a board by model, revision and the hardware flag `rs485_transceiver` (bit 1),
+which only the RS485 board has. The factory writes revision and flags into `factory_data` and the eFuse.
 
 | Board | `pcb_rev` | Flags |
 | :--- | :--- | :--- |
@@ -162,5 +164,5 @@ on the RS485 board. The factory writes both into `factory_data` and the eFuse.
 | UART Rev 1.1 | 1.1 | `external_antenna` |
 | RS485 Rev 1.1 | 1.1 | `external_antenna`, `rs485_transceiver` |
 
-Today the firmware tells them apart only in the reason it reports: both are refused. The inversion of UART Rev 1.1 follows from the revision (1.1 without `rs485_transceiver`); `inverting_shifter` (bit 0) stays unset.
+The inversion of UART Rev 1.1 is in its table block; the flag `inverting_shifter` (bit 0) stays unset.
 `data/hardware_variants.json` has no RS485 entry yet.

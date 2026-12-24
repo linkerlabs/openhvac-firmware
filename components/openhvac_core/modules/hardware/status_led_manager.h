@@ -17,7 +17,7 @@ enum class StatusLedMode : uint8_t {
 /**
  * @brief High-Reliability Status LED Manager (Priority Arbiter Pattern).
  *
- * Implements non-intrusive physical hardware indication on GPIO2.
+ * Implements non-intrusive physical hardware indication on the board's LED pin (board_variants.h).
  * Decoupled from all domain modules; arbitrates indicator states via
  * deterministic priority levels:
  *   Priority 0 (Gate):    Wi-Fi Disconnected -> Yield to native ESPHome status_led (OFF)

@@ -97,11 +97,10 @@ TEST_CASE(test_analog_noise_analyzer_spread_and_crossings) {
 
 TEST_CASE(test_power_monitor_nominal_operation) {
   BoardProfile hw{};
-  hw.adc_pin = 33;
-  hw.divider_ratio = 2.0f;
-  hw.min_operating_v = 3.0f;
-  hw.max_operating_v = 3.6f;
-  hw.power_target = PowerSenseTarget::BUCK_RAIL_3V3;
+  hw.rail_sense.pin = 33;
+  hw.rail_sense.ratio = 2.0f;
+  hw.rail_sense.min_v = 3.0f;
+  hw.rail_sense.max_v = 3.6f;
 
   PowerMonitor pwr;
   pwr.init(&hw);
@@ -117,10 +116,10 @@ TEST_CASE(test_power_monitor_nominal_operation) {
 
 TEST_CASE(test_power_monitor_fast_attack_transient_sag_capture) {
   BoardProfile hw{};
-  hw.adc_pin = 33;
-  hw.divider_ratio = 2.0f;
-  hw.min_operating_v = 3.0f;
-  hw.max_operating_v = 3.6f;
+  hw.rail_sense.pin = 33;
+  hw.rail_sense.ratio = 2.0f;
+  hw.rail_sense.min_v = 3.0f;
+  hw.rail_sense.max_v = 3.6f;
 
   PowerMonitor pwr;
   pwr.init(&hw);
@@ -142,10 +141,10 @@ TEST_CASE(test_power_monitor_fast_attack_transient_sag_capture) {
 
 TEST_CASE(test_power_monitor_floating_adc_detection) {
   BoardProfile hw{};
-  hw.adc_pin = 33;
-  hw.divider_ratio = 2.0f;
-  hw.min_operating_v = 3.0f;
-  hw.max_operating_v = 3.6f;
+  hw.rail_sense.pin = 33;
+  hw.rail_sense.ratio = 2.0f;
+  hw.rail_sense.min_v = 3.0f;
+  hw.rail_sense.max_v = 3.6f;
 
   PowerMonitor pwr;
   pwr.init(&hw);
@@ -168,10 +167,10 @@ TEST_CASE(test_power_monitor_floating_adc_detection) {
 
 TEST_CASE(test_power_monitor_unpowered_rail_detection) {
   BoardProfile hw{};
-  hw.adc_pin = 33;
-  hw.divider_ratio = 2.0f;
-  hw.min_operating_v = 3.0f;
-  hw.max_operating_v = 3.6f;
+  hw.rail_sense.pin = 33;
+  hw.rail_sense.ratio = 2.0f;
+  hw.rail_sense.min_v = 3.0f;
+  hw.rail_sense.max_v = 3.6f;
 
   PowerMonitor pwr;
   pwr.init(&hw);
@@ -189,11 +188,10 @@ TEST_CASE(test_power_monitor_unpowered_rail_detection) {
 
 TEST_CASE(test_power_monitor_undervoltage_brownout_detection) {
   BoardProfile hw{};
-  hw.adc_pin = 33;
-  hw.divider_ratio = 2.0f;
-  hw.min_operating_v = 3.0f;
-  hw.max_operating_v = 3.6f;
-  hw.power_target = PowerSenseTarget::BUCK_RAIL_3V3;
+  hw.rail_sense.pin = 33;
+  hw.rail_sense.ratio = 2.0f;
+  hw.rail_sense.min_v = 3.0f;
+  hw.rail_sense.max_v = 3.6f;
 
   PowerMonitor pwr;
   pwr.init(&hw);
@@ -211,11 +209,10 @@ TEST_CASE(test_power_monitor_undervoltage_brownout_detection) {
 
 TEST_CASE(test_power_monitor_overvoltage_detection) {
   BoardProfile hw{};
-  hw.adc_pin = 33;
-  hw.divider_ratio = 2.0f;
-  hw.min_operating_v = 3.0f;
-  hw.max_operating_v = 3.6f;
-  hw.power_target = PowerSenseTarget::BUCK_RAIL_3V3;
+  hw.rail_sense.pin = 33;
+  hw.rail_sense.ratio = 2.0f;
+  hw.rail_sense.min_v = 3.0f;
+  hw.rail_sense.max_v = 3.6f;
 
   PowerMonitor pwr;
   pwr.init(&hw);
@@ -233,10 +230,10 @@ TEST_CASE(test_power_monitor_overvoltage_detection) {
 
 TEST_CASE(test_power_monitor_recovery_to_nominal) {
   BoardProfile hw{};
-  hw.adc_pin = 33;
-  hw.divider_ratio = 2.0f;
-  hw.min_operating_v = 3.0f;
-  hw.max_operating_v = 3.6f;
+  hw.rail_sense.pin = 33;
+  hw.rail_sense.ratio = 2.0f;
+  hw.rail_sense.min_v = 3.0f;
+  hw.rail_sense.max_v = 3.6f;
 
   PowerMonitor pwr;
   pwr.init(&hw);
@@ -261,10 +258,10 @@ TEST_CASE(test_power_monitor_recovery_to_nominal) {
 
 TEST_CASE(test_power_monitor_as_event_conversion) {
   BoardProfile hw{};
-  hw.adc_pin = 33;
-  hw.divider_ratio = 2.0f;
-  hw.min_operating_v = 3.0f;
-  hw.max_operating_v = 3.6f;
+  hw.rail_sense.pin = 33;
+  hw.rail_sense.ratio = 2.0f;
+  hw.rail_sense.min_v = 3.0f;
+  hw.rail_sense.max_v = 3.6f;
 
   PowerMonitor pwr;
   pwr.init(&hw);
@@ -287,8 +284,8 @@ TEST_CASE(test_power_monitor_as_event_conversion) {
 
 TEST_CASE(test_power_monitor_windowed_voltage_stats) {
   BoardProfile hw{};
-  hw.adc_pin = 33;
-  hw.divider_ratio = 2.0f;
+  hw.rail_sense.pin = 33;
+  hw.rail_sense.ratio = 2.0f;
 
   PowerMonitor pwr;
   pwr.init(&hw);

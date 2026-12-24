@@ -185,11 +185,13 @@ class FactoryContractTest(unittest.TestCase):
     def test_pcb_revisions(self):
         self.assertEqual(build_contract(SOURCES)["pcb_revisions"], known_revisions())
         variants = SOURCES.board_variants
-        line = ".rev_minor         = 1,"
+        line = ".rev = {1, 1}, "
         for broken in (
             variants.replace(line, ""),  # removed
-            variants.replace(line, "").replace('.rev_name          = "Rev 1.1",', f'.rev_name          = "Rev 1.1",\n    {line}'),
-            variants.replace(line, ".rev_minor         = 0,"),  # duplicate, and no 1.1 for the eFuse example
+            variants.replace(line, ".rev = {1, 0}, "),  # two blocks for one board
+            variants.replace(line, ".rev = {1, 2}, "),  # no 1.1 for the eFuse example
+            variants.replace(".led_pin = 13,", ""),  # a block without one of its lines
+            variants.replace(".rx_inverted = true, ", ""),
         ):
             self.assertNotEqual(broken, variants)
             with self.assertRaises(ContractError):

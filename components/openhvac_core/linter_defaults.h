@@ -29,15 +29,12 @@
 #define OPENHVAC_FIRMWARE_VERSION "0.0.0"
 #endif
 
-// Frozen pin fallbacks (HVAC TX/RX GPIO17/16, LED GPIO2, console TX/RX GPIO1/3)
+// Frozen pin fallbacks (HVAC TX/RX GPIO17/16, console TX/RX GPIO1/3)
 #ifndef OPENHVAC_PIN_HVAC_TX
 #define OPENHVAC_PIN_HVAC_TX 17
 #endif
 #ifndef OPENHVAC_PIN_HVAC_RX
 #define OPENHVAC_PIN_HVAC_RX 16
-#endif
-#ifndef OPENHVAC_PIN_STATUS_LED
-#define OPENHVAC_PIN_STATUS_LED 2
 #endif
 #ifndef OPENHVAC_PIN_DIAG_TX
 #define OPENHVAC_PIN_DIAG_TX 1

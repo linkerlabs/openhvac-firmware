@@ -73,16 +73,14 @@ TEST_CASE(calibration_math_target_voltage_resolution) {
   CHECK_EQ(resolve_target_voltage_mv(nullptr), 3300u);
 
   BoardProfile custom_profile{};
-  custom_profile.nominal_cal_mv = 3350;
+  custom_profile.rail_sense.cal_mv = 3350;
   CHECK_EQ(resolve_target_voltage_mv(&custom_profile), 3350u);
 
   BoardProfile buck_profile{};
-  buck_profile.nominal_cal_mv = 0;
-  buck_profile.power_target = PowerSenseTarget::BUCK_RAIL_3V3;
+  buck_profile.rail_sense.pin = 33;
   CHECK_EQ(resolve_target_voltage_mv(&buck_profile), 3300u);
 
   BoardProfile vin_profile{};
-  vin_profile.nominal_cal_mv = 0;
-  vin_profile.power_target = PowerSenseTarget::HVAC_BUS_VIN;
+  vin_profile.vin_sense.pin = 32;
   CHECK_EQ(resolve_target_voltage_mv(&vin_profile), 12000u);
 }

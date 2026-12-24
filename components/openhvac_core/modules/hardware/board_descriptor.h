@@ -48,7 +48,8 @@ struct BoardDescriptor {
   bool unknown_model{false};             // provisioned with a model this firmware does not know
   bool unknown_hw_flags{false};          // a flag bit in 0-7 is set that this firmware does not define
   bool unknown_revision{false};          // revision is not in HARDWARE_VARIANTS
-  // Exact table entry, for reporting. nullptr for an unknown model or revision. Pins: hvac_pin_profile().
+  // The board's table entry (model, revision, RS485), for reporting and the LED. nullptr when the board is not listed.
+  // Bus and sense pins: hvac_pin_profile().
   const BoardProfile *profile{nullptr};
 
   bool is_provisioned() const { return this->source != IdentitySource::UNPROVISIONED; }
@@ -56,13 +57,16 @@ struct BoardDescriptor {
 
 // Pure helpers
 bool is_efuse_identity_valid(const SiliconIdentity &id);
-const BoardProfile *find_board_profile(uint8_t major, uint8_t minor);  // nullptr when not in the table
+// The board table lookup. `model` is two characters, not necessarily NUL terminated. nullptr when not listed.
+const BoardProfile *find_board_profile(const char *model, uint8_t major, uint8_t minor, bool rs485);
 BoardDescriptor resolve_board_descriptor(const IdentityInputs &in);
 
 // May this board use the HVAC bus. The first reason that applies is returned.
 BusVerdict evaluate_hvac_bus(const BoardDescriptor &d);
-// The profile whose pins the firmware may use: the board's own, and only when the bus is allowed. Else nullptr.
+// The profile whose bus and sense pins the firmware may use: the board's own, and only when the bus is allowed. Else nullptr.
 const BoardProfile *hvac_pin_profile(const BoardDescriptor &d);
+// The status LED pin: the board's own, also with the bus off. NO_PIN for a board that is not listed or not provisioned.
+int board_led_pin(const BoardDescriptor &d);
 
 // Formats "MAJOR.MINOR" into out. Returns false on a short buffer.
 bool format_board_rev(uint8_t major, uint8_t minor, char *out, size_t out_len);

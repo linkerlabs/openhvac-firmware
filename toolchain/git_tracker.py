@@ -192,14 +192,13 @@ def sync_build_info_header(board: str | None = None) -> Path:
     dirty_suffix = "-dirty" if dirty_flag else ""
     branch = get_git_branch()
 
-    pin_tx, pin_rx, pin_led, pin_diag_tx, pin_diag_rx = 17, 16, 2, 1, 3
+    pin_tx, pin_rx, pin_diag_tx, pin_diag_rx = 17, 16, 1, 3
     board_target = board or "esp32_4mb"
     try:
         from .boards import load_board_profile
         _, subs, _ = load_board_profile(board_target)
         pin_tx = _parse_pin(subs.get("hvac_tx_pin"), 17)
         pin_rx = _parse_pin(subs.get("hvac_rx_pin"), 16)
-        pin_led = _parse_pin(subs.get("status_led_pin"), 2)
         pin_diag_tx = _parse_pin(subs.get("diag_tx_pin"), 1)
         pin_diag_rx = _parse_pin(subs.get("diag_rx_pin"), 3)
     except Exception:
@@ -216,10 +215,9 @@ def sync_build_info_header(board: str | None = None) -> Path:
 #define OPENHVAC_OFFICIAL_BUILD {official_flag}
 
 // Frozen pinout (identical on every PCB revision) extracted from yaml/board/{board_target}.yaml.
-// Revision-specific hardware (ADC pin, divider, limits) comes from the C++ variant table at boot.
+// Board-specific hardware (LED, sense pins, dividers, limits) comes from the C++ board table at boot.
 #define OPENHVAC_PIN_HVAC_TX    {pin_tx}
 #define OPENHVAC_PIN_HVAC_RX    {pin_rx}
-#define OPENHVAC_PIN_STATUS_LED {pin_led}
 #define OPENHVAC_PIN_DIAG_TX    {pin_diag_tx}
 #define OPENHVAC_PIN_DIAG_RX    {pin_diag_rx}
 """

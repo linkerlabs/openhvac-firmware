@@ -71,7 +71,7 @@ PlatformSnapshot full_snapshot() {
   PlatformSnapshot s;
   s.identity.board_name = "openhvac";
   s.identity.board_rev = "1.0";
-  s.identity.profile = find_board_profile(1, 0);
+  s.identity.profile = find_board_profile("OH", 1, 0, false);
   s.identity.source = 2;
   s.identity.key_id = 0;
   s.identity.id_block = kBlockHex.c_str();

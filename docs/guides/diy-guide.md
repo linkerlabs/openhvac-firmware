@@ -71,7 +71,7 @@ Connector, baud rate and electrical type per brand are in one place: the [ports 
 ## 🛠️ Hardware Profile
 
 OpenHVAC uses a single build profile: **`esp32_4mb`**.
-Because the physical pinout of the custom OpenHVAC PCB was intentionally designed to use standard ESP32 development board pins (HVAC UART on `GPIO16`/`GPIO17`, LED on `GPIO2`), you don't need any special DIY profile. The default build targets work directly with off-the-shelf ESP32 DevKits.
+Because the physical pinout of the custom OpenHVAC PCB was intentionally designed to use standard ESP32 development board pins (HVAC UART on `GPIO16`/`GPIO17`, LED on `GPIO2` for a `rev1.0` label), you don't need any special DIY profile. The default build targets work directly with off-the-shelf ESP32 DevKits.
 
 ---
 
@@ -169,8 +169,11 @@ substitutions:
   # Change to any available hardware UART pins
   hvac_rx_pin: "GPIO21"
   hvac_tx_pin: "GPIO22"
-  status_led_pin: "GPIO4"
 ```
+
+The status LED pin is not set in YAML: it is `led_pin` of your board in
+[`board_variants.h`](../../components/openhvac_core/modules/hardware/board_variants.h) (`GPIO2` in the Rev 1.0 block). To use another
+pin, change it there. Without a `factory_data` block the LED stays off.
 
 ---
 

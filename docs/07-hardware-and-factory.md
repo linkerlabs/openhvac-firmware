@@ -23,7 +23,7 @@ once per brand and runs on every variant; the label is created when a unit is fl
 | Fact | Lives in |
 | :--- | :--- |
 | How to build the image (chip, flash, partitions, common pins) | `yaml/board/` |
-| What each PCB revision wires (sense pin, divider) | `modules/hardware/board_variants.h` |
+| What each board wires (LED, bus, sense pins, dividers) | `modules/hardware/board_variants.h` |
 | The named variants that are built (revision and populated parts) | `data/hardware_variants.json` |
 | Which unit this is (date, signature, hotspot password) | `factory_data`, one per unit |
 
@@ -44,7 +44,8 @@ Rules:
 6. The factory can also burn the identity into eFuse, permanently. A valid eFuse identity wins over the label for the
    model, revision, date and hardware flags 0-7.
 
-RS485 is a flag the firmware stores. No supported board has it, so a board with it stays off the HVAC bus (planned board).
+RS485 is a flag the firmware stores. With the revision it selects the board: Rev 1.1 with it is the RS485 board, which is in
+the table but not supported, so it stays off the HVAC bus. Rev 1.0 with it is not a listed board.
 
 ## Label version 2: rewrite it with the firmware
 
@@ -63,11 +64,12 @@ and label.
 | Board | HVAC bus | What the user sees |
 | :--- | :--- | :--- |
 | UART Rev 1.0, with or without `external_antenna` | on | normal operation |
-| Rev 1.1, UART or RS485 | off (not supported yet) | unit online, climate state unknown, no supply voltage, boot notice `HVAC BUS OFF` with the reason |
-| Unknown revision or model | off | the same, and `identity_status` `unknown_revision` with a `profile_mismatch` event for a revision |
-| `rs485_transceiver`, `inverting_shifter`, `opto_isolated` or an undefined flag (bits 0-7) | off | the same |
+| Rev 1.1, UART or RS485 | off (not supported yet) | unit online, climate state unknown, no supply voltage, boot notice `HVAC BUS OFF` with the reason; the status LED works |
+| Unknown revision or model | off | the same without a status LED, and `identity_status` `unknown_revision` with a `profile_mismatch` event for a revision |
+| `rs485_transceiver` on Rev 1.0 (not a listed board) | off | the same, without a status LED |
+| `inverting_shifter`, `opto_isolated` or an undefined flag (bits 0-7) | off | the same as Rev 1.1 |
 | eFuse and label differ in model, revision or flags 0-7 | off | the same, plus the conflict notice |
-| No valid eFuse identity and no valid label | off, the unit stops at boot | blinking LED and a console message; no Wi-Fi |
+| No valid eFuse identity and no valid label | off, the unit stops at boot | a console message; no LED, no Wi-Fi |
 
 - **A refused unit stays online.** Wi-Fi, Home Assistant, updates and the setup hotspot work, so a later firmware can add
   support. The HVAC library does not run and nothing is measured (no pin map, no supply voltage).

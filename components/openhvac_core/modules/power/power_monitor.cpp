@@ -26,8 +26,8 @@ void PowerMonitor::loop(uint32_t now) {
 
 void PowerMonitor::init(const BoardProfile *hw) {
   this->hw_ = hw;
-  if (this->hw_ != nullptr && this->hw_->adc_pin != power_constants::INVALID_ADC_PIN) {
-    openhvac_gpio_set_input(this->hw_->adc_pin);
+  if (this->hw_ != nullptr && this->hw_->monitored_sense().pin != NO_PIN) {
+    openhvac_gpio_set_input(this->hw_->monitored_sense().pin);
   }
   this->reset();
 }
@@ -35,12 +35,6 @@ void PowerMonitor::init(const BoardProfile *hw) {
 void PowerMonitor::setup(const BoardProfile *hw) {
   this->init(hw);
   this->off_ = hw == nullptr;
-#ifdef USE_ESP32
-  if (this->hw_ != nullptr && this->hw_->shifter_en_pin >= 0) {
-    openhvac_gpio_set_output(this->hw_->shifter_en_pin);
-    openhvac_gpio_write(this->hw_->shifter_en_pin, true);
-  }
-#endif
   float v_cold = this->sample_voltage();
   this->valley_detector_.set_baseline(static_cast<uint16_t>(v_cold * power_constants::VOLTS_TO_MILLIVOLTS));
 }
@@ -59,7 +53,7 @@ float PowerMonitor::sample_voltage() {
   if (this->hw_ == nullptr) {
     return this->dc_filter_.get();  // No profile yet (setup() not run): nothing to sample
   }
-  uint32_t mv = openhvac_adc_sample_mv(this->hw_->adc_pin);
+  uint32_t mv = openhvac_adc_sample_mv(this->hw_->monitored_sense().pin);
   this->process_sample_mv(mv);
   return this->dc_filter_.get();
 #else
@@ -68,7 +62,7 @@ float PowerMonitor::sample_voltage() {
 }
 
 void PowerMonitor::process_sample_mv(uint32_t raw_pin_mv) {
-  float active_divider = (this->hw_ != nullptr) ? this->hw_->divider_ratio : this->fallback_divider_;
+  float active_divider = (this->hw_ != nullptr) ? this->hw_->monitored_sense().ratio : this->fallback_divider_;
   uint32_t rail_mv = static_cast<uint32_t>(static_cast<float>(raw_pin_mv) * active_divider);
   this->instantaneous_voltage_ = static_cast<float>(rail_mv) * power_constants::MILLIVOLTS_TO_VOLTS;
 
@@ -111,8 +105,8 @@ void PowerMonitor::classify_rail_state() {
     return;
   }
 
-  float min_op = (this->hw_ != nullptr) ? this->hw_->min_operating_v : power_constants::FALLBACK_MIN_OPERATING_V;
-  float max_op = (this->hw_ != nullptr) ? this->hw_->max_operating_v : power_constants::FALLBACK_MAX_OPERATING_V;
+  float min_op = (this->hw_ != nullptr) ? this->hw_->monitored_sense().min_v : power_constants::FALLBACK_MIN_OPERATING_V;
+  float max_op = (this->hw_ != nullptr) ? this->hw_->monitored_sense().max_v : power_constants::FALLBACK_MAX_OPERATING_V;
 
   // C. Undervoltage / Brownout risk
   if (dc_v < min_op) {
@@ -140,11 +134,11 @@ const char *PowerMonitor::get_health_summary() const {
     case PowerRailState::UNPOWERED:
       return "Disconnected / Unpowered";
     case PowerRailState::BROWNOUT:
-      return (this->hw_ && this->hw_->power_target == PowerSenseTarget::BUCK_RAIL_3V3)
+      return (this->hw_ && this->hw_->power_target() == PowerSenseTarget::BUCK_RAIL_3V3)
           ? "Brownout Risk (3.3V rail below 3.0V)"
           : "Undervoltage (HVAC line below 4.2V buck dropout)";
     case PowerRailState::OVERVOLTAGE:
-      return (this->hw_ && this->hw_->power_target == PowerSenseTarget::BUCK_RAIL_3V3)
+      return (this->hw_ && this->hw_->power_target() == PowerSenseTarget::BUCK_RAIL_3V3)
           ? "Overvoltage (3.3V rail exceeds 3.6V limit)"
           : "Overvoltage (HVAC line exceeds 24.0V ceiling)";
     default:
@@ -157,11 +151,11 @@ bool PowerMonitor::is_fault() const {
 }
 
 const char *PowerMonitor::get_target_name() const {
-  return this->hw_ ? this->hw_->power_target_name : "Internal 3.3V Rail";
+  return this->hw_ ? this->hw_->power_target_name() : "Internal 3.3V Rail";
 }
 
 float PowerMonitor::get_divider() const {
-  return this->hw_ ? this->hw_->divider_ratio : this->fallback_divider_;
+  return this->hw_ ? this->hw_->monitored_sense().ratio : this->fallback_divider_;
 }
 
 PowerSnapshot PowerMonitor::snapshot() const {

@@ -39,6 +39,7 @@ Two outputs report state to a person:
   - The API transport: ESPHome (`fire_homeassistant_event`).
   - Owning the GPIO: ESPHome's native `status_led` owns the pin until Wi-Fi is up; `StatusLedManager` takes over
     then and releases it again when Wi-Fi drops.
+  - Choosing the pin: the board table ([identity](hardware_identity_and_provisioning.md)). Both get the same pin.
 
 ---
 
@@ -279,6 +280,11 @@ the stack, then a sequence of `write_*` groups; the payload itself never lives o
 written level so ESPHome's native `status_led` can drive the pin; that is why a hardware fault is **not visible on the LED
 while Wi-Fi is down** (by design: the native LED already shows the connection problem).
 
+**Which pin.** The board YAML gives ESPHome's `status_led` the pin `openhvac_board_led`, an adapter (`BoardLedPin`,
+`modules/hardware/board_led_pin.h`) that reads the identity and drives the `led_pin` of the board. ESPHome's blink patterns
+for errors and warnings are unchanged. A board that is not listed, or a unit without a valid label, has no LED pin: ESPHome,
+`StatusLedManager`, the BOOT window, self-calibration and the unprovisioned halt then drive nothing.
+
 ---
 
 ## 4. Hardware & Memory Constraints
@@ -286,7 +292,7 @@ while Wi-Fi is down** (by design: the native LED already shows the connection pr
 | Constraint | Budget / Value | Rationale |
 | :--- | :--- | :--- |
 | **Execution context** | Main loop | `loop()` is a few comparisons; emission only on state change |
-| **Pin** | `GPIO2` (strapping pin) | Output only after boot; `ignore_strapping_warning: true` in the board YAML |
+| **Pin** | From the board table: `GPIO2` on Rev 1.0 (strapping pin), `GPIO13` on Rev 1.1 | Configured only after the board is identified; the YAML names no GPIO |
 | **Heap** | none in the domain; `emit_event()` allocates the request's key/value vector (about 16 B per entry, 0.6 KB for a full `device_boot`) | transient, freed on return; no `std::map` any more |
 | **Stack** | none for the payload (`KvPayload<48>` member, 2.7 KB static, shared by all events); `fill_device_boot` holds one `PlatformSnapshot` (< 512 B) and a `SystemVerdict` (about 60 B) | Main loop only, one event at a time |
 | **NVS / flash** | One NVS `u64` write per DELIVERED firmware change (the history stamp, after `device_boot`); none per connect | Latches are RAM only; the rollback alert is cleared in RTC |

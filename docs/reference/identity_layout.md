@@ -140,6 +140,18 @@ the bus ([hardware and factory](../07-hardware-and-factory.md#which-board-may-us
 A board with another revision stays online without the bus and reports it. A profile does not mean that the board
 exists: see [hardware](hardware.md).
 
+## Boards
+
+From [`board_variants.h`](../../components/openhvac_core/modules/hardware/board_variants.h). A board is found by
+model, PCB revision and the `rs485_transceiver` flag. The LED pin is used on every listed board; the other pins only
+when the bus is supported.
+
+| Board | Bus supported | LED | Bus RX | Bus TX | Direction | RX pull-up | RX level sense | Input sense | 3.3 V rail sense |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| OH 1.0 UART | yes | `IO2` | `IO16` | `IO17` | - | - | - | - | `IO33`, ratio 2 |
+| OH 1.1 UART | no | `IO13` | `IO16`, inverted | `IO17`, inverted | - | `IO2` | `IO33` | `IO32`, ratio 15.706 | `IO34`, ratio 2 |
+| OH 1.1 RS485 | no | `IO13` | `IO16` | `IO17` | `IO15` | - | - | `IO32`, ratio 15.706 | `IO34`, ratio 2 |
+
 ## Worked examples
 
 Both come from [`contract/factory_data.json`](../../contract/factory_data.json), which has the full examples.

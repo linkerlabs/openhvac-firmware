@@ -22,11 +22,12 @@
 
 **Every firmware runs on every PCB revision.** Hardware behavior is chosen at boot from the board's descriptor, never
 at compile time. This domain answers, before anything touches a pin: *which revision is this board, and which
-hardware profile does it get?* The C++ variant table `HARDWARE_VARIANTS` (`board_variants.h`) is the single source of
-truth for per-revision hardware: ADC pin, divider ratio, power target, nominal calibration voltage and operating limits.
+hardware profile does it get?* The C++ board table `HARDWARE_VARIANTS` (`board_variants.h`) is the single source of
+truth for per-board hardware: LED, bus, direction, pull-up and sense pins, divider ratios, calibration voltage and
+operating limits. One block per board, found by model, revision and the RS485 flag.
 
 Frozen across all revisions and therefore allowed to stay compile-time (`build_info.h` macros): HVAC UART TX/RX
-(`GPIO17`/`GPIO16`), status LED (`GPIO2`), console (`GPIO1`/`GPIO3`).
+(`GPIO17`/`GPIO16`), console (`GPIO1`/`GPIO3`). The status LED pin is not: it comes from the board table at boot.
 
 ### 1.2 Boundary Guardrails
 
@@ -53,11 +54,11 @@ Frozen across all revisions and therefore allowed to stay compile-time (`build_i
 classDiagram
     class BoardProfile {
         <<const table row>>
-        rev_major, rev_minor, hw_sku
-        adc_pin, divider_ratio
-        power_target, nominal_cal_mv
-        min_operating_v, max_operating_v
-        hvac_bus_supported
+        model, rev, rs485, hw_sku
+        bus_supported
+        led_pin, bus, rs485_dir_pin
+        rx_pullup_pin, rx_sense_pin
+        vin_sense, rail_sense
     }
     class IdentityInputs {
         efuse_valid, efuse (12 B)
@@ -78,6 +79,7 @@ classDiagram
         +resolve(IdentityInputs)
         +get_profile() BoardProfile*
         +get_pin_profile() BoardProfile*
+        +get_led_pin() int
         +get_bus_verdict() BusVerdict
         +ensure_resolved()
         +is_provisioned() bool
@@ -88,7 +90,7 @@ classDiagram
     }
     class ProvisioningGuard {
         <<static>>
-        +halt_if_unprovisioned(provisioned, led)
+        +halt_if_unprovisioned(provisioned)
         +evaluate_boot_window(led, mode) RadioMode
     }
     IdentityInputs --> BoardDescriptor : resolve_board_descriptor() (pure)
@@ -98,8 +100,8 @@ classDiagram
 
 ### 2.2 Identity Resolution (runs once, on the first `ensure_resolved()`)
 
-The first caller is the UART pin gate ([sandbox](uart_sandbox.md#23-bus-gate)), because ESPHome sets up the UART before
-the core; the core then reuses `device_identity()`. `read_identity_inputs()` is the only ESP32-specific step: it reads eFuse `BLK3` and the `factory_data` partition.
+The first caller is the status LED pin (`BoardLedPin`, set up by ESPHome before `App.setup()`), then the UART pin gate
+([sandbox](uart_sandbox.md#23-bus-gate)) and the core, which all use `device_identity()`. `read_identity_inputs()` is the only ESP32-specific step: it reads eFuse `BLK3` and the `factory_data` partition.
 `resolve_board_descriptor()` is pure and does all validation (eFuse magic, layout 3 and CRC16; factory magic, version 2,
 payload length 32, CRC-32, week and year ranges).
 
@@ -114,9 +116,9 @@ stateDiagram-v2
     EfuseWins --> Lookup
     Conflict --> Lookup : conflict recorded (RAM only)
     FactoryWins --> Lookup
-    Lookup --> Known : revision in HARDWARE_VARIANTS
-    Lookup --> Unknown : revision not in table
-    Unknown --> BusOff : no profile, unknown_revision = true
+    Lookup --> Known : model, revision, RS485 in HARDWARE_VARIANTS
+    Lookup --> Unknown : not in table
+    Unknown --> BusOff : no profile, no LED pin
     Known --> BusOn : evaluate_hvac_bus() allows it
     Known --> BusOff : any other reason
     BusOn --> [*]
@@ -132,7 +134,7 @@ stateDiagram-v2
 | eFuse valid and `factory_data` valid, hardware flags 0-7 differ | `EFUSE_OTP` (1) | `hw_flags_conflict = true` (banner notice and telemetry key; the eFuse flags are reported; bus off) |
 | Only `factory_data` valid | `FACTORY_DATA` (2) | Normal production case |
 | Neither valid | `UNPROVISIONED` (3) | `ProvisioningGuard::halt_if_unprovisioned` stops boot |
-| Revision not in the table | unchanged | No profile, bus off, `unknown_revision = true`, `profile_mismatch` event once. Not a hardware fault: no LED fault, no `DEGRADED_OPERATION`, no `flash_status "degraded"` |
+| Revision not in the table | unchanged | No profile, no LED pin, bus off, `unknown_revision = true`, `profile_mismatch` event once. Not a hardware fault: no LED fault, no `DEGRADED_OPERATION`, no `flash_status "degraded"` |
 
 `hw_flags` (from a valid eFuse identity, else from `factory_data`) marks only optional populated parts (inverting shifter, RS-485, external antenna,
 opto isolation). Bit 2 is reserved; the revision defines the ADC pin.
@@ -151,26 +153,31 @@ define, is shown as a banner notice and keeps the bus off. An update for another
 | `UNKNOWN_REVISION` | unknown PCB revision |
 | `REVISION_NOT_SUPPORTED` | PCB revision not supported yet |
 | `UNKNOWN_HW_FLAG` | unknown hardware flag |
-| `RS485_NOT_SUPPORTED`, `INVERTING_SHIFTER_NOT_SUPPORTED`, `OPTO_ISOLATED_NOT_SUPPORTED` | no supported board has it |
+| `RS485_NOT_SUPPORTED` | RS485 flag on a revision without an RS485 board in the table (Rev 1.0) |
+| `INVERTING_SHIFTER_NOT_SUPPORTED`, `OPTO_ISOLATED_NOT_SUPPORTED` | no supported board has it |
 | `ALLOWED` | allowed |
 
 `external_antenna` and flag bits 8-31 never matter. On a refused board `get_pin_profile()` is `nullptr`: the power monitor
 takes no reading and raises no fault, self-calibration is refused, `adc_divider` reads 0 and the supply voltage sensor is
-unknown. `get_board_rev()` still reports the real revision. The status LED pin is fixed at build time (`GPIO2`) and is
-still driven; on UART Rev 1.1 that pin is the receive pull-up enable.
+unknown. `get_board_rev()` still reports the real revision.
+
+**Status LED pin** (`board_led_pin()`): the `led_pin` of the listed board, also with the bus off. A board that is not listed
+(unknown model or revision, RS485 flag on Rev 1.0) and a unit without a valid label drive no LED pin.
 
 ### 2.3 Variant Table
 
-Rev 1.1 is a profile only: the board is not built and the profile does not match its design ([hardware](../reference/hardware.md#other-revisions-designed-not-built)).
+The Rev 1.1 boards are not built and their bus is not supported ([hardware](../reference/hardware.md#other-revisions-designed-not-built)).
+All pins: [identity layouts, boards](../reference/identity_layout.md#boards).
 
-| Field | Rev 1.0 (`OH-ESP32-R10`) | Rev 1.1 (`OH-ESP32-R11`) |
-| :--- | :--- | :--- |
-| Power sense target | Internal 3.3 V buck rail | HVAC bus input line |
-| ADC pin | `GPIO33` | `GPIO36` |
-| Divider ratio | 2.0 (100 k / 100 k) | 15.70588 ((100 k + 6.8 k) / 6.8 k) |
-| Nominal calibration | 3300 mV | 12000 mV |
-| HVAC bus | supported | not supported (profile pins are wrong) |
-| Operating window | 3.0 V to 3.6 V | 4.2 V to 24.0 V |
+| Field | OH 1.0 UART | OH 1.1 UART | OH 1.1 RS485 |
+| :--- | :--- | :--- | :--- |
+| Part number | `OH-ESP32-R10` | `OH-ESP32-R11` | `OH-ESP32-R11` |
+| HVAC bus | supported | not supported (not tested) | not supported (not tested) |
+| Status LED | `GPIO2` | `GPIO13` | `GPIO13` |
+| Input sense | none | `GPIO32`, 15.706, 4.2 V to 24.0 V, calibration 12000 mV | the same |
+| 3.3 V rail sense | `GPIO33`, 2.0, 3.0 V to 3.6 V, calibration 3300 mV | `GPIO34`, the same values | `GPIO34`, the same values |
+
+The power monitor and self-calibration use the input sense where the board has one, else the rail sense (`monitored_sense()`).
 
 `yaml/board/esp32_4mb.yaml` says how the image is built and names the frozen pins; its `board_rev` must exist in the
 table (`tests/test_board_variant_consistency.py`). Factory data does not come from it: the named variants are in
@@ -239,7 +246,7 @@ sequenceDiagram
     Core->>LC: set_radio_mode(mode)
     Note over ID: usually resolved already by the UART pin gate (ESPHome UART setup, priority BUS)
     Core->>ID: ensure_resolved() (eFuse + factory_data -> descriptor)
-    Core->>PG: halt_if_unprovisioned(is_provisioned, led)
+    Core->>PG: halt_if_unprovisioned(is_provisioned)
     Core->>PWR: setup(identity.get_pin_profile())
     Core->>Core: bus refused -> HVAC library marked failed, one ESP_LOGE with the reason
     Core->>Core: unknown revision -> dispatch profile_mismatch (expected = newest known, detected = board rev)
@@ -247,15 +254,15 @@ sequenceDiagram
 
 | Gate | Condition | Action |
 | :--- | :--- | :--- |
-| `halt_if_unprovisioned` | `!is_provisioned` | Print flashing instructions (`build.py --factory-data`, write to `0x3ff000`), blink the LED, loop forever. Never reaches Wi-Fi or the HVAC bus |
+| `halt_if_unprovisioned` | `!is_provisioned` | Print flashing instructions (`build.py --factory-data`, write to `0x3ff000`), drive no LED pin, loop forever. Never reaches Wi-Fi or the HVAC bus |
 | `evaluate_boot_window` | after `SystemLifecycle::setup()` | 3 or more unstable reboots: `RECOVERY_OVERRIDE` (Wi-Fi forced on). Otherwise `GPIO0` held low 300 ms within 500 ms: `NO_RADIO_CAL` and Wi-Fi disabled |
 
 ### 3.3 Self-Calibration
 
 In `NO_RADIO_CAL` mode, `FactoryCalibration::execute_self_calibration` oversamples the ADC 128 times against the
 profile's nominal voltage, computes `divider = (target_mV * 1000) / pin_mV`, rejects a pin voltage below 200 mV or a
-divider outside 0.5 to 25.0, and blinks the LED on success. The math is pure and host-tested. The result is logged but
-neither stored nor applied; `PowerMonitor` always uses `BoardProfile::divider_ratio`.
+divider outside 0.5 to 25.0, and blinks the board's LED on success. The math is pure and host-tested. The result is logged but
+neither stored nor applied; `PowerMonitor` always uses the ratio of `BoardProfile::monitored_sense()`.
 
 ### 3.4 Binary Descriptor and HAL
 
@@ -287,8 +294,9 @@ in the host test suite.
 // Pure, host-tested (board_descriptor.h)
 BoardDescriptor resolve_board_descriptor(const IdentityInputs &in);
 bool is_efuse_identity_valid(const SiliconIdentity &id);
-const BoardProfile *find_board_profile(uint8_t major, uint8_t minor);   // nullptr if unknown
+const BoardProfile *find_board_profile(const char *model, uint8_t major, uint8_t minor, bool rs485);  // nullptr if not listed
 BusVerdict evaluate_hvac_bus(const BoardDescriptor &d);
+int board_led_pin(const BoardDescriptor &d);                           // NO_PIN if not listed
 const BoardProfile *hvac_pin_profile(const BoardDescriptor &d);        // nullptr unless the bus is allowed
 
 // The one identity of the device
@@ -300,7 +308,8 @@ void resolve();                                   // reads hardware, then resolv
 void resolve(const IdentityInputs &in);           // host seam
 void ensure_resolved();                           // resolves on the first call only
 bool is_provisioned() const;
-const BoardProfile *get_profile() const;          // for reporting; nullptr for an unknown model or revision
+const BoardProfile *get_profile() const;          // for reporting; nullptr for a board that is not listed
+int get_led_pin() const;                          // NO_PIN for a board that is not listed
 const BoardProfile *get_pin_profile() const;      // for pins; nullptr unless the bus is allowed
 BusVerdict get_bus_verdict() const;
 IdentitySource get_identity_source_enum() const;  // EFUSE_OTP=1, FACTORY_DATA=2, UNPROVISIONED=3

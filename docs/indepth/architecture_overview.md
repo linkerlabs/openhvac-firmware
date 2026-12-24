@@ -154,7 +154,7 @@ qualified and committed as on any board.
 | HVAC UART | `GPIO17` TX, `GPIO16` RX on `UART_NUM_1` | Indoor unit bus (see [`uart_sandbox.md`](uart_sandbox.md)) |
 | Console / flasher | `GPIO1` TX, `GPIO3` RX on `UART_NUM_0`, 115200 | Boot banner, factory tooling |
 | Rail monitor | `GPIO33` (ADC1) | 3.3 V buck rail through a 2x divider |
-| Status LED | `GPIO2` (strapping pin) | Local indicator |
+| Status LED | `GPIO2` on Rev 1.0 (strapping pin), `GPIO13` on Rev 1.1, from the board table | Local indicator |
 
 Toolchain: ESPHome core 2026.10.2 on ESP-IDF 5.5.6, built in the `ghcr.io/esphome/esphome` container.
 

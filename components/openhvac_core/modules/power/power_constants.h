@@ -32,7 +32,6 @@ constexpr float DEAD_RAIL_THRESHOLD_V        = 0.4f;  // < 0.4V is dead/unpowere
 constexpr float FALLBACK_MIN_OPERATING_V     = 3.0f;  // 3.3V rail low limit fallback
 constexpr float FALLBACK_MAX_OPERATING_V     = 3.6f;  // 3.3V rail high limit fallback
 constexpr float FALLBACK_DIVIDER_RATIO       = 2.0f;  // 2x divider (100k + 100k)
-constexpr uint8_t INVALID_ADC_PIN            = 0xFF;  // Sentinel for unused ADC pin
 
 }  // namespace power_constants
 }  // namespace openhvac_core

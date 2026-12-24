@@ -7,8 +7,8 @@ namespace esphome {
 namespace openhvac_core {
 
 enum class PowerSenseTarget : uint8_t {
-  BUCK_RAIL_3V3 = 0,   // Rev 1.0: Monitors internal 3.3V buck regulator output
-  HVAC_BUS_VIN  = 1,   // Rev 1.1+: Monitors external HVAC bus input line
+  BUCK_RAIL_3V3 = 0,   // the internal 3.3V buck regulator output
+  HVAC_BUS_VIN  = 1,   // the input line from the HVAC unit
 };
 
 enum class IdentitySource : uint8_t {
@@ -58,38 +58,65 @@ inline const char *bus_verdict_text(BusVerdict verdict) {
   return "unknown reason";
 }
 
+// --- The board table (board_variants.h) ---
+
+inline constexpr int8_t NO_PIN = -1;  // the board does not have this signal
+
+struct BoardRevision {
+  uint8_t major{0};
+  uint8_t minor{0};
+};
+
+// The HVAC bus. `inverted`: the board's circuit inverts the line, so the UART signal has to be inverted.
+struct BoardBusPins {
+  int8_t rx{NO_PIN};
+  int8_t tx{NO_PIN};
+  bool rx_inverted{false};
+  bool tx_inverted{false};
+};
+
+// A voltage measured through a resistor divider, on an ADC1 pin.
+struct BoardVoltageSense {
+  int8_t pin{NO_PIN};
+  float ratio{0.0f};    // measured voltage / voltage at the pin
+  uint16_t cal_mv{0};   // factory calibration target
+  float min_v{0.0f};    // acceptance window
+  float max_v{0.0f};
+};
+
+// One board. The members are in the order of the lines of a table block (designated initialisers need it).
 struct BoardProfile {
-  // 1. Primary Silicon Identity Keys (1st fields for alignment & 16-bit key matching)
-  uint8_t           rev_major;           // Hardware major version (always 1 for Rev 1.x)
-  uint8_t           rev_minor;           // Hardware minor version (0 for Rev 1.0, 1 for Rev 1.1...)
+  // Lookup key: model, PCB revision and RS485 transceiver
+  const char *model{""};
+  BoardRevision rev{};
+  bool rs485{false};
 
-  // 2. Commercial SKU & Display Names
-  const char*       rev_name;            // e.g. "Rev 1.0", "Rev 1.1"
-  const char*       hw_sku;              // Commercial part number: "OH-ESP32-R10", "OH-ESP32-R11"
+  const char *rev_name{""};  // e.g. "Rev 1.0"
+  const char *hw_sku{""};    // commercial part number, e.g. "OH-ESP32-R10"
 
-  // 3. Analog Power Monitoring (Hard circuit constraints)
-  uint8_t           adc_pin;             // ADC physical GPIO pin: GPIO33 (Rev 1.0), GPIO36 (Rev 1.1)
-  float             divider_ratio;       // Circuit resistor divider ratio (enforced by this table)
-  PowerSenseTarget  power_target;        // BUCK_RAIL_3V3 vs HVAC_BUS_VIN
-  const char*       power_target_name;   // "Internal 3.3V Rail" vs "HVAC Bus Line"
-  uint16_t          nominal_cal_mv;      // Factory calibration target: 3300 mV (Rev 1.0) or 12000 mV (Rev 1.1)
-  float             min_operating_v;     // Acceptance lower limit (3.0V ESP32 brownout vs 4.2V buck dropout)
-  float             max_operating_v;     // Acceptance upper limit (3.6V ESP32 limit vs 24.0V circuit ceiling)
-
-  // 4. Status Indicator
-  uint8_t           status_led_pin;      // GPIO2
-  bool              led_inverted;        // Active-HIGH (false) vs Active-LOW (true)
-
-  // 5. Hardware Controls & Expansion (-1 if not present on this spin)
-  int8_t            shifter_en_pin;      // Level shifter reset/sleep pin (-1 on Rev 1.0)
-  int8_t            ext_sensor_pin;      // Optional 1-Wire DS18B20 temp header (-1 on Rev 1.0)
-
-  // 6. Support
-  bool              hvac_bus_supported;  // The firmware may use the pins of this profile and drive the HVAC bus
+  bool bus_supported{false};  // the firmware may use the bus and sense pins of this board and drive the HVAC bus
+  int8_t led_pin{NO_PIN};     // status LED, active high; used for every board in the table
+  BoardBusPins bus{};
+  int8_t rs485_dir_pin{NO_PIN};  // high = send
+  int8_t rx_pullup_pin{NO_PIN};  // high = pull-up on the receive line
+  int8_t rx_sense_pin{NO_PIN};   // level of the receive line
+  BoardVoltageSense vin_sense{};   // input voltage from the unit
+  BoardVoltageSense rail_sense{};  // 3.3 V rail
 
   // Packed 16-bit hardware revision identifier (e.g. 0x0100 for Rev 1.0, 0x0101 for Rev 1.1)
   constexpr uint16_t get_rev_id() const {
-    return (static_cast<uint16_t>(rev_major) << 8) | static_cast<uint16_t>(rev_minor);
+    return static_cast<uint16_t>((static_cast<uint16_t>(this->rev.major) << 8) | this->rev.minor);
+  }
+
+  // The voltage the power monitor watches: the input where the board can measure it, else the 3.3 V rail.
+  const BoardVoltageSense &monitored_sense() const {
+    return this->vin_sense.pin != NO_PIN ? this->vin_sense : this->rail_sense;
+  }
+  PowerSenseTarget power_target() const {
+    return this->vin_sense.pin != NO_PIN ? PowerSenseTarget::HVAC_BUS_VIN : PowerSenseTarget::BUCK_RAIL_3V3;
+  }
+  const char *power_target_name() const {
+    return this->power_target() == PowerSenseTarget::HVAC_BUS_VIN ? "HVAC Bus Line" : "Internal 3.3V Rail";
   }
 };
 

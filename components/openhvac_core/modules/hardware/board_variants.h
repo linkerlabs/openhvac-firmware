@@ -6,58 +6,41 @@
 namespace esphome {
 namespace openhvac_core {
 
-// ==============================================================================
-// THE RAINBOW TABLE: Immutable Silicon Configurations (.rodata)
-// Single Source of Truth for all physical PCB spins and hardware variants.
-// Every firmware image runs on every revision listed here; the profile is chosen at boot.
-// Keep entries in ascending revision order (the highest one is reported as `newest_known`).
-// ==============================================================================
+// The board table: one block per board, every block with the same lines. Types: board_profile.h.
+// A board is found by model, PCB revision and RS485 transceiver. Keep ascending revision order.
+// Pins are GPIO numbers. NO_PIN: the board does not have it. Schematics: docs/reference/hardware_rev1_1.md.
+// toolchain/factory_contract.py reads this file: after a change run it with --write.
 inline const BoardProfile HARDWARE_VARIANTS[] = {
-  // Index 0: REV 1.0 (Pilot / Early Mass Production)
-  {
-    .rev_major         = 1,
-    .rev_minor         = 0,
-    .rev_name          = "Rev 1.0",
-    .hw_sku            = "OH-ESP32-R10",
-    // Power: Monitors internal 3.3V Buck Output Rail
-    .adc_pin           = 33,
-    .divider_ratio     = 2.0f,               // 100kΩ / 100kΩ divider (2.0x)
-    .power_target      = PowerSenseTarget::BUCK_RAIL_3V3,
-    .power_target_name = "Internal 3.3V Rail",
-    .nominal_cal_mv    = 3300,               // 3.3V Buck Output reference
-    .min_operating_v   = 3.0f,               // ESP32 brownout threshold
-    .max_operating_v   = 3.6f,               // ESP32 VDD electrical maximum
-    // Status Indicator & Controls
-    .status_led_pin    = 2,
-    .led_inverted      = false,
-    .shifter_en_pin    = -1,                 // Hardwired always-on
-    .ext_sensor_pin    = -1,                 // No external sensor header
-    .hvac_bus_supported = true
+  { // ---- OpenHVAC Rev 1.0, UART ----
+    .model = "OH", .rev = {1, 0}, .rs485 = false,
+    .rev_name = "Rev 1.0", .hw_sku = "OH-ESP32-R10",
+    .bus_supported = true,
+    .led_pin = 2,
+    .bus = {.rx = 16, .tx = 17, .rx_inverted = false, .tx_inverted = false},
+    .rs485_dir_pin = NO_PIN, .rx_pullup_pin = NO_PIN, .rx_sense_pin = NO_PIN,
+    .vin_sense = {.pin = NO_PIN},
+    .rail_sense = {.pin = 33, .ratio = 2.0f, .cal_mv = 3300, .min_v = 3.0f, .max_v = 3.6f},
   },
-  // Index 1: REV 1.1 (Production: Routed VIN to SENSOR_VP / GPIO36)
-  {
-    .rev_major         = 1,
-    .rev_minor         = 1,
-    .rev_name          = "Rev 1.1",
-    .hw_sku            = "OH-ESP32-R11",
-    // Power: Monitors raw HVAC Bus Input Line (Works on 5V Daikin & 12V Mitsubishi)
-    .adc_pin           = 36,
-    .divider_ratio     = 15.70588f,          // (100kΩ + 6.8kΩ) / 6.8kΩ divider
-    .power_target      = PowerSenseTarget::HVAC_BUS_VIN,
-    .power_target_name = "HVAC Bus Line",
-    .nominal_cal_mv    = 12000,              // Nominal 12V HVAC line reference
-    .min_operating_v   = 4.2f,               // Buck dropout floor (below this, 3.3V drops out)
-    .max_operating_v   = 24.0f,              // Resistor divider electrical ceiling
-    // Status Indicator & Controls
-    .status_led_pin    = 2,
-    .led_inverted      = false,
-    .shifter_en_pin    = -1,                 // Hardwired always-on
-    .ext_sensor_pin    = -1,                 // (Reserved for future sensor header)
-    // Off on purpose: this profile was written before the Rev 1.1 boards were designed, so its pins are wrong (the
-    // schematic is in docs/reference/hardware_rev1_1.md). A field, not a revision test in the code: support is switched
-    // on here, together with the corrected pins.
-    .hvac_bus_supported = false
-  }
+  { // ---- OpenHVAC Rev 1.1, UART ----
+    .model = "OH", .rev = {1, 1}, .rs485 = false,
+    .rev_name = "Rev 1.1", .hw_sku = "OH-ESP32-R11",
+    .bus_supported = false,  // until tested on a real board
+    .led_pin = 13,
+    .bus = {.rx = 16, .tx = 17, .rx_inverted = true, .tx_inverted = true},
+    .rs485_dir_pin = NO_PIN, .rx_pullup_pin = 2, .rx_sense_pin = 33,
+    .vin_sense = {.pin = 32, .ratio = 15.706f, .cal_mv = 12000, .min_v = 4.2f, .max_v = 24.0f},
+    .rail_sense = {.pin = 34, .ratio = 2.0f, .cal_mv = 3300, .min_v = 3.0f, .max_v = 3.6f},
+  },
+  { // ---- OpenHVAC Rev 1.1, RS485 ----
+    .model = "OH", .rev = {1, 1}, .rs485 = true,
+    .rev_name = "Rev 1.1", .hw_sku = "OH-ESP32-R11",
+    .bus_supported = false,  // until tested on a real board
+    .led_pin = 13,
+    .bus = {.rx = 16, .tx = 17, .rx_inverted = false, .tx_inverted = false},
+    .rs485_dir_pin = 15, .rx_pullup_pin = NO_PIN, .rx_sense_pin = NO_PIN,
+    .vin_sense = {.pin = 32, .ratio = 15.706f, .cal_mv = 12000, .min_v = 4.2f, .max_v = 24.0f},
+    .rail_sense = {.pin = 34, .ratio = 2.0f, .cal_mv = 3300, .min_v = 3.0f, .max_v = 3.6f},
+  },
 };
 
 inline constexpr size_t HARDWARE_VARIANT_COUNT = sizeof(HARDWARE_VARIANTS) / sizeof(HARDWARE_VARIANTS[0]);

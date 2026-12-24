@@ -51,7 +51,7 @@ CalibrationResult FactoryCalibration::execute_self_calibration(const BoardProfil
   CalibrationResult res{};
   res.executed = true;
 
-  if (hw == nullptr || hw->adc_pin == 0xFF) {
+  if (hw == nullptr || hw->monitored_sense().pin == NO_PIN) {
     res.success = false;
     res.status_msg = "Invalid hardware profile or missing ADC pin";
     fputs("[CAL:FAIL] Invalid hardware profile or missing ADC pin.\n", stdout);
@@ -65,7 +65,7 @@ CalibrationResult FactoryCalibration::execute_self_calibration(const BoardProfil
   // Oversample ADC across several AC cycles to filter out power supply switching ripple
   uint32_t sum_mv = 0;
   for (uint16_t i = 0; i < cal_constants::CALIBRATION_SAMPLES; i++) {
-    sum_mv += openhvac_adc_sample_mv(hw->adc_pin);
+    sum_mv += openhvac_adc_sample_mv(hw->monitored_sense().pin);
     openhvac_delay_ms(2);
   }
   uint32_t avg_pin_mv = sum_mv / cal_constants::CALIBRATION_SAMPLES;
@@ -111,15 +111,13 @@ CalibrationResult FactoryCalibration::execute_self_calibration(const BoardProfil
 
   // Visual Pass Indication: 3 rapid LED flashes then solid ON
   if (status_led_pin >= 0) {
-    bool led_on = (hw != nullptr) ? !hw->led_inverted : true;
-    bool led_off = !led_on;
     for (int i = 0; i < 3; i++) {
-      openhvac_gpio_write(status_led_pin, led_on);
+      openhvac_gpio_write(status_led_pin, true);
       openhvac_delay_ms(80);
-      openhvac_gpio_write(status_led_pin, led_off);
+      openhvac_gpio_write(status_led_pin, false);
       openhvac_delay_ms(80);
     }
-    openhvac_gpio_write(status_led_pin, led_on);
+    openhvac_gpio_write(status_led_pin, true);
   }
 
   return res;

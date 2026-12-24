@@ -184,7 +184,8 @@ bool UartSandbox::is_uart_driver_delete_permitted(int uart_num) {
 }
 
 bool UartSandbox::is_gpio_reset_permitted(int gpio_num) {
-  // Protect core system silicon: Console (1, 3), Status LED / Strapping (2), and Buck ADC (33).
+  // Protect core system silicon: Console (1, 3), GPIO2 (strapping; LED on Rev 1.0, RX pull-up on UART Rev 1.1) and
+  // GPIO33 (rail ADC on Rev 1.0, RX level sense on UART Rev 1.1). The same pins on every board.
   // Also protect designated HVAC bus pins (GPIO 16, 17) from runtime reset.
   // Calling gpio_reset_pin on active serial lines turns off drivers and pullups,
   // creating floating line drops (~2.5ms LOW) that decode as phantom 0xE0/0xC0 frames.

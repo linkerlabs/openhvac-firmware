@@ -149,7 +149,7 @@ TEST_CASE(hardware_identity_formats_the_whole_block_as_192_lowercase_hex_chars) 
 TEST_CASE(hw_sku_name_is_the_profile_part_number_or_unknown) {
   IdentitySnapshot s;
   CHECK_EQ(std::string(hw_sku_name(s)), "unknown");
-  s.profile = find_board_profile(1, 0);
+  s.profile = find_board_profile("OH", 1, 0, false);
   CHECK_EQ(std::string(hw_sku_name(s)), "OH-ESP32-R10");
 }
 

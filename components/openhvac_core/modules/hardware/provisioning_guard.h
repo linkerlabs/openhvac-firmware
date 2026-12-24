@@ -18,10 +18,10 @@ class ProvisioningGuard {
 
   /**
    * If the board has no valid identity (neither eFuse BLK3 nor factory_data), emits
-   * recovery instructions over UART0 and halts in an infinite safe-blink loop to
-   * protect physical hardware. Returns immediately when the board is provisioned.
+   * recovery instructions over UART0 and halts in an infinite loop to protect
+   * physical hardware. No LED pin is driven. Returns immediately when the board is provisioned.
    */
-  static void halt_if_unprovisioned(bool is_provisioned, int status_led_pin);
+  static void halt_if_unprovisioned(bool is_provisioned);
 };
 
 }  // namespace openhvac_core

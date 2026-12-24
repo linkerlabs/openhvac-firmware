@@ -42,8 +42,8 @@ class TestBoardProfiles(unittest.TestCase):
         # Hardware Pinout Substitutions
         self.assertEqual(raw_subs["hvac_rx_pin"], "GPIO16")
         self.assertEqual(raw_subs["hvac_tx_pin"], "GPIO17")
-        self.assertEqual(raw_subs["status_led_pin"], "GPIO2")
-        # The rail-monitor ADC pin is defined per revision by board_variants.h, not by the board YAML
+        # The LED and rail-monitor pins are defined per board by board_variants.h, not by the board YAML
+        self.assertNotIn("status_led_pin", raw_subs)
         self.assertNotIn("buck_adc_pin", raw_subs)
         self.assertEqual(raw_subs["diag_tx_pin"], "GPIO1")
         self.assertEqual(raw_subs["diag_rx_pin"], "GPIO3")

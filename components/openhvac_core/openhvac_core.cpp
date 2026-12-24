@@ -226,34 +226,33 @@ void OpenHVACCore::bootstrap_hardware() {
   // 2. Silicon Lifecycle (RTC reset reason, reboot counters) then Failsafe Boot Window (BOOT-pin hold)
   this->lifecycle_.setup(this->reporter_.image_is_new());
   restart_diag::set_stage(restart_diag::Stage::RTC_READY);
-  this->lifecycle_.set_radio_mode(
-      ProvisioningGuard::evaluate_boot_window(OPENHVAC_PIN_STATUS_LED, RadioMode::NORMAL_WIFI));
-
-  // 3. Hardware Identity: eFuse / factory_data resolved once into a single board descriptor. The UART pin gate has
-  // usually done it already (ESPHome sets up the UART before this component).
+  // 3. Hardware Identity: eFuse / factory_data resolved once into a single board descriptor. The status LED pin and the
+  // UART pin gate have usually done it already. It comes before the BOOT window, which needs the board's LED pin.
   this->identity_.ensure_resolved();
+  const int led_pin = this->identity_.get_led_pin();  // NO_PIN for a board that is not listed: nothing is driven
+  this->lifecycle_.set_radio_mode(ProvisioningGuard::evaluate_boot_window(led_pin, RadioMode::NORMAL_WIFI));
   this->ota_manager_.set_board_model(this->identity_.descriptor().model);  // before the first slot inspection
 #ifdef USE_CAPTIVE_PORTAL
   if (captive_portal::global_captive_portal != nullptr) {
     captive_portal::global_captive_portal->set_hardware_revision(this->identity_.get_board_rev());
   }
 #endif
-  // Pins only for a board that may use the bus: no borrowed pin map, so no voltage measurement either.
+  // Bus and sense pins only for a board that may use the bus: no borrowed pin map, so no voltage measurement either.
   const BoardProfile *hw = this->identity_.get_pin_profile();
 
   // 4. Stall gate for unprovisioned silicon (halts immediately to protect physical hardware)
-  ProvisioningGuard::halt_if_unprovisioned(this->identity_.is_provisioned(), OPENHVAC_PIN_STATUS_LED);
+  ProvisioningGuard::halt_if_unprovisioned(this->identity_.is_provisioned());
 
   // 5. Execute autonomous self-calibration if triggered
   if (this->lifecycle_.is_no_radio_mode()) {
-    FactoryCalibration::execute_self_calibration(hw, OPENHVAC_PIN_STATUS_LED);
+    FactoryCalibration::execute_self_calibration(hw, led_pin);
   }
 
   // 6. Power Rail Monitor & Level-Shifter Hardware
   this->power_monitor_.setup(hw);
 
   // 7. Status LED Physical Indicator Initializer
-  this->status_led_.setup(OPENHVAC_PIN_STATUS_LED);
+  this->status_led_.setup(led_pin);
   this->status_led_.set_ota_trial(this->lifecycle_.is_ota_trial());
   this->status_led_.set_hardware_fault(!this->is_hardware_safe());
 #endif

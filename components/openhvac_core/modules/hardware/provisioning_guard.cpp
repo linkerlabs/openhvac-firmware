@@ -52,7 +52,7 @@ RadioMode ProvisioningGuard::evaluate_boot_window(int status_led_pin, RadioMode 
   return current_mode;
 }
 
-void ProvisioningGuard::halt_if_unprovisioned(bool is_provisioned, int status_led_pin) {
+void ProvisioningGuard::halt_if_unprovisioned(bool is_provisioned) {
 #ifdef USE_ESP32
   if (is_provisioned) {
     return;
@@ -73,15 +73,11 @@ void ProvisioningGuard::halt_if_unprovisioned(bool is_provisioned, int status_le
 "======================================================================\n\n", stdout);
   fflush(stdout);
 
-  uint8_t halt_led = (status_led_pin >= 0) ? static_cast<uint8_t>(status_led_pin) : 2;
-  openhvac_gpio_set_output(halt_led);
-
+  // No LED: without an identity the board, and with it the LED pin, is unknown. On UART Rev 1.1 the Rev 1.0 LED pin
+  // switches the receive pull-up.
   while (true) {
     for (int i = 0; i < 25; i++) {
-      openhvac_gpio_write(halt_led, true);
-      openhvac_delay_ms(100);
-      openhvac_gpio_write(halt_led, false);
-      openhvac_delay_ms(100);
+      openhvac_delay_ms(200);
       App.feed_wdt();
     }
     fputs("[HALT] System waiting for Factory Data provisioning at partition 0x3ff000...\n", stdout);

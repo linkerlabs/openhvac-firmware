@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import datetime
 import json
-import re
 import struct
 import zlib
 from pathlib import Path
 
 from .config import DIY_DIR
+from .factory_contract import (
+    parse_boards,
+    pcb_revisions,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_PATH = REPO_ROOT / "contract" / "factory_data.json"
@@ -43,9 +46,7 @@ def load_variants() -> dict[str, dict]:
 
 def known_revisions() -> list[str]:
     """PCB revisions the firmware has a board profile for."""
-    text = BOARD_VARIANTS_PATH.read_text(encoding="utf-8")
-    found = re.findall(r"\.rev_major\s*=\s*(\d+),\s*\.rev_minor\s*=\s*(\d+),", text)
-    return [f"{major}.{minor}" for major, minor in found]
+    return pcb_revisions(parse_boards(BOARD_VARIANTS_PATH.read_text(encoding="utf-8")))
 
 
 def pack_block(pcb_rev: str, flags: list[str] | tuple[str, ...] = (), date: datetime.date | None = None) -> bytes:

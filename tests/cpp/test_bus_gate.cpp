@@ -88,9 +88,9 @@ TEST_CASE(bus_allowed_only_for_the_known_and_supported_board) {
   CHECK(verdict(with_efuse(label(1, 0), 1, 0)) == BusVerdict::ALLOWED);
   for (int bit = 8; bit < 32; bit++) CHECK(verdict(label(1, 0, 1u << bit)) == BusVerdict::ALLOWED);
 
-  CHECK(hvac_pin_profile(resolve_board_descriptor(label(1, 0))) == find_board_profile(1, 0));
-  CHECK(find_board_profile(1, 0)->hvac_bus_supported);
-  CHECK_FALSE(find_board_profile(1, 1)->hvac_bus_supported);
+  CHECK(hvac_pin_profile(resolve_board_descriptor(label(1, 0))) == find_board_profile("OH", 1, 0, false));
+  CHECK(find_board_profile("OH", 1, 0, false)->bus_supported);
+  CHECK_FALSE(find_board_profile("OH", 1, 1, false)->bus_supported);
 }
 
 TEST_CASE(bus_refused_with_a_reason_for_every_other_board) {
@@ -128,7 +128,7 @@ TEST_CASE(bus_reasons_have_an_order_and_distinct_texts) {
   CHECK(evaluate_hvac_bus(d) == BusVerdict::UNKNOWN_REVISION);
   d.unknown_revision = false;
   CHECK(evaluate_hvac_bus(d) == BusVerdict::REVISION_NOT_SUPPORTED);
-  d.profile = find_board_profile(1, 0);
+  d.profile = find_board_profile("OH", 1, 0, false);
   CHECK(evaluate_hvac_bus(d) == BusVerdict::UNKNOWN_HW_FLAG);
   d.unknown_hw_flags = false;
   CHECK(evaluate_hvac_bus(d) == BusVerdict::RS485_NOT_SUPPORTED);

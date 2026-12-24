@@ -281,10 +281,11 @@ R"(========================================================
   if (hw != nullptr && bus_off) {
     out.kv("Hardware Variant", "%s [%s] (pins not used)", hw->rev_name, hw->hw_sku);
   } else if (hw != nullptr) {
-    out.kv("Hardware Variant", "%s [%s] (ADC: GPIO%u | Divider: %.2f)",
-           hw->rev_name, hw->hw_sku, hw->adc_pin, hw->divider_ratio);
+    const BoardVoltageSense &sense = hw->monitored_sense();
+    out.kv("Hardware Variant", "%s [%s] (ADC: GPIO%d | Divider: %.2f)",
+           hw->rev_name, hw->hw_sku, sense.pin, sense.ratio);
     out.kv("Power Topology", "%s (Acceptance: %.1fV - %.1fV | Current: %.2fV)",
-           hw->power_target_name, hw->min_operating_v, hw->max_operating_v, snap.power.voltage_v);
+           hw->power_target_name(), sense.min_v, sense.max_v, snap.power.voltage_v);
   }
 
   // Only the eFuse identity carries a CRC; printing 0x0000 for factory_data reads like a failed check.
@@ -388,9 +389,11 @@ R"(========================================================
   out.sep(SEP_SINGLE);
   out.kv("HVAC UART Bus", "Port %d (TX=GPIO%u | RX=GPIO%u)",
          static_cast<int>(snap.bus.uart_port), OPENHVAC_PIN_HVAC_TX, OPENHVAC_PIN_HVAC_RX);
-  out.kv("Status Indicator", "LED=GPIO%u", OPENHVAC_PIN_STATUS_LED);
   if (hw != nullptr) {
-    out.kv("Rail Monitor ADC", "ADC=GPIO%u", hw->adc_pin);
+    out.kv("Status Indicator", "LED=GPIO%d", hw->led_pin);
+    out.kv("Rail Monitor ADC", "ADC=GPIO%d", hw->monitored_sense().pin);
+  } else {
+    out.kv("Status Indicator", "%s", "none (board not listed)");
   }
   out.kv("Factory Diag Port", "TX=GPIO%u | RX=GPIO%u (115200 baud)",
          OPENHVAC_PIN_DIAG_TX, OPENHVAC_PIN_DIAG_RX);

@@ -115,7 +115,7 @@
 
 | Term | Meaning |
 | :--- | :--- |
-| **Rainbow Table** | The compiled, read-only array of known board revisions (`HARDWARE_VARIANTS`) with their pins, divider and voltage limits |
+| **Rainbow Table** | The compiled, read-only array of known board revisions (`HARDWARE_VARIANTS`), one block per board, with its pins, dividers and voltage limits |
 | **factory_data** | The signed 96-byte identity block at `0x3FF000`; the normal production identity source (eFuse is optional and wins when valid) |
 | **Unprovisioned** | Neither eFuse nor `factory_data` valid; the firmware halts |
 | **Trial / probation** | The first 30 s (extended to 300 s without Wi-Fi) of a newly installed OTA image, before it is committed |

@@ -27,7 +27,7 @@ TEST_CASE(descriptor_efuse_only) {
   CHECK_FALSE(d.revision_conflict);
   CHECK_FALSE(d.unknown_revision);
   CHECK(d.profile != nullptr);
-  CHECK_EQ(d.profile->adc_pin, 33u);
+  CHECK_EQ(d.profile->monitored_sense().pin, 33);
 }
 
 TEST_CASE(descriptor_factory_data_only_is_normal_production) {
@@ -77,7 +77,7 @@ TEST_CASE(descriptor_both_valid_but_revisions_differ_efuse_wins) {
   CHECK(d.source == IdentitySource::EFUSE_OTP);
   CHECK_EQ(d.rev_minor, 1u);
   CHECK(d.revision_conflict);
-  CHECK_EQ(d.profile->adc_pin, 36u);
+  CHECK_EQ(d.profile->monitored_sense().pin, 32);
 }
 
 TEST_CASE(descriptor_efuse_flags_win_and_a_difference_is_reported) {
@@ -328,16 +328,16 @@ TEST_CASE(descriptor_unknown_revision_borrows_no_profile) {
   CHECK_EQ(d.rev_minor, 5u);
 }
 
-TEST_CASE(descriptor_rev_1_1_selects_gpio36_and_divider) {
+TEST_CASE(descriptor_rev_1_1_selects_the_input_sense_on_gpio32) {
   IdentityInputs in;
   in.factory_valid = true;
   in.factory = test_make_factory_block(1, 1, false);
   BoardDescriptor d = resolve_board_descriptor(in);
 
   CHECK_FALSE(d.unknown_revision);
-  CHECK_EQ(d.profile->adc_pin, 36u);
-  CHECK(d.profile->divider_ratio > 15.7f && d.profile->divider_ratio < 15.71f);
-  CHECK(d.profile->power_target == PowerSenseTarget::HVAC_BUS_VIN);
+  CHECK_EQ(d.profile->monitored_sense().pin, 32);
+  CHECK(d.profile->monitored_sense().ratio > 15.7f && d.profile->monitored_sense().ratio < 15.71f);
+  CHECK(d.profile->power_target() == PowerSenseTarget::HVAC_BUS_VIN);
 }
 
 TEST_CASE(descriptor_signature_present_vs_zero) {

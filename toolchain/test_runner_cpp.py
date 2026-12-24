@@ -33,6 +33,7 @@ def get_test_sources() -> list[str]:
         "tests/cpp/test_flight_log_buffer.cpp",
         "tests/cpp/test_factory_structs.cpp",
         "tests/cpp/test_board_descriptor.cpp",
+        "tests/cpp/test_board_table.cpp",
         "tests/cpp/test_bus_gate.cpp",
         "tests/cpp/test_diagnostic_tag_filter.cpp",
         "tests/cpp/test_system_lifecycle.cpp",

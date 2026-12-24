@@ -33,7 +33,6 @@ supply rail through the ADC, separates three questions, and answers each with a 
 - **Strictly owns**
   - ADC conversion to rail volts using the active `BoardProfile` (pin, divider, limits).
   - The rail state machine (`PowerRailState`) and the windowed voltage statistics.
-  - Driving the optional level-shifter enable pin high at setup (`shifter_en_pin >= 0`; `-1` on both current revisions).
 - **Strictly delegated / out of bounds**
   - Which pin, divider and limits apply: `BoardProfile` (resolved by `HardwareIdentity`; none on a board that may not
     use the HVAC bus, then nothing is sampled and no fault is raised).
@@ -149,7 +148,7 @@ sequenceDiagram
 
 ### 3.2 Key Mechanics
 
-- **Scaling.** `rail_mV = raw_pin_mV * divider_ratio` (2.0 on Rev 1.0). `openhvac_adc_sample_mv` applies the ESP32
+- **Scaling.** `rail_mV = raw_pin_mV * ratio` of the board's `monitored_sense()` (2.0 on Rev 1.0). `openhvac_adc_sample_mv` applies the ESP32
   ADC calibration scheme where the IDF supports it.
 - **Cold baseline.** `setup()` takes the first sample before Wi-Fi starts and stores it as the baseline. If the baseline
   is still zero, the valley detector adopts the first sample of at least 1000 mV.
@@ -181,7 +180,7 @@ sequenceDiagram
 ## 5. Public API Specification & Usage
 
 ```cpp
-void  PowerMonitor::setup(const BoardProfile *hw);   // boot: samples cold baseline, enables shifter pin
+void  PowerMonitor::setup(const BoardProfile *hw);   // boot: samples cold baseline
 void  PowerMonitor::loop(uint32_t now);               // every tick; samples at most once per SAMPLE_INTERVAL_MS (250)
 float PowerMonitor::sample_voltage();                // also callable from YAML
 void  PowerMonitor::sample_post_rf();                // once, after Wi-Fi association
@@ -216,7 +215,8 @@ level) and the verdict thresholds in `openhvac_config.h` (`thresholds::RF_SAG_WA
   [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md) §6.
 - **Sag latch has no decay or reset service.** One early Wi-Fi dip keeps `rf_sag_warning` set until reboot. A
   timed or explicit reset would make it a live indicator.
-- **The Rev 1.1 board is not built.** The table entry (VIN sense on `GPIO36`, 4.2 V to 24 V window) is not used on a
-  device: without a supported board there is no pin map and no reading. It does not match the design yet ([hardware](../reference/hardware.md#other-revisions-designed-not-built)).
+- **The Rev 1.1 boards are not built.** Their table entries (input sense on `GPIO32`, 4.2 V to 24 V window) are not used on a
+  device: without a supported board there is no pin map and no reading ([hardware](../reference/hardware.md#other-revisions-designed-not-built)).
+  The monitor reads one voltage, so their rail sense (`GPIO34`) is not read.
 - **Float math on the loop path.** Acceptable at current cadence; if the loop tick is ever sped up, move the filter to
   fixed-point.

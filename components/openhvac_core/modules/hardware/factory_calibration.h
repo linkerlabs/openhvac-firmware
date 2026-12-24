@@ -38,9 +38,8 @@ inline bool is_divider_within_tolerance(uint32_t measured_milli, float nominal_d
 // Resolves nominal target voltage from BoardProfile
 inline uint16_t resolve_target_voltage_mv(const BoardProfile *hw) {
   if (hw == nullptr) return 3300;
-  return (hw->nominal_cal_mv > 0)
-      ? hw->nominal_cal_mv
-      : ((hw->power_target == PowerSenseTarget::BUCK_RAIL_3V3) ? 3300 : 12000);
+  const uint16_t cal_mv = hw->monitored_sense().cal_mv;
+  return (cal_mv > 0) ? cal_mv : ((hw->power_target() == PowerSenseTarget::BUCK_RAIL_3V3) ? 3300 : 12000);
 }
 
 struct CalibrationResult {
