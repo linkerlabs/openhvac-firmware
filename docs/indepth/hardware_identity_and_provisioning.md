@@ -149,24 +149,12 @@ which writes and signs the block for every unit.
 
 ### 3.1 Data Layouts
 
-**eFuse identity (`SiliconIdentity`, 12 bytes, `EFUSE_BLK3`)**: `magic 0x48564143`, `pcb_major`, `pcb_minor`,
-`hw_flags` (bits 0-7), `mfg_year`, `mfg_week`, `schema_ver (2)`, `crc16` (CRC-16-CCITT over bytes 0-9).
+The byte maps, versions, checks and worked examples of the three layouts are in
+[identity layouts](../reference/identity_layout.md), generated from the headers:
 
-**Factory block (`OpenHVACFactoryV1Block`, 96 bytes at `factory_data`, flash `0x3FF000`, layout unchanged)**
-
-| Bytes | Field |
-| :--- | :--- |
-| 0-7 | header: `magic 0x43415648`, `struct_version 1`, `payload_len 32` (accepted 32-4032) |
-| 8-31 | body: `pcb_major, pcb_minor, hw_variant, mfg_year, mfg_week, key_id, sku[2], hw_flags (u32), reserved[12]` |
-| 32-95 | `signature[64]` |
-
-**Setup hotspot password block (`OpenHVACApPasswordBlock`, 36 bytes at offset 96, optional, outside the signature)**
-
-| Bytes | Field |
-| :--- | :--- |
-| 96-103 | `magic 0x5041484F` ("OHAP"), `struct_version 1`, `password_len` (8-24; the factory writes 12) |
-| 104-127 | `password[24]`: printable ASCII, NUL padded |
-| 128-131 | `crc32` of bytes 96-127 (as Python `zlib.crc32`) |
+- the eFuse identity (`SiliconIdentity`, `EFUSE_BLK3`);
+- the factory block (`OpenHVACFactoryV1Block`, at the start of `factory_data`);
+- the setup hotspot password block (`OpenHVACApPasswordBlock`, behind it in the same partition, optional, outside the signature).
 
 The factory derives the password and writes the block; the firmware only reads it, during `openhvac_core` setup and before Wi-Fi,
 and sets it on the setup hotspot (WPA2). Without a block, or with one that fails any check, the hotspot stays open, so a unit can
@@ -174,8 +162,8 @@ always be recovered. The password is never part of `id_block`, telemetry, events
 it under the `wifi` log tag when the hotspot starts (console, and API log subscribers); no brand's diagnostic tag list may select
 `wifi` (`tests/test_build_guards.py`).
 
-**Machine-readable layout (`contract/factory_data.json`).** `toolchain/factory_contract.py` generates it from
-the sources:
+**Machine-readable layout (`contract/factory_data.json`).** `toolchain/factory_contract.py` generates it, and the
+[identity layouts](../reference/identity_layout.md) page, from the sources:
 
 | Key | Source | Content |
 | :--- | :--- | :--- |
@@ -188,8 +176,9 @@ the sources:
 
 The host C++ tests check that the firmware accepts the example identities, prints the example lines and
 composes the example names. After changing a source run
-`python toolchain/factory_contract.py --write` and commit both files; `tests/test_factory_contract.py` (`python build.py --test`, CI) fails while they differ. Image builds neither read nor
-write it. Factory tooling tests read it too and are run by hand. Partition offset and size are
+`python toolchain/factory_contract.py --write` and commit the sources with both generated files;
+`tests/test_factory_contract.py` (`python build.py --test`, CI) fails while they differ. Image builds neither read nor
+write them. Factory tooling tests read it too and are run by hand. Partition offset and size are
 not repeated in it: they come from `yaml/board/partitions.csv`.
 
 > **The device does not verify the signature, and never will.** The factory signs, Home Assistant verifies. It signs

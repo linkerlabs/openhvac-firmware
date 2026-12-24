@@ -24,7 +24,7 @@
 | :--- | :--- | :--- |
 | `docs/` (this level) | The book: chapters `01` to `10` and this map | the current truth, one story |
 | [`guides/`](guides/) | How to do things: [development](guides/development.md), [toolchain](guides/toolchain.md), [adding a brand](guides/adding-brands.md), [flashing](guides/flashing.md), [DIY unit](guides/diy-guide.md), [troubleshooting](guides/troubleshooting.md) | task-oriented, steps you follow |
-| [`reference/`](reference/) | Facts to look up: [firmware overview and ports](reference/firmware.md), [hardware](reference/hardware.md), [console output](reference/console_reference.md), [resource budget](reference/resource_budget.md), [versioning](reference/versioning-philosophy.md), upstream issue drafts | dated numbers, re-measure rather than edit |
+| [`reference/`](reference/) | Facts to look up: [firmware overview and ports](reference/firmware.md), [hardware](reference/hardware.md), [identity layouts](reference/identity_layout.md), [console output](reference/console_reference.md), [resource budget](reference/resource_budget.md), [versioning](reference/versioning-philosophy.md), upstream issue drafts | dated numbers, re-measure rather than edit |
 | [`indepth/`](indepth/) | One specification per domain | the reference the chapters link to; describes the code as it is |
 | `mockups/`, `small_logo.svg` | Portal preview and logo that `update_svg` uses | do not move without changing the tool |
 
@@ -74,6 +74,7 @@
 | Document | What it answers |
 | :--- | :--- |
 | [`reference/firmware.md`](reference/firmware.md), [`reference/hardware.md`](reference/hardware.md) | One-page system overview; pinout, level shifting, revisions |
+| [`reference/identity_layout.md`](reference/identity_layout.md) | Byte maps of `factory_data`, the hotspot password block and the eFuse identity (generated) |
 | [`reference/hardware_rev1_1.md`](reference/hardware_rev1_1.md) | The UART and RS485 Rev 1.1 boards from their schematics (not built): pins, circuits, design problems, what the firmware lacks |
 | [`guides/development.md`](guides/development.md), [`guides/toolchain.md`](guides/toolchain.md) | Repository layout, `build.py`, contributor rules |
 | [`guides/adding-brands.md`](guides/adding-brands.md), [compatibility matrix](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md) | A new brand; which units and wiring are supported |

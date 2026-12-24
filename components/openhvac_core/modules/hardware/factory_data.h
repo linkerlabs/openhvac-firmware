@@ -31,7 +31,7 @@ namespace openhvac_core {
 enum OpenHVACHardwareFlags : uint32_t {
   HW_FLAG_NONE              = 0,
   HW_FLAG_INVERTING_SHIFTER = (1u << 0), // Physical transceiver inverts RX/TX logic
-  HW_FLAG_RS485_TRANSCEIVER = (1u << 1), // Onboard MAX3485 populated
+  HW_FLAG_RS485_TRANSCEIVER = (1u << 1), // Onboard RS485 transceiver fitted; stored and reported, not acted on yet
   // Bit 2 is reserved (formerly VIN sense on GPIO36; the revision now defines the ADC pin)
   HW_FLAG_EXTERNAL_ANTENNA  = (1u << 3), // IPEX/U.FL external connector populated
   HW_FLAG_OPTO_ISOLATED     = (1u << 4), // Optocoupler isolated HVAC bus
@@ -39,30 +39,30 @@ enum OpenHVACHardwareFlags : uint32_t {
 
 // --- Header (8 Bytes) ---
 struct __attribute__((packed)) OpenHVACFactoryHeader {
-  uint32_t magic;              // 0x43415648 ("HVAC")
-  uint16_t struct_version;     // 1, 2, ...
-  uint16_t payload_len;        // Total bytes from byte 0 to start of signature (32 for v1)
+  uint32_t magic;              // Marks a factory block (FACTORY_MAGIC)
+  uint16_t struct_version;     // Layout version of this block
+  uint16_t payload_len;        // Count of the bytes before the signature (header and body)
 };
 
 // --- Version 1 Body (24 Bytes) ---
 struct __attribute__((packed)) OpenHVACFactoryV1Body {
-  uint8_t  pcb_major;          // 1
-  uint8_t  pcb_minor;          // 0 or 1
-  uint8_t  hw_variant;         // 0 = Standard Dongle
-  uint8_t  mfg_year;           // 26 (2026)
-  uint8_t  mfg_week;           // 45
-  uint8_t  key_id;             // 0 = LinkerLabs Production Root Key v1
-  char     sku[2];             // "OH"
-  uint32_t hw_flags;           // Bitmask of populated hardware circuits (4 bytes)
-  uint8_t  reserved[12];       // Reserved for future expansion (12 bytes)
-  // Written as zero. Boards signed by earlier jig builds hold 4C 04 00 00 02 00 in bytes 0..5: do not assume zeros.
+  uint8_t  pcb_major;          // PCB revision, major number (1 for Rev 1.x)
+  uint8_t  pcb_minor;          // PCB revision, minor number (0 for Rev 1.0, 1 for Rev 1.1)
+  uint8_t  hw_variant;         // Product variant: 0 = standard dongle
+  uint8_t  mfg_year;           // Build year, two digits (26 = 2026)
+  uint8_t  mfg_week;           // Build week (ISO week, 1 to 53)
+  uint8_t  key_id;             // Public key for the signature: 0 = LinkerLabs Production Root Key v1
+  char     sku[2];             // Product code: "OH"
+  uint32_t hw_flags;           // Bit mask of the fitted optional circuits (hardware flags)
+  uint8_t  reserved[12];       // Reserved, written as zero.
+  // Boards signed by earlier jig builds hold 4C 04 00 00 02 00 in its first 6 bytes: do not assume zeros.
 };
 
 // --- Complete Version 1 Block (96 Bytes total on flash) ---
 struct __attribute__((packed)) OpenHVACFactoryV1Block {
   OpenHVACFactoryHeader hdr;   // 8 bytes (magic, ver=1, payload_len=32)
   OpenHVACFactoryV1Body body;  // 24 bytes
-  uint8_t signature[64];       // Ed25519 signature over bytes [0 .. 31]
+  uint8_t signature[64];       // Ed25519 over a prefix, the header, the body and the chip MAC; all zero when unsigned
 };
 
 static_assert(sizeof(OpenHVACFactoryHeader) == 8, "Header must be 8 bytes");
@@ -72,11 +72,11 @@ static_assert(offsetof(OpenHVACFactoryV1Block, signature) == 32, "Signature must
 
 // --- Setup hotspot password block (36 Bytes at FACTORY_AP_OFFSET) ---
 struct __attribute__((packed)) OpenHVACApPasswordBlock {
-  uint32_t magic;                            // 0x5041484F ("OHAP")
-  uint16_t struct_version;                   // 1
-  uint16_t password_len;                     // 8..24
-  char     password[FACTORY_AP_PSK_FIELD];   // printable ASCII, NUL padded (no terminator when 24 long)
-  uint32_t crc32;                            // over the 32 bytes before it, as Python zlib.crc32
+  uint32_t magic;                            // Marks a password block (FACTORY_AP_MAGIC)
+  uint16_t struct_version;                   // Layout version of this block
+  uint16_t password_len;                     // Password length, 8 to 24; the factory writes 12
+  char     password[FACTORY_AP_PSK_FIELD];   // Printable ASCII, NUL padded (no terminator when it fills the field)
+  uint32_t crc32;                            // CRC-32 of the bytes before it, as Python zlib.crc32
 };
 
 static_assert(sizeof(OpenHVACApPasswordBlock) == 36, "AP password block must be exactly 36 bytes");

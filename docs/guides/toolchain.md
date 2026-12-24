@@ -28,7 +28,7 @@
 | `yaml/experimental/` | `daikin`, `midea`, `panasonic`, `hisense_akrabi` |
 | `yaml/services/` | `common.yaml` and `core.yaml`, shared by every target |
 | `yaml/fault/` | the test-only fault climate target ([`../indepth/fault_library_and_injection.md`](../indepth/fault_library_and_injection.md)) |
-| `contract/` | `ha_contract.json` (events, slices, services) and `factory_data.json` (what the factory jig writes and reads: `factory_data`, eFuse identity, boot line, setup hotspot name, PCB revisions, signature scheme; generated from the sources by `toolchain/factory_contract.py`) |
+| `contract/` | `ha_contract.json` (events, slices, services) and `factory_data.json` (what the factory jig writes and reads: `factory_data`, eFuse identity, boot line, setup hotspot name, PCB revisions, signature scheme; `toolchain/factory_contract.py` generates it, and [`../reference/identity_layout.md`](../reference/identity_layout.md), from the sources) |
 | `data/` | the recipe catalogue and `hardware_variants.json` (`release_notes/` holds local drafts, ignored by git) |
 | `diy/` | output of `build.py`: self-built images and identity sectors |
 | `dist/` | release outputs of the production tooling (never restored from releases) |

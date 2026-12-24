@@ -59,14 +59,14 @@ struct BoardProfile {
 
 // 12-Byte Silicon Identity Structure (Bytes 0..11 in EFUSE_BLK3)
 struct __attribute__((packed)) SiliconIdentity {
-  uint32_t magic{0};       // 0x48564143 ("HVAC") [Bytes 0..3]
-  uint8_t  pcb_major{1};   // 1 (Rev 1.x)         [Byte 4]
-  uint8_t  pcb_minor{0};   // 0 (Rev 1.0)         [Byte 5]
-  uint8_t  hw_flags{0};    // OpenHVACHardwareFlags bits 0..7 [Byte 6]
-  uint8_t  mfg_year{26};   // 26 (2026)           [Byte 7]
-  uint8_t  mfg_week{1};    // 1..52               [Byte 8]
-  uint8_t  schema_ver{2};  // 2 (Schema Version)  [Byte 9]
-  uint16_t crc16{0};       // CRC-16-CCITT        [Bytes 10..11]
+  uint32_t magic{0};       // Marks a burned identity (OPENHVAC_EFUSE_MAGIC)
+  uint8_t  pcb_major{1};   // PCB revision, major number (1 for Rev 1.x)
+  uint8_t  pcb_minor{0};   // PCB revision, minor number (0 for Rev 1.0, 1 for Rev 1.1)
+  uint8_t  hw_flags{0};    // Fitted optional circuits: hardware flags, bits 0 to 7
+  uint8_t  mfg_year{26};   // Build year, two digits (26 = 2026)
+  uint8_t  mfg_week{1};    // Build week (ISO week, 1 to 53)
+  uint8_t  schema_ver{2};  // eFuse layout version; the firmware accepts only the current one
+  uint16_t crc16{0};       // CRC-16-CCITT of the bytes before it
 };
 
 static_assert(sizeof(SiliconIdentity) == 12, "eFuse identity must be exactly 12 bytes");

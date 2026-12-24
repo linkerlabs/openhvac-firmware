@@ -46,18 +46,10 @@ Rules:
 
 RS485 is a flag the firmware stores and does not act on yet (planned board).
 
-## eFuse identity (layout version 2)
+## eFuse identity
 
-12 bytes at BLK3 offset 0, little-endian. One flag list serves both sources: `OpenHVACHardwareFlags`, same bit numbers.
-
-| Bytes | Field |
-| :--- | :--- |
-| 0-3 | magic `0x48564143` |
-| 4, 5 | `pcb_major`, `pcb_minor` |
-| 6 | `hw_flags`, bits 0-7 (the build refuses a flag above bit 7) |
-| 7, 8 | year (two digits), ISO week: the same as in `factory_data` |
-| 9 | schema `2` (no other version is accepted) |
-| 10-11 | CRC-16-CCITT (init `0xFFFF`, poly `0x1021`) over bytes 0-9 |
+A small binary record in eFuse BLK3 with its own CRC. One flag list serves both sources: `OpenHVACHardwareFlags`, same bit
+numbers. The bytes, the layout version and the checks are in [identity layouts](reference/identity_layout.md).
 
 When eFuse and `factory_data` disagree on the revision or the flags, the eFuse wins and the difference is reported (banner
 notice; `rev_conflict` / `hw_flags_conflict` telemetry). A flagged part added or removed on a burned board cannot be corrected.

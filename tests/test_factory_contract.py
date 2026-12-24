@@ -1,5 +1,6 @@
-"""Drift test: contract/factory_data.json vs the sources it is generated from (toolchain/factory_contract.py)."""
+"""Drift test: contract/factory_data.json and docs/reference/identity_layout.md vs the sources they are generated from."""
 import hashlib
+import re
 import struct
 import unittest
 import zlib
@@ -7,8 +8,10 @@ from pathlib import Path
 
 from toolchain.factory_contract import (
     CONTRACT_REL,
+    DOC_REL,
     ContractError,
     build_contract,
+    build_doc,
     read_sources,
     render,
 )
@@ -159,6 +162,63 @@ class FactoryContractTest(unittest.TestCase):
             self.assertNotEqual(broken, variants)
             with self.assertRaises(ContractError):
                 build_contract(SOURCES._replace(board_variants=broken))
+
+    def test_committed_page_matches_the_sources(self):
+        committed = (REPO_ROOT / DOC_REL).read_text(encoding="utf-8")
+        self.assertEqual(committed, build_doc(SOURCES), "run: python toolchain/factory_contract.py --write")
+
+    def test_byte_maps_are_contiguous_and_end_at_the_struct_size(self):
+        contract, page = build_contract(SOURCES), build_doc(SOURCES)
+        for title, fmt in (
+            ("factory_data block", contract["format"]),
+            ("hotspot password block", contract["ap_password"]["format"]),
+            ("eFuse identity", contract["efuse_identity"]["format"]),
+        ):
+            section = page.split(f"## Byte map: {title}\n")[1].split("\n## ")[0]
+            end = 0
+            for first, last in re.findall(r"^\| (\d+)(?:-(\d+))? \|", section, re.MULTILINE):
+                self.assertEqual(int(first), end, title)
+                end = int(last or first) + 1
+            self.assertEqual(end, struct.calcsize(fmt), title)
+
+    def test_a_member_without_a_comment_is_an_error(self):
+        for field, source, old in (
+            ("factory_header", HEADER, "// Build week (ISO week, 1 to 53)"),
+            ("efuse_header", EFUSE, "// CRC-16-CCITT of the bytes before it"),
+        ):
+            broken = source.replace(old, "")
+            self.assertNotEqual(broken, source)
+            with self.assertRaisesRegex(ContractError, "comment"):
+                build_doc(SOURCES._replace(**{field: broken}))
+
+    def test_a_new_version_needs_a_history_line(self):
+        for field, source, old, new in (
+            ("factory_header", HEADER, "#define FACTORY_STRUCT_V1   1u", "#define FACTORY_STRUCT_V1   2u"),
+            ("efuse_header", EFUSE, "schema_ver{2};", "schema_ver{3};"),
+        ):
+            broken = source.replace(old, new)
+            self.assertNotEqual(broken, source)
+            with self.assertRaisesRegex(ContractError, "VERSION_HISTORY"):
+                build_doc(SOURCES._replace(**{field: broken}))
+
+    def test_changed_acceptance_rules_are_an_error(self):
+        for field, source, old, new in (
+            ("factory_header", HEADER, "block.body.mfg_year < 24", "block.body.mfg_year < 24 && block.body.key_id == 0"),
+            ("descriptor", SOURCES.descriptor, "id.schema_ver == 2", "id.schema_ver >= 2"),
+        ):
+            broken = source.replace(old, new)
+            self.assertNotEqual(broken, source)
+            with self.assertRaises(ContractError):
+                build_doc(SOURCES._replace(**{field: broken}))
+
+    def test_the_contract_does_not_depend_on_the_comments_or_the_page(self):
+        committed = (REPO_ROOT / CONTRACT_REL).read_text(encoding="utf-8")
+        build_doc(SOURCES)
+        bare = SOURCES._replace(
+            factory_header=re.sub(r"//[^\n]*", "", HEADER),
+            efuse_header=re.sub(r"//[^\n]*", "", EFUSE),
+        )
+        self.assertEqual(render(build_contract(bare)), committed)
 
 
 if __name__ == "__main__":

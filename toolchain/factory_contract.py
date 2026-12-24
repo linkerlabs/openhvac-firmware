@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generates contract/factory_data.json from the firmware sources (standard library only).
+Generates contract/factory_data.json and docs/reference/identity_layout.md from the firmware sources (standard library only).
 
 The sources are the truth: factory_data.h (the factory_data block), board_profile.h (the eFuse identity),
 board_variants.h (the PCB revisions), boot_banner.cpp (the [OPENHVAC:BOOT] line), and setup_hotspot.cpp, composer.py and
@@ -9,7 +9,10 @@ The factory jig writes the first two, reads the boot line, prints the hotspot na
 The examples are computed here; the C++ tests check that the firmware accepts and prints exactly the same. The firmware never
 verifies the signature: its definition is docs/indepth/device_authenticity_v2.md section 2, and the example is a fixed
 known-answer vector made with a public test key.
-Without arguments the committed file is only compared; --write regenerates it.
+The page shows the same layouts for a reader: byte maps, hardware flags, checks and worked examples. It also reads the field
+comments of the headers, board_descriptor.cpp (acceptance rules) and partitions.csv. A layout version needs a line in
+VERSION_HISTORY.
+Without arguments the two committed files are only compared; --write regenerates both.
 
 Anything this parser does not understand is an error: a silently skipped member would publish a wrong layout.
 """
@@ -30,7 +33,19 @@ BANNER_REL = Path("components/openhvac_core/modules/telemetry/boot_banner.cpp")
 HOTSPOT_REL = Path("components/openhvac_core/modules/setup/setup_hotspot.cpp")
 COMPOSER_REL = Path("toolchain/composer.py")
 COMMON_YAML_REL = Path("yaml/services/common.yaml")
+DESCRIPTOR_REL = Path("components/openhvac_core/modules/hardware/board_descriptor.cpp")
+PARTITIONS_REL = Path("yaml/board/partitions.csv")
 CONTRACT_REL = Path("contract/factory_data.json")
+DOC_REL = Path("docs/reference/identity_layout.md")
+# One line per layout version, ever. A version found in the headers without a line here is an error.
+VERSION_HISTORY = {
+    "factory_data block": {1: "First layout."},
+    "Hotspot password block": {1: "First layout."},
+    "eFuse identity": {
+        1: "Byte 6 held a hardware variant. Never burned on a board, not accepted any more.",
+        2: "Byte 6 holds the hardware flags.",
+    },
+}
 BLOCK_STRUCT = "OpenHVACFactoryV1Block"
 FLAGS_ENUM = "OpenHVACHardwareFlags"
 FLAG_PREFIX = "HW_FLAG_"
@@ -82,6 +97,15 @@ class Sources(NamedTuple):
     hotspot: str
     composer: str
     common_yaml: str
+    descriptor: str
+    partitions: str
+
+
+class Member(NamedTuple):
+    name: str
+    code: str  # struct format code
+    ctype: str  # as declared, with the array length
+    struct_name: str  # the struct that declares it
 
 
 def _strip_comments(text):
@@ -100,7 +124,7 @@ def _define(text, name):
 
 
 def _members(text, struct_name):
-    """[(field_name, struct_code)] of a packed struct, nested structs expanded in place."""
+    """The Members of a packed struct, nested structs expanded in place."""
     body = _one(rf"struct\s+__attribute__\(\(packed\)\)\s+{struct_name}\s*\{{(.*?)\n\}};", text, f"packed struct {struct_name}")
     out = []
     for statement in filter(None, (s.strip() for s in body.split(";"))):
@@ -113,9 +137,9 @@ def _members(text, struct_name):
         if count is not None:
             if ctype not in BYTE_TYPES:
                 raise ContractError(f"{struct_name}.{name}: only byte arrays are supported, got {ctype}")
-            out.append((name, f"{count}s"))
+            out.append(Member(name, f"{count}s", f"{ctype}[{count}]", struct_name))
         elif ctype in SCALARS:
-            out.append((name, SCALARS[ctype]))
+            out.append(Member(name, SCALARS[ctype], ctype, struct_name))
         elif ctype.startswith("OpenHVAC"):
             out.extend(_members(text, ctype))
         else:
@@ -142,11 +166,11 @@ def _hw_flags(text):
 def _layout(text, struct_name):
     """(struct format, member names) of a packed struct, checked against its static_assert size."""
     members = _members(text, struct_name)
-    fmt = "<" + "".join(code for _, code in members)
+    fmt = "<" + "".join(member.code for member in members)
     asserted = int(_one(rf"static_assert\(\s*sizeof\({struct_name}\)\s*==\s*(\d+)", text, f"size assert of {struct_name}"))
     if struct.calcsize(fmt) != asserted:
         raise ContractError(f"{struct_name}: computed size {struct.calcsize(fmt)} differs from static_assert {asserted}")
-    return fmt, [name for name, _ in members]
+    return fmt, [member.name for member in members]
 
 
 def _mask(flags, names):
@@ -264,10 +288,10 @@ def _pcb_revisions(text):
 
 def _signature(text, fmt):
     members = _members(text, BLOCK_STRUCT)
-    name, code = members[-1]
+    name, code = members[-1].name, members[-1].code
     if (name, code) != ("signature", "64s"):
         raise ContractError(f"{BLOCK_STRUCT}: the last member must be the 64 byte signature")
-    signed_len = struct.calcsize("<" + "".join(code for _, code in members[:-1]))
+    signed_len = struct.calcsize("<" + "".join(member.code for member in members[:-1]))
     values = {
         "magic": int(_define(text, "FACTORY_MAGIC"), 0),
         "struct_version": int(_define(text, "FACTORY_STRUCT_V1"), 0),
@@ -283,7 +307,7 @@ def _signature(text, fmt):
         "reserved": b"",
         "signature": b"",
     }
-    names = [name for name, _ in members]
+    names = [member.name for member in members]
     if set(values) != set(names):
         raise ContractError(f"{BLOCK_STRUCT}: members changed, update the signature example: {names}")
     block = struct.pack(fmt, *(values[name] for name in names))[:signed_len]
@@ -337,8 +361,289 @@ def build_contract(sources):
     }
 
 
+def _field_comments(raw, struct_name):
+    """{member: comment} of a packed struct, from the source with comments. A comment-only line continues the one above."""
+    body = _one(rf"struct\s+__attribute__\(\(packed\)\)\s+{struct_name}\s*\{{(.*?)\n\}};", raw, f"packed struct {struct_name}")
+    comments, last = {}, None
+    for line in body.splitlines():
+        code, _, comment = line.partition("//")
+        code, comment = code.strip(), comment.strip()
+        if code:
+            m = re.match(r"\w+\s+(\w+)", code)
+            last = m.group(1) if m else None
+            if last and comment:
+                comments[last] = comment
+        elif comment and last in comments:
+            comments[last] += " " + comment
+        elif not comment:
+            last = None
+    return comments
+
+
+def _byte_map(raw, struct_name):
+    """[(offset, size, Member, comment)] of a packed struct, nested structs flattened."""
+    rows, offset = [], 0
+    for member in _members(_strip_comments(raw), struct_name):
+        comment = _field_comments(raw, member.struct_name).get(member.name)
+        if not comment:
+            raise ContractError(f"{member.struct_name}.{member.name}: needs a // comment, the layout page prints it")
+        size = struct.calcsize("<" + member.code)
+        rows.append((offset, size, member, comment))
+        offset += size
+    return rows
+
+
+def _flag_rows(raw):
+    """[(bit, name, meaning)] of the hardware flags, reserved bits included."""
+    body = _one(rf"enum\s+{FLAGS_ENUM}\s*:\s*uint32_t\s*\{{(.*?)\}};", raw, f"enum {FLAGS_ENUM}")
+    rows = []
+    for name, bit in _hw_flags(_strip_comments(raw)).items():
+        found = re.findall(rf"{FLAG_PREFIX}{name.upper()}\s*=[^\n]*?//\s*([^\n]+)", body)
+        if len(found) != 1:
+            raise ContractError(f"{FLAGS_ENUM}: {FLAG_PREFIX}{name.upper()} needs a // comment, the layout page prints it")
+        rows.append((bit, f"`{name}`", found[0].strip()))
+    for bit, note in re.findall(r"//\s*Bit (\d+) is reserved\s*([^\n]*)", body):
+        note = note.strip().strip("()")
+        rows.append((int(bit), "reserved", note[:1].upper() + note[1:]))
+    return sorted(rows)
+
+
+def _factory_rules(text):
+    """The ranges is_factory_block_valid() accepts. Any other shape of the function is an error: the page would be wrong."""
+    body = _one(r"bool is_factory_block_valid\([^)]*\)\s*\{(.*?)\n\}", text, "is_factory_block_valid()")
+    conditions = [" ".join(c.split()) for c in re.findall(r"if \((.*?)\)\s*\{\s*return false;", body)]
+    patterns = (
+        r"block\.hdr\.magic != FACTORY_MAGIC",
+        r"block\.hdr\.struct_version != FACTORY_STRUCT_V1",
+        r"block\.hdr\.payload_len < (\d+) \|\| block\.hdr\.payload_len > (\d+)",
+        r"block\.body\.mfg_week < (\d+) \|\| block\.body\.mfg_week > (\d+)",
+        r"block\.body\.mfg_year < (\d+)",
+    )
+    matches = [re.fullmatch(p, c) for p, c in zip(patterns, conditions)]
+    if len(conditions) != len(patterns) or not all(matches) or body.count("return") != len(patterns) + 1:
+        raise ContractError("is_factory_block_valid() changed: update the acceptance rules of the layout page")
+    return tuple(int(v) for m in matches for v in m.groups())
+
+
+def _check_efuse_rules(descriptor, schema):
+    body = _one(r"bool is_efuse_identity_valid\([^)]*\)\s*\{(.*?)\n\}", descriptor, "is_efuse_identity_valid()")
+    expected = (
+        f"return id.magic == OPENHVAC_EFUSE_MAGIC && id.schema_ver == {schema} && calculate_identity_crc16(id) == id.crc16;"
+    )
+    if " ".join(body.split()) != expected:
+        raise ContractError(f"is_efuse_identity_valid() does not accept exactly magic, schema {schema} and CRC-16")
+
+
+def _partition(csv_text, name):
+    rows = [[c.strip() for c in line.split(",")] for line in csv_text.splitlines() if not line.lstrip().startswith("#")]
+    found = [row for row in rows if row[0] == name]
+    if len(found) != 1 or len(found[0]) < 5:
+        raise ContractError(f"partitions.csv: expected exactly one '{name}' row with offset and size")
+    return int(found[0][3], 0), int(found[0][4], 0)
+
+
+def _table(header, rows):
+    lines = ["| " + " | ".join(header) + " |", "|" + " :--- |" * len(header)]
+    lines += ["| " + " | ".join(str(cell).replace("|", "\\|") for cell in row) + " |" for row in rows]
+    return "\n".join(lines)
+
+
+def _span(offset, size):
+    return str(offset) if size == 1 else f"{offset}-{offset + size - 1}"
+
+
+def _magic(value):
+    raw = struct.pack("<I", int(value, 0))
+    return f'`{value}`, stored as `{raw.hex(" ").upper()}` ("{raw.decode("ascii")}")'
+
+
+def _map_table(rows, fixed):
+    """fixed: {member: the value the sources give it}, shown before the comment."""
+    out = []
+    for offset, size, member, comment in rows:
+        meaning = f"{fixed[member.name]}. {comment}" if member.name in fixed else comment
+        out.append((_span(offset, size), f"`{member.name}`", f"`{member.ctype}`", meaning))
+    return _table(("Bytes", "Field", "Type", "Value or meaning"), out)
+
+
+def _decode(member, raw, flags):
+    if member.code.endswith("s"):
+        if member.ctype.startswith("char"):
+            return f'"{raw.decode("ascii")}"'
+        return "all zero" if not any(raw) else "not zero"
+    value = int.from_bytes(raw, "little")
+    if member.name in ("magic", "crc16", "crc32"):
+        return f"`0x{value:0{2 * len(raw)}X}`"
+    if member.name == "hw_flags":
+        names = [name for name, bit in flags.items() if value & (1 << bit)]
+        return f"`0x{value:02X}`: {', '.join(f'`{n}`' for n in names) or 'none'}"
+    return str(value)
+
+
+def _example_table(rows, block, flags):
+    out = []
+    for offset, size, member, _ in rows:
+        raw = block[offset : offset + size]
+        if len(raw) == size:
+            out.append((_span(offset, size), f"`{member.name}`", f"`{raw.hex(' ').upper()}`", _decode(member, raw, flags)))
+    return _table(("Bytes", "Field", "Raw", "Decoded"), out)
+
+
+def build_doc(sources):
+    """The readable page: the current layouts, as Markdown."""
+    text = _strip_comments(sources.factory_header)
+    efuse_text = _strip_comments(sources.efuse_header)
+    versions = {
+        "factory_data block": int(_define(text, "FACTORY_STRUCT_V1"), 0),
+        "Hotspot password block": int(_define(text, "FACTORY_AP_STRUCT_V1"), 0),
+        "eFuse identity": int(_one(r"\bschema_ver\s*\{(\d+)\}", efuse_text, "schema_ver default")),
+    }
+    for layout, version in versions.items():
+        if version not in VERSION_HISTORY[layout]:
+            raise ContractError(f"{layout}: version {version} has no line in VERSION_HISTORY")
+    block_version, ap_version, efuse_version = versions.values()
+
+    contract = build_contract(sources)
+    ap, efuse, signature = contract["ap_password"], contract["efuse_identity"], contract["signature"]
+    flags = contract["hw_flags"]
+    payload_min, payload_max, week_min, week_max, year_min = _factory_rules(text)
+    _check_efuse_rules(_strip_comments(sources.descriptor), efuse_version)
+    offset, size = _partition(sources.partitions, contract["partition"])
+
+    block_map = _byte_map(sources.factory_header, BLOCK_STRUCT)
+    ap_map = _byte_map(sources.factory_header, AP_STRUCT)
+    efuse_map = _byte_map(sources.efuse_header, EFUSE_STRUCT)
+    block_len, ap_len, efuse_len = (struct.calcsize(f) for f in (contract["format"], ap["format"], efuse["format"]))
+    signed_len = block_map[-1][0]
+    ap_crc_len = ap_map[-1][0]
+    ap_offset = ap["offset"]
+    crc = efuse["crc16"]
+    partition = f"`{contract['partition']}` partition (`0x{offset:X}`, {size // 1024} KB)"
+    ap_min, ap_max = (int(_define(text, n), 0) for n in ("FACTORY_AP_PSK_MIN", "FACTORY_AP_PSK_FIELD"))
+
+    version_rows = (
+        (
+            "factory_data block",
+            block_version,
+            f"{partition}, bytes {_span(0, block_len)}",
+            f"{block_len} bytes",
+            "No CRC. Ed25519 signature, not checked by the firmware",
+            "Factory (signed), or `build.py --factory-data` for a self-built board (unsigned)",
+        ),
+        (
+            "Hotspot password block",
+            ap_version,
+            f"Same partition, bytes {_span(ap_offset, ap_len)}",
+            f"{ap_len} bytes",
+            "CRC-32",
+            "Factory only; optional",
+        ),
+        (
+            "eFuse identity",
+            efuse_version,
+            f"eFuse {efuse['block']}, bytes {_span(efuse['offset'], efuse_len)}",
+            f"{efuse_len} bytes",
+            "CRC-16",
+            "Factory, once (eFuse bits cannot be erased); optional",
+        ),
+    )
+    history = [(layout, v, note) for layout, notes in VERSION_HISTORY.items() for v, note in sorted(notes.items())]
+
+    block_fixed = {
+        "magic": _magic(contract["magic"]),
+        "struct_version": f"`{block_version}`",
+        "payload_len": f"Written as `{signed_len}`",
+    }
+    ap_fixed = {"magic": _magic(ap["magic"]), "struct_version": f"`{ap_version}`"}
+    efuse_fixed = {"magic": _magic(efuse["magic"]), "schema_ver": f"`{efuse_version}`"}
+
+    example = signature["example"]
+    block_hex = bytes.fromhex(example["block_hex"])
+    rs485 = 1 << flags["rs485_transceiver"]
+    burned = next(e for e in efuse["examples"] if e["hw_flags"] & rs485)
+    parts = {"prefix": f'`"{signature["prefix"]}"`', "mac": "MAC"}
+    message = " then ".join(parts.get(p, f"`{p}`") for p in signature["message"])
+
+    sections = [
+        "# Identity layouts: factory_data and eFuse",
+        "This page is generated by `toolchain/factory_contract.py`. Do not edit it by hand: change the sources and run\n"
+        "`python toolchain/factory_contract.py --write`.",
+        "The firmware only reads these layouts. All numbers of more than one byte are little-endian.",
+        "## Versions",
+        _table(("Layout", "Version", "Where", "Size", "Integrity check", "Written by"), version_rows),
+        "### Version history",
+        _table(("Layout", "Version", "Change"), history),
+        "## Byte map: factory_data block",
+        f"`{BLOCK_STRUCT}`, at the start of the partition.",
+        _map_table(block_map, block_fixed),
+        "## Byte map: hotspot password block",
+        f"`{AP_STRUCT}`. Offsets are from the start of the block; in the partition add {ap_offset}.",
+        _map_table(ap_map, ap_fixed),
+        "## Byte map: eFuse identity",
+        f"`{EFUSE_STRUCT}`, eFuse {efuse['block']} from byte {efuse['offset']}.",
+        _map_table(efuse_map, efuse_fixed),
+        "## Hardware flags",
+        "Only optional fitted parts have a flag. The `factory_data` block and the eFuse identity use the same bit numbers.\n"
+        f"The eFuse holds bits 0-{EFUSE_FLAG_BITS - 1} only.",
+        _table(("Bit", "Name", "Meaning"), _flag_rows(sources.factory_header)),
+        "## What each check covers",
+        "\n".join(
+            (
+                f"- **Hotspot password block, CRC-32** (as `zlib.crc32`): bytes {_span(0, ap_crc_len)} of that block. The firmware\n"
+                f"  uses the password only when magic, version, length ({ap_min} to {ap_max}), CRC and characters (printable ASCII,\n"
+                "  then NUL) are all right. Otherwise the setup hotspot stays open.",
+                f"- **eFuse identity, CRC-16-CCITT** (init `{crc['init']}`, polynomial `{crc['polynomial']}`): bytes "
+                f"{_span(0, crc['covers_bytes'])}.",
+                f"- **Signature, {signature['algorithm']}:** the signed message is {message}\n"
+                f"  ({signature['message_len']} bytes). MAC: {signature['mac']}. `{signature['key_id_field']}` selects the public "
+                "key. The signature does not cover\n  the hotspot password block.",
+                "- **The `factory_data` identity block has no CRC of its own, and the firmware does not verify the signature.** It only\n"
+                "  reports `signed` when any signature byte is not zero. Home Assistant does the verification\n"
+                "  ([device authenticity](../indepth/device_authenticity_v2.md)).",
+            )
+        ),
+        "## Which source wins",
+        "At boot the firmware reads both.",
+        "\n".join(
+            (
+                "1. **A valid eFuse identity wins** for the PCB revision, hardware flags and build date. Valid means: magic,\n"
+                f"   layout version {efuse_version} and CRC-16 all match. No value range is checked.",
+                "2. **Else a valid `factory_data` block is used.** Valid means: magic, `struct_version` "
+                f"{block_version}, `payload_len` {payload_min} to {payload_max},\n"
+                f"   `mfg_week` {week_min} to {week_max} and `mfg_year` {year_min} or higher. Nothing else is checked.",
+                "3. **Without either, the board stops at boot:** Wi-Fi and the HVAC library do not start.",
+            )
+        ),
+        "`hw_variant`, `key_id` and the signature always come from a valid `factory_data` block, also when the eFuse wins. When\n"
+        "both are valid and the revision or the flags differ, the firmware uses the eFuse values and reports the difference.",
+        "## PCB revisions known to the firmware",
+        ", ".join(f"`{r}`" for r in contract["pcb_revisions"])
+        + ". A board with another revision runs on the newest known profile and reports it. A profile does not\n"
+        "mean that the board exists: see [hardware](hardware.md).",
+        "## Worked examples",
+        "Both come from [`contract/factory_data.json`](../../contract/factory_data.json), which has the full examples.",
+        "### factory_data block: the signed part of the signature example",
+        f"Bytes {_span(0, len(block_hex))}. The {block_len - signed_len} byte signature follows them on flash.",
+        _example_table(block_map, block_hex, flags),
+        "### eFuse identity: RS485 transceiver fitted",
+        f"`{bytes.fromhex(burned['hex']).hex(' ').upper()}`",
+        _example_table(efuse_map, bytes.fromhex(burned["hex"]), flags),
+    ]
+    return "\n\n".join(sections) + "\n"
+
+
 def read_sources(root):
-    rels = (HEADER_REL, EFUSE_HEADER_REL, VARIANTS_HEADER_REL, BANNER_REL, HOTSPOT_REL, COMPOSER_REL, COMMON_YAML_REL)
+    rels = (
+        HEADER_REL,
+        EFUSE_HEADER_REL,
+        VARIANTS_HEADER_REL,
+        BANNER_REL,
+        HOTSPOT_REL,
+        COMPOSER_REL,
+        COMMON_YAML_REL,
+        DESCRIPTOR_REL,
+        PARTITIONS_REL,
+    )
     return Sources(*((root / rel).read_text(encoding="utf-8") for rel in rels))
 
 
@@ -347,27 +652,33 @@ def render(contract):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Check or write contract/factory_data.json")
-    parser.add_argument("--write", action="store_true", help="regenerate the file instead of comparing it")
+    parser = argparse.ArgumentParser(description="Check or write contract/factory_data.json and docs/reference/identity_layout.md")
+    parser.add_argument("--write", action="store_true", help="regenerate both files instead of comparing them")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1], help="firmware repository root")
     parser.add_argument("--out", type=Path, help="contract path (default: <root>/contract/factory_data.json)")
+    parser.add_argument("--doc-out", type=Path, help="page path (default: <root>/docs/reference/identity_layout.md)")
     args = parser.parse_args(argv)
-    out = args.out or args.root / CONTRACT_REL
     try:
-        expected = render(build_contract(read_sources(args.root)))
+        sources = read_sources(args.root)
+        files = (
+            (args.out or args.root / CONTRACT_REL, render(build_contract(sources))),
+            (args.doc_out or args.root / DOC_REL, build_doc(sources)),
+        )
     except (ContractError, OSError) as ex:
         print(f"factory contract: {ex}", file=sys.stderr)
         return 2
-    if args.write:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(expected, encoding="utf-8", newline="\n")
-        print(f"factory contract: wrote {out}")
-        return 0
-    if not out.is_file() or out.read_text(encoding="utf-8") != expected:
-        print(f"factory contract: {out} is out of date; run with --write", file=sys.stderr)
-        return 1
-    print(f"factory contract: {out} is up to date")
-    return 0
+    status = 0
+    for out, expected in files:
+        if args.write:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(expected, encoding="utf-8", newline="\n")
+            print(f"factory contract: wrote {out}")
+        elif not out.is_file() or out.read_text(encoding="utf-8") != expected:
+            print(f"factory contract: {out} is out of date; run with --write", file=sys.stderr)
+            status = 1
+        else:
+            print(f"factory contract: {out} is up to date")
+    return status
 
 
 if __name__ == "__main__":
