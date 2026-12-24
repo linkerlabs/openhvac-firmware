@@ -2,6 +2,9 @@
 
 #include <cstdint>
 
+#include "../../openhvac_config.h"
+#include "../utils/timer_math.h"
+
 namespace esphome {
 namespace openhvac_core {
 
@@ -11,8 +14,34 @@ enum class StatusLedMode : uint8_t {
   OTA_TRIAL,       // Post-OTA probation double-pulse (100ms ON, 100ms OFF, 100ms ON, 700ms OFF)
   HARDWARE_FAULT,  // Warning blip (100ms ON, 900ms OFF)
   BUS_FAULT,       // Active bus error (triple blip: 50ms ON, 100ms OFF, 50ms ON, 100ms OFF, 50ms ON, 650ms OFF)
-  SOLID_ON         // Continuous ON (legacy / calibration override)
+  SOLID_ON,        // Continuous ON (legacy / calibration override)
+  WIFI_WAIT        // Waiting for Wi-Fi, also in the setup hotspot (500ms ON / 500ms OFF)
 };
+
+// Tells ESPHome's writes (BoardLedPin) to stay off the LED pin. It is a lease, not a lock: it must be renewed on every
+// tick. A loop that stops ticking (ESPHome's own OTA blocks it) loses the pin after PIN_CLAIM_LEASE_MS, so ESPHome's
+// blink can never be muted for good.
+class LedPinClaim {
+ public:
+  void hold(uint32_t now_ms) {
+    this->held_ = true;
+    this->since_ms_ = now_ms;
+  }
+  void release() { this->held_ = false; }
+  bool is_held(uint32_t now_ms) const {
+    return this->held_ && !has_elapsed(now_ms, this->since_ms_, led_timings::PIN_CLAIM_LEASE_MS);
+  }
+
+ private:
+  bool held_{false};
+  uint32_t since_ms_{0};
+};
+
+// The one claim on the board's LED pin, free until StatusLedManager takes it: safe to read before any setup.
+inline LedPinClaim &device_led_claim() {
+  static LedPinClaim claim;
+  return claim;
+}
 
 /**
  * @brief High-Reliability Status LED Manager (Priority Arbiter Pattern).
@@ -20,10 +49,13 @@ enum class StatusLedMode : uint8_t {
  * Implements non-intrusive physical hardware indication on the board's LED pin (board_variants.h).
  * Decoupled from all domain modules; arbitrates indicator states via
  * deterministic priority levels:
- *   Priority 0 (Gate):    Wi-Fi Disconnected -> Yield to native ESPHome status_led (OFF)
+ *   Override:             Factory tooling / diagnostics
+ *   Priority 0 (Gate):    Wi-Fi not connected -> WIFI_WAIT flash, ESPHome's writes muted (LedPinClaim);
+ *                         in no-radio mode or with an ESPHome error, yield to native ESPHome status_led (OFF)
  *   Priority 1 (Highest): Hardware Fault -> Warning Blip
- *   Priority 2:           OTA Probation Trial -> Double Pulse
- *   Priority 3 (Default): Operational Health -> Telecom Avionics Micro-Strobe
+ *   Priority 2:           Bus Fault -> Triple Blip
+ *   Priority 3:           OTA Probation Trial -> Double Pulse
+ *   Priority 4 (Default): Operational Health -> Telecom Avionics Micro-Strobe
  */
 class StatusLedManager {
  public:
@@ -34,6 +66,8 @@ class StatusLedManager {
 
   // Priority Arbiter State Latches
   void set_wifi_connected(bool connected) { this->wifi_connected_ = connected; }
+  void set_no_radio(bool no_radio) { this->no_radio_ = no_radio; }           // factory calibration window
+  void set_esphome_error(bool in_error) { this->esphome_error_ = in_error; }  // a component reports STATUS_LED_ERROR
   void set_hardware_fault(bool in_fault) { this->hardware_fault_ = in_fault; }
   void set_bus_fault(bool in_fault) { this->bus_fault_ = in_fault; }
   void set_ota_trial(bool in_trial) { this->ota_trial_ = in_trial; }
@@ -68,6 +102,8 @@ class StatusLedManager {
   int pin_{-1};
   bool inverted_{false};
   bool wifi_connected_{false};
+  bool no_radio_{false};
+  bool esphome_error_{false};
   bool hardware_fault_{false};
   bool bus_fault_{false};
   bool ota_trial_{false};

@@ -1,5 +1,6 @@
 #include "framework/test_framework.h"
 #include "modules/hardware/status_led_manager.h"
+#include "modules/hardware/openhvac_hal.h"
 
 using namespace esphome::openhvac_core;
 
@@ -82,9 +83,9 @@ TEST_CASE(test_status_led_priority_arbiter) {
   StatusLedManager led;
   led.setup(2, false);
 
-  // 1. Initial State: Wi-Fi offline -> Priority 0 Gate yields to native ESPHome (OFF)
+  // 1. Initial State: Wi-Fi offline -> Priority 0 Gate flashes while waiting (WIFI_WAIT)
   CHECK_FALSE(led.is_wifi_connected());
-  CHECK_EQ(static_cast<int>(led.resolve_active_mode()), static_cast<int>(StatusLedMode::OFF));
+  CHECK_EQ(static_cast<int>(led.resolve_active_mode()), static_cast<int>(StatusLedMode::WIFI_WAIT));
 
   // 2. Wi-Fi connects: Resolves to healthy micro-strobe (Priority 4 default)
   led.set_wifi_connected(true);
@@ -106,9 +107,9 @@ TEST_CASE(test_status_led_priority_arbiter) {
   CHECK(led.is_hardware_fault());
   CHECK_EQ(static_cast<int>(led.resolve_active_mode()), static_cast<int>(StatusLedMode::HARDWARE_FAULT));
 
-  // 6. Wi-Fi drops while in fault: Priority 0 Gate yields to ESPHome native status_led
+  // 6. Wi-Fi drops while in fault: Priority 0 Gate wins over every fault
   led.set_wifi_connected(false);
-  CHECK_EQ(static_cast<int>(led.resolve_active_mode()), static_cast<int>(StatusLedMode::OFF));
+  CHECK_EQ(static_cast<int>(led.resolve_active_mode()), static_cast<int>(StatusLedMode::WIFI_WAIT));
 
   // 7. Wi-Fi reconnects: Rail fault is still active, safely resumes HARDWARE_FAULT
   led.set_wifi_connected(true);
@@ -139,10 +140,10 @@ TEST_CASE(test_status_led_tick_execution) {
   StatusLedManager led;
   led.setup(2, false);
 
-  // When Wi-Fi is offline, tick resolves OFF and does not write pin
+  // When Wi-Fi is offline, tick flashes the waiting pattern
   led.set_wifi_connected(false);
   led.tick(0);
-  CHECK_EQ(static_cast<int>(led.get_active_mode()), static_cast<int>(StatusLedMode::OFF));
+  CHECK_EQ(static_cast<int>(led.get_active_mode()), static_cast<int>(StatusLedMode::WIFI_WAIT));
 
   // When Wi-Fi is online, tick drives HEALTHY cadence
   led.set_wifi_connected(true);
@@ -159,4 +160,135 @@ TEST_CASE(test_status_led_tick_execution) {
 
   led.tick(530); // t=530 ms (30ms after wink) -> wink has expired
   CHECK_EQ(static_cast<int>(led.get_active_mode()), static_cast<int>(StatusLedMode::HEALTHY));
+}
+
+TEST_CASE(test_status_led_wifi_wait_pattern) {
+  CHECK(StatusLedManager::evaluate_pattern(StatusLedMode::WIFI_WAIT, 0));
+  CHECK(StatusLedManager::evaluate_pattern(StatusLedMode::WIFI_WAIT, 499));
+  CHECK_FALSE(StatusLedManager::evaluate_pattern(StatusLedMode::WIFI_WAIT, 500));
+  CHECK_FALSE(StatusLedManager::evaluate_pattern(StatusLedMode::WIFI_WAIT, 999));
+  CHECK(StatusLedManager::evaluate_pattern(StatusLedMode::WIFI_WAIT, 1000));
+  CHECK_FALSE(StatusLedManager::evaluate_pattern(StatusLedMode::WIFI_WAIT, 1500));
+}
+
+TEST_CASE(test_status_led_wifi_wait_drives_and_claims_the_pin) {
+  StatusLedManager led;
+  led.setup(2, false);
+  CHECK_FALSE(device_led_claim().is_held(0));  // free before the first tick: ESPHome's writes pass
+
+  led.tick(0);
+  CHECK(openhvac_host_gpio().level);
+  CHECK(device_led_claim().is_held(0));
+
+  // Written on every tick, so a level ESPHome left behind is put right
+  const uint32_t writes = openhvac_host_gpio().writes;
+  led.tick(10);
+  CHECK_EQ(openhvac_host_gpio().writes, writes + 1);
+
+  led.tick(500);
+  CHECK_FALSE(openhvac_host_gpio().level);
+  led.tick(1000);
+  CHECK(openhvac_host_gpio().level);
+
+  // Connected while lit: claim released, the healthy strobe takes over (off at this phase)
+  led.set_wifi_connected(true);
+  led.tick(1100);
+  CHECK_EQ(static_cast<int>(led.get_active_mode()), static_cast<int>(StatusLedMode::HEALTHY));
+  CHECK_FALSE(device_led_claim().is_held(1100));
+  CHECK_FALSE(openhvac_host_gpio().level);
+
+  // Connection lost again: back to the flash and the claim
+  led.set_wifi_connected(false);
+  led.tick(2000);
+  CHECK_EQ(static_cast<int>(led.get_active_mode()), static_cast<int>(StatusLedMode::WIFI_WAIT));
+  CHECK(device_led_claim().is_held(2000));
+  CHECK(openhvac_host_gpio().level);
+}
+
+TEST_CASE(test_status_led_claim_runs_out_when_the_loop_stops) {
+  StatusLedManager led;
+  led.setup(2, false);
+  led.tick(1000);
+  CHECK(device_led_claim().is_held(1499));
+  CHECK_FALSE(device_led_claim().is_held(1500));  // blocked loop: ESPHome's blink comes back
+  led.tick(5000);
+  CHECK(device_led_claim().is_held(5000));
+
+  led.tick(0xFFFFFF00u);  // across the millis() wrap
+  CHECK(device_led_claim().is_held(0x10u));
+  CHECK_FALSE(device_led_claim().is_held(0x100u + 500u));
+}
+
+TEST_CASE(test_status_led_wifi_wait_exceptions) {
+  // No radio (calibration window): never flashes, never claims, never writes (the calibration level stays)
+  StatusLedManager cal;
+  cal.setup(2, false);
+  cal.set_no_radio(true);
+  const uint32_t writes = openhvac_host_gpio().writes;
+  cal.tick(0);
+  cal.tick(600);
+  CHECK_EQ(static_cast<int>(cal.get_active_mode()), static_cast<int>(StatusLedMode::OFF));
+  CHECK_FALSE(device_led_claim().is_held(600));
+  CHECK_EQ(openhvac_host_gpio().writes, writes);
+
+  // ESPHome error while flashing: released and switched off, ESPHome's blink takes the pin
+  StatusLedManager led;
+  led.setup(2, false);
+  led.tick(0);
+  CHECK(openhvac_host_gpio().level);
+  led.set_esphome_error(true);
+  led.tick(100);
+  CHECK_EQ(static_cast<int>(led.get_active_mode()), static_cast<int>(StatusLedMode::OFF));
+  CHECK_FALSE(device_led_claim().is_held(100));
+  CHECK_FALSE(openhvac_host_gpio().level);
+  const uint32_t yielded = openhvac_host_gpio().writes;
+  led.tick(200);
+  CHECK_EQ(openhvac_host_gpio().writes, yielded);
+
+  // The error clears, Wi-Fi still down: the flash is back
+  led.set_esphome_error(false);
+  led.tick(1000);
+  CHECK_EQ(static_cast<int>(led.get_active_mode()), static_cast<int>(StatusLedMode::WIFI_WAIT));
+  CHECK(device_led_claim().is_held(1000));
+
+  // With Wi-Fi up neither input changes anything
+  led.set_wifi_connected(true);
+  led.set_esphome_error(true);
+  led.set_no_radio(true);
+  CHECK_EQ(static_cast<int>(led.resolve_active_mode()), static_cast<int>(StatusLedMode::HEALTHY));
+
+  // Override beats both exceptions and the Wi-Fi wait; no claim outside WIFI_WAIT
+  led.set_wifi_connected(false);
+  led.set_mode_override(StatusLedMode::SOLID_ON);
+  led.tick(1100);
+  CHECK_EQ(static_cast<int>(led.get_active_mode()), static_cast<int>(StatusLedMode::SOLID_ON));
+  CHECK_FALSE(device_led_claim().is_held(1100));
+}
+
+TEST_CASE(test_status_led_claim_released_by_override_and_inverted_off_level) {
+  StatusLedManager led;
+  led.setup(2, true);  // active low
+  led.tick(0);
+  CHECK_FALSE(openhvac_host_gpio().level);  // lit
+  led.set_esphome_error(true);
+  led.tick(100);
+  CHECK(openhvac_host_gpio().level);  // dark
+
+  led.set_esphome_error(false);
+  led.tick(200);
+  CHECK(device_led_claim().is_held(200));
+  led.set_mode_override(StatusLedMode::OFF);
+  led.tick(300);
+  CHECK_FALSE(device_led_claim().is_held(300));
+  CHECK(openhvac_host_gpio().level);
+}
+
+TEST_CASE(test_status_led_without_a_pin_never_claims_or_writes) {
+  StatusLedManager led;
+  led.setup(-1);
+  const uint32_t writes = openhvac_host_gpio().writes;
+  led.tick(0);
+  led.tick(500);
+  CHECK_FALSE(device_led_claim().is_held(500));
+  CHECK_EQ(openhvac_host_gpio().writes, writes);
 }

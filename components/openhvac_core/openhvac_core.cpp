@@ -30,6 +30,7 @@
 #include <cstring>
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
+#include "esphome/core/application.h"
 #include "esphome/components/wifi/wifi_component.h"
 #ifdef USE_CAPTIVE_PORTAL
 #include "esphome/components/captive_portal/captive_portal.h"
@@ -495,6 +496,8 @@ void OpenHVACCore::open_diag_server() {
 void OpenHVACCore::update_status_led(uint32_t now, bool is_wifi_connected, bool is_hardware_safe) {
 #ifdef USE_ESP32
   this->status_led_.set_wifi_connected(is_wifi_connected);
+  this->status_led_.set_no_radio(this->lifecycle_.is_no_radio_mode());
+  this->status_led_.set_esphome_error((App.get_app_state() & STATUS_LED_ERROR) != 0);
   this->status_led_.set_hardware_fault(!is_hardware_safe);
   this->status_led_.set_bus_fault(this->bus_monitor_.is_bus_fault());
   this->status_led_.tick(now);

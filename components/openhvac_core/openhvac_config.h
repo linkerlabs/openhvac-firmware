@@ -82,6 +82,10 @@ static constexpr uint32_t MAX_FRAMING_ERRORS_NOISE = 10;  // Threshold to classi
 
 namespace led_timings {
 static constexpr uint32_t RX_WINK_DURATION_MS      = 20;  // Subtle optical wink on HVAC packet RX (ms)
+static constexpr uint32_t WIFI_WAIT_HALF_MS        = 500;  // Waiting for Wi-Fi: this long on, then this long off (ms)
+// How long a claim on the LED pin lasts without a refresh: well above one loop pass and ESPHome's 100 ms LED dispatch,
+// short enough that a blocked loop (an upload over the hotspot) gets ESPHome's blink back at once.
+static constexpr uint32_t PIN_CLAIM_LEASE_MS       = 500;
 }  // namespace led_timings
 
 // ==============================================================================

@@ -5,14 +5,17 @@
 #ifdef USE_ESP32
 #include <driver/gpio.h>
 #include "esphome/core/gpio.h"
+#include "esphome/core/hal.h"
 #include "hardware_identity.h"
+#include "status_led_manager.h"
 
 namespace esphome {
 namespace openhvac_core {
 
 // The pin of ESPHome's `status_led:` (yaml/board, `openhvac_board_led`): the LED pin of the identified board. ESPHome
 // calls setup() before App.setup(), so this is where the identity is read first. A board that is not listed has no LED
-// pin: every call then does nothing.
+// pin: every call then does nothing. While StatusLedManager holds the pin (device_led_claim), ESPHome's writes are
+// dropped, so its pattern and ours do not mix.
 class BoardLedPin : public GPIOPin {
  public:
   void setup() override {
@@ -33,7 +36,8 @@ class BoardLedPin : public GPIOPin {
     return this->pin_ != NO_PIN && gpio_get_level(static_cast<gpio_num_t>(this->pin_)) != 0;
   }
   void digital_write(bool value) override {
-    if (this->pin_ != NO_PIN) gpio_set_level(static_cast<gpio_num_t>(this->pin_), value ? 1 : 0);
+    if (this->pin_ == NO_PIN || device_led_claim().is_held(millis())) return;
+    gpio_set_level(static_cast<gpio_num_t>(this->pin_), value ? 1 : 0);
   }
   size_t dump_summary(char *buffer, size_t len) const override {
     if (this->pin_ == NO_PIN) return snprintf(buffer, len, "none (board not listed)");

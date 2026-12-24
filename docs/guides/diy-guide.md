@@ -152,7 +152,7 @@ write the new file over the wires together with the new firmware. Do not update 
 
 ## 🚀 First-Time Wi-Fi & Home Assistant Setup
 
-1. With the breaker off, plug the adapter into the unit, then switch the power on again. The onboard LED pulses.
+1. With the breaker off, plug the adapter into the unit, then switch the power on again. The onboard LED flashes slowly (half a second on, half a second off) while the unit waits for Wi-Fi ([all LED patterns](troubleshooting.md#what-the-status-led-means)).
 2. Follow the [quick start](https://github.com/LinkerLabs/ha-linkerlabs/blob/main/docs/quick_start.md): install LinkerLabs Companion, join the adapter to your Wi-Fi through its **`OpenHVAC <MAC6> Setup`** hotspot (open on a self-built board) and add it from the sidebar.
 3. In the setup wizard choose **Later** if your brand is not listed: it offers only brands with a published release, and your thermostat works without it.
 

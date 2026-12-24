@@ -171,11 +171,26 @@ inline uint32_t openhvac_adc_sample_mv(int pin) {
 #else
 
 // Host platform stubs for native SIL test runners
+struct OpenHvacHostGpio {  // the last GPIO write, for tests
+  int pin{-1};
+  bool level{false};
+  uint32_t writes{0};
+};
+inline OpenHvacHostGpio &openhvac_host_gpio() {
+  static OpenHvacHostGpio gpio;
+  return gpio;
+}
 inline void openhvac_gpio_set_output(int pin) {}
 inline void openhvac_gpio_set_input(int pin) {}
 inline void openhvac_gpio_set_input_pullup(int pin) {}
 inline bool openhvac_gpio_read(int pin) { return false; }
-inline void openhvac_gpio_write(int pin, bool level) {}
+inline void openhvac_gpio_write(int pin, bool level) {
+  if (pin >= 0) {
+    openhvac_host_gpio().pin = pin;
+    openhvac_host_gpio().level = level;
+    openhvac_host_gpio().writes++;
+  }
+}
 inline void openhvac_delay_ms(uint32_t ms) {}
 inline uint32_t openhvac_adc_sample_mv(int pin) { return 3300; }
 

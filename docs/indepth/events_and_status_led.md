@@ -17,7 +17,7 @@
 | **Domain Scope** | Push notifications to Home Assistant, and the local physical indicator |
 | **Mediator Accessors** | `core.events()`, `core.led()` |
 | **Primary Consumers** | `OpenHVACCore` (wiring and boot verdicts), YAML services (`dispatch_slot_swap_initiated`), Home Assistant automations |
-| **Tests** | `test_event_dispatcher.cpp` (latch and debouncer), `test_wp_id1b.cpp` (KvPayload, field groups, `device_boot`, stamp-after-delivery, rollback count), `test_status_led.cpp` (3) |
+| **Tests** | `test_event_dispatcher.cpp` (latch and debouncer), `test_wp_id1b.cpp` (KvPayload, field groups, `device_boot`, stamp-after-delivery, rollback count), `test_status_led.cpp` (9) |
 
 ### 1.1 Architectural Purpose
 
@@ -26,7 +26,8 @@ Two outputs report state to a person:
 - **Events** reach Home Assistant as one fire-and-forget event name, `esphome.openhvac_event`, with the specific kind in
   a field. They must survive the gap between "the fault happened" and "Home Assistant is connected", and must not flood
   the API when a signal chatters.
-- **The status LED** shows state locally when the network is not helpful. It deliberately stays quiet unless Wi-Fi is up.
+- **The status LED** shows state locally when the network is not helpful: a slow flash while the unit waits for Wi-Fi,
+  and the health and fault patterns once it is connected.
 
 ### 1.2 Boundary Guardrails
 
@@ -37,8 +38,7 @@ Two outputs report state to a person:
 - **Strictly delegated / out of bounds**
   - Deciding *whether* something is a fault: the producers (`PowerMonitor`, `BusMonitor`, `SystemLifecycle`).
   - The API transport: ESPHome (`fire_homeassistant_event`).
-  - Owning the GPIO: ESPHome's native `status_led` owns the pin until Wi-Fi is up; `StatusLedManager` takes over
-    then and releases it again when Wi-Fi drops.
+  - Driving errors and warnings while connected: ESPHome's native `status_led` shares the pin (see 3.3).
   - Choosing the pin: the board table ([identity](hardware_identity_and_provisioning.md)). Both get the same pin.
 
 ---
@@ -84,6 +84,12 @@ classDiagram
         +evaluate_pattern(mode, now)$ bool
         +tick(now)
     }
+    class LedPinClaim {
+        +hold(now)
+        +release()
+        +is_held(now) bool
+    }
+    StatusLedManager ..> LedPinClaim
     class KvPayload~N~ {
         +put(key, value)
         +put_ref(key, long_value)
@@ -217,8 +223,9 @@ First match wins:
 | Priority | Condition | Mode | Pattern (per period) |
 | :---: | :--- | :--- | :--- |
 | override | factory tooling / diagnostics set it | any | as set |
-| 0 | Wi-Fi not connected | `OFF` | Pin released to ESPHome `status_led` |
-| 1 | hardware fault (power fault or profile mismatch) | `HARDWARE_FAULT` | 100 ms on, 900 ms off (1 s) |
+| 0a | Wi-Fi not connected, and the no-radio calibration window or an ESPHome error (`STATUS_LED_ERROR`, for example Safe Recovery) | `OFF` | Pin left to the calibration result, or to ESPHome's fast error blink |
+| 0b | Wi-Fi not connected: scanning, associating, reconnecting, setup hotspot | `WIFI_WAIT` | 500 ms on, 500 ms off (1 s) |
+| 1 | hardware fault (power fault) | `HARDWARE_FAULT` | 100 ms on, 900 ms off (1 s) |
 | 2 | bus fault | `BUS_FAULT` | triple 50 ms blip (1 s) |
 | 3 | OTA trial in progress | `OTA_TRIAL` | double 100 ms pulse (1 s) |
 | 4 | otherwise | `HEALTHY` | 40 ms strobe every 3 s; a received HVAC frame adds a 20 ms wink |
@@ -276,9 +283,24 @@ the stack, then a sequence of `write_*` groups; the payload itself never lives o
 
 ### 3.3 LED Ownership
 
-`tick()` resolves the mode and writes the pin only when the level changes. When the mode is `OFF` it forgets its last
-written level so ESPHome's native `status_led` can drive the pin; that is why a hardware fault is **not visible on the LED
-while Wi-Fi is down** (by design: the native LED already shows the connection problem).
+Two writers share the pin: `StatusLedManager` and ESPHome's native `status_led` (errors and warnings, also while a
+blocking OTA upload runs). `tick()` resolves the mode and writes the pin only when the level changes, except in
+`WIFI_WAIT`, where it writes on every tick. When the mode is `OFF` it forgets its last written level so `status_led` can
+drive the pin.
+
+In `WIFI_WAIT` the manager also holds `LedPinClaim` (`device_led_claim()`), and `BoardLedPin::digital_write` drops
+ESPHome's writes while it is held, so the two patterns do not mix. In every other mode ESPHome's writes pass, so the
+warning blink of an OTA upload over Wi-Fi is unchanged. The claim is a lease of `PIN_CLAIM_LEASE_MS` (500 ms) renewed by
+each tick:
+
+- it is released at once when `WIFI_WAIT` ends (connected, ESPHome error, override); on a change to `OFF` the LED is
+  switched off first, so it does not stay lit;
+- a loop that stops ticking loses it. An ESPHome OTA upload over the setup hotspot blocks the main loop, so its warning
+  blink takes the pin after at most 500 ms;
+- an upload through the hotspot's web page runs in the HTTP server task, the loop keeps ticking and the LED keeps the
+  `WIFI_WAIT` flash.
+
+A hardware or bus fault is **not visible on the LED while Wi-Fi is down**: the waiting flash takes priority.
 
 **Which pin.** The board YAML gives ESPHome's `status_led` the pin `openhvac_board_led`, an adapter (`BoardLedPin`,
 `modules/hardware/board_led_pin.h`) that reads the identity and drives the `led_pin` of the board. ESPHome's blink patterns
@@ -345,7 +367,7 @@ trigger:
 - **`POLARITY_INVERTED` event is never emitted.** Polarity is the `polarity_inverted` value of `bus_status`; there is no such event type any more.
 - **Debounce asymmetry.** Each recurring topic keeps a single `emitted_state_`; if power and bus both flap, they are
   independent (intended), but there is no global rate limit on total events per second.
-- **LED silent without Wi-Fi.** A bench technician without Wi-Fi sees no hardware-fault pattern. If that matters for
+- **No fault pattern without Wi-Fi.** A bench technician without Wi-Fi sees the waiting flash, not the hardware-fault pattern. If that matters for
   the factory flow, use `set_mode_override` from the factory path (already supported) or add a boot-time exemption.
 - **Boot alerts depend on an action-subscribed client.** Latched events are held until a client with a service-call
   subscription exists (see 3.1). A client that never subscribes (for example a bare ESPHome dashboard log connection) does not

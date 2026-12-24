@@ -1,7 +1,5 @@
 #include "status_led_manager.h"
 #include "openhvac_hal.h"
-#include "../../openhvac_config.h"
-#include "../utils/timer_math.h"
 
 namespace esphome {
 namespace openhvac_core {
@@ -11,12 +9,15 @@ void StatusLedManager::setup(int pin, bool inverted) {
   this->inverted_ = inverted;
   this->last_written_ = -1;
   this->wifi_connected_ = false;
+  this->no_radio_ = false;
+  this->esphome_error_ = false;
   this->hardware_fault_ = false;
   this->bus_fault_ = false;
   this->ota_trial_ = false;
   this->last_wink_ms_ = 0;
   this->override_mode_ = -1;
   this->active_mode_ = StatusLedMode::OFF;
+  device_led_claim().release();
 
   if (this->pin_ >= 0) {
     openhvac_gpio_set_output(this->pin_);
@@ -29,9 +30,10 @@ StatusLedMode StatusLedManager::resolve_active_mode() const {
     return static_cast<StatusLedMode>(this->override_mode_);
   }
 
-  // Priority 0 (Gate): Wi-Fi offline -> strictly yield to ESPHome native status_led (OFF)
+  // Priority 0 (Gate): Wi-Fi offline -> flash while waiting. Two exceptions yield to ESPHome's status_led (OFF): the
+  // no-radio calibration window (the LED keeps the calibration result) and an ESPHome error (its fast blink)
   if (!this->wifi_connected_) {
-    return StatusLedMode::OFF;
+    return (this->no_radio_ || this->esphome_error_) ? StatusLedMode::OFF : StatusLedMode::WIFI_WAIT;
   }
 
   // Priority 1 (Highest Fault): Hardware voltage sag or board profile mismatch
@@ -82,6 +84,9 @@ bool StatusLedManager::evaluate_pattern(StatusLedMode mode, uint32_t now_ms) {
       return (phase < 50) || (phase >= 150 && phase < 200) || (phase >= 300 && phase < 350);
     }
 
+    case StatusLedMode::WIFI_WAIT:
+      return now_ms % (2 * led_timings::WIFI_WAIT_HALF_MS) < led_timings::WIFI_WAIT_HALF_MS;
+
     case StatusLedMode::OFF:
     default:
       return false;
@@ -93,7 +98,19 @@ void StatusLedManager::tick(uint32_t now_ms) {
     return;
   }
 
+  const StatusLedMode previous = this->active_mode_;
   this->active_mode_ = this->resolve_active_mode();
+
+  if (this->active_mode_ == StatusLedMode::WIFI_WAIT) {
+    device_led_claim().hold(now_ms);
+  } else if (previous == StatusLedMode::WIFI_WAIT) {
+    device_led_claim().release();
+    this->last_written_ = -1;
+    // ESPHome's status_led may be idle and write nothing: do not leave the LED lit
+    if (this->active_mode_ == StatusLedMode::OFF) {
+      openhvac_gpio_write(this->pin_, this->inverted_);
+    }
+  }
 
   // If yielding to native Wi-Fi status_led, reset last_written_ to release pin ownership
   if (this->active_mode_ == StatusLedMode::OFF) {
@@ -111,7 +128,8 @@ void StatusLedManager::tick(uint32_t now_ms) {
   bool level = this->inverted_ ? !is_on : is_on;
   int8_t level_int = level ? 1 : 0;
 
-  if (level_int != this->last_written_) {
+  // WIFI_WAIT writes on every tick: ESPHome may have written while the claim had run out
+  if (level_int != this->last_written_ || this->active_mode_ == StatusLedMode::WIFI_WAIT) {
     openhvac_gpio_write(this->pin_, level);
     this->last_written_ = level_int;
   }

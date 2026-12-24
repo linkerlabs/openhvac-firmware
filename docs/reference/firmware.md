@@ -123,7 +123,7 @@ The default commercial reference hardware (Rev 1.0) isolates the ESP32 from high
 | :--- | :--- | :--- | :--- |
 | **HVAC UART RX** | `GPIO16` | Serial input from AC | Level-shifted (5V $\rightarrow$ 3.3V), not inverted. |
 | **HVAC UART TX** | `GPIO17` | Serial output to AC | Two 2N7002 stages with a 3.3 V pull-up (not driven to 5 V), not inverted. |
-| **Status LED** | `GPIO2` | Visual indicator | Rev 1.0 pin, from the board table. Strapping pin. Rapid blink on AP boot; solid when connected. |
+| **Status LED** | `GPIO2` | Visual indicator | Rev 1.0 pin, from the board table. Strapping pin. Flashes 500 ms on, 500 ms off while waiting for Wi-Fi (also in the setup hotspot); a 40 ms strobe every 3 s when connected and healthy. All patterns: [troubleshooting](../guides/troubleshooting.md#what-the-status-led-means). |
 | **Rail Monitor** | `GPIO33` | 3.3V Buck ADC | ADC1_CH5 via $2 \times 100\,\text{k}\Omega$ voltage divider (`multiply: 2.0`). |
 | **Diag Console** | `GPIO1` / `GPIO3` | UART0 flashing & logs | Factory tooling and development logging (115200 baud). |
 
