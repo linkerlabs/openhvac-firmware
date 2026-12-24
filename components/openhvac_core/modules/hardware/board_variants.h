@@ -10,7 +10,7 @@ namespace openhvac_core {
 // THE RAINBOW TABLE: Immutable Silicon Configurations (.rodata)
 // Single Source of Truth for all physical PCB spins and hardware variants.
 // Every firmware image runs on every revision listed here; the profile is chosen at boot.
-// Keep entries in ascending revision order (the last entry is the newest known profile).
+// Keep entries in ascending revision order (the highest one is reported as `newest_known`).
 // ==============================================================================
 inline const BoardProfile HARDWARE_VARIANTS[] = {
   // Index 0: REV 1.0 (Pilot / Early Mass Production)
@@ -31,7 +31,8 @@ inline const BoardProfile HARDWARE_VARIANTS[] = {
     .status_led_pin    = 2,
     .led_inverted      = false,
     .shifter_en_pin    = -1,                 // Hardwired always-on
-    .ext_sensor_pin    = -1                  // No external sensor header
+    .ext_sensor_pin    = -1,                 // No external sensor header
+    .hvac_bus_supported = true
   },
   // Index 1: REV 1.1 (Production: Routed VIN to SENSOR_VP / GPIO36)
   {
@@ -51,7 +52,11 @@ inline const BoardProfile HARDWARE_VARIANTS[] = {
     .status_led_pin    = 2,
     .led_inverted      = false,
     .shifter_en_pin    = -1,                 // Hardwired always-on
-    .ext_sensor_pin    = -1                  // (Reserved for future sensor header)
+    .ext_sensor_pin    = -1,                 // (Reserved for future sensor header)
+    // Off on purpose: this profile was written before the Rev 1.1 boards were designed, so its pins are wrong (the
+    // schematic is in docs/reference/hardware_rev1_1.md). A field, not a revision test in the code: support is switched
+    // on here, together with the corrected pins.
+    .hvac_bus_supported = false
   }
 };
 

@@ -35,7 +35,8 @@ supply rail through the ADC, separates three questions, and answers each with a 
   - The rail state machine (`PowerRailState`) and the windowed voltage statistics.
   - Driving the optional level-shifter enable pin high at setup (`shifter_en_pin >= 0`; `-1` on both current revisions).
 - **Strictly delegated / out of bounds**
-  - Which pin, divider and limits apply: `BoardProfile` (resolved by `HardwareIdentity`).
+  - Which pin, divider and limits apply: `BoardProfile` (resolved by `HardwareIdentity`; none on a board that may not
+    use the HVAC bus, then nothing is sampled and no fault is raised).
   - Turning a fault into a user-visible event: `EventDispatcher` debounces and emits.
   - The aggregate "power verdict" string: `SystemEvaluator`.
   - Reacting to a fault (LED pattern, hardware-safe flag): `OpenHVACCore` / `StatusLedManager`.
@@ -215,7 +216,7 @@ level) and the verdict thresholds in `openhvac_config.h` (`thresholds::RF_SAG_WA
   [`hardware_identity_and_provisioning.md`](hardware_identity_and_provisioning.md) §6.
 - **Sag latch has no decay or reset service.** One early Wi-Fi dip keeps `rf_sag_warning` set until reboot. A
   timed or explicit reset would make it a live indicator.
-- **The Rev 1.1 board is not built.** The table entry (VIN sense on `GPIO36`, 4.2 V to 24 V window) is covered by host tests
-  only and does not match the design yet ([hardware](../reference/hardware.md#other-revisions-designed-not-built)).
+- **The Rev 1.1 board is not built.** The table entry (VIN sense on `GPIO36`, 4.2 V to 24 V window) is not used on a
+  device: without a supported board there is no pin map and no reading. It does not match the design yet ([hardware](../reference/hardware.md#other-revisions-designed-not-built)).
 - **Float math on the loop path.** Acceptable at current cadence; if the loop tick is ever sped up, move the filter to
   fixed-point.

@@ -18,15 +18,20 @@ namespace openhvac_core {
  */
 class HardwareIdentity {
  public:
-  // Reads eFuse + factory_data (ESP32 only) and resolves. Call once at boot.
+  using IdentityReader = IdentityInputs (*)();
+  // Reads eFuse + factory_data (ESP32 only) and resolves.
   void resolve();
+  // Resolves on the first call only: whoever needs the identity first pays for the one read.
+  void ensure_resolved(IdentityReader reader = &read_identity_inputs);
   // Resolves from explicit inputs (host-testable seam; resolve() calls this).
   void resolve(const IdentityInputs &in);
 
   // Descriptor access (read-only)
   const BoardDescriptor &descriptor() const { return this->desc_; }
   bool is_provisioned() const { return this->desc_.is_provisioned(); }
-  const BoardProfile *get_profile() const { return this->desc_.profile; }
+  const BoardProfile *get_profile() const { return this->desc_.profile; }  // for reporting, not for pins
+  const BoardProfile *get_pin_profile() const { return hvac_pin_profile(this->desc_); }
+  BusVerdict get_bus_verdict() const { return evaluate_hvac_bus(this->desc_); }
   IdentitySource get_identity_source_enum() const { return this->desc_.source; }
   HwSku get_hw_sku_enum() const { return HwSku::OH; }
 
@@ -62,6 +67,7 @@ class HardwareIdentity {
   static constexpr size_t kAuthSigPrefixBytes = 8;
 
   BoardDescriptor desc_{};
+  bool resolved_{false};
   char board_rev_[8]{};
   char newest_rev_[8]{};
   char mfg_batch_[16]{};
@@ -69,6 +75,12 @@ class HardwareIdentity {
   // The whole factory block (header + body + signature) for the `identity` stream: Home Assistant verifies it, the device never does.
   char id_block_hex_[sizeof(OpenHVACFactoryBlock) * 2 + 1]{};
 };
+
+// The one identity of this device. Two callers need it: the UART pin gate (ESPHome sets up its UART before the core) and
+// the core. It lives here, below both, so that the gate does not depend on the core object.
+HardwareIdentity &device_identity();
+// May the HVAC bus of this device be used. Resolves device_identity() if nothing has yet.
+BusVerdict device_bus_verdict();
 
 }  // namespace openhvac_core
 }  // namespace esphome

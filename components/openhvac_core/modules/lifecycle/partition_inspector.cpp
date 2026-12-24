@@ -3,6 +3,7 @@
 #include <cstring>
 #include <cstdio>
 #include "../../openhvac_config.h"
+#include "../hardware/factory_data.h"
 #include "../hardware/hardware_identity.h"
 #include "../hardware/openhvac_descriptor.h"
 #include "../utils/build_epoch.h"
@@ -34,6 +35,15 @@ std::string normalize_brand(const char *brand, size_t max_len) {
     out.erase(0, 9);
   }
   return out;
+}
+
+void apply_image_model_check(SlotInspectionResult &res, const char (&board_model)[2]) {
+  if (!res.is_safe_to_boot || image_family_matches(res.hw_family, board_model)) {
+    return;
+  }
+  res.is_safe_to_boot = false;
+  res.reject_code = REJECT_CODE_WRONG_MODEL;
+  res.rejection_reason = "Image is for another product model";
 }
 
 const char *descriptor_verdict_code(DescriptorVerdict verdict) {
@@ -185,6 +195,7 @@ SlotInspectionResult PartitionInspector::inspect_inactive_slot() {
       evaluate_descriptor_verdict(descriptor_found ? &found_desc : nullptr, &res.found_brand);
   if (descriptor_found) {
     res.is_official = is_official_build(found_desc);
+    res.hw_family = found_desc.hw_family;
     // The descriptor fields are fixed arrays without a guaranteed terminator: bound every read.
     res.desc_version.assign(found_desc.firmware_version, strnlen(found_desc.firmware_version, sizeof(found_desc.firmware_version)));
     res.desc_commit.assign(found_desc.git_commit, strnlen(found_desc.git_commit, sizeof(found_desc.git_commit)));

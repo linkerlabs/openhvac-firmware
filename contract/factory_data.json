@@ -32,6 +32,9 @@
   "models": {
     "openhvac": "OH"
   },
+  "image_families": {
+    "1": "OH"
+  },
   "examples": [
     {
       "pcb_major": 1,
@@ -209,6 +212,10 @@
     "1.0",
     "1.1"
   ],
+  "pcb_revision_hvac_bus": {
+    "1.0": true,
+    "1.1": false
+  },
   "signature": {
     "algorithm": "Ed25519",
     "prefix": "OHVC-DEV-ID-MAC",

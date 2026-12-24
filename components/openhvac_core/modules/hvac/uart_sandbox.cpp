@@ -35,6 +35,7 @@ static uint32_t s_redirected_baud_reconfigs = 0;
 static uint32_t s_blocked_driver_deletes = 0;
 static uint32_t s_blocked_gpio_resets = 0;
 static uint32_t s_active_inversion_mask = 0;
+static uint32_t s_refused_pin_assignments = 0;
 
 uint32_t UartSandbox::get_redirected_param_reconfig_count() {
   return s_redirected_param_reconfigs;
@@ -71,6 +72,59 @@ void UartSandbox::reset_counters() {
   s_blocked_driver_deletes = 0;
   s_blocked_gpio_resets = 0;
   s_active_inversion_mask = 0;
+  s_refused_pin_assignments = 0;
+}
+
+uint32_t UartSandbox::get_refused_pin_assignment_count() {
+  return s_refused_pin_assignments;
+}
+
+int UartSandbox::set_pin(const UartPinPorts &io, int uart, int tx_pin, int rx_pin, int rts_pin, int cts_pin) {
+  constexpr int kOk = 0;              // ESP_OK
+  constexpr int kInvalidArg = 0x102;  // ESP_ERR_INVALID_ARG
+  const int target = resolve_target_uart_for_pin(uart, tx_pin, rx_pin);
+  if (target == SYSTEM_CONSOLE_UART) {
+    return io.set_pin(uart, tx_pin, rx_pin, rts_pin, cts_pin);
+  }
+
+  // The bus gate. It comes first: on a refused board nothing may connect a signal to any pin through this UART.
+  const BusVerdict verdict = io.bus_verdict();
+  if (verdict != BusVerdict::ALLOWED) {
+    if (s_refused_pin_assignments++ == 0) {
+      char buf[128];
+      snprintf(buf, sizeof(buf), "[OPENHVAC SANDBOX] HVAC bus off (%s): UART pins not connected\n",
+               bus_verdict_text(verdict));
+      fputs(buf, stdout);
+      fflush(stdout);
+    }
+    return kOk;
+  }
+
+  int tx = tx_pin;
+  int rx = rx_pin;
+  if (target != uart) {
+    s_redirected_pin_reconfigs++;
+    char buf[160];
+    snprintf(buf, sizeof(buf),
+             "[OPENHVAC SANDBOX] Auto-redirected rogue pin reconfig from UART0 -> HVAC UART%d (tx=%d, rx=%d)\n",
+             target, tx_pin, rx_pin);
+    fputs(buf, stdout);
+    fflush(stdout);
+    // Map requested pins: ensure the HVAC bus uses physical GPIO17 (TX) and GPIO16 (RX)
+    tx = (tx_pin == HVAC_TX_PIN || tx_pin == 1) ? HVAC_TX_PIN : tx_pin;
+    rx = (rx_pin == HVAC_RX_PIN || rx_pin == 2 || rx_pin == 3) ? HVAC_RX_PIN : rx_pin;
+  } else if (!is_hvac_pin_assignment_valid(tx_pin, rx_pin)) {
+    // Ensure HVAC UART never borrows protected system pins (1, 3, 2, 33)
+    fputs("[OPENHVAC SANDBOX] Blocked attempt to assign protected system pins to HVAC UART!\n", stdout);
+    fflush(stdout);
+    return kInvalidArg;
+  }
+
+  const int res = io.set_pin(target, tx, rx, rts_pin, cts_pin);
+  if (res == kOk && s_active_inversion_mask != 0) {
+    io.set_line_inverse(target, s_active_inversion_mask);
+  }
+  return res;
 }
 
 int UartSandbox::resolve_target_uart_for_config(int requested_uart, int baud_rate, int parity) {
@@ -158,6 +212,8 @@ bool UartSandbox::is_hvac_pin_assignment_valid(int tx_pin, int rx_pin) {
 
 #ifdef USE_ESP32
 
+#include "../hardware/hardware_identity.h"
+
 extern "C" {
 
 // Real ESP-IDF implementations provided by libdriver.a
@@ -196,48 +252,19 @@ esp_err_t __wrap_uart_param_config(uart_port_t uart_num, const uart_config_t *ua
 
 /**
  * @brief GNU ld wrapper for uart_set_pin.
- * Prevents stealing GPIO 1/3; auto-redirects rogue HVAC pin assignments to UART_NUM_1.
+ * The bus gate and the pin rules are in UartSandbox::set_pin(): no pins on a board that may not use the bus, no stealing
+ * of GPIO 1/3, rogue HVAC pin assignments redirected to UART_NUM_1.
  */
 esp_err_t __wrap_uart_set_pin(uart_port_t uart_num, int tx_io_num, int rx_io_num, int rts_io_num, int cts_io_num) {
-  int target = esphome::openhvac_core::UartSandbox::resolve_target_uart_for_pin(
-      static_cast<int>(uart_num), tx_io_num, rx_io_num);
-
-  if (target != static_cast<int>(uart_num)) {
-    esphome::openhvac_core::s_redirected_pin_reconfigs++;
-    char buf[160];
-    snprintf(buf, sizeof(buf),
-             "[OPENHVAC SANDBOX] Auto-redirected rogue pin reconfig from UART0 -> HVAC UART%d (tx=%d, rx=%d)\n",
-             target, tx_io_num, rx_io_num);
-    fputs(buf, stdout);
-    fflush(stdout);
-
-    // Map requested pins: ensure the HVAC bus uses physical GPIO17 (TX) and GPIO16 (RX)
-    int tx = (tx_io_num == esphome::openhvac_core::HVAC_TX_PIN || tx_io_num == 1) ? esphome::openhvac_core::HVAC_TX_PIN : tx_io_num;
-    int rx = (rx_io_num == esphome::openhvac_core::HVAC_RX_PIN || rx_io_num == 2 || rx_io_num == 3) ? esphome::openhvac_core::HVAC_RX_PIN : rx_io_num;
-
-    esp_err_t res = __real_uart_set_pin(static_cast<uart_port_t>(target), tx, rx, rts_io_num, cts_io_num);
-    if (res == ESP_OK && esphome::openhvac_core::UartSandbox::get_active_inversion_mask() != 0) {
-      uart_set_line_inverse(static_cast<uart_port_t>(target), esphome::openhvac_core::UartSandbox::get_active_inversion_mask());
-    }
-    return res;
-  }
-
-  // Ensure HVAC UART never borrows protected system pins (1, 3, 2, 33)
-  if (target == esphome::openhvac_core::DESIGNATED_HVAC_UART) {
-    if (!esphome::openhvac_core::UartSandbox::is_hvac_pin_assignment_valid(tx_io_num, rx_io_num)) {
-      fputs("[OPENHVAC SANDBOX] Blocked attempt to assign protected system pins to HVAC UART!\n", stdout);
-      fflush(stdout);
-      return ESP_ERR_INVALID_ARG;
-    }
-
-    esp_err_t res = __real_uart_set_pin(uart_num, tx_io_num, rx_io_num, rts_io_num, cts_io_num);
-    if (res == ESP_OK && esphome::openhvac_core::UartSandbox::get_active_inversion_mask() != 0) {
-      uart_set_line_inverse(uart_num, esphome::openhvac_core::UartSandbox::get_active_inversion_mask());
-    }
-    return res;
-  }
-
-  return __real_uart_set_pin(uart_num, tx_io_num, rx_io_num, rts_io_num, cts_io_num);
+  const esphome::openhvac_core::UartPinPorts io{
+      [](int uart, int tx, int rx, int rts, int cts) -> int {
+        return __real_uart_set_pin(static_cast<uart_port_t>(uart), tx, rx, rts, cts);
+      },
+      [](int uart, uint32_t mask) { uart_set_line_inverse(static_cast<uart_port_t>(uart), mask); },
+      &esphome::openhvac_core::device_bus_verdict,
+  };
+  return esphome::openhvac_core::UartSandbox::set_pin(io, static_cast<int>(uart_num), tx_io_num, rx_io_num, rts_io_num,
+                                                      cts_io_num);
 }
 
 /**

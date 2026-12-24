@@ -33,6 +33,7 @@ struct IdentitySnapshot {
   bool unknown_model{false};
   bool unknown_hw_flags{false};
   bool provisioned{false};
+  BusVerdict bus_verdict{BusVerdict::NOT_PROVISIONED};
 };
 
 // Display strings of the identity (device_boot and the `identity` telemetry subpath). Pure, no allocation.

@@ -82,7 +82,7 @@ information only.
 | Bit | Name | Meaning |
 | :--- | :--- | :--- |
 | 0 | `inverting_shifter` | Physical transceiver inverts RX/TX logic |
-| 1 | `rs485_transceiver` | Onboard RS485 transceiver fitted; stored and reported, not acted on yet |
+| 1 | `rs485_transceiver` | Onboard RS485 transceiver fitted; no supported board has it yet, so the HVAC bus stays off |
 | 2 | reserved | Formerly VIN sense on GPIO36; the revision now defines the ADC pin |
 | 3 | `external_antenna` | IPEX/U.FL external connector populated |
 | 4 | `opto_isolated` | Optocoupler isolated HVAC bus |
@@ -91,6 +91,9 @@ information only.
 
 Two ASCII letters: `OH` (openhvac). `OT` is reserved for OpenTherm; nothing is built for it. A model has its own
 revisions and flags.
+
+An image names its model in the `hw_family` byte of its descriptor: 1 = `OH`. An update over Wi-Fi for another
+model than the board's is refused.
 
 ## What each check covers
 
@@ -121,13 +124,21 @@ At boot the firmware reads both.
 eFuse wins. When both are valid and the model, the revision or flags 0-7 differ, the firmware uses the eFuse
 values and reports the difference.
 
-An unknown model or an unknown flag in bits 0-7 is reported in the boot banner. It does not yet change the board
-profile or the HVAC bus.
+## Which board may use the HVAC bus
+
+Only a board that is known in full: a model the firmware knows, a revision marked below, no flag in bits 0-7 other
+than `external_antenna`, and no difference between eFuse and `factory_data`. Every other board stays online without
+the bus ([hardware and factory](../07-hardware-and-factory.md#which-board-may-use-the-bus)).
 
 ## PCB revisions known to the firmware
 
-`1.0`, `1.1`. A board with another revision runs on the newest known profile and reports it. A profile does not
-mean that the board exists: see [hardware](hardware.md).
+| Revision | HVAC bus |
+| :--- | :--- |
+| `1.0` | supported |
+| `1.1` | not supported yet |
+
+A board with another revision stays online without the bus and reports it. A profile does not mean that the board
+exists: see [hardware](hardware.md).
 
 ## Worked examples
 

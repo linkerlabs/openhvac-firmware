@@ -131,6 +131,12 @@ To settle before ordering boards. Most important first.
 
 ## 6. What the firmware lacks
 
+**Already in place:** a Rev 1.1 board is refused the HVAC bus. No bus pin is connected, the HVAC library does not run, the
+supply is not measured, and the unit stays online for updates
+([which board may use the bus](../07-hardware-and-factory.md#which-board-may-use-the-bus)). Support is switched on per profile
+(`hvac_bus_supported` in `board_variants.h`; the RS485 flag also has its own rule in `evaluate_hvac_bus()`). The identity is
+now read before the UART gets its pins, in the `uart_set_pin` wrapper.
+
 One image has to run on all three boards ([identity](../indepth/hardware_identity_and_provisioning.md)), so pins that YAML fixes at
 build time today must follow the board found at boot. The Rev 1.1 profile in the code is a placeholder from before the design: replace
 it, there are no boards to stay compatible with.
@@ -138,13 +144,12 @@ it, there are no boards to stay compatible with.
 | Topic | Today | Needed |
 | :--- | :--- | :--- |
 | Board profile 1.1 (`board_variants.h`) | input sense on `IO36`, LED on `IO2` | `IO32`, `IO13`; a second voltage sense (`IO34`) |
-| Status LED | `IO2`, fixed in `yaml/board/esp32_4mb.yaml` and used by `openhvac_core.cpp` and the provisioning halt | the pin of the profile |
-| Bus polarity | only from a recipe | from the board: inverted on UART Rev 1.1. A recipe's inversion must combine with it, not replace it |
-| Start order | ESPHome sets up the UART before the core reads the board identity | polarity known before the UART starts, or the unit's receive line is held low meanwhile |
+| Status LED | `IO2`, fixed in `yaml/board/esp32_4mb.yaml` and used by `openhvac_core.cpp` and the provisioning halt. On UART Rev 1.1 `IO2` is the receive pull-up enable, so the LED blinking switches the pull-up, also while the bus is off | the pin of the profile; `IO2` handled as the pull-up on UART Rev 1.1 |
+| Bus polarity | only from a recipe (`hvac_config.cpp` sets the UART inversion from it) | from the board: inverted on UART Rev 1.1. A recipe's inversion must be combined with it, not replace it |
+| Start order | the identity is read in the `uart_set_pin` wrapper, before the pins are connected | set the board's polarity there too, before the pins are connected |
 | Direction pin | not driven | `IO15` on RS485. ESPHome's `uart` has `flow_control_pin` (ESP-IDF RS485 half duplex mode), but it is fixed at build time |
 | RX pull-up and level sense | not known | `IO2` and `IO33` on UART Rev 1.1: when to enable the pull-up, and a real "no cable" state |
 | Pin protection (`uart_sandbox.cpp`) | protects the Rev 1.0 pins | the pins of the board in use |
-| Unknown revision | borrows the newest known pin map | must not drive pins it does not know |
 
 ## 7. Telling the boards apart
 
@@ -157,5 +162,5 @@ on the RS485 board. The factory writes both into `factory_data` and the eFuse.
 | UART Rev 1.1 | 1.1 | `external_antenna` |
 | RS485 Rev 1.1 | 1.1 | `external_antenna`, `rs485_transceiver` |
 
-The inversion of UART Rev 1.1 follows from the revision (1.1 without `rs485_transceiver`); `inverting_shifter` (bit 0) stays unset.
+Today the firmware tells them apart only in the reason it reports: both are refused. The inversion of UART Rev 1.1 follows from the revision (1.1 without `rs485_transceiver`); `inverting_shifter` (bit 0) stays unset.
 `data/hardware_variants.json` has no RS485 entry yet.

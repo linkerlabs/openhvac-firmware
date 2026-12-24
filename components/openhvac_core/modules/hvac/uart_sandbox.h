@@ -27,6 +27,7 @@
 #include <cstdint>
 
 #include "../../openhvac_build_info.h"
+#include "../hardware/board_profile.h"
 
 #ifdef USE_ESP32
 #include <driver/uart.h>
@@ -50,8 +51,20 @@ static constexpr int HVAC_TX_PIN = OPENHVAC_PIN_HVAC_TX;
 static_assert(CONSOLE_TX_PIN == 1 && CONSOLE_RX_PIN == 3, "Console TX/RX pins are frozen across PCB revisions (GPIO1/GPIO3)");
 static_assert(HVAC_TX_PIN == 17 && HVAC_RX_PIN == 16, "HVAC TX/RX pins are frozen across PCB revisions (GPIO17/GPIO16)");
 
+// What UartSandbox::set_pin() needs from outside; the ESP32 wrapper fills it, host tests inject fakes.
+struct UartPinPorts {
+  int (*set_pin)(int uart, int tx, int rx, int rts, int cts);  // the real uart_set_pin, returns an esp_err_t
+  void (*set_line_inverse)(int uart, uint32_t mask);
+  BusVerdict (*bus_verdict)();  // asked only for calls that target the HVAC UART
+};
+
 class UartSandbox {
  public:
+  // The whole of the uart_set_pin wrapper. A board that may not use the bus gets no pin connected and ESP_OK (ESPHome
+  // marks the UART failed on an error, and libraries retry).
+  static int set_pin(const UartPinPorts &io, int uart, int tx_pin, int rx_pin, int rts_pin, int cts_pin);
+  static uint32_t get_refused_pin_assignment_count();
+
   static uint32_t get_redirected_param_reconfig_count();
   static uint32_t get_redirected_pin_reconfig_count();
   static uint32_t get_redirected_baud_reconfig_count();

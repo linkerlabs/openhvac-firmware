@@ -34,6 +34,7 @@ void PowerMonitor::init(const BoardProfile *hw) {
 
 void PowerMonitor::setup(const BoardProfile *hw) {
   this->init(hw);
+  this->off_ = hw == nullptr;
 #ifdef USE_ESP32
   if (this->hw_ != nullptr && this->hw_->shifter_en_pin >= 0) {
     openhvac_gpio_set_output(this->hw_->shifter_en_pin);
@@ -166,7 +167,7 @@ float PowerMonitor::get_divider() const {
 PowerSnapshot PowerMonitor::snapshot() const {
   PowerSnapshot s;
   s.voltage_v = this->get_last_voltage();
-  s.divider = this->get_divider();
+  s.divider = this->off_ ? 0.0f : this->get_divider();  // 0: nothing is measured
   s.cold_mv = this->get_cold_voltage_mv();
   s.post_rf_mv = this->get_post_rf_voltage_mv();
   s.max_dip_mv = this->get_max_dip_mv();

@@ -62,6 +62,7 @@ class PowerMonitor {
   bool is_fault() const;
   const char *get_target_name() const;
   float get_divider() const;
+  bool has_pin_map() const { return this->hw_ != nullptr; }
 
   // Plain value copy for telemetry / banner consumers
   PowerSnapshot snapshot() const;
@@ -92,6 +93,7 @@ class PowerMonitor {
   float instantaneous_voltage_{0.0f};
   float fallback_divider_{power_constants::FALLBACK_DIVIDER_RATIO};
   PowerRailState state_{PowerRailState::NOMINAL};
+  bool off_{false};  // set up without a pin map
   uint32_t last_sample_ms_{0};
 
   // Composed algorithmic primitives

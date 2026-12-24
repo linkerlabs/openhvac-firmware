@@ -23,6 +23,41 @@ enum class HwSku : uint8_t {
   OH      = 1,  // OpenHVAC (OH-ESP32-Rxx; rev is already in board_rev)
 };
 
+// May this board use the HVAC bus, and if not, why. Order of the checks: evaluate_hvac_bus() in board_descriptor.cpp.
+enum class BusVerdict : uint8_t {
+  ALLOWED = 0,
+  NOT_PROVISIONED,
+  MODEL_CONFLICT,
+  REVISION_CONFLICT,
+  FLAGS_CONFLICT,
+  UNKNOWN_MODEL,
+  UNKNOWN_REVISION,
+  REVISION_NOT_SUPPORTED,
+  UNKNOWN_HW_FLAG,
+  RS485_NOT_SUPPORTED,
+  INVERTING_SHIFTER_NOT_SUPPORTED,
+  OPTO_ISOLATED_NOT_SUPPORTED,
+};
+
+// Short text for the console, the banner and the log.
+inline const char *bus_verdict_text(BusVerdict verdict) {
+  switch (verdict) {
+    case BusVerdict::ALLOWED:                         return "allowed";
+    case BusVerdict::NOT_PROVISIONED:                 return "no valid board label";
+    case BusVerdict::MODEL_CONFLICT:                  return "eFuse and label differ in model";
+    case BusVerdict::REVISION_CONFLICT:               return "eFuse and label differ in revision";
+    case BusVerdict::FLAGS_CONFLICT:                  return "eFuse and label differ in hardware flags";
+    case BusVerdict::UNKNOWN_MODEL:                   return "unknown product model";
+    case BusVerdict::UNKNOWN_REVISION:                return "unknown PCB revision";
+    case BusVerdict::REVISION_NOT_SUPPORTED:          return "PCB revision not supported yet";
+    case BusVerdict::UNKNOWN_HW_FLAG:                 return "unknown hardware flag";
+    case BusVerdict::RS485_NOT_SUPPORTED:             return "RS485 board not supported yet";
+    case BusVerdict::INVERTING_SHIFTER_NOT_SUPPORTED: return "inverting shifter not supported";
+    case BusVerdict::OPTO_ISOLATED_NOT_SUPPORTED:     return "opto isolated bus not supported";
+  }
+  return "unknown reason";
+}
+
 struct BoardProfile {
   // 1. Primary Silicon Identity Keys (1st fields for alignment & 16-bit key matching)
   uint8_t           rev_major;           // Hardware major version (always 1 for Rev 1.x)
@@ -48,6 +83,9 @@ struct BoardProfile {
   // 5. Hardware Controls & Expansion (-1 if not present on this spin)
   int8_t            shifter_en_pin;      // Level shifter reset/sleep pin (-1 on Rev 1.0)
   int8_t            ext_sensor_pin;      // Optional 1-Wire DS18B20 temp header (-1 on Rev 1.0)
+
+  // 6. Support
+  bool              hvac_bus_supported;  // The firmware may use the pins of this profile and drive the HVAC bus
 
   // Packed 16-bit hardware revision identifier (e.g. 0x0100 for Rev 1.0, 0x0101 for Rev 1.1)
   constexpr uint16_t get_rev_id() const {

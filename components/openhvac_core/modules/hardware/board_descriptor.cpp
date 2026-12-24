@@ -25,14 +25,26 @@ const BoardProfile *find_board_profile(uint8_t major, uint8_t minor) {
   return nullptr;
 }
 
-const BoardProfile &newest_board_profile() {
-  const BoardProfile *newest = &HARDWARE_VARIANTS[0];
-  for (size_t i = 1; i < HARDWARE_VARIANT_COUNT; i++) {
-    if (HARDWARE_VARIANTS[i].get_rev_id() > newest->get_rev_id()) {
-      newest = &HARDWARE_VARIANTS[i];
-    }
-  }
-  return *newest;
+BusVerdict evaluate_hvac_bus(const BoardDescriptor &d) {
+  if (!d.is_provisioned()) return BusVerdict::NOT_PROVISIONED;
+  // Two sources that disagree: neither can be trusted with the pins.
+  if (d.model_conflict) return BusVerdict::MODEL_CONFLICT;
+  if (d.revision_conflict) return BusVerdict::REVISION_CONFLICT;
+  if (d.hw_flags_conflict) return BusVerdict::FLAGS_CONFLICT;
+  // Model first: revision and flags only have a meaning within one model.
+  if (d.unknown_model) return BusVerdict::UNKNOWN_MODEL;
+  if (d.unknown_revision || d.profile == nullptr) return BusVerdict::UNKNOWN_REVISION;
+  if (!d.profile->hvac_bus_supported) return BusVerdict::REVISION_NOT_SUPPORTED;
+  if (d.unknown_hw_flags) return BusVerdict::UNKNOWN_HW_FLAG;
+  // Defined flags that no supported board has. The external antenna never matters.
+  if ((d.hw_flags & HW_FLAG_RS485_TRANSCEIVER) != 0) return BusVerdict::RS485_NOT_SUPPORTED;
+  if ((d.hw_flags & HW_FLAG_INVERTING_SHIFTER) != 0) return BusVerdict::INVERTING_SHIFTER_NOT_SUPPORTED;
+  if ((d.hw_flags & HW_FLAG_OPTO_ISOLATED) != 0) return BusVerdict::OPTO_ISOLATED_NOT_SUPPORTED;
+  return BusVerdict::ALLOWED;
+}
+
+const BoardProfile *hvac_pin_profile(const BoardDescriptor &d) {
+  return evaluate_hvac_bus(d) == BusVerdict::ALLOWED ? d.profile : nullptr;
 }
 
 bool format_board_rev(uint8_t major, uint8_t minor, char *out, size_t out_len) {
@@ -91,7 +103,7 @@ BoardDescriptor resolve_board_descriptor(const IdentityInputs &in) {
 
   const BoardProfile *exact = find_board_profile(d.rev_major, d.rev_minor);
   d.unknown_revision = (exact == nullptr);
-  d.profile = exact != nullptr ? exact : &newest_board_profile();
+  d.profile = d.unknown_model ? nullptr : exact;
   return d;
 }
 

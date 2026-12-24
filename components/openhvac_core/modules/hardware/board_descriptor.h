@@ -18,7 +18,7 @@ namespace openhvac_core {
 // Authority: valid eFuse wins (model, revision, date and hardware flag bits 0-7; bits 8-31 come from a valid
 // factory_data block, the eFuse cannot hold them); otherwise valid factory_data (the normal production case); otherwise
 // unprovisioned. Firmware never writes either source.
-// Model and unknown-flag results are reported only: they do not change the profile or the bus.
+// Whether the board may use the HVAC bus, and with it the pins of its profile, is evaluate_hvac_bus().
 // ==============================================================================
 
 struct IdentityInputs {
@@ -47,8 +47,9 @@ struct BoardDescriptor {
   bool model_conflict{false};            // eFuse and factory_data are both valid but disagree on the model
   bool unknown_model{false};             // provisioned with a model this firmware does not know
   bool unknown_hw_flags{false};          // a flag bit in 0-7 is set that this firmware does not define
-  bool unknown_revision{false};          // revision is not in HARDWARE_VARIANTS (newest profile in use)
-  const BoardProfile *profile{nullptr};  // never null when provisioned
+  bool unknown_revision{false};          // revision is not in HARDWARE_VARIANTS
+  // Exact table entry, for reporting. nullptr for an unknown model or revision. Pins: hvac_pin_profile().
+  const BoardProfile *profile{nullptr};
 
   bool is_provisioned() const { return this->source != IdentitySource::UNPROVISIONED; }
 };
@@ -56,8 +57,12 @@ struct BoardDescriptor {
 // Pure helpers
 bool is_efuse_identity_valid(const SiliconIdentity &id);
 const BoardProfile *find_board_profile(uint8_t major, uint8_t minor);  // nullptr when not in the table
-const BoardProfile &newest_board_profile();
 BoardDescriptor resolve_board_descriptor(const IdentityInputs &in);
+
+// May this board use the HVAC bus. The first reason that applies is returned.
+BusVerdict evaluate_hvac_bus(const BoardDescriptor &d);
+// The profile whose pins the firmware may use: the board's own, and only when the bus is allowed. Else nullptr.
+const BoardProfile *hvac_pin_profile(const BoardDescriptor &d);
 
 // Formats "MAJOR.MINOR" into out. Returns false on a short buffer.
 bool format_board_rev(uint8_t major, uint8_t minor, char *out, size_t out_len);

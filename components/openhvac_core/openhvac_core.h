@@ -105,6 +105,8 @@ class OpenHVACCore : public Component {
   void bind_boot_reporter();
   void bootstrap_hardware();
   void wire_subsystems();
+  // The HVAC library does not run: Safe Recovery, or a board that may not use the bus.
+  void disable_hvac_library();
   // Headers-only inspection of the other OTA slot, once, in setup() before the banner.
   void inspect_other_slot();
   void tick_health_telemetry(uint32_t now);
@@ -131,7 +133,7 @@ class OpenHVACCore : public Component {
   climate::Climate *hvac_climate_{nullptr};
 #endif
   OtaSlotManager ota_manager_;
-  HardwareIdentity identity_{};
+  HardwareIdentity &identity_{device_identity()};  // shared with the UART pin gate
   SystemLifecycle lifecycle_{};
   LoopProfile loop_profile_{};  // main loop pacing, fed to the lifecycle as boot evidence and to telemetry
   EventDispatcher event_dispatcher_{};
@@ -140,6 +142,7 @@ class OpenHVACCore : public Component {
   SetupStateManager setup_state_{};
   CoreCommands commands_{};  // the service handlers; bound to the subsystems above in wire_subsystems()
   HealthPacer health_pacer_{timeouts::PERIODIC_HEALTH_DUMP_MS};  // cadence plus the hold-off after a console burst
+  bool hvac_bus_allowed_{false};  // set in setup()
   bool wifi_rf_sampled_{false};
   bool diag_opened_{false};
 

@@ -33,7 +33,7 @@ sensor:
     unit_of_measurement: "V"
     accuracy_decimals: 2
     update_interval: 30s
-    lambda: 'return id(core_system)->power().get_last_voltage();'
+    lambda: 'return id(core_system)->power().has_pin_map() ? id(core_system)->power().get_last_voltage() : NAN;'
 
   # ESP32 Internal SoC Die Temperature Monitor
   - platform: internal_temperature

@@ -8,7 +8,6 @@ Severity: **M** correctness or security hygiene, **L** cleanliness or latent.
 | ID | Sev | Area | Finding |
 | :---: | :---: | :--- | :--- |
 | F-02 | M | Identity, power | The result of `FactoryCalibration::execute_self_calibration` is discarded; the power monitor never uses a calibrated divider, and the header comment about a `factory_cal` write is stale |
-| F-04 | L | Identity | An unknown, newer board revision borrows the last known pin map. Fix before a new revision exists |
 | F-05 | L | Bus | `BusState::PROTOCOL_MISMATCH` is unreachable: `set_protocol_mismatch()` has no caller |
 | F-06 | L | Docs | `AGENTS.md` still mentions an `openhvac_nvs:` block; board identity comes from substitutions |
 | F-12 | L | OTA | `SystemLifecycle` and `OtaSlotManager` both write rollback fields; one `condemn_trial()` should own it |

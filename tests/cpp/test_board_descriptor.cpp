@@ -207,7 +207,7 @@ TEST_CASE(descriptor_model_comes_from_the_winning_source_and_a_difference_is_rep
   CHECK(d.unknown_model);
   CHECK_FALSE(d.revision_conflict);
   CHECK_FALSE(d.hw_flags_conflict);
-  CHECK_EQ(d.profile->adc_pin, 33u);  // reported only: the profile still follows the revision
+  CHECK(d.profile == nullptr);  // a revision only has a meaning within a known model
 }
 
 TEST_CASE(descriptor_unknown_model_from_factory_data_is_reported_only) {
@@ -220,7 +220,7 @@ TEST_CASE(descriptor_unknown_model_from_factory_data_is_reported_only) {
   CHECK(d.is_provisioned());
   CHECK(d.unknown_model);
   CHECK_FALSE(d.model_conflict);
-  CHECK_EQ(d.profile->adc_pin, 36u);
+  CHECK(d.profile == nullptr);
 }
 
 TEST_CASE(descriptor_unknown_low_flag_is_reported_and_high_flags_are_not) {
@@ -314,7 +314,7 @@ TEST_CASE(descriptor_neither_source_is_unprovisioned) {
   CHECK_FALSE(resolve_board_descriptor(in).is_provisioned());
 }
 
-TEST_CASE(descriptor_unknown_revision_uses_newest_profile) {
+TEST_CASE(descriptor_unknown_revision_borrows_no_profile) {
   IdentityInputs in;
   in.factory_valid = true;
   in.factory = test_make_factory_block(2, 5, true);
@@ -322,9 +322,8 @@ TEST_CASE(descriptor_unknown_revision_uses_newest_profile) {
 
   CHECK(d.is_provisioned());
   CHECK(d.unknown_revision);
-  CHECK(d.profile != nullptr);
-  CHECK_EQ(d.profile->get_rev_id(), newest_board_profile().get_rev_id());
-  CHECK_EQ(d.profile->get_rev_id(), 0x0101u);
+  CHECK(d.profile == nullptr);
+  CHECK(hvac_pin_profile(d) == nullptr);
   CHECK_EQ(d.rev_major, 2u);  // the board's own revision is kept, not rewritten
   CHECK_EQ(d.rev_minor, 5u);
 }

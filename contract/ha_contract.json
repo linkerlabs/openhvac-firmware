@@ -248,7 +248,7 @@
       "ota_rejected": {
         "keys": ["reason", "found_brand", "running_brand", "after_reboot"],
         "conditional": [],
-        "values": {"reason": ["no_descriptor", "invalid_image"]}
+        "values": {"reason": ["no_descriptor", "invalid_image", "wrong_model"]}
       },
       "ota_failed": {
         "keys": ["stage", "reason", "progress_pct"],

@@ -76,10 +76,11 @@ sequenceDiagram
     Note over Core: bootstrap_hardware()
     Core->>Core: anchor binary descriptor in .rodata
     Core->>LC: setup(): RTC init, reset reason, boot-pin window
-    Core->>ID: resolve(): eFuse, factory_data, rainbow table
+    Note over ID: the UART pin gate has usually resolved it (ESPHome UART setup comes first)
+    Core->>ID: ensure_resolved(): eFuse, factory_data, rainbow table
     Core->>PG: halt_if_unprovisioned()
     Core->>Core: self-calibration only in NO_RADIO_CAL mode
-    Core->>PWR: setup(profile): cold voltage baseline
+    Core->>PWR: setup(pin profile): cold voltage baseline, off without one
     Core->>Core: status LED setup
     Note over Core: wire_subsystems()
     Core->>BUS: frame callback -> telemetry, hvac-online callback -> banner and event
@@ -102,7 +103,7 @@ sequenceDiagram
 3. `LoopProfile::tick()` (core-owned, `modules/utils/loop_profile.h`) then `SystemLifecycle::loop()`: probation qualification (the loop peak is passed in as evidence), state evaluation.
 4. `handle_wifi_association()`: on first Wi-Fi connection record association time, take the post-RF voltage sample,
    start the diagnostic TCP server (port 8888), print the Wi-Fi marker.
-5. Unless in Safe Recovery: `BusMonitor::loop()` then `DiagServer::loop()`.
+5. Unless in Safe Recovery: `BusMonitor::loop()` (only on a board that may use the bus) then `DiagServer::loop()`.
 6. `TelemetryStreamer::loop()`: orchestrator pacing, 250 ms sampling, 10 s health block.
 7. `EventDispatcher`: submit the power-fault state, then `loop()` for latched and debounced events.
 8. Status LED tick.
@@ -113,6 +114,15 @@ When a committed image has crashed three or more times in a row, `SystemLifecycl
 monitor and diagnostic server are skipped, Wi-Fi is forced on, OTA stays reachable, and the HVAC library is disabled
 (`mark_failed()`), so a hanging third-party driver cannot take the unit down again. It never clears itself: a requested
 restart, a power cycle or a new image ends it. Details: [`system_lifecycle_and_ota.md`](system_lifecycle_and_ota.md).
+
+---
+
+### 2.4 Board that may not use the bus
+
+Decided from the board identity before the UART gets pins ([sandbox](uart_sandbox.md#23-bus-gate)). The unit runs
+normally except for the bus: the HVAC library is disabled the same way as in Safe Recovery, the bus monitor is not
+ticked, and there is no pin map for the supply measurement. The lifecycle state is not changed, so a trial image is
+qualified and committed as on any board.
 
 ---
 

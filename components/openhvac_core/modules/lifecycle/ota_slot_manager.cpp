@@ -118,7 +118,7 @@ SlotInspectionResult OtaSlotManager::inspect_inactive_slot() const {
 }
 
 SlotInspectionResult OtaSlotManager::inspect_inactive_slot_uncached() const {
-  this->cached_inspection_ = (this->inspector_ != nullptr) ? this->inspector_() : PartitionInspector::inspect_inactive_slot();
+  this->cached_inspection_ = this->run_inspection();
   this->inspected_ = true;
   this->inspection_gen_++;
   return this->cached_inspection_;
@@ -127,7 +127,15 @@ SlotInspectionResult OtaSlotManager::inspect_inactive_slot_uncached() const {
 SlotInspectionResult OtaSlotManager::inspect_inactive_slot_after_ota() const {
   // Same headers-only inspection, but the result is not kept as the boot's inspection: the other slot was just
   // rewritten and the device reboots right after anyway.
-  return PartitionInspector::inspect_inactive_slot();
+  return this->run_inspection();
+}
+
+SlotInspectionResult OtaSlotManager::run_inspection() const {
+  SlotInspectionResult res = (this->inspector_ != nullptr) ? this->inspector_() : PartitionInspector::inspect_inactive_slot();
+  if (this->has_board_model_) {
+    apply_image_model_check(res, this->board_model_);
+  }
+  return res;
 }
 
 OtherSlotInfo OtaSlotManager::get_other_slot_info() const {
@@ -232,7 +240,8 @@ class OtaCompletedGuard final : public ::esphome::ota::OTAGlobalStateListener {
     // build overflowed here and panicked after every update). So it must stay shallow: no esp_image_verify, which is
     // not needed anyway because esp_ota_end() validated the whole image before esp_ota_set_boot_partition() ran.
     // Only two headers are read: the app descriptor (project name) and the 80-byte OpenHVAC descriptor at 0x120.
-    // The guard therefore rejects exactly two things: no OpenHVAC descriptor, and a different project.
+    // The guard therefore rejects exactly three things: no OpenHVAC descriptor, a different project, and an image for
+    // another product model (the descriptor's hw_family). It runs after the image was written to this slot.
     const SlotInspectionResult inspection = this->manager_->inspect_inactive_slot_after_ota();
     const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_partition_t *boot = esp_ota_get_boot_partition();

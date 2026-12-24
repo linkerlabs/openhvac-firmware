@@ -218,7 +218,7 @@ R"(========================================================
     char notice[160];
     snprintf(notice, sizeof(notice),
              "*** NOTICE: UNKNOWN HARDWARE REVISION (Rev %s)\n"
-             "*** Running on the newest known profile (Rev %s). Update firmware.\n",
+             "*** The newest revision this firmware knows is %s. Update firmware.\n",
              id.board_rev, id.newest_known_rev);
     emit_notice(out, notice);
   }
@@ -268,7 +268,19 @@ R"(========================================================
     emit_notice(out, notice);
   }
 
-  if (hw != nullptr) {
+  const bool bus_off = id.provisioned && id.bus_verdict != BusVerdict::ALLOWED;
+  if (bus_off) {
+    char notice[160];
+    snprintf(notice, sizeof(notice),
+             "*** NOTICE: HVAC BUS OFF: %s\n"
+             "*** No bus pins are connected. Wi-Fi and updates stay on.\n",
+             bus_verdict_text(id.bus_verdict));
+    emit_notice(out, notice);
+  }
+
+  if (hw != nullptr && bus_off) {
+    out.kv("Hardware Variant", "%s [%s] (pins not used)", hw->rev_name, hw->hw_sku);
+  } else if (hw != nullptr) {
     out.kv("Hardware Variant", "%s [%s] (ADC: GPIO%u | Divider: %.2f)",
            hw->rev_name, hw->hw_sku, hw->adc_pin, hw->divider_ratio);
     out.kv("Power Topology", "%s (Acceptance: %.1fV - %.1fV | Current: %.2fV)",
@@ -287,7 +299,11 @@ R"(========================================================
   } else {
     out.kv("Signature", "%s", "[No signature present]");
   }
-  out.kv("Hardware Divider", "Ratio=%.2fx (from board profile)", snap.power.divider);
+  if (bus_off) {
+    out.kv("Hardware Divider", "%s", "none (no pin map in use, supply not measured)");
+  } else {
+    out.kv("Hardware Divider", "Ratio=%.2fx (from board profile)", snap.power.divider);
+  }
   out.kv("Build Timestamp", "%s", __DATE__ " " __TIME__);
   out.kv("Active Boot Slot", "%s", lc.running_slot);
   {

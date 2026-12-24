@@ -22,7 +22,7 @@ enum OpenHvacBuildFlags : uint16_t {
 struct __attribute__((packed, aligned(4))) OpenHvacBinaryDescriptor {
   uint32_t magic;                 // 0x4F485643 ("OHVC") [4 bytes]
   uint8_t  struct_version;        // 1                   [1 byte]
-  uint8_t  hw_family;             // 1                   [1 byte]
+  uint8_t  hw_family;             // IMAGE_FAMILY_*      [1 byte]
   uint16_t flags;                 // OpenHvacBuildFlags  [2 bytes]
   char     brand[16];             // e.g. "mitsubishi"   [16 bytes]
   char     firmware_version[16];  // e.g. "0.1.0-alpha.1"[16 bytes]

@@ -193,6 +193,17 @@ def _models(text):
     return {name.lower(): code for name, code in models.items()}
 
 
+def _image_families(text, models):
+    """{hw_family of the image descriptor: model code}. Every family needs a model of the same name."""
+    families = re.findall(r"\bIMAGE_FAMILY_(\w+)\s*=\s*(\d+)\s*;", text)
+    if not families:
+        raise ContractError("factory_data.h: no IMAGE_FAMILY_ constant")
+    try:
+        return {number: models[name.lower()] for name, number in families}
+    except KeyError as ex:
+        raise ContractError(f"factory_data.h: image family without the model {ex}") from ex
+
+
 def _crc_offset(text, fmt, fields):
     """Bytes the factory block CRC covers: everything before the crc32 member."""
     covers = int(_define(text, "FACTORY_CRC_OFFSET"), 0)
@@ -363,6 +374,14 @@ def _pcb_revisions(text):
     return revisions
 
 
+def _hvac_bus(text, revisions):
+    """{revision: may a board of it use the HVAC bus (without the RS485 flag)}, from .hvac_bus_supported."""
+    values = re.findall(r"\.hvac_bus_supported\s*=\s*(true|false)\b", text)
+    if len(values) != len(revisions):
+        raise ContractError("board_variants.h: every entry needs .hvac_bus_supported = true or false")
+    return {revision: value == "true" for revision, value in zip(revisions, values)}
+
+
 def _signature(text, fmt, fields):
     members = _members(text, BLOCK_STRUCT)
     name, code = members[-1].name, members[-1].code
@@ -401,6 +420,8 @@ def build_contract(sources):
     ap_fmt, ap_fields = _layout(text, AP_STRUCT)
     efuse = _efuse_identity(_strip_comments(sources.efuse_header), flags)
     _, _, week_min, week_max, year_min = _factory_rules(text)
+    variants = _strip_comments(sources.board_variants)
+    revisions = _pcb_revisions(variants)
     return {
         "partition": _one(r'PARTITION_NAME\s*=\s*"(\w+)"', text, "PARTITION_NAME"),
         "magic": _define(text, "FACTORY_MAGIC"),
@@ -414,6 +435,7 @@ def build_contract(sources):
         },
         "limits": {"mfg_week_min": week_min, "mfg_week_max": week_max, "mfg_year_min": year_min},
         "models": _models(text),
+        "image_families": _image_families(text, _models(text)),
         "examples": _block_examples(text, fmt, fields, flags),
         "hw_flags": flags,
         "ap_password": {
@@ -426,7 +448,8 @@ def build_contract(sources):
         "efuse_identity": efuse,
         "boot_line": _boot_line(sources.banner, flags, efuse),
         "setup_hotspot": _setup_hotspot(sources),
-        "pcb_revisions": _pcb_revisions(_strip_comments(sources.board_variants)),
+        "pcb_revisions": revisions,
+        "pcb_revision_hvac_bus": _hvac_bus(variants, revisions),
         "signature": _signature(text, fmt, fields),
     }
 
@@ -663,7 +686,9 @@ def build_doc(sources):
         _table(("Bit", "Name", "Meaning"), _flag_rows(sources.factory_header)),
         "## Product models",
         f"Two ASCII letters: {models}. `OT` is reserved for OpenTherm; nothing is built for it. A model has its own\n"
-        "revisions and flags.",
+        "revisions and flags.\n\nAn image names its model in the `hw_family` byte of its descriptor: "
+        + ", ".join(f"{family} = `{code}`" for family, code in contract["image_families"].items())
+        + ". An update over Wi-Fi for another\nmodel than the board's is refused.",
         "## What each check covers",
         "\n".join(
             (
@@ -697,12 +722,17 @@ def build_doc(sources):
         f"`key_id`, the signature and hardware flags {EFUSE_FLAG_BITS}-31 always come from a valid `factory_data` block, also when the\n"
         f"eFuse wins. When both are valid and the model, the revision or flags 0-{EFUSE_FLAG_BITS - 1} differ, the firmware uses the eFuse\n"
         "values and reports the difference.",
-        "An unknown model or an unknown flag in bits 0-7 is reported in the boot banner. It does not yet change the board\n"
-        "profile or the HVAC bus.",
+        "## Which board may use the HVAC bus",
+        "Only a board that is known in full: a model the firmware knows, a revision marked below, no flag in bits 0-7 other\n"
+        "than `external_antenna`, and no difference between eFuse and `factory_data`. Every other board stays online without\n"
+        "the bus ([hardware and factory](../07-hardware-and-factory.md#which-board-may-use-the-bus)).",
         "## PCB revisions known to the firmware",
-        ", ".join(f"`{r}`" for r in contract["pcb_revisions"])
-        + ". A board with another revision runs on the newest known profile and reports it. A profile does not\n"
-        "mean that the board exists: see [hardware](hardware.md).",
+        _table(
+            ("Revision", "HVAC bus"),
+            [(f"`{r}`", "supported" if on else "not supported yet") for r, on in contract["pcb_revision_hvac_bus"].items()],
+        ),
+        "A board with another revision stays online without the bus and reports it. A profile does not mean that the board\n"
+        "exists: see [hardware](hardware.md).",
         "## Worked examples",
         "Both come from [`contract/factory_data.json`](../../contract/factory_data.json), which has the full examples.",
         "### factory_data block: the signed part of the signature example",

@@ -68,20 +68,18 @@ void OpenHVACCore::setup() {
   this->bind_boot_reporter();
   this->reporter_.load_firmware_history();  // first: the lifecycle needs the verdict to dedupe a rollback
   this->bootstrap_hardware();
-  // Safe Recovery: the HVAC library is the suspect, so it does not run. Our setup priority (HARDWARE) is above every library's, so
-  // ESPHome has not set it up yet and, from now on, skips its setup, loop, poller and timers. Home Assistant commands can still
-  // reach its control(); the fault tests check that this is harmless.
-  if (this->lifecycle_.is_safe_recovery() && this->hvac_component_ != nullptr) {
-    this->hvac_component_->mark_failed();
-#ifdef USE_CLIMATE
-    // Home Assistant must show "unknown", not a temperature nobody is applying. A command still reaches control(), and the
-    // library publishes what was asked; state callbacks run before the API reads the entity, so clearing the flag there
-    // keeps the card empty. Gone at the next boot that leaves Safe Recovery.
-    if (this->hvac_climate_ != nullptr) {
-      this->hvac_climate_->add_on_state_callback([](climate::Climate &climate) { climate.set_has_state(false); });
-    }
-#endif
+  // Safe Recovery: the HVAC library is the suspect, so it does not run. On a board that may not use the bus it has no
+  // pins, so it does not run either. Neither changes the lifecycle state: the unit stays online and can be updated.
+  const BusVerdict bus_verdict = this->identity_.get_bus_verdict();
+  this->hvac_bus_allowed_ = bus_verdict == BusVerdict::ALLOWED;
+  if (this->lifecycle_.is_safe_recovery() || !this->hvac_bus_allowed_) {
+    this->disable_hvac_library();
+  }
+  if (this->lifecycle_.is_safe_recovery()) {
     ESP_LOGW(TAG, "Safe Recovery: the HVAC library is disabled (marked failed); restart, power cycle or a new image re-arms it");
+  }
+  if (!this->hvac_bus_allowed_) {
+    ESP_LOGE(TAG, "HVAC bus off: %s. The HVAC library is disabled; Wi-Fi and updates stay on", bus_verdict_text(bus_verdict));
   }
   apply_setup_ap_name();  // before Wi-Fi setup too: the hotspot name gets the board's MAC suffix
   apply_setup_ap_password();  // before Wi-Fi setup (priority WIFI), which may start the hotspot at once
@@ -122,6 +120,26 @@ void OpenHVACCore::setup() {
 #endif
 }
 
+// Our setup priority (HARDWARE) is above every library's, so ESPHome has not set the library up yet and, from now on, skips
+// its setup, loop, poller and timers. Home Assistant commands can still reach its control(); the fault tests check that
+// this is harmless (and on a refused board its UART has no pins).
+void OpenHVACCore::disable_hvac_library() {
+#ifdef USE_ESP32
+  if (this->hvac_component_ == nullptr) {
+    return;
+  }
+  this->hvac_component_->mark_failed();
+#ifdef USE_CLIMATE
+  // Home Assistant must show "unknown", not a temperature nobody is applying. A command still reaches control(), and the
+  // library publishes what was asked; state callbacks run before the API reads the entity, so clearing the flag there
+  // keeps the card empty. Gone at the next boot that runs the library.
+  if (this->hvac_climate_ != nullptr) {
+    this->hvac_climate_->add_on_state_callback([](climate::Climate &climate) { climate.set_has_state(false); });
+  }
+#endif
+#endif
+}
+
 // Reboot paths that go through ESPHome (restart button, API reboot, OTA, App.safe_reboot) run these hooks first.
 // Both only record the cause (one RTC write, first note wins: safe_reboot runs on_safe_shutdown before on_shutdown) and flush.
 void OpenHVACCore::on_safe_shutdown() {
@@ -156,9 +174,12 @@ void OpenHVACCore::loop() {
   this->handle_wifi_association(now);
   this->reporter_.tick_slots_token();
 
-  // 3. Physical HVAC Comm Bus & Diagnostic Server Poll (Bypassed in Safe Recovery)
+  // 3. Physical HVAC Comm Bus & Diagnostic Server Poll (Bypassed in Safe Recovery; the bus also on a refused board,
+  // where a silent bus would read as a disconnected cable)
   if (!this->lifecycle_.is_safe_recovery()) {
-    this->bus_monitor_.loop(this->lifecycle_.get_boot_time());
+    if (this->hvac_bus_allowed_) {
+      this->bus_monitor_.loop(this->lifecycle_.get_boot_time());
+    }
     this->open_diag_server();  // also after a recovery that cleared
     this->diag_server_.loop();
   }
@@ -208,14 +229,17 @@ void OpenHVACCore::bootstrap_hardware() {
   this->lifecycle_.set_radio_mode(
       ProvisioningGuard::evaluate_boot_window(OPENHVAC_PIN_STATUS_LED, RadioMode::NORMAL_WIFI));
 
-  // 3. Hardware Identity: eFuse / factory_data resolved once into a single board descriptor
-  this->identity_.resolve();
+  // 3. Hardware Identity: eFuse / factory_data resolved once into a single board descriptor. The UART pin gate has
+  // usually done it already (ESPHome sets up the UART before this component).
+  this->identity_.ensure_resolved();
+  this->ota_manager_.set_board_model(this->identity_.descriptor().model);  // before the first slot inspection
 #ifdef USE_CAPTIVE_PORTAL
   if (captive_portal::global_captive_portal != nullptr) {
     captive_portal::global_captive_portal->set_hardware_revision(this->identity_.get_board_rev());
   }
 #endif
-  const BoardProfile *hw = this->identity_.get_profile();
+  // Pins only for a board that may use the bus: no borrowed pin map, so no voltage measurement either.
+  const BoardProfile *hw = this->identity_.get_pin_profile();
 
   // 4. Stall gate for unprovisioned silicon (halts immediately to protect physical hardware)
   ProvisioningGuard::halt_if_unprovisioned(this->identity_.is_provisioned(), OPENHVAC_PIN_STATUS_LED);

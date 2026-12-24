@@ -26,6 +26,7 @@ struct SlotInspectionResult {
   std::string reject_code{""};
   std::string found_brand{""};  // Brand read from the image descriptor (informational only, empty if none)
   // Identity as written by the build into the OpenHVAC descriptor (empty / 0 when no descriptor was found)
+  uint8_t hw_family{0};  // product model the image is built for (IMAGE_FAMILY_*)
   std::string desc_version{""};
   std::string desc_commit{""};
   uint32_t desc_build_time{0};  // unix seconds parsed from the descriptor's build date and time
@@ -40,6 +41,10 @@ enum class DescriptorVerdict : uint8_t {
 // Reject codes carried by SlotInspectionResult::reject_code and the ota_rejected event
 constexpr const char *REJECT_CODE_NO_DESCRIPTOR = "no_descriptor";
 constexpr const char *REJECT_CODE_INVALID_IMAGE = "invalid_image";
+constexpr const char *REJECT_CODE_WRONG_MODEL = "wrong_model";
+
+// Marks an otherwise bootable slot unsafe when its image is built for another product model than the board's.
+void apply_image_model_check(SlotInspectionResult &res, const char (&board_model)[2]);
 
 const char *descriptor_verdict_code(DescriptorVerdict verdict);
 

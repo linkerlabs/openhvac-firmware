@@ -1,4 +1,5 @@
 #include "hardware_identity.h"
+#include "board_variants.h"
 #include <cstdio>
 
 namespace esphome {
@@ -8,11 +9,33 @@ void HardwareIdentity::resolve() {
   this->resolve(read_identity_inputs());
 }
 
+void HardwareIdentity::ensure_resolved(IdentityReader reader) {
+  if (!this->resolved_) {
+    this->resolve(reader());
+  }
+}
+
+HardwareIdentity &device_identity() {
+  static HardwareIdentity identity;
+  return identity;
+}
+
+BusVerdict device_bus_verdict() {
+  device_identity().ensure_resolved();
+  return device_identity().get_bus_verdict();
+}
+
 void HardwareIdentity::resolve(const IdentityInputs &in) {
   this->desc_ = resolve_board_descriptor(in);
+  this->resolved_ = true;
 
-  const BoardProfile &newest = newest_board_profile();
-  format_board_rev(newest.rev_major, newest.rev_minor, this->newest_rev_, sizeof(this->newest_rev_));
+  // Reported in `profile_mismatch` only; its pins are never borrowed.
+  uint16_t newest = 0;
+  for (size_t i = 0; i < HARDWARE_VARIANT_COUNT; i++) {
+    if (HARDWARE_VARIANTS[i].get_rev_id() > newest) newest = HARDWARE_VARIANTS[i].get_rev_id();
+  }
+  format_board_rev(static_cast<uint8_t>(newest >> 8), static_cast<uint8_t>(newest & 0xFF), this->newest_rev_,
+                   sizeof(this->newest_rev_));
 
   this->board_rev_[0] = '\0';
   this->mfg_batch_[0] = '\0';
@@ -53,6 +76,7 @@ IdentitySnapshot HardwareIdentity::snapshot() const {
   s.key_id = this->get_key_id();
   s.source_label = this->get_source_label();
   s.profile = this->get_profile();
+  s.bus_verdict = this->get_bus_verdict();
   s.crc = this->get_identity_crc();
   s.rev_major = this->rev_major();
   s.rev_minor = this->rev_minor();

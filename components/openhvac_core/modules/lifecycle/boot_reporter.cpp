@@ -181,7 +181,8 @@ void BootReporter::dispatch_boot_verdicts() {
     was_rejected = true;
   }
 
-  // Unknown (future) revision: informational event only; the board runs on the newest known profile.
+  // Unknown (future) revision: informational event. `newest_known` is the newest revision in the table; the HVAC bus
+  // stays off and no pin map is used.
   if (this->ports_.identity->is_unknown_revision()) {
     this->ports_.events->dispatch_profile_mismatch(
         {this->ports_.identity->get_newest_known_rev(), this->ports_.identity->get_board_rev()});

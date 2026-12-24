@@ -44,7 +44,7 @@ Rules:
 6. The factory can also burn the identity into eFuse, permanently. A valid eFuse identity wins over the label for the
    model, revision, date and hardware flags 0-7.
 
-RS485 is a flag the firmware stores and does not act on yet (planned board).
+RS485 is a flag the firmware stores. No supported board has it, so a board with it stays off the HVAC bus (planned board).
 
 ## Label version 2: rewrite it with the firmware
 
@@ -53,13 +53,39 @@ firmware does not accept the old one: the unit stops at boot. Every unit needs a
 the new firmware. Do not update such a unit over Wi-Fi first. Self-built units: run `python build.py --factory-data <variant>`
 again and write the new file.
 
+## Which board may use the bus
+
+A wrong pin map must never drive a bus: it can hold the air conditioner's line, or put a signal on a pin that does
+something else on that board. So the firmware connects the bus pins only for a board it knows in full: model `OH`, a
+revision marked as supported, no hardware flag in bits 0-7 other than `external_antenna`, and no difference between eFuse
+and label.
+
+| Board | HVAC bus | What the user sees |
+| :--- | :--- | :--- |
+| UART Rev 1.0, with or without `external_antenna` | on | normal operation |
+| Rev 1.1, UART or RS485 | off (not supported yet) | unit online, climate state unknown, no supply voltage, boot notice `HVAC BUS OFF` with the reason |
+| Unknown revision or model | off | the same, and `identity_status` `unknown_revision` with a `profile_mismatch` event for a revision |
+| `rs485_transceiver`, `inverting_shifter`, `opto_isolated` or an undefined flag (bits 0-7) | off | the same |
+| eFuse and label differ in model, revision or flags 0-7 | off | the same, plus the conflict notice |
+| No valid eFuse identity and no valid label | off, the unit stops at boot | blinking LED and a console message; no Wi-Fi |
+
+- **A refused unit stays online.** Wi-Fi, Home Assistant, updates and the setup hotspot work, so a later firmware can add
+  support. The HVAC library does not run and nothing is measured (no pin map, no supply voltage).
+- **The operator and the jig decide what a board is.** The firmware checks that the label is valid and then trusts it.
+  A wrong label is a production error that the firmware cannot see.
+- **An image for another product model is refused** over Wi-Fi (Home Assistant or the hotspot upload). The check runs
+  after the image was written to the spare slot, so the older image that was in that slot is lost. The unit keeps running
+  its current firmware. The same holds for every image on a board labelled with a model this firmware does not know: such
+  a unit can only be changed over the wires.
+- The firmware does not go back to an earlier image by itself.
+
 ## eFuse identity
 
 A small binary record in eFuse BLK3 with its own CRC. One flag list serves both sources: `OpenHVACHardwareFlags`, same bit
 numbers. The bytes, the layout version and the checks are in [identity layouts](reference/identity_layout.md).
 
 When eFuse and `factory_data` disagree on the model, the revision or flags 0-7, the eFuse wins and the difference is reported
-(banner notice; `rev_conflict` / `hw_flags_conflict` telemetry, none for the model). A flagged part added or removed on a burned board cannot be corrected.
+(banner notice; `rev_conflict` / `hw_flags_conflict` telemetry, none for the model) and the HVAC bus stays off. A flagged part added or removed on a burned board cannot be corrected.
 
 ---
 

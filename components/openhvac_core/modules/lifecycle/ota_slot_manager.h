@@ -102,6 +102,14 @@ class OtaSlotManager {
   // read (app descriptor and the OpenHVAC descriptor). Shallow on purpose: it runs inside ESPHome's OTA callback.
   SlotInspectionResult inspect_inactive_slot_after_ota() const;
 
+  // The board's product model. Every inspection from then on refuses an image of another model. The core sets it
+  // before the first inspection; without it (host tests) the model is not checked.
+  void set_board_model(const char (&model)[2]) {
+    this->board_model_[0] = model[0];
+    this->board_model_[1] = model[1];
+    this->has_board_model_ = true;
+  }
+
   // Replaces the inspection function. Tests inject a fake; production uses the default.
   using SlotInspectFn = SlotInspectionResult (*)();
   void set_slot_inspector(SlotInspectFn fn) { this->inspector_ = fn; }
@@ -188,6 +196,9 @@ class OtaSlotManager {
   std::string brand_{"unknown"};
 #endif
   bool ota_guard_installed_{false};
+  char board_model_[2]{};
+  bool has_board_model_{false};
+  SlotInspectionResult run_inspection() const;  // the inspector plus the model check
   SlotInspectFn inspector_{nullptr};  // nullptr = PartitionInspector::inspect_inactive_slot
   const char *swap_failure_reason_{nullptr};
   mutable bool inspected_{false};

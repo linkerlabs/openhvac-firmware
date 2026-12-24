@@ -307,7 +307,7 @@ TEST_CASE(test_banner_unknown_revision_and_conflict_notices) {
   const std::string out = tcp_dump(f);
   const std::string stars(70, '*');
   CHECK(contains(out, "\r\n" + stars + "\r\n*** NOTICE: UNKNOWN HARDWARE REVISION (Rev 9.9)\r\n"
-                       "*** Running on the newest known profile (Rev "));
+                       "*** The newest revision this firmware knows is 1.1. Update firmware.\r\n"));
   CHECK(contains(out, "*** NOTICE: REVISION CONFLICT between eFuse and factory_data.\r\n"
                        "*** eFuse wins: running as Rev 9.9. Nothing is rewritten.\r\n" + stars + "\r\n\r\n"));
 }

@@ -278,6 +278,9 @@ The steps stop at the first failure, recording `rejection_reason`:
      different-brand image (for example Mitsubishi firmware on a board that ran Hisense) is safe to boot and switching
      brand is a supported operation over every path. `is_official` is set and `found_brand` records the trimmed brand
      text (the 16-byte field is trimmed of space padding and never read past its 16 bytes) for logs and events only.
+6. **Image model:** the descriptor's `hw_family` must be the board's product model (1 = `OH`, the only family). Another
+   model, an unknown family number, or a board whose own model is unknown: rejected (reason
+   `Image is for another product model`, code `wrong_model`).
 7. All checks passed: `is_safe_to_boot`.
 
 Structural failures (steps 2 to 5) carry the code `invalid_image`. Only non-OpenHVAC images (no descriptor, wrong
@@ -296,11 +299,13 @@ never consult the inspector. `OpenHVACCore::setup()` therefore registers a liste
    not kept as the boot's result). It does not call `esp_image_verify`: ESPHome's `IDFOTABackend::end()` calls `esp_ota_end()` (checksum / SHA,
    `ESP_ERR_OTA_VALIDATE_FAILED` on failure) and only then `esp_ota_set_boot_partition()`, so the image is already known
    to be intact when `OTA_COMPLETED` arrives. Only the app descriptor (project name) and the 80-byte OpenHVAC descriptor are
-   read. The guard therefore rejects exactly two things: no OpenHVAC descriptor and a different project.
+   read. The guard therefore rejects exactly three things: no OpenHVAC descriptor, a different project and an image for
+   another product model (`hw_family`). All of this happens after the image was written to the spare slot: a rejected
+   update costs the older image that was there.
 2. If otadata now selects that slot and the inspection is not safe (`decide_ota_guard`), call
    `esp_ota_set_boot_partition(running)`, erase the first 4 KB of the rejected slot so a later trial rollback cannot
    fall back onto it, print one `fputs` line and dispatch the immediate `ota_rejected` event
-   (`reason` is `no_descriptor` or `invalid_image`; `found_brand`, `running_brand` are informational).
+   (`reason` is `no_descriptor`, `invalid_image` or `wrong_model`; `found_brand`, `running_brand` are informational).
 3. Partition-table or bootloader OTAs leave otadata pointing at the running slot, so they are never reverted.
 
 Timing, from the 2026.10.2 sources: native OTA calls `notify_state_(OTA_COMPLETED)` synchronously on the main loop

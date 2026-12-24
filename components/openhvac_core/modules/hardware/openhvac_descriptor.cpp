@@ -1,5 +1,6 @@
 #include "esphome/core/defines.h"
 #include "openhvac_descriptor.h"
+#include "factory_data.h"
 
 #include "../../openhvac_build_info.h"
 
@@ -31,7 +32,7 @@ __attribute__((used))
 const OpenHvacBinaryDescriptor G_OPENHVAC_DESCRIPTOR = {
     .magic            = OPENHVAC_DESC_MAGIC,
     .struct_version   = 1,
-    .hw_family        = 1,
+    .hw_family        = IMAGE_FAMILY_OPENHVAC,
     .flags            = (OPENHVAC_OFFICIAL_BUILD != 0) ? static_cast<uint16_t>(BUILD_FLAG_OFFICIAL)
                                                        : static_cast<uint16_t>(BUILD_FLAG_COMMUNITY),
     .brand            = OPENHVAC_BRAND,

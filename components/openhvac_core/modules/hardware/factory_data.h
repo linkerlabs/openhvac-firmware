@@ -26,6 +26,9 @@ namespace openhvac_core {
 // "OT" is reserved for OpenTherm; nothing is built for it.
 #define FACTORY_MODEL_OPENHVAC "OH"
 
+// The `hw_family` byte of the image descriptor says which model an image is built for. 1 = "OH"; every image so far has 1.
+static constexpr uint8_t IMAGE_FAMILY_OPENHVAC = 1;
+
 // Setup hotspot password block: second block of the same partition, outside the signed 96 bytes.
 #define FACTORY_AP_MAGIC       0x5041484Fu  // ASCII "OHAP" in little-endian (0x4F, 0x48, 0x41, 0x50)
 #define FACTORY_AP_STRUCT_V1   1u
@@ -37,7 +40,7 @@ namespace openhvac_core {
 enum OpenHVACHardwareFlags : uint32_t {
   HW_FLAG_NONE              = 0,
   HW_FLAG_INVERTING_SHIFTER = (1u << 0), // Physical transceiver inverts RX/TX logic
-  HW_FLAG_RS485_TRANSCEIVER = (1u << 1), // Onboard RS485 transceiver fitted; stored and reported, not acted on yet
+  HW_FLAG_RS485_TRANSCEIVER = (1u << 1), // Onboard RS485 transceiver fitted; no supported board has it yet, so the HVAC bus stays off
   // Bit 2 is reserved (formerly VIN sense on GPIO36; the revision now defines the ADC pin)
   HW_FLAG_EXTERNAL_ANTENNA  = (1u << 3), // IPEX/U.FL external connector populated
   HW_FLAG_OPTO_ISOLATED     = (1u << 4), // Optocoupler isolated HVAC bus
@@ -51,6 +54,11 @@ static constexpr uint32_t HW_FLAGS_EFUSE_MASK = 0xFFu;
 
 inline bool is_known_model(const char (&model)[2]) {
   return model[0] == FACTORY_MODEL_OPENHVAC[0] && model[1] == FACTORY_MODEL_OPENHVAC[1];
+}
+
+// True when an image of this family is for a board of this model. An unknown family is for no board.
+inline bool image_family_matches(uint8_t family, const char (&model)[2]) {
+  return family == IMAGE_FAMILY_OPENHVAC && is_known_model(model);
 }
 
 // --- Header (8 Bytes) ---

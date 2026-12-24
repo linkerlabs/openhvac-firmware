@@ -61,7 +61,7 @@ Fields in brackets are omitted when empty or unavailable. Writer budgets: `stati
 | `wifi_gate` | Wi-Fi gate verdict of the probation (present on trial boots): `connected`, `credentials_changed`, `router_absent`, `setup_ap_ok`, `wifi_cannot_associate`, `no_evidence`; with `wifi_aps` (APs in the latest scan), `wifi_own_ssid` (own SSID listed) and `wifi_last_reason` (last disconnect reason code) |
 | `bus_status` | `boot_grace`, `synced`, `cable_disconnected`, `polarity_inverted`, `noisy`, `parity_error`, `protocol_mismatch`. The `bus_status_changed` event also carries `reason` values `active`, `bus_silent`, `timeout`, `framing_fault` (the old `bus_status=timeout` variant is gone: `status=cable_disconnected` with `reason=timeout`) |
 | `power_status` | `nominal`, `rf_sag_warning`, `brownout_risk` (rail states: `undervoltage`, `overvoltage`, `unpowered`, `sensor_floating`) |
-| `identity_status` | `unknown_revision` (board revision newer than the firmware table), `signed` (the 64-byte signature field is non-zero: NOT verified, the device does no crypto; Home Assistant verifies the `identity` stream), `unsigned` (signature field all zero) |
+| `identity_status` | `unknown_revision` (board revision not in the firmware table; the HVAC bus is off), `signed` (the 64-byte signature field is non-zero: NOT verified, the device does no crypto; Home Assistant verifies the `identity` stream), `unsigned` (signature field all zero) |
 | `identity_source_name` | `eFuse (locked)`, `Factory data`, `Unprovisioned`, `Unknown` (numeric `id_source` / `identity_source`: 1, 2, 3) |
 
 ---
