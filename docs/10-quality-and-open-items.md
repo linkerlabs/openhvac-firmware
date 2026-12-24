@@ -18,7 +18,7 @@
 | :--- | :--- |
 | RS-485 board (Rev 1.1, SP3485, direction on `IO15`) | designed, not built; the firmware does not drive the pin and keeps the HVAC bus off on a board with the flag |
 | UART Rev 1.1 board | designed, not built; its pins are in the board table and the line inversion is coded, but untested, so the HVAC bus stays off ([Rev 1.1](reference/hardware_rev1_1.md)) |
-| eFuse identity burned at the factory | firmware reads layout 3; no board has been burned |
+| eFuse identity burned at the factory | firmware reads layout 3; first board burned and read back on 2026-12-24 (Rev 1.0) |
 | Stack-frame check and a release gate on the rollback bench | see [`indepth/build_guards.md`](indepth/build_guards.md) |
 
 ## Hand-offs to the Home Assistant side

@@ -105,6 +105,10 @@ An SP3485 transceiver, 3.3 V, half duplex. `RO` goes to `IO16` and `DI` to `IO17
 
 - **Direction.** `DE` and `/RE` are tied together on `IO15`. A 10k pull-down holds the board in receive during reset, so it cannot disturb
   the bus. The firmware must raise `IO15` while sending and drop it right after the last stop bit.
+- **How the firmware will do it (planned, not coded).** `IO15` becomes the RTS pin of the HVAC UART, in ESP-IDF's
+  `UART_MODE_RS485_HALF_DUPLEX`. The ESP-IDF driver raises the pin when it starts sending and lowers it in the interrupt that follows the
+  last bit; no OpenHVAC or brand code touches it. That interrupt waits while flash is written, unless `CONFIG_UART_ISR_IN_IRAM` is on (it is
+  off today), so the board could stay in send too long and disturb the start of a reply. To be measured on the first board.
 - **No echo.** The receiver is off while sending, and a 10k pull-up keeps `IO16` at idle.
 - **Termination.** 120R between A and B, always fitted.
 - **Protection.** PSM712 TVS, 10R in series with each line.
@@ -147,7 +151,7 @@ pins of section 1. The same values as a table: [identity layouts](identity_layou
 | Voltage | input on `IO32`, rail on `IO34` | The power monitor reads one voltage: the input where there is one. The rail sense is not read |
 | Bus polarity | inverted on UART Rev 1.1 | The UART guard combines it with a recipe's inversion (`bus_plan.cpp`), but only for a board with the bus on. Not tested on a Rev 1.1 board |
 | Bus pins | RX `IO16`, TX `IO17` on every board | Nothing: they are still fixed at build time |
-| Direction | `IO15` on RS485 | Drive it. ESPHome's `uart` has `flow_control_pin`, but it is fixed at build time |
+| Direction | `IO15` on RS485 | Drive it with the UART's RS485 mode (section 4). ESPHome's `flow_control_pin` does the same, but it is fixed at build time |
 | RX pull-up and level sense | `IO2` and `IO33` on UART Rev 1.1 | When to enable the pull-up, and a real "no cable" state |
 | Pin protection (`uart_sandbox.cpp`) | - | It protects the same pins on every board (`GPIO2`, `GPIO33`), not the pins of the board in use |
 
