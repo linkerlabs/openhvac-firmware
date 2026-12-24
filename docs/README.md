@@ -74,6 +74,7 @@
 | Document | What it answers |
 | :--- | :--- |
 | [`reference/firmware.md`](reference/firmware.md), [`reference/hardware.md`](reference/hardware.md) | One-page system overview; pinout, level shifting, revisions |
+| [`reference/hardware_rev1_1.md`](reference/hardware_rev1_1.md) | The UART and RS485 Rev 1.1 boards from their schematics (not built): pins, circuits, design problems, what the firmware lacks |
 | [`guides/development.md`](guides/development.md), [`guides/toolchain.md`](guides/toolchain.md) | Repository layout, `build.py`, contributor rules |
 | [`guides/adding-brands.md`](guides/adding-brands.md), [compatibility matrix](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md) | A new brand; which units and wiring are supported |
 | [`guides/diy-guide.md`](guides/diy-guide.md), [`guides/flashing.md`](guides/flashing.md), [`guides/troubleshooting.md`](guides/troubleshooting.md) | Build, flash and debug a unit |

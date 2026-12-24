@@ -84,7 +84,9 @@ Power telemetry is driven by the resolved hardware profile (`components/openhvac
 | UART Rev 1.1 | Designed, not built. The design uses `IO32` for input sense, `IO34` for rail sense, `IO13` for the LED, and both serial lines are inverted |
 | RS485 Rev 1.1 | Designed, not built. SP3485 transceiver with the direction pin on `IO15`; the firmware does not drive it |
 
-The firmware table has a Rev 1.1 profile (sense on `GPIO36`, LED on `GPIO2`), but it **does not match the UART Rev 1.1 design yet**.
+The firmware table has a Rev 1.1 profile (sense on `GPIO36`, LED on `GPIO2`), written before the board was designed, so it **does not match the UART Rev 1.1 design yet**.
+
+Pin maps, circuits and open problems of both boards: [Rev 1.1 boards](hardware_rev1_1.md).
 
 ---
 
