@@ -50,7 +50,7 @@ OpenHVAC talks directly to your indoor unit's internal serial port: no IR blaste
 | **Daikin** | UART | Experimental, build from source |
 | **Midea** *(Carrier, Pioneer, MrCool, Senville)* | UART | Experimental, build from source |
 | **Panasonic** | UART | Experimental, build from source |
-| **Hisense** | RS485 | Early test image (pre-release) for DIY with an external auto-direction RS485 transceiver. Wiring the UART directly does not work and can damage it |
+| **Hisense** | RS485 | Experimental: early test image (pre-release) for DIY with an external auto-direction RS485 transceiver. Without one the unit does not answer |
 
 Connectors and wiring per brand: the [ports table](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md#ports-at-a-glance). Check your unit in the [compatibility checker](https://linkerlabs.github.io/openhvac/), or see [Adding New HVAC Brands](docs/guides/adding-brands.md) to contribute a driver.
 

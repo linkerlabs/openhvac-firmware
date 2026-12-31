@@ -28,7 +28,7 @@ For a dev board build you need:
 > [!CAUTION]
 > **Never connect 5V HVAC serial lines directly to ESP32 pins.**  
 > UART ports (Mitsubishi CN105, Daikin S21, Panasonic CN-CNT, Midea) operate at **5V TTL logic**. Directly connecting them to an ESP32 will damage the microcontroller's 3.3V input buffer over time. Always use a level shifter.
-> **Hisense is RS485:** add an external auto-direction RS485 transceiver in place of the level shifter; never wire the UART to it.
+> **Hisense is RS485:** add an external auto-direction RS485 transceiver in place of the level shifter. This is experimental; without the transceiver the unit does not answer.
 
 ---
 
@@ -66,7 +66,7 @@ For a dev board build you need:
 
 ## 🏷️ Ports and brands
 
-Connector, baud rate and electrical type per brand are in one place: the [ports table](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md#ports-at-a-glance). Daikin, Midea and Panasonic are experimental (`yaml/experimental/`). Hisense is RS485: do not wire the UART to it. The pin order differs per port: connect signal to signal, using the [wiring page](https://linkerlabs.github.io/openhvac/#wiring), and measure the voltages first. An OpenHVAC PCB has its connector in [CN105 order](https://github.com/LinkerLabs/openhvac/blob/main/hardware/uart/README.md#connector).
+Connector, baud rate and electrical type per brand are in one place: the [ports table](https://github.com/LinkerLabs/openhvac/blob/main/docs/compatibility.md#ports-at-a-glance). Daikin, Midea and Panasonic are experimental (`yaml/experimental/`). Hisense is RS485 and experimental on a UART board: it needs an external transceiver. The pin order differs per port: connect signal to signal, using the [wiring page](https://linkerlabs.github.io/openhvac/#wiring), and measure the voltages first. An OpenHVAC PCB has its connector in [CN105 order](https://github.com/LinkerLabs/openhvac/blob/main/hardware/uart/README.md#connector).
 
 ## 🛠️ Hardware Profile
 
