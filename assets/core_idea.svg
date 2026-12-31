@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1400" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d"><title id="t">Drivers can crash. The adapter stays reachable.</title><desc id="d">One line from Home Assistant to the air conditioner. The Wi-Fi link is encrypted once paired. Inside the ESP32 adapter, OpenHVAC core tries updates first, opens a hotspot when Wi-Fi is gone, reports faults, and switches the community driver off if it keeps crashing. The blue part of the line stays on when the driver is off.</desc>
+<rect width="1000" height="1400" rx="20" fill="#0d1117"/>
+<text x="80" y="112" font-size="56" fill="#8d96a0" font-weight="600" letter-spacing="-1">Drivers can crash.</text>
+<text x="80" y="180" font-size="56" fill="#f0f3f6" font-weight="600" letter-spacing="-1">The adapter stays reachable.</text>
+<rect x="48" y="502" width="904" height="596" rx="20" fill="#161b22"/>
+<text x="912" y="552" font-size="26" fill="#8d96a0" font-weight="400" text-anchor="end">ESP32, ESPHome</text>
+<path d="M112 290V386M112 436V776" stroke="#0ea5e9" stroke-width="5"/><path d="M112 850V1190" stroke="#4a525c" stroke-width="5"/>
+<circle cx="112" cy="290" r="11" fill="#0d1117" stroke="#0ea5e9" stroke-width="5"/>
+<text x="190" y="302" font-size="40" fill="#f0f3f6" font-weight="600" >Home Assistant</text>
+<text x="190" y="344" font-size="30" fill="#8d96a0" font-weight="400" >Local. No cloud.</text>
+<path d="M102 403v-9a10 10 0 0 1 20 0v9" fill="none" stroke="#0ea5e9" stroke-width="5"/><rect x="94" y="402" width="36" height="29" rx="5" fill="#0ea5e9"/>
+<text x="190" y="414" font-size="30" fill="#f0f3f6" font-weight="400" >Encrypted once paired</text>
+<text x="190" y="454" font-size="30" fill="#8d96a0" font-weight="400" >Control, updates and diagnostics</text>
+<circle cx="112" cy="590" r="18" fill="#0ea5e9" stroke="#0ea5e9" stroke-width="5"/>
+<text x="190" y="605" font-size="48" fill="#f0f3f6" font-weight="700" letter-spacing="-.5">OpenHVAC core</text>
+<text x="190" y="660" font-size="30" fill="#f0f3f6" font-weight="400" >Updates</text>
+<text x="400" y="660" font-size="30" fill="#8d96a0" font-weight="400" >tried first, undone if unhealthy</text>
+<text x="190" y="704" font-size="30" fill="#f0f3f6" font-weight="400" >No Wi-Fi</text>
+<text x="400" y="704" font-size="30" fill="#8d96a0" font-weight="400" >opens its own hotspot</text>
+<text x="190" y="748" font-size="30" fill="#f0f3f6" font-weight="400" >Faults</text>
+<text x="400" y="748" font-size="30" fill="#8d96a0" font-weight="400" >reported to Home Assistant</text>
+<path d="M112 780L150 842" stroke="#0ea5e9" stroke-width="6" stroke-linecap="round"/><circle cx="112" cy="779" r="8" fill="#0ea5e9"/><circle cx="112" cy="850" r="8" fill="#4a525c"/>
+<text x="190" y="824" font-size="30" fill="#0ea5e9" font-weight="600" >Switches the driver off if it keeps crashing</text>
+<circle cx="112" cy="936" r="11" fill="#161b22" stroke="#8d96a0" stroke-width="5"/>
+<text x="190" y="948" font-size="40" fill="#f0f3f6" font-weight="600" >Community driver</text>
+<text x="190" y="996" font-size="30" fill="#f0f3f6">MitsubishiCN105ESPHome<tspan fill="#8d96a0">  by echavet</tspan></text>
+<text x="190" y="1040" font-size="30" fill="#f0f3f6">AC-Hisense<tspan fill="#8d96a0">  by Druidblack</tspan></text>
+<circle cx="112" cy="1190" r="11" fill="#0d1117" stroke="#8d96a0" stroke-width="5"/>
+<text x="190" y="1202" font-size="40" fill="#f0f3f6" font-weight="600" >Your air conditioner</text>
+<text x="190" y="1246" font-size="30" fill="#8d96a0" font-weight="400" >Mitsubishi Electric. Hisense, experimental.</text>
+<path d="M80 1326H124" stroke="#0ea5e9" stroke-width="5"/>
+<text x="144" y="1335" font-size="26" fill="#8d96a0" font-weight="400" >Wi-Fi and updates stay on when the driver is off</text>
+</svg>

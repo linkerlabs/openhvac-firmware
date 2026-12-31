@@ -19,8 +19,10 @@
 
 
 <p align="center">
-  <img src="assets/OpenHVAC_Board.png" alt="OpenHVAC Hardware Board" width="680" />
+  <img src="assets/core_idea.svg" alt="Drivers can crash, the adapter stays reachable: one line from Home Assistant through OpenHVAC core to the community driver and the air conditioner" width="560" />
 </p>
+
+The driver is a third-party ESPHome library, one per brand: [MitsubishiCN105ESPHome](https://github.com/echavet/MitsubishiCN105ESPHome) by echavet, [AC-Hisense](https://github.com/Druidblack/AC-Hisense) by Druidblack.
 
 </div>
 
@@ -60,17 +62,7 @@ Connectors and wiring per brand: the [ports table](https://github.com/LinkerLabs
 
 The adapter sits inside an air conditioner on a wall and has no USB port. So one rule shapes the firmware: **whatever fails, the unit must still be on the network, ready to take a fixed image.**
 
-The protocol work is not ours. Third-party ESPHome libraries talk to the air conditioner and provide the `climate` entity. Around them sits our component, `openhvac_core`, which decides whether a library may run at all:
-
-```text
-Home Assistant
-      |  Wi-Fi: API and OTA        stay up when the library is switched off
-ESPHome + openhvac_core            identity, power, lifecycle, diagnostics
-      |  runs it, or holds it back
-HVAC library (cn105, ac_hi, ...)   third party, one per brand
-      |  serial
-Indoor unit
-```
+The protocol work is not ours. Third-party ESPHome libraries talk to the air conditioner and provide the `climate` entity. Around them sits our component, `openhvac_core`, which decides whether a library may run at all, as the picture at the top shows.
 
 | If this happens | The firmware does this |
 | :--- | :--- |

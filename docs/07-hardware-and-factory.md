@@ -15,6 +15,8 @@
 | Power supervision (RF inrush, brownout) | [`indepth/power_monitoring.md`](indepth/power_monitoring.md) |
 | How boards are tested | [How we test](https://github.com/LinkerLabs/openhvac/blob/main/docs/testing.md) |
 
+<img src="../assets/OpenHVAC_Board.png" alt="Render of the OpenHVAC UART board, Rev 1.0" width="520" />
+
 ## One image, one label
 
 The firmware image is the program. **`factory_data` is a small label saying what board it is running on.** The image is built
